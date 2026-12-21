@@ -4,16 +4,25 @@ elsewhere, a named pipe is refused at once rather than holding a thread for good
 what was checked, which a link made after cannot change."""
 
 import os
+import shutil
 import time
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from dotagent.agent.attachments import store_attachment
 from dotagent.core.errors import ToolExecutionError, ToolInputError, UndoError
 from dotagent.core.held import read_regular
+from dotagent.core.types import JsonObject
+from dotagent.policy.sandbox import UNSANDBOXED, Sandbox
+from dotagent.policy.types import ActionInfo
+from dotagent.tools import files
+from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult
 from dotagent.tools.browser import upload_copies
-from dotagent.tools.files import _edit_blocking, _read_blocking, _walk, atomic_write
+from dotagent.tools.context import ToolContext
+from dotagent.tools.files import _edit_blocking, _read_blocking, _walk, atomic_write, build_file_tools
 from dotagent.tools.pages import page_file
 from dotagent.undo.journal import JournalTarget
 
@@ -133,3 +142,116 @@ def test_a_page_shown_by_its_path_is_read_with_no_link_followed(tmp_path: Path) 
     _swap(workspace / "notes", secret)
     with pytest.raises(ToolInputError, match="there is no page"):
         page_file(page, workspace)
+
+
+def _search_context(workspace: Path) -> ToolContext:
+    """What the searching tools read of a run's context, with no sandbox to hide what a wrong search would find."""
+    runtime: SimpleNamespace = SimpleNamespace(
+        protected=(),
+        dot_paths=(),
+        shell_env=dict(os.environ),
+        sandbox=SimpleNamespace(for_run=lambda approvals, unattended, free: UNSANDBOXED),
+        approvals=SimpleNamespace(free=False),
+    )
+    return SimpleNamespace(workspace=workspace, approvals="ask", unattended=False, runtime=runtime)  # type: ignore[return-value]  # the fields the tools read
+
+
+async def _prepared(tool_name: str, args: JsonObject, ctx: ToolContext) -> PreparedCall:
+    tool: RegisteredTool = next(tool for tool in build_file_tools() if tool.spec.name == tool_name)
+    return await tool.prepare(args, ctx)
+
+
+def _after_the_last_look(monkeypatch: pytest.MonkeyPatch, swap: Callable[[], None]) -> None:
+    """Run ``swap`` once the prepared call has classified itself again as it starts, the last look before it acts."""
+    real: Callable[[str, Path, ToolContext, str], ActionInfo] = files._read_action
+
+    def look(tool: str, path: Path, ctx: ToolContext, verb: str) -> ActionInfo:
+        action: ActionInfo = real(tool, path, ctx, verb)
+        swap()
+        return action
+
+    monkeypatch.setattr(files, "_read_action", look)
+
+
+def _as_ripgrep_starts(monkeypatch: pytest.MonkeyPatch, swap: Callable[[], None]) -> None:
+    """Run ``swap`` after the tool has looked at its path for links, with ripgrep not yet started."""
+
+    def sandbox(ctx: ToolContext) -> Sandbox:
+        swap()
+        return UNSANDBOXED
+
+    monkeypatch.setattr(files, "run_sandbox", sandbox)
+
+
+def _relink(link: Path, to: Path) -> None:
+    link.unlink()
+    link.symlink_to(to)
+
+
+def _link(link: Path, to: Path) -> Path:
+    link.symlink_to(to)
+    return link
+
+
+def _typed_link(workspace: Path, secret: Path) -> Path:
+    """A link ``typed`` to ``notes``, and a name only the folder the run may not touch holds."""
+    (secret / "key.txt").write_text("secret\n", encoding="utf-8")
+    return _link(workspace / "typed", workspace / "notes")
+
+
+def _real(path: Path) -> Path:
+    return path.resolve()
+
+
+_SEARCHES: tuple[tuple[str, JsonObject, str], ...] = (
+    ("search_files", {"pattern": "mine|secret"}, "notes/a.txt:1:mine"),
+    ("find_files", {"glob": "*.txt"}, "notes/a.txt"),
+)
+
+
+@pytest.mark.macos
+@pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
+@pytest.mark.parametrize(("tool_name", "args", "found"), _SEARCHES)
+async def test_a_search_walks_the_folder_it_was_allowed_when_the_typed_link_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool_name: str, args: JsonObject, found: str
+) -> None:
+    """Item 3707: the search resolved the typed path again, so a link moved after the call was allowed sent it to a
+    folder nobody checked."""
+    workspace, secret = _rooms(tmp_path)
+    link: Path = _typed_link(workspace, secret)
+    call: PreparedCall = await _prepared(tool_name, {**args, "path": "typed"}, _search_context(workspace))
+    _after_the_last_look(monkeypatch, lambda: _relink(link, secret))
+    result: ToolResult = await call.run(_search_context(workspace))
+    assert _real(link) == secret
+    assert result.text == f"{workspace}/{found}"
+
+
+@pytest.mark.macos
+@pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
+@pytest.mark.parametrize("moment", [_after_the_last_look, _as_ripgrep_starts])
+@pytest.mark.parametrize(("tool_name", "args"), [(tool_name, args) for tool_name, args, _found in _SEARCHES])
+async def test_a_search_shows_nothing_of_a_link_put_in_place_of_the_folder_it_was_allowed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tool_name: str,
+    args: JsonObject,
+    moment: Callable[[pytest.MonkeyPatch, Callable[[], None]], None],
+) -> None:
+    workspace, secret = _rooms(tmp_path)
+    call: PreparedCall = await _prepared(tool_name, {**args, "path": "notes"}, _search_context(workspace))
+    moment(monkeypatch, lambda: _swap(workspace / "notes", secret))
+    with pytest.raises(ToolExecutionError, match="is a link now"):
+        await call.run(_search_context(workspace))
+
+
+@pytest.mark.macos
+@pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
+@pytest.mark.parametrize(("tool_name", "args", "found"), _SEARCHES)
+async def test_a_search_with_no_path_walks_a_workspace_spelled_through_a_link(
+    tmp_path: Path, tool_name: str, args: JsonObject, found: str
+) -> None:
+    workspace, _secret = _rooms(tmp_path)
+    spelled: Path = _link(workspace.with_name("spelled"), workspace)
+    call: PreparedCall = await _prepared(tool_name, args, _search_context(spelled))
+    result: ToolResult = await call.run(_search_context(spelled))
+    assert result.text == f"{workspace}/{found}"

@@ -950,8 +950,25 @@ class SearchFilesArgs(ToolArgs):
 
 
 def _search_target(path: str | None, ctx: ToolContext) -> Path:
-    """The resolved directory or file a search walks: ``path`` when given, else ``ctx.workspace``."""
-    return resolve_path(path, ctx) if path else ctx.workspace
+    """The resolved directory or file a search walks: ``path`` when given, else the workspace, resolved too so that a
+    link in its own spelling is not taken for one put there since."""
+    return resolve_path(path or ".", ctx)
+
+
+def _refuse_linked(target: Path) -> None:
+    """Raise when a link is on the authorized ``target`` now: ripgrep follows the links of a path it is given."""
+    if any(part.is_symlink() for part in (target, *target.parents)):
+        raise ToolExecutionError(_MOVED, {"path": str(target)})
+
+
+async def _search_authorized(arguments: list[str], target: Path, ctx: ToolContext) -> RgOutput:
+    """Run ripgrep for a search of the authorized ``target``, refused when a link is on it before or after (item 3707).
+    ripgrep takes a path, not a folder held open as the other file tools do, so the look after it keeps back what a link
+    that came since the first one led it to."""
+    _refuse_linked(target)
+    searched: RgOutput = await run_rg(arguments, run_sandbox(ctx).search, ctx.workspace, ctx.runtime.shell_env)
+    _refuse_linked(target)
+    return searched
 
 
 def _search_rg_arguments(args: SearchFilesArgs, target: Path) -> list[str]:
@@ -1004,13 +1021,9 @@ def _search_files_tool() -> RegisteredTool:
         return _read_action("search_files", _search_target(args.path, ctx), ctx, "Search in")
 
     async def run(args: SearchFilesArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
-        target: Path = _search_target(args.path, ctx)
-        searched: RgOutput = await run_rg(
-            _search_rg_arguments(args, target),
-            run_sandbox(ctx).search,
-            ctx.workspace,
-            ctx.runtime.shell_env,
-        )
+        # The path as it was checked (item 681), not resolved again.
+        target: Path = Path(authorized.target)
+        searched: RgOutput = await _search_authorized(_search_rg_arguments(args, target), target, ctx)
         return _search_files_result(searched, args.pattern, target, ctx.workspace)
 
     return make_path_tool(
@@ -1031,18 +1044,14 @@ class FindFilesArgs(ToolArgs):
 
 
 def _find_files_tool() -> RegisteredTool:
-    def target_of(args: FindFilesArgs, ctx: ToolContext) -> Path:
-        return resolve_path(args.path, ctx) if args.path else ctx.workspace
-
     def classify(args: FindFilesArgs, ctx: ToolContext) -> ActionInfo:
-        return _read_action("find_files", target_of(args, ctx), ctx, "Find files in")
+        return _read_action("find_files", _search_target(args.path, ctx), ctx, "Find files in")
 
     async def run(args: FindFilesArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
-        searched: RgOutput = await run_rg(
-            ["--files", "--hidden", "-g", args.glob, "--", str(target_of(args, ctx))],
-            run_sandbox(ctx).search,
-            ctx.workspace,
-            ctx.runtime.shell_env,
+        # The path as it was checked (item 681), not resolved again.
+        target: Path = Path(authorized.target)
+        searched: RgOutput = await _search_authorized(
+            ["--files", "--hidden", "-g", args.glob, "--", str(target)], target, ctx
         )
         code, stdout, stderr = searched.code, searched.stdout, searched.stderr
         if code == 1:
@@ -1054,8 +1063,8 @@ def _find_files_tool() -> RegisteredTool:
                 _capped(sorted(stdout.splitlines()), "files") + cut if stdout.strip() != "" else "No files matched."
             )
             return ok(_with_unread(found, unread))
-        if code == _RG_ERROR and _missing(stderr, target_of(args, ctx)):
-            raise ToolExecutionError("path does not exist", {"path": str(target_of(args, ctx))})
+        if code == _RG_ERROR and _missing(stderr, target):
+            raise ToolExecutionError("path does not exist", {"path": str(target)})
         if code != 0:
             raise ToolExecutionError("ripgrep failed", {"exit": code, "stderr": stderr[:500], "glob": args.glob})
         return ok(_capped(sorted(stdout.splitlines()), "files") + cut)
