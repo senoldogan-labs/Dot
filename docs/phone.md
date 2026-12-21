@@ -272,10 +272,12 @@ check from the simulator with no Google key. The same by hand:
    General › Notifications off drops the subscription.
 
 4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. Three roots
-   stand under a floating glass bar at the foot (item 3615): **Chats**, **Tasks** and **Settings**, the
-   chosen one on a darker pill, with the round write button beside the bar; there is no Bots root. Chats opens
+   stand under a floating glass bar at the foot (item 3615): **Chats**, **Tasks** and **Settings**, as icons
+   without words (item 3804; VoiceOver says each name, and a long press shows it large at the accessibility text
+   sizes), the chosen one filled on a darker pill, with the round write button beside the bar; there is no Bots root. Chats opens
    under a large **Chats** title at the left with one round glass search button at the right (item 3616), which
-   opens and focuses the search capsule at the foot; Tasks and Settings keep their own heads. The bar hides
+   opens the search field at the foot and focuses it; no field stands there until then, and its ✕ closes it (item
+   3804). Tasks and Settings keep their own heads. The bar hides
    over a pushed chat and while the keyboard is up. Settings is a root of its own, no sheet and no close button
    (a card in a chat that names a setting still opens its page as a sheet). A notification, a push or a link
    opens its chat from any root, with Chats behind it. It opens on the start screen the owner picked
@@ -311,7 +313,7 @@ check from the simulator with no Google key. The same by hand:
    A bot that exists only as a member of a team (made with the team, no chat of its own with the owner; the Mac's `team_only`, item
    2892) has no row of its own on Home: it is reached inside the team, and Settings › Agents still lists it.
    At the end of a root list the last row clears the visible floating bar; a hidden bar reserves no gap. The bar and the write button hide over any chat pushed from a root, a chat opened from Settings' own pages (Agents, a group profile, a schedule's history) included, and come back when the last chat goes (item 3669). On pages pushed from Settings and on a bot's profile, the back button keeps its glass without shading the full width of the page (item 3630).
-   At the foot of Chats and Tasks stand Connect apps and the search, over the floating bar; beside the bar the
+   Connect apps is a row of Settings (Connections), not a button at the foot of Chats (item 3804). Beside the bar the
    round write button writes to Dot (item 3573): a tap opens Dot as
    its row does, and a long press opens a picker of the bots — Dot first, then the others, each with how many of its
    chats are unread and how many are working — to open a bot's **Main chat** (or its empty chat when it has none) or a
