@@ -31,6 +31,8 @@ struct GroupChatScreen: View {
     let group: GroupChat
     let route: BotRoute
     let back: () -> Void
+    /// Told the team and the chat on screen, `nil` for the empty chat, each time it changes.
+    let noteShown: (_ owner: String, _ thread: String?) -> Void
     @Environment(AppModel.self) private var model: AppModel
     @State private var showsDetails: Bool = false
     /// Start fresh was pressed on this screen (item 2650): it shows the empty chat, then the chat its first message began.
@@ -62,10 +64,7 @@ struct GroupChatScreen: View {
                 .environment(\.botChat, header)
             }
             .onAppear { if chosen == nil, route.thread == nil, held == nil { held = group.opens?.summary.id } }
-            // The chat on screen is the one a cold launch comes back to (item 3444); the empty chat, none.
-            .onChange(of: shownThread, initial: true) { _, thread in
-                if let thread { model.noteLastChat(bot: group.id, thread: thread) } else { model.noteNoChatOpen() }
-            }
+            .onChange(of: shownThread, initial: true) { _, thread in noteShown(group.id, thread) }
             // A new chat opened under its outbox key becomes the real chat, in place, once the daemon names it.
             .onChange(of: chosen.flatMap { model.startedChats[$0] }) { _, thread in if let thread { chosen = thread } }
             .safeAreaInset(edge: .top) {
