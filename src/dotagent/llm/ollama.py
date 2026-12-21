@@ -601,6 +601,8 @@ class OllamaProvider:
                     state, deltas = apply_chunk(state, chunk, context)
                     for delta in deltas:
                         await sink(delta)
+                    if state.done:
+                        break
         except transport_error_types() as exc:
             raise wrap_transport_error(exc, context) from exc
         if not state.done:

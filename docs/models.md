@@ -22,6 +22,9 @@ OpenCode's free models, which answer only as OpenCode's own agent, is refused as
 `main` still loads: a task runs on it, the log warns (`main_model_answers_only_as_agent`) and `dotx doctor` fails the
 row of the main model with the fix.
 
+For Ollama chat, Dot reads the final record's text, tool calls and token counts, then closes the response. It does not
+wait for the server to close the connection. A stream cut before that record is an error.
+
 An older `config.toml` may still hold `[models] vision`, `fast`, `review`, `kinds`, `check_other_family` and
 `instructions_writer`, or `[initiative] look_model` (item 2725 removed them with the Models page), or a `[harness]`
 table (item 2726 removed the improvement loop): Dot loads the file and ignores them.
