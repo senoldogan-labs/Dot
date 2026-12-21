@@ -3162,28 +3162,57 @@ async def _until_reached(cancel: asyncio.Event, runtime: Runtime, ref: ModelRef,
             return True
 
 
+async def _mind_hold(agent: AgentRun, sent: UserInput, held_since: float | None, steps: int) -> float | None:
+    """What ``sent`` does to the owner's hold (item 586): their ✋ holds the run, and only what is theirs lets it go
+    on, a message of their own (:meth:`UserInput.owners_own`) or their ✋ taken back (``release``). A plain note of
+    Dot's from another run is no sign of the owner and changes nothing of the hold, as a note about any other reaction
+    does not. Returns when the hold began, ``None`` while the run is not held."""
+    if sent.reaction == "hold" and held_since is None:
+        agent.inbox.holding = True
+        await agent.runtime.bus.emit(agent.run.id, HOLD_EVENT, {"step": steps}, True)
+        return time.monotonic()
+    if held_since is not None and (sent.reaction == "release" or sent.owners_own()):
+        agent.inbox.holding = False
+        held_s: float = time.monotonic() - held_since
+        reason: str = "released" if sent.reaction == "release" else "message"
+        await agent.runtime.bus.emit(
+            agent.run.id, HOLD_ENDED_EVENT, {"reason": reason, "held_s": round(held_s, 1)}, True
+        )
+        return None
+    return held_since
+
+
 async def _held_by_the_owner(agent: AgentRun, held_since: float) -> None:
     """The owner holds the run with a ✋ (item 586): wait for what lets it go on, a message of theirs or their ✋
     taken back, and leave it to the top of the loop to read it, or to end the run if it was stopped meanwhile. The wait
     is bounded by ``[reactions] hold_minutes`` since the hold began: a run held and forgotten keeps one of the places
     the daemon has for runs, so past that time it stops (:class:`RunHoldLapsed`), and its chat is where the owner goes
-    on."""
+    on. ``inbox.holding`` stands only while the run still waits on the owner: a lapse, a stop and a cancellation of
+    the wait clear it in the ``finally``, while a message that woke the wait leaves it for the loop to read, as only
+    the owner's own ends the hold (:func:`_mind_hold`)."""
     minutes: float = agent.runtime.config.reactions.hold_minutes
     left_s: float = minutes * 60.0 - (time.monotonic() - held_since)
     heard: asyncio.Task[None] = asyncio.ensure_future(agent.inbox.arrival())
     stopped: asyncio.Task[bool] = asyncio.ensure_future(agent.cancel.wait())
     racing: set[asyncio.Task[None] | asyncio.Task[bool]] = {heard, stopped}
+    # Whether what woke the wait may still be the owner's to end the hold, read at the top of the loop.
+    to_read: bool = False
     try:
         done, _ = await asyncio.wait(racing, timeout=max(left_s, 0.0), return_when=asyncio.FIRST_COMPLETED)
+        to_read = bool(done) and not agent.cancel.is_set()
+        if done:
+            return
+        held_s: float = time.monotonic() - held_since
+        await agent.runtime.bus.emit(
+            agent.run.id, HOLD_ENDED_EVENT, {"reason": "lapsed", "held_s": round(held_s, 1)}, True
+        )
+        raise RunHoldLapsed(hold_lapsed_text(minutes), {"run_id": agent.run.id, "held_s": round(held_s, 1)})
     finally:
+        if not to_read:
+            agent.inbox.holding = False
         heard.cancel()
         stopped.cancel()
         await asyncio.wait(racing)
-    if done:
-        return
-    held_s: float = time.monotonic() - held_since
-    await agent.runtime.bus.emit(agent.run.id, HOLD_ENDED_EVENT, {"reason": "lapsed", "held_s": round(held_s, 1)}, True)
-    raise RunHoldLapsed(hold_lapsed_text(minutes), {"run_id": agent.run.id, "held_s": round(held_s, 1)})
 
 
 def _cannot_answer(error: Exception) -> str | None:
@@ -4492,34 +4521,29 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
 
     while True:
         if agent.cancel.is_set():
+            agent.inbox.holding = False
             raise RunCancelled("the run was stopped", {"run_id": run.id})
-        while not agent.inbox.empty():
-            sent: UserInput = agent.inbox.first()
-            text: str = sent.text
-            note: Message = await message_with_attachments(
-                runtime, run.thread_id, run.id, text, sent.files, info.vision
-            )
-            history.append(note)
-            # What it does to the run's trust, as OpenCode's loop takes it too (item 902).
-            agent.gate.take(sent)
-            if sent.said != "":
-                ledger = with_instruction(ledger, sent.said)
-            await runtime.store.append_messages(run.thread_id, [note])
-            # Taken once it is in the thread, with nothing awaited between: a stop before leaves it to the run's end.
-            agent.inbox.get_nowait()
-            await _emit_steer(runtime, run.id, sent, agent.gate.tainted)
-            # A ✋ of the owner holds the run (item 586); what they write next, or their ✋ taken back, lets it go on. A
-            # note about any other reaction changes nothing of that.
-            if sent.reaction == "hold" and held_since is None:
-                held_since = time.monotonic()
-                agent.inbox.holding = True
-                await runtime.bus.emit(run.id, HOLD_EVENT, {"step": steps}, True)
-            elif sent.reaction in (None, "release") and held_since is not None:
-                held_s: float = time.monotonic() - held_since
-                held_since = None
-                agent.inbox.holding = False
-                reason: str = "message" if sent.reaction is None else "released"
-                await runtime.bus.emit(run.id, HOLD_ENDED_EVENT, {"reason": reason, "held_s": round(held_s, 1)}, True)
+        # A cancellation or failure while the inbox is read ends the run, and a hold it had taken with it.
+        try:
+            while not agent.inbox.empty():
+                sent: UserInput = agent.inbox.first()
+                text: str = sent.text
+                note: Message = await message_with_attachments(
+                    runtime, run.thread_id, run.id, text, sent.files, info.vision
+                )
+                history.append(note)
+                # What it does to the run's trust, as OpenCode's loop takes it too (item 902).
+                agent.gate.take(sent)
+                if sent.said != "":
+                    ledger = with_instruction(ledger, sent.said)
+                await runtime.store.append_messages(run.thread_id, [note])
+                # Taken once it is in the thread, with nothing awaited between: a stop before leaves it to the end.
+                agent.inbox.get_nowait()
+                await _emit_steer(runtime, run.id, sent, agent.gate.tainted)
+                held_since = await _mind_hold(agent, sent, held_since, steps)
+        except BaseException:
+            agent.inbox.holding = False
+            raise
         if held_since is not None:
             await _held_by_the_owner(agent, held_since)
             continue
