@@ -68,7 +68,9 @@ what the policy allowed with nobody asked is not drawn (the inspector keeps it).
 (`Components/RunEndCards.swift`) says the daemon's own reason — the error that ended it, else what the goal check made of its
 answer — in plain words, never cut; the answer a failed run wrote itself, its report, stands whole above it, as the web draws
 it (item 2236).
-A run that waits on the owner, ended partly done or ended not verified draws that line as the attention block (item 2777,
+A run that waits on the owner draws that line as a centred plain notice, no background and no icon, and a refused ask
+anchor stands the same way (item 3783, `CentredNotice` in `Components/AttentionBlock.swift`). A run ended partly done
+or not verified draws it as the attention block (item 2777,
 `Components/AttentionBlock.swift`), the web's one component for what Dot needs from you: the card with a trace (6 %) of the
 theme's warning tone (`Palette.attentionFill`, held at 4.5:1 for its words, title and icon in every palette by
 `ContrastAudit`), the owner's bubble radius, no stroke; a failure, a stop and a cut-off stay the plain line. The inline

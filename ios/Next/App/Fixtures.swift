@@ -80,6 +80,10 @@
         /// delegate): the capsule's people segment counts 1/2 with no waiting words beside it (item 3780; the wait is in its
         /// VoiceOver label). In `n2-chat` the run works beside its helper.
         case helpersWait = "n2-helpers"
+        /// A refused secret card over a run that ended waiting on the owner (item 3783): both notices stand centred
+        /// and plain, no filled bar and no icon, the question card still in the dock. The refusal and the needs are
+        /// short, one line each, so a notice's box is its text's own width and the UI test sees where it stands.
+        case notices = "n2-notices"
         /// The first run a schedule fired (owner 2026-11-27): its message is the routine's compact row, not a bubble.
         case routine = "n2-routine"
         /// A long finished chat: 24 turns, each with tool rows, Dot's words between them and an answer of headings,
@@ -327,6 +331,12 @@
                  {"id":"apr_l5","run_id":"run_b","created_at":5,"status":"left","tool":"shell","severity":"high","summary":"Push the branch to GitHub",
                   "args":{"target":"git push origin main"},"kept_until":9999999999}]
                 """#
+            case .notices:
+                #"""
+                [{"id":"apr_n1","run_id":"run_b","created_at":1,"status":"pending","tool":"ask_user","severity":"question","summary":"q",
+                  "args":{"header":"Appointment","question":"Which day suits you for the dentist?","multiple":false,
+                    "options":[{"label":"Tuesday afternoon","recommended":true},{"label":"Thursday morning"}]}}]
+                """#
             case .handoff:
                 #"""
                 [{"id":"apr_4","run_id":"run_b","created_at":1,"status":"pending","tool":"browser_click","severity":"handoff",
@@ -340,7 +350,7 @@
             switch self {
             case .failed, .failedEnds: "failed"
             case .stoppedAsk: "cancelled"
-            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle, .editedFile, .recovered, .lines:
+            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle, .editedFile, .recovered, .lines, .notices:
                 "done"
             default: "running"
             }
@@ -494,6 +504,12 @@
                     #"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"question_left","data":{"approval_id":"apr_l1","severity":"question","summary":"Which plan shall I buy?","args":{"question":"Which plan shall I buy?"}}}"#,
                     #"{"id":30,"run_id":"run_b","ts":\#(b + 51),"kind":"question_left","data":{"approval_id":"apr_l3","severity":"secret","summary":"The code Stripe sent","args":{"label":"The code Stripe sent to your phone"}}}"#,
                     #"{"id":31,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"done","result":"The site is drafted; your answers carry it on."}}"#,
+                ])
+            case .notices:
+                events.append(contentsOf: [
+                    #"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"approval_requested","data":{"approval_id":"apr_n0","severity":"secret","summary":"A code"}}"#,
+                    #"{"id":30,"run_id":"run_b","ts":\#(b + 52),"kind":"approval_decided","data":{"approval_id":"apr_n0","status":"denied"}}"#,
+                    #"{"id":31,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"done","waiting":true,"needs":"A day for the dentist","result":"Your Tuesday and Thursday afternoons are free."}}"#,
                 ])
             case .posts:
                 events.append(

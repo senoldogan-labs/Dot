@@ -220,6 +220,7 @@ def _classify(args: AppleScriptArgs, ctx: ToolContext, identities: Mapping[str, 
         target=args.script,
         flags=flags,
         changes=assessment.changes,
+        carried=assessment.carried,
     )
 
 

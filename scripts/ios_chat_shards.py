@@ -48,6 +48,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testShowStepsOffLeavesTheMessagesAndOneLiveLine",
         "testSlashOpensTheCommandsPanelFilteredAsTheOwnerTypes",
         "testTheCapsuleCountsHelpersOnceAndKeepsTheWaitInVoiceOver",
+        "testTheRefusalAndTheWaitingNoticeStandCentredAndPlain",
         "testTheDockShowsEachAskInTurnAndFoldsBackToTheComposer",
         "testTheFirstWordsStandUntilTheRunsOwnWordsTakeTheirPlace",
         "testTheSwitcherGoesBetweenAChatsHelpers",
