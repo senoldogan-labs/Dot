@@ -455,6 +455,11 @@ class NotFoundError(StoreError):
     """The thread, run, approval, note, schedule or terminal session asked for does not exist."""
 
 
+class UnreadableRowError(StoreError):
+    """A row the store holds does not decode (text that is not UTF-8): the context names the record and SQLite's
+    error (item 3682)."""
+
+
 class InvalidValueError(StoreError):
     """A value handed to the store cannot be kept as it is, such as an empty or oversized note."""
 
