@@ -191,8 +191,9 @@ the DotNext scheme runs them on the simulator too. The tests never sleep: `Manua
 - **iPad**: no tab bar (PLAN §27); a compact width is the home with a bot's chat pushed, a regular width a split view
   (the home as the sidebar, the chat as the detail) with the same selection, so collapsing keeps the open chat. Grouped pages are at most
   700 pt wide; prose in a chat is measured to 68 characters of the body font (`ProseColumn`, tested to stay in 60-75).
-- **Density**: tool calls are 28 pt rows under a 44 pt group disclosure; a row is a full-width target 28 pt tall (an
-  open question for the owner's review on the phone).
+- **Density**: every work-log row that answers a tap — a tool call, its group, a thought — is a full-width 44 pt
+  target (item 3646; the rows were 28 pt, under the phone's hit floor). A static line and a chip's pill keep the
+  28 pt visual pitch, the chip drawn inside a 44 pt target.
 
 ## Strings
 
@@ -354,7 +355,7 @@ Reactions section), `settings-voice`,
 choices), `settings-rules`, `settings-memory`, `settings-memory-trash`, `settings-system`, `settings-keys`, `settings-key`,
 `settings-profile`, `settings-general`, `settings-appearance`, `settings-chat`, `settings-voice`,
 `settings-schedules`, `settings-schedule-edit`, `settings-rules`, `settings-memory`, `settings-memory-trash`, `settings-system`,
-`settings-stopped`, `settings-offline`, `settings-key-refused`, `settings-web`,
+`settings-stopped`, `settings-offline`, `settings-key-refused`, `settings-web`, `settings-browser` (the browser page; its Sign in row opens the sign-in sheet on the fixture's session, item 3646),
 `settings-connect-apps`, `settings-connect-apps-detail`, `settings-connect-apps-offline`, `pairing`, `pairing-link`. `UITests/SettingsUITests.swift` runs on them, and `SettingsControlsUITests.swift` taps every row of
 Settings and every control of each native page and fails on one after which nothing changed.
 `scripts/e2e_settings.sh <simulator udid> <derived data> [daemon checkout]` starts a throwaway daemon with a seeded

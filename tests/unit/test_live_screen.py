@@ -1,7 +1,13 @@
 """Watch's stream (item 1264): the size of a frame and a frame as it goes on the wire, which views/watch.js reads."""
 
 import struct
+from types import SimpleNamespace
+from typing import Any, ClassVar
 
+import pytest
+
+from dotagent.core.errors import DesktopError
+from dotagent.desktop import apps, live, screen
 from dotagent.desktop.blackframe import BlackWatch
 from dotagent.desktop.live import (
     DELTA,
@@ -16,6 +22,8 @@ from dotagent.desktop.live import (
     frame_size,
     notice_message,
 )
+from dotagent.desktop.types import Rect, WindowInfo
+from dotagent.vault import shown
 
 _420V: int = 0x34323076
 
@@ -113,3 +121,121 @@ def test_a_black_screen_that_stops_changing_is_still_told_on_its_idle_frames() -
     capture._looked_at = 0.0
     capture._no_new_picture(1)
     assert told[-1] == notice_message("clear")
+
+
+def test_the_live_filter_excludes_hidden_windows_and_refreshes_in_place(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeAlloc:
+        @classmethod
+        def alloc(cls) -> "FakeAlloc":
+            return cls()
+
+    class FakeFilter(FakeAlloc):
+        made: ClassVar[list["FakeFilter"]] = []
+
+        def __init__(self) -> None:
+            self.excluded: list[Any] = []
+
+        def initWithDisplay_excludingWindows_(self, display: object, excluded: list[Any]) -> "FakeFilter":
+            self.excluded = list(excluded)
+            FakeFilter.made.append(self)
+            return self
+
+    class FakeConfig(FakeAlloc):
+        def init(self) -> "FakeConfig":
+            return self
+
+        def __getattr__(self, name: str) -> object:
+            if name.startswith("set"):
+                return lambda value: None
+            raise AttributeError(name)
+
+    class FakeStream(FakeAlloc):
+        made: ClassVar[list["FakeStream"]] = []
+
+        def __init__(self) -> None:
+            self.filter: object | None = None
+            self.updates: list[FakeFilter] = []
+
+        def initWithFilter_configuration_delegate_(
+            self, content_filter: object, config: object, delegate: object
+        ) -> "FakeStream":
+            self.filter = content_filter
+            FakeStream.made.append(self)
+            return self
+
+        def addStreamOutput_type_sampleHandlerQueue_error_(
+            self, output: object, kind: int, queue: object, error: object
+        ) -> tuple[bool, object]:
+            return True, None
+
+        def updateContentFilter_completionHandler_(self, content_filter: FakeFilter, completion: Any) -> None:
+            self.filter = content_filter
+            self.updates.append(content_filter)
+            completion(None)
+
+    def sc_window(window_id: int) -> SimpleNamespace:
+        return SimpleNamespace(windowID=lambda: window_id)
+
+    def window(window_id: int, pid: int, owner: str, title: str = "") -> WindowInfo:
+        return WindowInfo(window_id, pid, owner, title, Rect(0, 0, 100, 100), 0, 1.0, True)
+
+    def noop(*args: object) -> None:
+        return None
+
+    windows: list[WindowInfo] = [window(1, 10, "Schlüsselbundverwaltung"), window(2, 30, "Notes")]
+    shareable: list[SimpleNamespace] = [sc_window(i) for i in (1, 2, 3)]
+    own: list[bool] = [False]
+    display: SimpleNamespace = SimpleNamespace(width=lambda: 1440.0, height=lambda: 900.0, displayID=lambda: 1)
+    monkeypatch.setattr(screen, "windows_on_screen", lambda: tuple(windows))
+    monkeypatch.setattr(
+        apps, "bundle_ids", lambda: {10: "com.apple.keychainaccess", 20: "dev.dot.desktop", 30: "com.apple.Notes"}
+    )
+    monkeypatch.setattr(shown, "on_screen", lambda: own[0])
+    monkeypatch.setattr(live, "_main_content", lambda: (display, tuple(shareable)))
+    monkeypatch.setattr(live, "_encoder", lambda width, height, settings: object())
+    monkeypatch.setattr(live, "_display_pixels", lambda display_id: (2880, 1800))
+    monkeypatch.setattr(live, "VT", SimpleNamespace(VTCompressionSessionInvalidate=noop))
+    monkeypatch.setattr(
+        live,
+        "SCK",
+        SimpleNamespace(
+            SCStreamConfiguration=FakeConfig,
+            SCContentFilter=FakeFilter,
+            SCStream=FakeStream,
+            SCStreamOutputTypeScreen=0,
+        ),
+    )
+    capture: _Capture = _Capture(LiveSettings(1920, 60, 8_000_000, 4), noop, noop, noop)
+    assert [one.windowID() for one in FakeFilter.made[0].excluded] == [1]
+    assert len(FakeStream.made) == 1
+    stream: FakeStream = FakeStream.made[0]
+    assert stream.filter is FakeFilter.made[0]
+    capture._refresh_hidden()
+    assert stream.updates == []
+    own[0] = True
+    windows.append(window(3, 20, "Dot", "Dot"))
+    capture._refresh_hidden()
+    assert len(stream.updates) == 1 and len(FakeStream.made) == 1 and len(FakeFilter.made) == 2
+    assert sorted(one.windowID() for one in stream.updates[0].excluded) == [1, 3]
+    windows[:] = [window(3, 20, "Dot", "Dot")]
+    capture._refresh_hidden()
+    assert [one.windowID() for one in stream.updates[-1].excluded] == [3]
+    # A window that closed between the two readings of the window list fails nothing.
+    windows[:] = [window(3, 20, "Dot", "Dot"), window(1, 10, "Schlüsselbundverwaltung")]
+    shareable[:] = [sc_window(3)]
+    readings: list[tuple[WindowInfo, ...]] = [tuple(windows), (window(3, 20, "Dot", "Dot"),)]
+    with monkeypatch.context() as closing:
+        closing.setattr(screen, "windows_on_screen", lambda: readings.pop(0))
+        capture._refresh_hidden()
+    assert [one.windowID() for one in stream.updates[-1].excluded] == [3]
+    own[0] = False
+    windows[:] = [window(4, 10, "Schlüsselbundverwaltung")]
+    shareable[:] = []
+    with pytest.raises(DesktopError, match="screenshot rule hides"):
+        capture._refresh_hidden()
+    # A capture that cannot start hiding it is refused before its encoder is made: a viewer that retries leaks none.
+    encoders: list[int] = []
+    monkeypatch.setattr(live, "_encoder", lambda width, height, settings: encoders.append(width))
+    with pytest.raises(DesktopError, match="screenshot rule hides"):
+        _Capture(LiveSettings(1920, 60, 8_000_000, 4), noop, noop, noop)
+    assert encoders == []

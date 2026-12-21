@@ -297,16 +297,17 @@ def merged_windows(before: Sequence[WindowInfo], after: Sequence[WindowInfo]) ->
     return tuple(merged.values())
 
 
-def hidden_regions(
+def hidden_windows(
     windows: Sequence[WindowInfo], bundles: Mapping[int, str | None], own: bool = False
-) -> tuple[Rect, ...]:
-    """Where password managers and the keychain show on screen; screenshots black these out. A window is known by the
-    bundle id of its application (``bundles``, by pid) as well as by the name the window server gives it, which is the
-    application's name in the language of the Mac: Keychain Access is Schlüsselbundverwaltung in German (item 555).
-    With ``own``, Dot's own windows too (:func:`window_role`: the desktop app's, and any that shows the web UI), while
-    the owner has a secret of Dot's vault on the screen (item 621, :mod:`dotagent.vault.shown`)."""
+) -> tuple[WindowInfo, ...]:
+    """The on-screen windows of password managers and the keychain; screenshots black these out and Watch excludes
+    these from its live capture (item 3798). A window is known by the bundle id of its application (``bundles``, by
+    pid) as well as by the name the window server gives it, which is the application's name in the language of the
+    Mac: Keychain Access is Schlüsselbundverwaltung in German (item 555). With ``own``, Dot's own windows too
+    (:func:`window_role`: the desktop app's, and any that shows the web UI), while the owner has a secret of Dot's
+    vault on the screen (item 621, :mod:`dotagent.vault.shown`)."""
     return tuple(
-        window.bounds
+        window
         for window in windows
         if window.on_screen
         and (
@@ -314,6 +315,14 @@ def hidden_regions(
             or (own and window_role(window.owner, bundles.get(window.pid), window.title) == "dot")
         )
     )
+
+
+def hidden_regions(
+    windows: Sequence[WindowInfo], bundles: Mapping[int, str | None], own: bool = False
+) -> tuple[Rect, ...]:
+    """Where password managers and the keychain show on screen; screenshots black these out (item 3798:
+    :func:`hidden_windows` is the one rule screenshots and Watch both use)."""
+    return tuple(window.bounds for window in hidden_windows(windows, bundles, own=own))
 
 
 def enters_text(chord: Chord) -> bool:

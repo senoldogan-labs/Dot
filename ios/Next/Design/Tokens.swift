@@ -134,6 +134,9 @@ enum Tone {
     /// The paper a store's product photo is shot on (item 2123): white in both looks, as the web's `--paper`, so that a
     /// photo's own white ground meets it with no edge.
     static let paper: Color = Color(uiColor: .white)
+    /// The dark disc a control stands on over a picture or a live cast (item 3646): the same in every theme, as the
+    /// picture under it does not follow the theme.
+    static let overMedia: Color = Color.black.opacity(0.55)
     static let separator: Color = Color(
         uiColor: UIColor { traits in
             let palette: Palette = Palette.of(traits.appTheme, PaletteVariant.of(traits))
@@ -192,6 +195,8 @@ enum Metric {
     static let hit: CGFloat = 44
     static let row: CGFloat = 49
     static let rowWithDescription: CGFloat = 63
+    /// A quiet line's visual pitch: a static work-log line, and a chip's pill drawn inside a `hit` target (item 3646).
+    /// A row that answers a tap stands on `hit`, never on this.
     static let toolRow: CGFloat = 28
     static let iconSlot: CGFloat = 22
     static let sendDisc: CGFloat = 30
