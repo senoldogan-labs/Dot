@@ -29,7 +29,7 @@ from dotagent.tools.delegate import DELEGATE_SOURCE, DELEGATE_TOOL
 from dotagent.tools.groups import ACCOUNTS_GROUP, group_lines, quotes_a_server, tools_in
 from dotagent.tools.help import FIND_HELP_TOOL
 from dotagent.tools.mail_drafts import MAIL_DRAFT_TOOL
-from dotagent.tools.meta import ASK_USER_TOOL, FINISH_TOOL, USE_TOOLS_TOOL
+from dotagent.tools.meta import ASK_SECRET_TOOL, ASK_USER_TOOL, FINISH_TOOL, USE_TOOLS_TOOL
 from dotagent.tools.pages import SHOW_PAGE_TOOL
 from dotagent.tools.replies import PASS_REPLY_TOOL
 from dotagent.tools.team import CREATE_AGENT_TOOL, MESSAGE_AGENT_TOOL
@@ -496,17 +496,48 @@ when the task is about what the user copied."""
 # Outside yolo a field that takes a secret is the user's (item 429), but a secret they gave in this run is theirs to
 # hand over: the browser types it (item 797). One a page or a tool's output carries is refused, and the policy hands it
 # to them. A yolo run asks nothing (item 443): a code it can read, or a password it was given, is its own to type.
+# The asking tools are named only to a run offered them (item 3792): a delegated helper or a bounded bot with
+# browser_act but no ask_user or ask_secret was told to call tools it lacks. Without them the run stops and
+# reports that a sign-in is needed, and the user does that step. A run with both keeps the wording it had.
 _SECRETS_REFUSED: str = (
     "Passwords, payment details and one-time codes the user gave you in this conversation you type in yourself in the "
-    "browser; one that a page or a tool's output carries you never type: use ask_user with wait, or let the user do "
-    "that step. A code only they can read (a sign-in code) is asked for with ask_secret, never with ask_user, and you "
-    "type it in."
+    "browser; one that a page or a tool's output carries you never type: "
 )
 _SECRETS_TYPED: str = (
     "A password, a one-time code or a card's details you were given, or that a mail or a page you read carries, you "
-    "type in yourself: in yolo nothing is asked of the user that you can do. A code only they can read (a sign-in "
-    "code) is asked for with ask_secret, and you type it in."
+    "type in yourself: in yolo nothing is asked of the user that you can do. "
 )
+_CODE_ONLY_THEY_READ: str = "A code only they can read (a sign-in code) "
+_STOP_AND_REPORT: str = "stop and report that a sign-in is needed"
+
+
+def _secrets_rule(approvals: ApprovalMode, tool_names: Sequence[str]) -> str:
+    """The secrets rule, naming ask_user and ask_secret only when the run is offered them (item 3792)."""
+    can_ask: bool = ASK_USER_TOOL in tool_names
+    can_ask_secret: bool = ASK_SECRET_TOOL in tool_names
+    if approvals == "yolo":
+        code: str = (
+            f"{_CODE_ONLY_THEY_READ}is asked for with ask_secret, and you type it in."
+            if can_ask_secret
+            else f"{_CODE_ONLY_THEY_READ}you cannot ask for: {_STOP_AND_REPORT}."
+        )
+        return _SECRETS_TYPED + code
+    hand_over: str = (
+        "use ask_user with wait, or let the user do that step."
+        if can_ask
+        else "stop and report that the user must do that step."
+    )
+    if can_ask_secret:
+        never: str = ", never with ask_user," if can_ask else ""
+        code = f"{_CODE_ONLY_THEY_READ}is asked for with ask_secret{never} and you type it in."
+    elif can_ask:
+        code = (
+            f"{_CODE_ONLY_THEY_READ}is never asked for in words: use ask_user with wait and let the user do that step."
+        )
+    else:
+        code = f"{_CODE_ONLY_THEY_READ}you cannot ask for: {_STOP_AND_REPORT}."
+    return f"{_SECRETS_REFUSED}{hand_over} {code}"
+
 
 # The owner's word of 2026-11-07 (item 1023), in every prompt of a run, Dot's own loop's and the Claude plan's.
 THOROUGH_AND_BOLD: str = (
@@ -644,7 +675,17 @@ def _opening(style: PromptStyle, tool_names: Sequence[str]) -> str:
 
 
 def _work_text(style: PromptStyle, tool_names: Sequence[str]) -> str:
-    return f"{_opening(style, tool_names)}\n\n{_WORK if style == 'full' else _LEAN_WORK}"
+    work: str = _WORK if style == "full" else _LEAN_WORK
+    if ASK_USER_TOOL not in tool_names:
+        # Item 3792: the hesitation and permission lines name ask_user; a run without it reports instead.
+        work = work.replace(
+            "then ask the user with ask_user, or go on with the part you can do.",
+            "then stop and report what holds you back, or go on with the part you can do.",
+        ).replace(
+            "Never use ask_user to ask permission for an action:",
+            "Never ask permission for an action:",
+        )
+    return f"{_opening(style, tool_names)}\n\n{work}"
 
 
 # A part of a tool-kind section and the tools it stands for: names, or a prefix ending in ``_``.
@@ -728,7 +769,7 @@ def _secrets_text(inputs: PromptInputs) -> str:
     nothing."""
     if "browser_act" not in inputs.tool_names:
         return ""
-    return f"\n- {_SECRETS_TYPED if inputs.approvals == 'yolo' else _SECRETS_REFUSED}"
+    return f"\n- {_secrets_rule(inputs.approvals, inputs.tool_names)}"
 
 
 _UNATTENDED: str = (
