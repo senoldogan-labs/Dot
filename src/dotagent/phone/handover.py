@@ -15,10 +15,11 @@ own words, and the run goes on without the phone.
 
 import asyncio
 import secrets
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
+from typing import Any
 
-from dotagent.core.errors import NotFoundError, PhoneNotHanded
+from dotagent.core.errors import NotFoundError, PairingPaused, PhoneNotHanded
 from dotagent.core.logs import get_logger
 from dotagent.core.types import JsonObject
 from dotagent.phone.types import LeaseEnd, PhoneLease, TakeAsk
@@ -88,6 +89,7 @@ class PhoneHandover:
         self._ended: Ended = ended
         self._lease: PhoneLease | None = None
         self._waiting: _Waiting | None = None
+        self._saving_pairs: set[asyncio.Task[object]] = set()
         self._lock: asyncio.Lock = asyncio.Lock()
 
     @property
@@ -113,6 +115,25 @@ class PhoneHandover:
         one phone's should the holder come to be known for sure."""
         return self.lease is not None
 
+    async def pair_when_free[T](self, claim: Callable[[], Coroutine[Any, Any, T]]) -> T:
+        """Check the hold before the synchronous code claim. Only a successful claim starts a save.
+        A cancelled request cannot cancel an admitted disk write or let a hold overtake it."""
+        if self.lease is not None:
+            raise PairingPaused("Pairing is paused while Dot is using the iPhone. Take it back, then try again.", {})
+        saving = asyncio.create_task(claim())
+        self._saving_pairs.add(saving)
+        saving.add_done_callback(self._pair_saved)
+        return await asyncio.shield(saving)
+
+    def _pair_saved(self, saving: asyncio.Task[object]) -> None:
+        self._saving_pairs.discard(saving)
+        if not saving.cancelled() and (error := saving.exception()) is not None:
+            log.error("phone_pairing_save_failed", error_kind=type(error).__name__)
+
+    def _before_grant(self) -> None:
+        if any(not task.done() for task in self._saving_pairs):
+            raise PhoneNotHanded("a phone is finishing pairing; try taking the iPhone again after it pairs", {})
+
     def busy_for(self, run_id: str) -> bool:
         """Whether another run holds the phone, or waits for the owner's answer."""
         lease: PhoneLease | None = self.lease
@@ -123,6 +144,7 @@ class PhoneHandover:
         """Hand the phone to ``run_id`` unasked, the owner's setting allowing it while the phone is idle."""
         if self.busy_for(run_id):
             raise PhoneNotHanded(_BUSY, {"run": run_id})
+        self._before_grant()
         self._lease = PhoneLease(
             run_id=run_id, until=self._clock() + minutes * 60.0, given="idle", left_app=None, phone_id=None
         )
@@ -163,6 +185,7 @@ class PhoneHandover:
             raise PhoneNotHanded(_TAKEN_BACK, {"run": run_id})
         if not allowed:
             raise PhoneNotHanded(_DENIED, {"run": run_id})
+        self._before_grant()
         self._lease = PhoneLease(
             run_id=run_id, until=self._clock() + minutes * 60.0, given="asked", left_app=None, phone_id=phone_id
         )

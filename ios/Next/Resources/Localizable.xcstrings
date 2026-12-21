@@ -16831,6 +16831,17 @@
         }
       }
     },
+    "Pairing is paused while Dot is using the iPhone. Take it back, then try again.": {
+      "comment": "Pairing is paused because a run holds the iPhone; the pairing code was not checked",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot iPhone’u kullanırken eşleme duraklatılır. Denetimi geri alıp yeniden dene."
+          }
+        }
+      }
+    },
     "Pairing…": {
       "comment": "Pairing screen: the pairing is under way",
       "localizations": {
