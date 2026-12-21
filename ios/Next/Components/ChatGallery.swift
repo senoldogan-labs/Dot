@@ -8,6 +8,12 @@ import UIKit
 private let galleryTitle: String = String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat")
 private let galleryLimit: Int = 200 * 1024 * 1024
 
+/// A gallery item to show in its chat, asked for outside that chat's screen (a bot's profile, item 3781).
+struct GalleryShow: Equatable {
+    let thread: String
+    let item: GalleryItem
+}
+
 /// The two tabs share one cursor, so switching tabs never starts an overlapping read.
 struct ChatGallery: View {
     let thread: String
