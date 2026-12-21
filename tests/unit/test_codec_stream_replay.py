@@ -182,6 +182,69 @@ def test_each_streamed_message_is_replayed_once_in_stream_order(
     ]
 
 
+def _text_delta(index: int | None, identifier: str, piece: str) -> SseEvent:
+    """A text delta, naming its item by the output index and the id the stream gives (``None`` and empty: neither)."""
+    names: JsonObject = {} if index is None else {"output_index": index}
+    if identifier:
+        names["item_id"] = identifier
+    return _sse({"type": "response.output_text.delta", **names, "delta": piece})
+
+
+@pytest.mark.parametrize("named", ["both", "index", "id"])
+@pytest.mark.parametrize("final", [(), (0,), (1,), (0, 1)])
+def test_messages_streamed_side_by_side_each_keep_their_own_words(named: str, final: tuple[int, ...]) -> None:
+    """Two messages open at once, their words arriving in turns: no piece is taken for a third message."""
+    items: list[JsonObject] = [_message("msg_a", "A1A2"), _message("msg_b", "B1B2")]
+    pieces: list[tuple[int, str, str]] = [
+        (0, "msg_a", "A1"),
+        (1, "msg_b", "B1"),
+        (0, "msg_a", "A2"),
+        (1, "msg_b", "B2"),
+    ]
+    opened: list[SseEvent] = [
+        _sse(
+            {
+                "type": "response.output_item.added",
+                "output_index": index,
+                "item": {"type": "message", "id": item["id"], "content": []},
+            }
+        )
+        for index, item in enumerate(items)
+    ]
+    deltas: list[SseEvent] = [
+        _text_delta(None if named == "id" else index, "" if named == "index" else identifier, piece)
+        for index, identifier, piece in pieces
+    ]
+    output: list[JsonValue] = [items[index] for index in final]
+    ended: SseEvent = _sse({"type": "response.completed", "response": {"status": "completed", "output": output}})
+    reply: ModelReply = _reply(responses_codec(classify_openai), [*opened, *deltas, ended])
+    assert _raw_texts(reply) == ["A1A2", "B1B2"]
+    assert reply.text == "A1A2\n\nB1B2"
+
+
+def test_messages_whose_words_come_out_of_order_are_replayed_in_output_order() -> None:
+    items: list[JsonObject] = [_message("msg_a", "First."), _message("msg_c", "Third.")]
+    events: list[SseEvent] = [
+        _text_delta(1, "msg_b", "Second."),
+        _text_delta(0, "msg_a", "First."),
+        _text_delta(2, "msg_c", "Third."),
+        _sse({"type": "response.completed", "response": {"status": "completed", "output": list(items)}}),
+    ]
+    reply: ModelReply = _reply(responses_codec(classify_openai), events)
+    assert _raw_texts(reply) == ["First.", "Second.", "Third."]
+    assert reply.text == "First.\n\nSecond.\n\nThird."
+
+
+def test_messages_a_server_gives_one_index_and_no_id_stay_apart() -> None:
+    """A compatible server that numbers every item 0: each opened message still keeps its own words, in order."""
+    opening: SseEvent = _sse(
+        {"type": "response.output_item.added", "output_index": 0, "item": {"type": "message", "content": []}}
+    )
+    events: list[SseEvent] = [opening, _text_delta(0, "", "First."), opening, _text_delta(0, "", "Second.")]
+    events.append(_sse({"type": "response.completed", "response": {"status": "completed", "output": []}}))
+    assert _raw_texts(_reply(responses_codec(classify_openai), events)) == ["First.", "Second."]
+
+
 def test_a_call_whose_item_never_finished_is_not_started_even_with_whole_arguments() -> None:
     """The codec starts a call from its item's done event or the terminal list, not from argument events: a call
     whose arguments streamed whole but whose item never finished and is not in the terminal list is not started."""

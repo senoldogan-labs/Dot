@@ -201,7 +201,7 @@ def build_responses_body(
 
 
 class StreamedText(FrozenModel):
-    """The words one output item streamed, in stream order (item 3653). ``index`` and ``item_id`` name the item when
+    """The words one output item streamed (item 3653). ``index`` and ``item_id`` name the item when
     the stream gives its output index and id (``None`` and empty when it does not); ``refused`` says the words were a
     refusal."""
 
@@ -217,8 +217,8 @@ class ResponsesState(FrozenModel):
     model: str
     items: dict[int, JsonObject]
     text: str
-    # The streamed words split by the item that streamed them, so a reply can put back exactly the items the terminal
-    # list leaves out (item 3653).
+    # The streamed words split by the item that streamed them, in the order the items first came, so a reply can put
+    # back exactly the items the terminal list leaves out (item 3653).
     streamed: tuple[StreamedText, ...]
     thinking: str
     status: str
@@ -276,20 +276,48 @@ def _same_item(segment: StreamedText, index: int | None, item_id: str) -> bool:
     )
 
 
+def _names_item(segment: StreamedText, index: int | None, item_id: str) -> bool:
+    """Whether ``segment`` carries a name the words give, with none that disagrees."""
+    shared: bool = (index is not None and index == segment.index) or (item_id != "" and item_id == segment.item_id)
+    return shared and _same_item(segment, index, item_id)
+
+
+def _place_of(streamed: tuple[StreamedText, ...], index: int | None, item_id: str) -> int | None:
+    """The place in ``streamed`` of the item the words belong to: the newest one they name, however many others
+    streamed since (a provider may send two messages side by side), else the last one when no name tells them apart;
+    ``None`` when they are a new item's."""
+    named: int | None = next(
+        (at for at in reversed(range(len(streamed))) if _names_item(streamed[at], index, item_id)), None
+    )
+    if named is not None:
+        return named
+    return len(streamed) - 1 if streamed and _same_item(streamed[-1], index, item_id) else None
+
+
 def _streamed_into(
     streamed: tuple[StreamedText, ...], index: int | None, item_id: str, piece: str, refused: bool
 ) -> tuple[StreamedText, ...]:
-    """``streamed`` with ``piece`` added to the last item's words when it streamed them, else as a new item's."""
-    if streamed and _same_item(streamed[-1], index, item_id):
-        last: StreamedText = streamed[-1]
-        grown: StreamedText = StreamedText(
-            index=index if last.index is None else last.index,
-            item_id=last.item_id or item_id,
-            text=last.text + piece,
-            refused=last.refused or refused,
-        )
-        return (*streamed[:-1], grown)
-    return (*streamed, StreamedText(index=index, item_id=item_id, text=piece, refused=refused))
+    """``streamed`` with ``piece`` added to the words of the item that streamed it, else as a new item's."""
+    place: int | None = _place_of(streamed, index, item_id)
+    if place is None:
+        return (*streamed, StreamedText(index=index, item_id=item_id, text=piece, refused=refused))
+    item: StreamedText = streamed[place]
+    grown: StreamedText = StreamedText(
+        index=index if item.index is None else item.index,
+        item_id=item.item_id or item_id,
+        text=item.text + piece,
+        refused=item.refused or refused,
+    )
+    return (*streamed[:place], grown, *streamed[place + 1 :])
+
+
+def _in_output_order(segments: tuple[StreamedText, ...]) -> tuple[StreamedText, ...]:
+    """``segments`` by the output index of their items, which is the order of the reply whatever order the words came
+    in; in stream order when the stream left an index out."""
+    indexed: list[tuple[int, StreamedText]] = [(one.index, one) for one in segments if one.index is not None]
+    if len(indexed) != len(segments):
+        return segments
+    return tuple(segment for _, segment in sorted(indexed, key=lambda pair: pair[0]))
 
 
 def _with_streamed(
@@ -533,7 +561,7 @@ def _matched(
 def _slot_of(held: tuple[int | None, ...], at: int, kept: tuple[JsonObject, ...]) -> tuple[int, int, int]:
     """Where the unheld segment ``at`` goes among ``kept``, as a sort key: just before the item holding the next held
     segment, else just after the one holding the last held segment before it, else before the first call (words come
-    before the calls they lead to). Segments sharing a place keep their stream order."""
+    before the calls they lead to). Segments sharing a place keep their own order."""
     after: int | None = next((place for place in held[at + 1 :] if place is not None), None)
     if after is not None:
         return after, -1, at
@@ -559,9 +587,11 @@ def _message_of(segment: StreamedText, status: str) -> JsonObject:
 
 def _with_missing_text(state: ResponsesState, kept: tuple[JsonObject, ...]) -> tuple[JsonObject, ...]:
     """``kept`` with the words of each streamed message item that no kept message item holds put back once, at its
-    place in the stream, so the raw items the next request replays do not lose shown words (item 3653). A segment is
+    place in the output, so the raw items the next request replays do not lose shown words (item 3653). A segment is
     held by the kept message item with its id, else by one with the same words; each item holds one segment."""
-    segments: tuple[StreamedText, ...] = tuple(segment for segment in state.streamed if segment.text.strip())
+    segments: tuple[StreamedText, ...] = _in_output_order(
+        tuple(segment for segment in state.streamed if segment.text.strip())
+    )
     unplaced: tuple[int | None, ...] = tuple(None for _ in segments)
     held: tuple[int | None, ...] = _matched(
         segments, kept, _matched(segments, kept, unplaced, _held_by_id), _held_by_words
