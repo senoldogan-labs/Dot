@@ -12,10 +12,12 @@ from dotagent.core.errors import InvalidValueError
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.paths import config_path
 from dotagent.mcp.builtin import builtin_servers, switch_of
+from dotagent.mcp.confinement import mcp_sandbox
 from dotagent.mcp.hub import ServerReport, inspect_servers
 from dotagent.mcp.types import McpTool
 from dotagent.plugins.catalog import load_plugins
 from dotagent.plugins.types import PluginCatalog
+from dotagent.policy.sandbox import Sandbox
 from dotagent.policy.types import ActionInfo
 from dotagent.tools.mcp import classify_mcp_call
 from dotagent.tools.shell import read_login_env
@@ -85,7 +87,9 @@ async def cmd_mcp_list(command: McpListCommand) -> int:
     starting: int = sum(1 for server in servers if server.enabled)
     sys.stderr.write(f"Starting {starting} MCP server(s); the first start of a server can take a while...\n")
     login_env: dict[str, str] = await read_login_env(config.shell.login_env_timeout_s, ())
-    reports: tuple[ServerReport, ...] = await inspect_servers(servers, login_env)
+    # The one sandbox the daemon starts every MCP stdio child in (item 3769).
+    sandbox: Sandbox = await asyncio.to_thread(mcp_sandbox, config)
+    reports: tuple[ServerReport, ...] = await inspect_servers(servers, login_env, sandbox=sandbox)
     for report in reports:
         sys.stdout.write(f"{render_report(report, report.server in built_in)}\n")
     return 1 if any(report.error is not None for report in reports) else 0

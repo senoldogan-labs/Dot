@@ -1413,9 +1413,14 @@ checks hold for such a run, and neither asks you:
   `$HOME` for the home folder, in any letter case, the daemon's address, or in a command Dot's own program, `dotx` or
   `dotagent`. What none of the three reads is not seen: a command that builds a path as it runs, in a way the guard does
   not flag, and an MCP server that takes a path relative to a folder of its own or builds one. A step counts when the
-  policy refused it too: the run tried. Outside `yolo` the sandbox below holds the commands; a server of files is a
-  process of its own that no sandbox of Dot's holds. A skill whose steps may come from outside content is offered with
-  the lines that name an address, run a command or reach a path withheld, as before.
+  policy refused it too: the run tried. Outside `yolo` the sandbox below holds the commands. Every MCP server Dot
+  starts as a program of its own (a stdio server) starts in one sandbox of its own, in every run mode, `yolo` too,
+  while `[shell] sandbox` was on at the daemon's start (item 3769): it reads neither Dot's own files below, its vault
+  and database, Dot's browser profiles, your Chrome profiles nor the keychain `DOT_KEYCHAIN` names, and what it
+  starts is held the same; its own folder and your login Keychains stay open to it. One server serves every run, so
+  switching `[shell] sandbox` reaches it at the next start, and a server whose program is not found does not start.
+  A skill whose steps may come from outside content is offered with the lines that name an address, run a command or
+  reach a path withheld, as before.
 - Outside a `yolo` run the processes of a run start in a macOS sandbox (`sandbox-exec`; `[shell] sandbox`, on by
   default), and so do those of a run nobody started in every mode (below, `[shell] sandbox_unattended`): a shell command, a terminal session, an AppleScript and what it runs can neither read nor change Dot's own
   files above (its key file, token, push key, APNs key, MCP sign-ins, browser profiles, configuration, database and

@@ -36,6 +36,7 @@ from dotagent.mcp.connection import McpConnection
 from dotagent.mcp.hub import McpHub, ServerReport, inspect_servers, open_hub
 from dotagent.mcp.types import McpFailure
 from dotagent.memory.service import MemoryIndex
+from dotagent.policy.sandbox import Sandbox
 from dotagent.policy.types import ActionInfo
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.store.db import Store
@@ -328,9 +329,11 @@ async def test_server_discovery_and_memory_open_overlap_without_losing_tools(
     open_hub = boot.open_hub
     open_memory = boot.open_memory_index
 
-    async def hub(configs: Sequence[McpServerConfig], login_env: Mapping[str, str]) -> McpHub:
+    async def hub(
+        configs: Sequence[McpServerConfig], login_env: Mapping[str, str], *, sandbox: Sandbox | None
+    ) -> McpHub:
         await together.wait()
-        return await open_hub(configs, login_env)
+        return await open_hub(configs, login_env, sandbox=sandbox)
 
     async def memory(store: Store, config: AppConfig) -> MemoryIndex:
         await together.wait()
@@ -359,9 +362,11 @@ async def test_failed_start_does_not_leave_server_discovery_running(
         await real_close(hub)
         closed.append(hub)
 
-    async def hub(configs: Sequence[McpServerConfig], login_env: Mapping[str, str]) -> McpHub:
+    async def hub(
+        configs: Sequence[McpServerConfig], login_env: Mapping[str, str], *, sandbox: Sandbox | None
+    ) -> McpHub:
         if connected:
-            result = await open_hub(configs, login_env)
+            result = await open_hub(configs, login_env, sandbox=sandbox)
             opening.set()
             return result
         try:
@@ -716,10 +721,10 @@ async def test_mcp_list_reports_a_failure_that_is_not_one_of_dots_own_and_the_ot
 ) -> None:
     connect = mcp_hub._connect_kept
 
-    async def crashing(config: McpServerConfig, env: Mapping[str, str]) -> object:
+    async def crashing(config: McpServerConfig, env: Mapping[str, str], sandbox: Sandbox) -> object:
         if config.name == "crashing":
             raise RuntimeError("a fault in the MCP library")
-        return await connect(config, env)
+        return await connect(config, env, sandbox)
 
     monkeypatch.setattr(mcp_hub, "_connect_kept", crashing)
     reports: tuple[ServerReport, ...] = await inspect_servers(

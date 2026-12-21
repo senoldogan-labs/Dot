@@ -46,6 +46,7 @@ from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.text import redact_secrets, truncate_middle
 from dotagent.core.types import JsonObject
+from dotagent.mcp.confinement import confine_stdio
 from dotagent.mcp.elicitation import (
     ElicitationRecord,
     ElicitDecision,
@@ -64,6 +65,7 @@ from dotagent.mcp.types import (
     McpTool,
     ToolHints,
 )
+from dotagent.policy.sandbox import UNSANDBOXED, Sandbox
 
 # The protocol versions without a ping, from the mcp SDK's own types package (installed with it, not a dependency of
 # Dot's): where a later SDK moves it, every session is pinged as before rather than the daemon failing to start.
@@ -302,6 +304,7 @@ class McpConnection:
         auth: httpx2.Auth | None,
         cwd: Path,
         log_path: Path,
+        sandbox: Sandbox | None = None,
     ) -> None:
         self._config: McpServerConfig = config
         self._env: dict[str, str] = env
@@ -309,6 +312,7 @@ class McpConnection:
         self._auth: httpx2.Auth | None = auth
         self._cwd: Path = cwd
         self._log_path: Path = log_path
+        self._sandbox: Sandbox = sandbox if sandbox is not None else UNSANDBOXED
         self._lock: asyncio.Lock = asyncio.Lock()
         self._live: _Live | None = None
         self.catalogue: McpCatalogue = McpCatalogue()
@@ -358,10 +362,12 @@ class McpConnection:
         else:
             raise McpError("the MCP server configuration names no way to reach it", self._context())
 
+    def _stdio_params(self, command: str) -> StdioServerParameters:
+        program, args = confine_stdio(self._sandbox, command, self._config.args, env=self._env, cwd=self._cwd)
+        return StdioServerParameters(command=program, args=args, env=self._env, cwd=self._cwd)
+
     async def _hold_stdio(self, slot: _Slot, command: str) -> None:
-        params: StdioServerParameters = StdioServerParameters(
-            command=command, args=list(self._config.args), env=self._env, cwd=self._cwd
-        )
+        params: StdioServerParameters = self._stdio_params(command)
         with await asyncio.to_thread(_open_log, self._log_path) as errlog:
             async with Client(
                 stdio_client(params, errlog=errlog), mode="auto", elicitation_callback=self._elicit

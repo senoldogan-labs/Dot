@@ -82,6 +82,7 @@ from dotagent.llm.main_model import MainModel
 from dotagent.llm.price_list import PriceList, open_price_list
 from dotagent.llm.router import ModelRouter
 from dotagent.mcp.builtin import builtin_servers
+from dotagent.mcp.confinement import mcp_sandbox
 from dotagent.mcp.connected import ConnectedServers, read_connected
 from dotagent.mcp.hub import McpHub, open_hub
 from dotagent.memory.service import MemoryIndex, close_memory_index, open_memory_index
@@ -107,6 +108,7 @@ from dotagent.plugins.catalog import PluginShelf, load_plugins, plugin_roots
 from dotagent.plugins.types import PluginCatalog
 from dotagent.policy.paths import expand_protected
 from dotagent.policy.sandbox import (
+    UNSANDBOXED,
     Sandbox,
     Seal,
     SwitchedSandbox,
@@ -554,6 +556,17 @@ class _Confinement:
     protected: tuple[Path, ...]
     dot_paths: tuple[Path, ...]
     sandbox: SwitchedSandbox
+    # The one sandbox every MCP stdio child starts in, for every caller and run mode (item 3769).
+    mcp: Sandbox
+
+
+async def _mcp_sandbox(config: AppConfig) -> Sandbox:
+    """:func:`mcp_sandbox`, checked to start when it confines, so a Mac that refuses its profile fails the start rather
+    than every MCP server."""
+    sandbox: Sandbox = await asyncio.to_thread(mcp_sandbox, config)
+    if sandbox != UNSANDBOXED:
+        await check_sandbox(sandbox)
+    return sandbox
 
 
 async def _confinement(config: AppConfig) -> _Confinement:
@@ -562,7 +575,7 @@ async def _confinement(config: AppConfig) -> _Confinement:
     await asyncio.to_thread(ensure_layout)
     protected, dot_paths = await _confined_paths(config)
     sandbox: SwitchedSandbox = await _run_sandbox(config, protected, dot_paths)
-    return _Confinement(protected=protected, dot_paths=dot_paths, sandbox=sandbox)
+    return _Confinement(protected=protected, dot_paths=dot_paths, sandbox=sandbox, mcp=await _mcp_sandbox(config))
 
 
 def _call_recorder(store: Store, bus: EventBus) -> CallRecorder:
@@ -829,7 +842,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         )
         # In a daemon the socket is already bound. Overlap discovery with other services, but do not
         # hand the runtime (and its tool registry) to recovery or to a request until discovery has finished.
-        opening = asyncio.create_task(open_hub([*others, *connected, *bundled], login_env))
+        opening = asyncio.create_task(open_hub([*others, *connected, *bundled], login_env, sandbox=confinement.mcp))
         cleanup.push_async_callback(_close_opening_hub, opening)
         memory: MemoryIndex = await open_memory_index(store, config)
         cleanup.push_async_callback(close_memory_index, memory)
