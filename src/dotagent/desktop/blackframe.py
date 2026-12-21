@@ -1,7 +1,8 @@
 """Whether a captured frame is black, and why the screen may show nothing (item 3779). Pure, so it is unit-tested on
 Linux; ``live.py`` feeds it the luma plane of real frames. The capture is ``420v``: limited-range luma, black is 16.
-Black is at least 99% of sampled luma at most 20 and no sample over 32 — not a dark scene, whose menu bar or text is
-far over 32 somewhere in the grid. One black frame says nothing (a fade), so a notice needs ``SUSTAINED``."""
+Black is every pixel's luma at most 20: a dark scene, a flat dark theme or a cursor on black has some pixel over it.
+Every row is read whole, so the smallest lit thing counts; a 1920x1080 plane takes about 1 ms (``bytes.translate``
+runs in C). One black frame says nothing (a fade), so a notice needs ``SUSTAINED``."""
 
 from typing import Literal
 
@@ -9,27 +10,21 @@ type BlackReason = Literal["locked", "display_asleep", "screensaver", "permissio
 
 SUSTAINED: int = 3
 _DARK: int = 20
-_BRIGHTEST: int = 32
-_SAMPLES_ACROSS: int = 64  # about a 64-wide grid whatever the frame's size: catches any real content, cheap
+_UP_TO_DARK: bytes = bytes(range(_DARK + 1))  # the luma values a black pixel may have
 
 
 def is_black(luma: bytes | memoryview, width: int, height: int, stride: int) -> bool:
-    """Whether the luma plane (``width`` x ``height``, rows ``stride`` bytes apart) is a black picture."""
+    """Whether the luma plane (``width`` x ``height``, rows ``stride`` bytes apart) is a black picture: no pixel of
+    it over ``_DARK``. The padding past ``width`` in each row is not picture and is not read."""
     if width <= 0 or height <= 0 or stride < width or len(luma) < stride * (height - 1) + width:
         return False
-    step_x: int = max(1, width // _SAMPLES_ACROSS)
-    step_y: int = max(1, height // _SAMPLES_ACROSS)
-    dark: int = 0
-    total: int = 0
-    for y in range(0, height, step_y):
+    view: memoryview = memoryview(luma)
+    for y in range(height):
         row: int = y * stride
-        for x in range(0, width, step_x):
-            value: int = luma[row + x]
-            if value > _BRIGHTEST:
-                return False
-            total += 1
-            dark += value <= _DARK
-    return total > 0 and dark * 100 >= total * 99
+        # Deleting every dark value leaves the lit pixels of the row; any at all is a picture.
+        if bytes(view[row : row + width]).translate(None, _UP_TO_DARK):
+            return False
+    return True
 
 
 class BlackWatch:

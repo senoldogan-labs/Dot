@@ -30,6 +30,32 @@ public func blackReason(of frame: LiveFrame) -> BlackReason? {
     return BlackReason(rawValue: String(decoding: frame.payload, as: UTF8.self))
 }
 
+/// Why the Mac's picture is black as one feed knows it (item 3779), across its streams: a notice sets or clears it, and
+/// a stream that ends drops it. Pure.
+public struct BlackNotice: Sendable, Equatable {
+    /// Why the picture is black; `nil` while nothing in force says so.
+    public let reason: BlackReason?
+
+    public init(reason: BlackReason?) {
+        self.reason = reason
+    }
+
+    /// After a notice: its reason, or none once the picture came back (`clear`).
+    public func hearing(_ notice: BlackReason) -> BlackNotice {
+        BlackNotice(reason: notice == .clear ? nil : notice)
+    }
+
+    /// After the stream ends, before it is opened again: none. A screen that came back while the link was down sends
+    /// no `clear` to the next stream, and one still black is told again: the daemon sends a new viewer the notice in
+    /// force at once.
+    public func streamEnded() -> BlackNotice {
+        BlackNotice(reason: nil)
+    }
+
+    /// Whether a frame that arrives is a fresh picture: black frames keep coming, but are not one.
+    public var framesAreFresh: Bool { reason == nil }
+}
+
 /// One frame of the live stream.
 public struct LiveFrame: Sendable, Equatable {
     public let kind: LiveFrameKind

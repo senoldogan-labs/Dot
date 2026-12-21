@@ -20,6 +20,30 @@ def test_limited_range_black_is_black_and_a_dark_desktop_is_not() -> None:
     assert not is_black(_plane(16), 192, 108, 100)  # a stride narrower than the width is no plane
 
 
+def _full_hd(ground: int, spot: int, x: int, y: int, side_x: int, side_y: int) -> bytes:
+    """A 1920x1080 plane (stride 1984, padding past the width bright) of ``ground`` with a ``spot`` rectangle."""
+    stride: int = 1984
+    plane: bytearray = bytearray((bytes([ground]) * 1920 + b"\xff" * 64) * 1080)
+    for row in range(y, y + side_y):
+        start: int = row * stride + x
+        plane[start : start + side_x] = bytes([spot]) * side_x
+    return bytes(plane)
+
+
+def test_a_small_bright_thing_anywhere_on_black_is_a_picture() -> None:
+    assert is_black(_full_hd(16, 16, 0, 0, 0, 0), 1920, 1080, 1984)
+    # A 10x10 cursor between where a sparse grid would look, and at the far corner.
+    assert not is_black(_full_hd(16, 200, 5, 5, 10, 10), 1920, 1080, 1984)
+    assert not is_black(_full_hd(16, 200, 1910, 1070, 10, 10), 1920, 1080, 1984)
+
+
+def test_a_dark_scene_and_flat_dark_themes_are_pictures() -> None:
+    # 0.5 % of the frame a little brighter than a dark ground: 144 x 72 of 1920 x 1080.
+    assert not is_black(_full_hd(18, 28, 800, 500, 144, 72), 1920, 1080, 1984)
+    assert not is_black(_full_hd(26, 26, 0, 0, 0, 0), 1920, 1080, 1984)
+    assert not is_black(_full_hd(42, 42, 0, 0, 0, 0), 1920, 1080, 1984)
+
+
 def test_black_must_be_sustained_and_is_told_once_until_a_real_frame() -> None:
     watch: BlackWatch = BlackWatch()
     assert [watch.see(True) for _ in range(4)] == [False, False, True, False]

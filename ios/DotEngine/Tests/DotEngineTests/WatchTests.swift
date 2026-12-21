@@ -68,6 +68,19 @@ final class LiveVideoTests: XCTestCase {
         XCTAssertNil(blackReason(of: LiveFrame(kind: .delta, micros: 0, payload: Data("locked".utf8))))
     }
 
+    func testABlackNoticeDoesNotOutliveItsStream() {
+        // A notice, then the link breaks; the screen came back meanwhile: the new stream sends frames, no `clear`.
+        let told: BlackNotice = BlackNotice(reason: nil).hearing(.locked)
+        XCTAssertEqual(told.reason, .locked)
+        XCTAssertFalse(told.framesAreFresh, "black frames are not a fresh picture")
+        let reconnected: BlackNotice = told.streamEnded()
+        XCTAssertNil(reconnected.reason, "no stale locked/asleep words over the picture of the new stream")
+        XCTAssertTrue(reconnected.framesAreFresh, "the new stream's frames make the picture fresh again")
+        // Still black: the daemon tells the new viewer at once, and a clear ends it.
+        XCTAssertEqual(reconnected.hearing(.displayAsleep).reason, .displayAsleep)
+        XCTAssertNil(told.hearing(.clear).reason)
+    }
+
     func testAStreamThatIsNotTheDaemonsEnds() {
         var broken: Data = stream
         broken[0] = 9

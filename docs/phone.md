@@ -1882,8 +1882,10 @@ web uses:
   `dotagent/desktop/live.py`, decoded by the phone's own H.264 decoder. `notices=1` (item 3779) adds frames of kind 3
   on the same 13-byte header, never decoded or metered: a black notice whose payload names why the picture is black
   (`locked`, `display_asleep`, `screensaver`, `permission`, `hidden`, `black_unknown`), which the viewer shows instead
-  of "Live", or `clear` once a real frame came back. A phone with this build needs the daemon deployed first: an older
-  daemon answers the unknown `notices` query with 422. `hd` is the page's (1920 pixels on the longest
+  of "Live", or `clear` once a real frame came back. A stream that breaks drops the notice it told: the next one hears
+  it again at once if the picture is still black, and no stale reason stands over a picture that came back. A phone with
+  this build needs the daemon deployed first: an older daemon answers the unknown `notices` query with 422. `hd` is the
+  page's (1920 pixels on the longest
   side, 60 frames a second, a key frame every 4 s); `light` (item 1837) is a capture of its own at 1280 pixels, 30
   frames a second, a fifth of the bit rate and a key frame every 2 s, for a weak link. The viewer's Automatic
   reads `light` on a link iOS calls expensive or constrained (cellular, Low Data Mode) and after twelve frames in a row

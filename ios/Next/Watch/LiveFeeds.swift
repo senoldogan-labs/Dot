@@ -130,7 +130,8 @@ final class ScreenFeed {
     private(set) var fps: Double = 0
     private(set) var firstFrameMs: Int?
     /// Why the picture is black, while it is (item 3779): the view says this instead of "Live" over black.
-    private(set) var blackReason: BlackReason?
+    private(set) var black: BlackNotice = BlackNotice(reason: nil)
+    var blackReason: BlackReason? { black.reason }
     /// The quality read now.
     private(set) var quality: WatchQuality = .hd
     /// The owner's choice (Settings of the viewer); Auto lets the link decide.
@@ -178,7 +179,7 @@ final class ScreenFeed {
         task = nil
         state = .idle
         fps = 0
-        blackReason = nil
+        black = BlackNotice(reason: nil)
     }
 
     private func linkChanged(costly: Bool) {
@@ -193,7 +194,7 @@ final class ScreenFeed {
         quality = watchQuality(choice: choice, costlyLink: costly, fellBehindInHD: fellBehind)
         firstFrameMs = nil
         fps = 0
-        blackReason = nil
+        black = BlackNotice(reason: nil)
         state = .connecting
         let quality: WatchQuality = quality
         let feeder: H264Feeder = H264Feeder(renderer: picture.displayLayer.sampleBufferRenderer)
@@ -222,6 +223,8 @@ final class ScreenFeed {
                     attempt += 1
                     self?.state = .reconnecting(reason: feedReason(error))
                 }
+                // The next stream says again whether the picture is black; a stale reason would stand over a live one.
+                if let self { self.black = self.black.streamEnded() }
                 self?.logger.warning("screen feed broke attempt=\(attempt, privacy: .public)")
                 do {
                     try await Task.sleep(for: feedRetryDelay(attempt: attempt))
@@ -239,7 +242,7 @@ final class ScreenFeed {
         case .size(let size):
             pictureSize = size
         case .meter(let first, let rate):
-            if blackReason == nil { freshness.arrived() }  // black frames arrive, but are not a fresh picture (3779)
+            if black.framesAreFresh { freshness.arrived() }  // black frames arrive, but are not a fresh picture (3779)
             if state != .live { state = .live }
             if firstFrameMs == nil, let first {
                 firstFrameMs = first
@@ -248,8 +251,8 @@ final class ScreenFeed {
             fps = rate
             WatchProbe.note("screen quality=\(quality.rawValue) fps=\(String(format: "%.1f", rate))")
         case .notice(let reason):
-            blackReason = reason == .clear ? nil : reason
-            if reason != .clear { freshness.reset() }
+            black = black.hearing(reason)
+            if !black.framesAreFresh { freshness.reset() }
         case .behind:
             // HD fell behind the link: Auto goes on in the light quality.
             guard quality == .hd, choice == .auto, !fellBehind else { return }
