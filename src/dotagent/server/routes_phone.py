@@ -39,7 +39,7 @@ from dotagent.payments.keys import PaymentKeys
 from dotagent.phone.handover import PhoneHandover
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import PHONE_STATE, refuse_from_a_phone
-from dotagent.server.pairing import Attempts, PairingCode, Redeemed, new_code, redeem, shown_code
+from dotagent.server.pairing import Attempts, PairingCode, Redeemed, new_code, redeem, shown_code, try_source
 from dotagent.server.phone_metrics import forget_reports
 from dotagent.server.phones import MAX_PHONES, PairedPhones, Phone, is_phone_id
 from dotagent.server.views import (
@@ -69,6 +69,9 @@ def asking_phone(http: Request) -> str:
 
 
 PAIRING_ROUTE: str = "#/settings/phone"
+_WRONG_CODE: str = (
+    "that sign-in code is wrong, used or out of date; ask for a new one in Settings › Devices on your Mac"
+)
 
 
 class _Pairing:
@@ -77,7 +80,6 @@ class _Pairing:
     def __init__(self) -> None:
         self.current: PairingCode | None = None
         self.attempts: Attempts = Attempts()
-        self.warn: bool = False
 
 
 async def _written_reach() -> tuple[str, ...]:
@@ -165,13 +167,15 @@ async def _issue_pairing(pairing: _Pairing) -> PairingView:
     return PairingView(code=shown_code(pairing.current), expires_at=pairing.current.expires_at)
 
 
+class _WrongTriesPiledUp(PairingRefused):
+    """The same refusal as any wrong code, raised by the try that reached a back-off: the request that raises it tells
+    the owner, so the notice rides with the refusal and never on the shared :class:`_Pairing`."""
+
+
 def _source(http: Request) -> str:
-    """The address a pairing try came from, for its back-off."""
-    forwarded = http.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.rsplit(",", 1)[-1].strip()[:64] or "unknown"
-    client = http.client
-    return "unknown" if client is None else client.host
+    """The address a pairing try came from, for its back-off (:func:`dotagent.server.pairing.try_source`: the last
+    ``X-Forwarded-For`` hop, sound only behind ``tailscale serve``)."""
+    return try_source(http.headers.get("x-forwarded-for"), None if http.client is None else http.client.host)
 
 
 def _claim_pair(
@@ -188,11 +192,10 @@ def _claim_pair(
         phones.check_room()
     pairing.current = outcome.left
     if not outcome.matched:
-        pairing.warn = pairing.attempts.wrong(source, now)
-        log.warning("phone_pairing_refused", warned=pairing.warn)
-        raise PairingRefused(
-            "that sign-in code is wrong, used or out of date; ask for a new one in Settings › Devices on your Mac", {}
-        )
+        warn: bool = pairing.attempts.wrong(source, now)
+        log.warning("phone_pairing_refused", warned=warn)
+        refusal: type[PairingRefused] = _WrongTriesPiledUp if warn else PairingRefused
+        raise refusal(_WRONG_CODE, {})
     pairing.attempts.matched(source)
     return phones.pair(http.headers.get("user-agent"), now)
 
@@ -226,10 +229,8 @@ async def _pair(
     claim = partial(_claim_pair, phones, pairing, request, http)
     try:
         _, key = await (claim() if handover is None else handover.pair_when_free(claim))
-    except PairingRefused:
-        if pairing.warn:
-            pairing.warn = False
-            await _tell_pairing_attempts(ctx)
+    except _WrongTriesPiledUp:
+        await _tell_pairing_attempts(ctx)
         raise
     log.info("phone_paired")
     return PairedView(token=key)

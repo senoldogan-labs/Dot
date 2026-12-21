@@ -112,6 +112,17 @@ def typed_code(text: str) -> str:
     return "".join(_READ_AS.get(char, char) for char in text.upper() if char not in _LEFT_OUT)
 
 
+def try_source(forwarded: str | None, peer: str | None) -> str:
+    """Where a pairing try came from, for its back-off: the last hop of ``X-Forwarded-For`` when the header is there,
+    else the peer's address, and ``"unknown"`` when neither names one. The last hop is the one the nearest proxy wrote,
+    so this is sound only behind ``tailscale serve`` on the loopback address (docs/phone.md): a client that reaches the
+    daemon directly writes that hop itself and picks its own bucket, which the daemon-wide back-off still bounds. Cut to
+    64 characters."""
+    if forwarded:
+        return forwarded.rsplit(",", 1)[-1].strip()[:64] or "unknown"
+    return peer or "unknown"
+
+
 def redeem(current: PairingCode | None, typed: str, now: float) -> Redeemed:
     """Try ``typed`` against the code that is good, if any: a match uses the code up; a wrong try leaves it good."""
     if current is None or now >= current.expires_at:

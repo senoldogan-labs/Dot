@@ -945,7 +945,10 @@ the phone is at hand, and a phone that the code then refuses means that someone 
 gives a code, `GET /api/phone` the addresses. Neither the code nor a key is logged. A wrong code gets one refusal
 whether or not a code is on screen (no `tries_left`), which can mean wrong, used or out of date; the phone does not
 claim it was used up. Repeated wrong tries leave the code good, back off the source for a minute, then the whole
-daemon after ten tries, and tell the owner on the Mac; 429 says to wait. A held phone cannot redeem a code while Dot
+daemon after ten tries, and tell the owner on the Mac; 429 says to wait. The trade: whoever reaches the pair route
+can keep pairing at 429 by repeating ten wrong tries a minute, but can never burn the owner's code. The source is the
+last `X-Forwarded-For` hop, the one `tailscale serve` writes, so the per-source limit is sound only behind it; a
+client on the loopback address picks its own source, and the daemon-wide limit still holds it. A held phone cannot redeem a code while Dot
 is using the iPhone. When pairing fails, Dot Next says which way it failed (item 3123): a wrong or no-longer-good
 code, too many tries, paused while Dot is using the iPhone, no network on this iPhone, a fault in Dot on the Mac, a
 Mac that cannot be reached, or a Dot too old for the app. A phone that is already paired is not refused: pairing again

@@ -1,5 +1,6 @@
 """Pairing a phone (item 267): a code of eight characters of Crockford's base32, read back as a person types it, good
-for ten minutes and once; wrong tries leave it good; a code typed in other letters matches nothing."""
+for ten minutes and once; wrong tries leave it good; a code typed in other letters matches nothing; a try's source is
+the last forwarded hop."""
 
 from dotagent.server.pairing import (
     ALPHABET,
@@ -10,6 +11,7 @@ from dotagent.server.pairing import (
     new_code,
     redeem,
     shown_code,
+    try_source,
     typed_code,
 )
 
@@ -48,3 +50,12 @@ def test_wrong_tries_leave_the_code_good_until_it_is_used_or_expires() -> None:
 def test_a_code_typed_in_other_letters_matches_nothing() -> None:
     assert redeem(GOOD, "7KQ2-M9XĐ", NOW) == Redeemed(matched=False, left=GOOD)
     assert redeem(GOOD, "çöğü-şıİ1", NOW) == Redeemed(matched=False, left=GOOD)
+
+
+def test_a_try_comes_from_the_last_forwarded_hop_else_the_peer() -> None:
+    # tailscale serve appends the tailnet client to whatever the client sent: only the last hop is the proxy's word.
+    assert try_source("198.51.100.1, 100.101.102.103", "127.0.0.1") == "100.101.102.103"
+    assert try_source(" 100.101.102.103 ", "127.0.0.1") == "100.101.102.103"
+    assert try_source(None, "192.0.2.9") == try_source("", "192.0.2.9") == "192.0.2.9"
+    assert try_source("198.51.100.1, ", "127.0.0.1") == try_source(None, None) == "unknown"
+    assert try_source("x" * 100, None) == "x" * 64
