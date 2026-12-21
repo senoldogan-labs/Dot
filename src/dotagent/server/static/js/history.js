@@ -66,25 +66,37 @@ export function followsReaction(run) {
   return typeof run.follows_reaction === "string";
 }
 
-/** The runs of a thread that the user started, oldest first; delegated runs belong to the run that delegated them. */
+/** The runs of a thread that the user started, oldest first; delegated runs belong to the run that delegated them.
+ * `runs` lists newest first, so it is turned round before the stable sort by when each began: runs begun at the same
+ * instant keep the order they were made in (item 3636). */
 function conversation(runs) {
-  return runs.filter((candidate) => candidate.parent_run_id === null).toSorted((a, b) => a.created_at - b.created_at);
+  return runs
+    .toReversed()
+    .filter((candidate) => candidate.parent_run_id === null)
+    .toSorted((a, b) => a.created_at - b.created_at);
+}
+
+/** The cursor a page of earlier runs is read from: when the oldest run held began, and the opaque token the daemon
+ * gave that run (`cursor`), sent back as it was given so runs begun at the same instant as it are read too (item
+ * 3636). A run kept by an older build holds no token: the time alone is sent, as before. */
+function cursorOf(run) {
+  return { before: run.created_at, cursor: typeof run.cursor === "string" ? run.cursor : null };
 }
 
 /**
- * The runs before `run` in its thread `threadId`, as `{ earlier, read, cut, from, threadId }` (oldest first): the newest `PAGE_RUNS` runs that began
- * before it (`GET /runs?before=`, item 1360), so a run opened from a link, however old, opens with the turns right
+ * The runs before `run` in its thread `threadId`, as `{ earlier, read, cut, from, threadId }` (oldest first): the newest `PAGE_RUNS` runs before
+ * it in the list's order (`GET /runs?before=&before_cursor=`, items 1360 and 3636), so a run opened from a link, however old, opens with the turns right
  * before it. A delegated run stands alone: the list is empty. `read` holds what the last turns did (`READ_FIRST`), a
  * run's id to `{ events }`, or to `{ error }`, why they could not be read. `cut` says that the chat may have runs before
- * those read, which the pill above the turns reads (`earlierTurns`) from the time `from`, when the oldest run read began.
+ * those read, which the pill above the turns reads (`earlierTurns`) from the cursor `from`, the oldest run read.
  * `ended` are the ends of the chat's bots' runs that failed or were stopped, which an earlier turn draws (item 2738).
  * Nothing more is read once `signal` aborted.
  */
 export async function loadHistory(run, signal) {
   if (run.parent_run_id !== null) {
-    return { earlier: [], read: new Map(), cut: false, from: run.created_at, threadId: run.thread_id, ended: [] };
+    return { earlier: [], read: new Map(), cut: false, from: cursorOf(run), threadId: run.thread_id, ended: [] };
   }
-  const { earlier, cut, from } = await earlierPage(run.thread_id, run.created_at, signal);
+  const { earlier, cut, from } = await earlierPage(run.thread_id, cursorOf(run), signal);
   const last = earlier.slice(-READ_FIRST).filter((past) => FINISHED.has(past.status));
   const [settled, ended] = await Promise.all([
     Promise.allSettled(last.map((past) => allEvents(past.id, signal))),
@@ -125,11 +137,15 @@ async function botEnds(threadId, signal) {
     }));
 }
 
-/** The page of the chat `threadId`'s runs that began before `before` (epoch seconds): its own runs oldest first, and
- * whether runs may be left before them (a whole page came). */
-async function earlierPage(threadId, before, signal) {
-  const found = await api.get(`/runs${query({ thread_id: threadId, before, limit: PAGE_RUNS })}`, { signal });
-  return { earlier: conversation(found), cut: found.length === PAGE_RUNS, from: found.at(-1)?.created_at ?? before };
+/** The page of the chat `threadId`'s runs before the cursor `from` (`cursorOf`): its own runs oldest first, whether
+ * runs may be left before them (a whole page came), and the cursor of the oldest run of the page. */
+async function earlierPage(threadId, from, signal) {
+  const found = await api.get(
+    `/runs${query({ thread_id: threadId, before: from.before, before_cursor: from.cursor, limit: PAGE_RUNS })}`,
+    { signal },
+  );
+  const oldest = found.at(-1);
+  return { earlier: conversation(found), cut: found.length === PAGE_RUNS, from: oldest ? cursorOf(oldest) : from };
 }
 
 /**

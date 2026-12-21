@@ -935,7 +935,7 @@ struct ChatScreen: View {
             while !Task.isCancelled, let held = await engine.store.chat(thread), held.hasEarlier,
                 !held.heldRuns.contains(where: { $0.id == item.runId })
             {
-                guard await model.loadEarlier(thread), (await engine.store.chat(thread))?.oldestHeld != held.oldestHeld else { break }
+                guard await model.loadEarlier(thread), (await engine.store.chat(thread))?.oldestHeldRun?.id != held.oldestHeldRun?.id else { break }
             }
         }
         guard !Task.isCancelled else { return }
