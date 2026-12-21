@@ -44,7 +44,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.text import fold_search, plain_line
 from dotagent.core.types import JsonArray, JsonObject
 from dotagent.llm.calls import CALL_EVENT, CallPurpose
-from dotagent.llm.images import recent_image_drops, with_omitted_note
+from dotagent.llm.images import recent_image_drops, with_omitted_note, without_omitted_note
 from dotagent.llm.pricing import TokenUse
 from dotagent.llm.types import INVALID_ARGUMENTS_KEY, Effort, ImageData, Message, OneMessage, Speed
 from dotagent.notify.tells import (
@@ -701,7 +701,9 @@ def _decoded(parsed: JsonObject, image_dir: Path, dropped: int) -> Message:
     ]
     images: list[ImageData] = [image for image in read if image is not None]
     content: object = parsed.get("content")
-    text: str = content if isinstance(content, str) else ""
+    # A message an earlier live trim stored already ends with the limit's note; it comes off first and goes back
+    # last with this reload's drops added, so a missing-file note never lands after it.
+    text, already = without_omitted_note(content if isinstance(content, str) else "")
     if len(images) < len(read):
         # The model is told that a picture was there, so that it does not reason from a result it cannot see as if it
         # were all (the pre-push review of item 824: a screenshot's whole answer is its picture). A file gone is
@@ -709,9 +711,9 @@ def _decoded(parsed: JsonObject, image_dir: Path, dropped: int) -> Message:
         gone: int = len(read) - len(images)
         note: str = MISSING_SCREENSHOT if gone == 1 else f"({gone} screenshots that are no longer on disk)"
         text = f"{text}\n{note}" if text else note
-    if dropped:
+    if already or dropped:
         # The limit's note goes last, where a later live trim finds it and merges its own drops into it.
-        text = with_omitted_note(text, dropped)
+        text = with_omitted_note(text, already + dropped)
     if dropped or len(images) < len(read):
         parsed = {**parsed, "content": text}
     return Message.model_validate({**parsed, "images": [image.model_dump(mode="json") for image in images]})

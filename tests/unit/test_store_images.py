@@ -381,3 +381,30 @@ async def test_a_reload_with_a_gone_file_keeps_the_limit_note_last_for_a_later_t
     assert (
         again.content == f"look\n{db.MISSING_SCREENSHOT}\n[2 screenshots omitted: only the newest screenshots are sent]"
     )
+
+
+async def test_a_stored_trim_with_a_gone_file_reloads_with_one_limit_note_last(tmp_path: Path) -> None:
+    """Item 3651: a message an earlier live trim stored ends with the limit's note; when one of its remaining files is
+    gone, the reload puts the missing-file note before that note, so a later live trim merges into a single note
+    instead of writing a second one after the missing-file note."""
+    images: Path = tmp_path / "images"
+    store: Store = await Store.open(tmp_path / "dot.db", images)
+    try:
+        thread: ThreadRecord = await store.create_thread("chat", "test")
+        shots: list[ImageData] = [_image(f"shot {number}".encode()) for number in range(4)]
+        await store.append_messages(thread.id, drop_old_images([user_message("x", tuple(shots))], 2))
+        (images / image_file_name(shots[2])).unlink()
+        reloaded: list[Message] = await store.load_messages(thread.id, 2)
+    finally:
+        await store.close()
+    assert reloaded[0].images == (shots[3],)
+    assert reloaded[0].content == (
+        f"x\n{db.MISSING_SCREENSHOT}\n[2 screenshots omitted: only the newest screenshots are sent]"
+    )
+    newer: Message = user_message("y", (_image(b"new 1"), _image(b"new 2")))
+    trimmed: list[Message] = drop_old_images([*reloaded, newer], 2)
+    assert trimmed[0].images == ()
+    assert trimmed[0].content == (
+        f"x\n{db.MISSING_SCREENSHOT}\n[3 screenshots omitted: only the newest screenshots are sent]"
+    )
+    assert trimmed[0].content.count("omitted") == 1
