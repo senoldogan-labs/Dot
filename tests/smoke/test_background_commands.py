@@ -266,8 +266,10 @@ async def test_a_helpers_pull_request_watch_wakes_the_parent_chat_once(tmp_path:
         # them across reads until three have come, as the wake below is waited for.
         polls: int = 0
         async with asyncio.timeout(WAIT_S):
-            while polls < 3:
+            # A read of an ended session returns at once and never gives the loop back, so the timeout could not end it.
+            while polls < 3 and not session.ended:
                 polls += (await session.read(2)).splitlines().count("poll")
+        assert polls >= 3, "the watch ended before its checks did"
         assert len(model.asked) == 4
         assert len(await runtime.store.list_runs(10, parent.thread_id)) == 1
         await asyncio.to_thread(checks_done.touch)
