@@ -1725,7 +1725,8 @@ async def test_a_fault_and_a_path_that_does_not_exist_are_answered_as_json(live:
         assert isinstance(error, dict) and str(error["error"]).startswith("PermissionError"), body
         crashed: list[JsonObject] = [entry for entry in logs if entry["event"] == "request_crashed"]
         assert [entry["path"] for entry in crashed] == ["/api/themes"], logs
-        assert crashed[0]["exc_info"] is not None
+        assert "PermissionError" in str(crashed[0]["exception"])
+        assert "Traceback" in str(crashed[0]["exception"]) and "exc_info" not in crashed[0]
     finally:
         await asyncio.to_thread(folder.chmod, 0o755)
     missing: httpx.Response = await live.get("/api/no-such-path-178")

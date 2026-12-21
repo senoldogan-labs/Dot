@@ -462,6 +462,7 @@ async def test_a_stored_search_flights_call_meets_the_unknown_tool_refusal() -> 
         mode="task",
         output_chars=4000,
         run_tools=None,
+        superseded=bool,
     )
     outcomes: list[ToolOutcome] = await execute_calls(
         [_call("1", "search_flights", {"origin": "HEL", "destination": "Rovaniemi"})],

@@ -24,7 +24,7 @@ final class TalkConnectionUITests: XCTestCase {
         XCTAssertTrue(dot.waitForExistence(timeout: 30))
         dot.tap()
         let call = app.buttons["composer.talk"]
-        for answer in ["accept", "refuse"] {
+        for (answer, firstState) in [("accept", "Listening"), ("greet", "Speaking"), ("think", "Thinking"), ("refuse", "")] {
             XCTAssertTrue(call.waitForExistence(timeout: 15))
             call.tap()
             try await fixture("waiting", host: host, method: "GET")
@@ -33,9 +33,9 @@ final class TalkConnectionUITests: XCTestCase {
             XCTAssertEqual(state.label, "Connecting…")
             XCTAssertFalse(app.staticTexts["call.clock"].exists, "no live clock while setup is held")
             try await fixture(answer, host: host, method: "POST")
-            if answer == "accept" {
+            if answer != "refuse" {
                 XCTAssertTrue(app.staticTexts["call.clock"].waitForExistence(timeout: 8))
-                XCTAssertEqual(state.label, "Listening")
+                XCTAssertEqual(state.label, firstState, "the first accepted provider state is preserved")
                 let caption = app.staticTexts["call.said"]
                 XCTAssertTrue(caption.waitForExistence(timeout: 5))
                 XCTAssertEqual(caption.label, "stand-in hears")

@@ -279,10 +279,11 @@ def voice_dir() -> Path:
 
 
 def ensure_layout() -> None:
-    """Create the private directory tree (mode 0700) if it does not exist yet."""
+    """Create the private directory tree (mode 0700) if it does not exist yet; tighten Dot's home and log folder."""
+    log_directory: Path = log_dir()
     for directory in (
         dot_home(),
-        log_dir(),
+        log_directory,
         workspace_dir(),
         screenshots_dir(),
         downloads_dir(),
@@ -291,7 +292,8 @@ def ensure_layout() -> None:
         plugins_dir(),
         checks_dir(),
     ):
-        directory.mkdir(parents=True, exist_ok=True)
+        directory.mkdir(mode=_PRIVATE_DIR_MODE if directory == log_directory else 0o777, parents=True, exist_ok=True)
     # Set only when it is not so already: a command of a run (``dotx`` in its sandbox) may not change Dot's home.
-    if stat.S_IMODE(dot_home().stat().st_mode) != _PRIVATE_DIR_MODE:
-        os.chmod(dot_home(), _PRIVATE_DIR_MODE)
+    for private in (dot_home(), log_directory):
+        if stat.S_IMODE(private.stat().st_mode) != _PRIVATE_DIR_MODE:
+            os.chmod(private, _PRIVATE_DIR_MODE)
