@@ -1044,7 +1044,7 @@ struct BotNewChat: View {
     /// The moment Mark as read last moved to here, so a read already on its way cannot bring the card back.
     @State private var awayMarkedUntil: Double?
     /// A Today strip row's chat, opened over the new chat.
-    @State private var openedDayChat: String?
+    @State private var openedDayChat: BotRoute?
     /// Dot's mascot session for the empty chat (item 3067): the greeting's large mascot is the one player, so the
     /// header keeps Dot's name alone. At rest while the owner writes: typing is no signal.
     @State private var mascot: MascotSession = MascotSession()
@@ -1176,9 +1176,7 @@ struct BotNewChat: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationDestination(item: $openedDayChat) { thread in
-            ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil)
-        }
+        .navigationDestination(item: $openedDayChat) { route in PushedBotChat(route: route) { openedDayChat = nil } }
         // A container: its own name for the tests, and the composer's and the greeting's kept (an identifier on a plain
         // stack is handed down to every element in it, so the composer's field read as "botNewChat").
         .accessibilityElement(children: .contain)
@@ -1317,7 +1315,7 @@ struct BotNewChat: View {
     private func openDayRun(_ run: String, rootThread: String?) {
         Task {
             if case .success(let target) = await model.resolveRun(run, rootThread: rootThread) {
-                openedDayChat = target.thread
+                openedDayChat = model.route(for: target.thread, knownOwner: target.agent)
             }
         }
     }

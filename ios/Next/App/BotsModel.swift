@@ -71,6 +71,16 @@ extension AppModel {
         groups.first { group in group.chats.contains { $0.summary.id == thread } }
     }
 
+    /// The route a chat pushed from outside the home opens by (item 3647): its owner resolved once, at the tap
+    /// (`routedOwner`), so a later read never moves the open screen to another bot.
+    func route(for thread: String, knownOwner: String?) -> BotRoute {
+        BotRoute(
+            bot: routedOwner(
+                thread: thread, known: knownOwner, bots: Set(bots.map(\.id)), groups: Set(groups.map(\.id)),
+                botOf: { bot(of: $0)?.id }, groupOf: { group(of: $0)?.id }),
+            thread: thread, find: nil)
+    }
+
     /// Reads Dot and the agents again; a failure keeps what was read and is said on the home (`agentsProblem`).
     func loadAgents() async {
         switch await read({ api throws(DaemonRequestError) in try await api.agents() }) {

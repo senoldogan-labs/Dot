@@ -244,7 +244,12 @@ struct HomeShell: View {
             // One screen per route, as the phone's push makes it: a bot's held and chosen chats never carry to another
             // bot on the iPad's detail column (item 1923's review).
             BotChatScreen(
-                route: route, back: { selection = nil }, newChatRequest: newChatRequest)
+                route: route, back: { selection = nil },
+                // The chat on screen is the one a cold launch comes back to (item 3444); the empty chat, none.
+                noteShown: { owner, thread in
+                    if let thread { model.noteLastChat(bot: owner, thread: thread) } else { model.noteNoChatOpen() }
+                },
+                newChatRequest: newChatRequest)
                 .id(route)
         } placeholder: {
             EmptyState(
