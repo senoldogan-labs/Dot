@@ -15,8 +15,8 @@ from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.calls import ModelCall
 from dotagent.llm.router import ModelRouter
 from dotagent.policy.drafting import DraftedRule, RuleDraft, rule_from_draft
-from dotagent.policy.engine import match_rule
-from dotagent.policy.types import ActionInfo
+from dotagent.policy.engine import decide_past_review, match_rule
+from dotagent.policy.types import ActionInfo, Preset, Verdict
 from dotagent.store.models import Behavior, RuleRecord
 from dotagent.tools.shell import ShellArgs, classify_shell
 
@@ -31,8 +31,8 @@ def _draft(tool: str, answer: Behavior, commands: list[str], mentions: list[str]
     return RuleDraft(tool=tool, answer=answer, commands=commands, mentions=mentions, problem="")
 
 
-def _fits(rule: DraftedRule, action: ActionInfo) -> bool:
-    record: RuleRecord = RuleRecord(
+def _record(rule: DraftedRule) -> RuleRecord:
+    return RuleRecord(
         id="rule-1",
         position=0,
         enabled=True,
@@ -42,7 +42,10 @@ def _fits(rule: DraftedRule, action: ActionInfo) -> bool:
         description=rule.description,
         created_at=0.0,
     )
-    return match_rule(action, [record]) is not None
+
+
+def _fits(rule: DraftedRule, action: ActionInfo) -> bool:
+    return match_rule(action, [_record(rule)]) is not None
 
 
 def _shell(command: str, workspace: Path) -> ActionInfo:
@@ -78,6 +81,62 @@ def _page(url: str) -> ActionInfo:
 def test_a_rule_that_lets_dot_run_a_command_fits_it_alone(command: str, fits: bool, tmp_path: Path) -> None:
     rule: DraftedRule = rule_from_draft(_draft("shell", "allow", ["git status", "git diff"], []), TOOLS)
     assert _fits(rule, _shell(command, tmp_path)) is fits
+
+
+@pytest.mark.parametrize(
+    ("named", "command", "fits"),
+    [
+        ("find", "find . -name '*.py'", True),
+        ("find", "find . -name '*.py' -exec grep -l dot {} +", True),
+        ("find", "find ~/Documents -exec rm -rf {} +", False),
+        ("find", 'find ~/Documents -ex"ec" rm -rf {} +', False),
+        ("find", "find ~/Documents -execdir rm -rf {} +", False),
+        ("find", "find . -delete", False),
+        ("find", "cd -delete && find . -delete", False),
+        ("find", "find . -fprint /Users/me/.zshrc", False),
+        ("find . -delete", "find . -delete", True),
+        ("find . -delete", "find . -delete -exec rm -rf {} +", False),
+        ("fd", "fd -e py", True),
+        ("fd", "fd -e py -x rm -rf", False),
+        ("rg", "rg --pre rm dot", False),
+        ("sort", "sort --compress-program=rm names.txt", False),
+        ("tar", "tar -xf a.tar", True),
+        ("tar", "tar -xf a.tar --to-command='rm -rf /Users/me/Documents'", False),
+        ("env", "env", True),
+        ("env", "env A=1 rm -rf /Users/me/Documents", False),
+        ("timeout 60 rm", "timeout 60 rm -rf /Users/me/Documents", True),
+        ("uv run", "uv run pytest -q", True),
+        ("uv run", "uv run rm -rf /Users/me/Documents", False),
+        ("git", "git push origin main", True),
+        ("git", "git rebase main --exec 'rm -rf /Users/me/Documents'", False),
+        ("rm", "rm -rf /Users/me/Documents", True),
+        ("npm install", "npm install left-pad", True),
+    ],
+)
+@pytest.mark.macos
+def test_a_rule_that_names_a_command_does_not_let_what_the_command_is_handed_through(
+    named: str, command: str, fits: bool, tmp_path: Path
+) -> None:
+    """Item 3775: "let Dot run find" is no yes to what ``-exec`` runs or ``-delete`` removes; the owner's own words for
+    it are."""
+    for answer in ("allow", "preapproved"):
+        rule: DraftedRule = rule_from_draft(_draft("shell", answer, [named], []), TOOLS)
+        assert _fits(rule, _shell(command, tmp_path)) is fits
+
+
+@pytest.mark.macos
+def test_what_no_rule_names_is_asked_by_the_preset(tmp_path: Path) -> None:
+    rule: DraftedRule = rule_from_draft(_draft("shell", "allow", ["find"], []), TOOLS)
+    steps: tuple[tuple[str, Preset, Verdict], ...] = (
+        ("find /Users/me/Documents -exec rm -rf {} +", "balanced", "ask"),
+        ("find . -delete", "cautious", "ask"),
+        ("find . -name '*.py'", "cautious", "allow"),
+    )
+    for command, preset, verdict in steps:
+        action: ActionInfo = _shell(command, tmp_path)
+        assert decide_past_review(action, "task", False, preset, [_record(rule)], None).verdict == verdict, command
+    stopping: DraftedRule = rule_from_draft(_draft("shell", "handoff", ["find"], []), TOOLS)
+    assert _fits(stopping, _shell("find . -delete", tmp_path)), "a rule that stops Dot stops this too"
 
 
 @pytest.mark.parametrize(

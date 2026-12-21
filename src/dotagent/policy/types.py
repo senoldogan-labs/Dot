@@ -191,7 +191,9 @@ class ActionInfo(FrozenModel):
     one it opens, not another put in its place meanwhile. ``body`` is the whole of what the step runs when the summary
     shows its start alone and the target is where it runs, not what (a page's script, item 985): the owner's rules and
     the review read it whole; every other action has none. ``reads`` are the files a step reads besides its target,
-    which a run nobody started may not read where its sandbox seals them (item 2026)."""
+    which a run nobody started may not read where its sandbox seals them (item 2026). ``carried`` is what a command
+    line's command is handed that deletes, writes or runs something (``ShellAssessment.carried``, item 3775), which a
+    rule that names the command alone does not let through."""
 
     tool: str
     kind: ActionKind
@@ -206,6 +208,7 @@ class ActionInfo(FrozenModel):
     # The files the step reads in Dot's own process besides its target (item 2026): a browser upload's, a web
     # tool's file sources; resolved, as the target of a read or a write is.
     reads: tuple[str, ...] = ()
+    carried: tuple[str, ...] = ()
     # Whether the step is the lone click of one element of the page the browser tool judged (item 2965): the only
     # kind of payment the owner may let Dot make itself; set by the tool that judged it, false for every other step.
     lone_click: bool = False

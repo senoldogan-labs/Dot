@@ -26,13 +26,16 @@ SHELL_TOOL: str = "shell"
 # The AppleScript tool runs shell lines too (``do shell script``): for a rule that lets Dot act it is the shell's twin.
 APPLE_SCRIPT_TOOL: str = "apple_script"
 # The answers that let Dot act; a rule with any other answer stops it.
-_LETTING: frozenset[Behavior] = frozenset({"allow", "preapproved"})
+LETTING: frozenset[Behavior] = frozenset({"allow", "preapproved"})
 # What chains a command to another in zsh (which runs the shell tool's commands), substitutes one into it, sends its
 # output on or starts a second line: a command that a rule lets Dot run holds none of them, nor do its arguments.
 _UNPLAIN: frozenset[str] = frozenset("\n\r;&|`$<>()")
 _PLAIN_CHAR: str = r"[^\n\r;&|`$<>()]"
 # The one command that may come first: the shell tool's commands often change into a folder and chain the step with &&.
 _CD_FIRST: str = rf"(?:cd[ \t]+{_PLAIN_CHAR}+&&[ \t]*)?"
+# What stands around the commands in the pattern of a rule that lets Dot run them (:func:`command_pattern`).
+_BEFORE_COMMANDS: str = rf"\A[^\n]*\n[ \t]*{_CD_FIRST}(?:"
+_AFTER_COMMANDS: str = rf")(?:[ \t]{_PLAIN_CHAR}*)?\Z"
 # A word character as the engine that matches a rule takes it (``regex``, in ``policy.engine``): Python's ``re`` takes
 # ``²`` and ``½`` for word characters and a circled letter or a vowel sign for none, and a boundary put where the engine
 # sees none never fits, so that a rule that stops Dot at ``x²`` stopped it at nothing (item 629).
@@ -109,7 +112,16 @@ def command_pattern(commands: Sequence[str]) -> str:
     """A pattern that fits a shell action whose command line is one of ``commands`` with plain arguments, alone or
     after a ``cd``: nothing chained to it or substituted into it, its output sent nowhere, one line."""
     names: str = "|".join(_spaced(command) for command in commands)
-    return rf"\A[^\n]*\n[ \t]*{_CD_FIRST}(?:{names})(?:[ \t]{_PLAIN_CHAR}*)?\Z"
+    return f"{_BEFORE_COMMANDS}{names}{_AFTER_COMMANDS}"
+
+
+def with_commands_captured(match_regex: str) -> str | None:
+    """A pattern :func:`command_pattern` wrote, with the commands it names as its group 1, so that what they fit in a
+    line is told from the arguments after them; None for any other pattern, whose words are all the owner's."""
+    if not match_regex.startswith(_BEFORE_COMMANDS) or not match_regex.endswith(_AFTER_COMMANDS):
+        return None
+    commands: str = match_regex[len(_BEFORE_COMMANDS) : -len(_AFTER_COMMANDS)]
+    return f"{_BEFORE_COMMANDS}({commands}){_AFTER_COMMANDS}"
 
 
 def mention_pattern(mentions: Sequence[str]) -> str:
@@ -223,7 +235,7 @@ def rule_from_draft(draft: RuleDraft, tools: frozenset[str]) -> DraftedRule:
     ``problem`` is the caller's to read first."""
     fitting: list[str] = _fitting_tools(draft.tool, tools)
     _check_parts(draft.tool, draft.commands, draft.mentions)
-    letting: bool = draft.answer in _LETTING
+    letting: bool = draft.answer in LETTING
     if letting:
         _check_letting(draft.tool, draft.commands, draft.mentions)
     scope: str = _scope(draft, fitting, letting=letting)
