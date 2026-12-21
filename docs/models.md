@@ -264,6 +264,7 @@ short by the 300 seconds: it keeps its own read timeout (300 or 600 seconds, per
 cut off by the run's call timeout and counted as a cancelled call. A rate limit that asks for more than 30 seconds is not slept through there: it goes at once to the run, which pauses the
 model, goes to a standby model or waits as above, and asks again when the provider said. An error a model service reports inside its
 answer keeps its words, Ollama's too.
+A reader can let its caller handle an interrupted stream without another request. Current runs do not opt in.
 
 | Provider    | Reference                  | Protocol                                                                        | Key                                                            |
 | ----------- | -------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------- |

@@ -514,7 +514,7 @@ def without_trailing_blanks(text: str) -> str:
 _LINE_END: re.Pattern[str] = re.compile(r"\r\n|\r|\n")
 
 
-async def stream_lines(chunks: AsyncIterator[str]) -> AsyncIterator[str]:
+async def framed_lines(chunks: AsyncIterator[str]) -> AsyncIterator[tuple[str, bool]]:
     """The lines of a stream of text as a line feed, a carriage return or both end them, and nothing else: httpx's
     ``aiter_lines`` and ``str.splitlines`` also end a line at U+0085, U+2028 and U+2029, which a JSON encoder leaves raw
     in a string, so an event whose text held one was cut in two and the stream broke (the code review of 2026-11-19,
@@ -530,9 +530,15 @@ async def stream_lines(chunks: AsyncIterator[str]) -> AsyncIterator[str]:
         parts: list[str] = _LINE_END.split(text.removesuffix(held))
         pieces = [parts.pop() + held]
         for part in parts:
-            yield part
+            yield part, True
     rest: list[str] = _LINE_END.split("".join(pieces))
-    if rest[-1] == "":
-        rest.pop()
-    for part in rest:
-        yield part
+    for part in rest[:-1]:
+        yield part, True
+    if rest[-1]:
+        yield rest[-1], False
+
+
+async def stream_lines(chunks: AsyncIterator[str]) -> AsyncIterator[str]:
+    """The lines, including a final fragment, when the caller does not need to tell them apart."""
+    async for line, _terminated in framed_lines(chunks):
+        yield line
