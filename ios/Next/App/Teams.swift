@@ -115,8 +115,9 @@ struct GroupProfile: View {
 /// A group chat's bots, in its order, each with its face, name and role; one opens its own profile, whose chats open here.
 struct TeamBotsPage: View {
     @Environment(\.clearNestedPushes) private var clearPushes: Bool
+    @Environment(AppModel.self) private var model: AppModel
     let team: TeamDetail
-    @State private var chat: String?
+    @State private var chat: BotRoute?
 
     var body: some View {
         SettingsScroll(title: String(localized: "Bots", comment: "Group chat: the bots of the team")) {
@@ -127,7 +128,7 @@ struct TeamBotsPage: View {
                 ForEach(team.members) { agent in
                     NavigationLink {
                         // A bot's own profile, not under the group's header: its new chat is the bot's.
-                        BotProfile(botId: agent.id, open: { chat = $0 }, startedFresh: {}, clearPushes: clearPushes).environment(\.botChat, nil)
+                        BotProfile(botId: agent.id, open: { chat = model.route(for: $0, knownOwner: agent.id) }, startedFresh: {}, clearPushes: clearPushes).environment(\.botChat, nil)
                     } label: {
                         HStack(spacing: Space.s) {
                             BotFace(id: agent.id, look: agent.look, size: 32).accessibilityHidden(true)
@@ -140,7 +141,7 @@ struct TeamBotsPage: View {
                 }
             }
         }
-        .navigationDestination(item: $chat) { thread in ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil) }
+        .navigationDestination(item: $chat) { route in PushedBotChat(route: route) { chat = nil } }
     }
 }
 

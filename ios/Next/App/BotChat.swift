@@ -60,7 +60,8 @@ extension EnvironmentValues {
 
 /// Where the home goes: a bot, on a chat of its own (`thread` `nil`: its latest), at a find of the search when the
 /// search's find was a message (`find`). `bot` is the id of an agent, or of a team for its group chat (item 2277).
-struct BotRoute: Hashable, Sendable {
+struct BotRoute: Hashable, Sendable, Identifiable {
+    var id: BotRoute { self }
     let bot: String
     let thread: String?
     let find: ChatFind?
@@ -146,6 +147,30 @@ func fileFindAnchors(runId: String, attachmentId: String?, items: [TranscriptIte
 func botChatThread(chosen: String?, route: String?, held: String?, opens: String?, fresh: Bool, deleted: (String) -> Bool) -> String? {
     if fresh { return chosen.flatMap { deleted($0) ? nil : $0 } }
     return [chosen, route, held].compactMap { $0 }.first { !deleted($0) } ?? opens
+}
+
+/// Whose header a chat pushed from outside the home opens under (pure, item 3647): the owner the entry already
+/// knows (the agent's page, a team's bots, a schedule's run) while that bot or team still stands, else the team
+/// that leads the chat, else the bot whose chats hold it, else Dot, whose a deleted bot's chats are. A known
+/// owner that is gone is never kept: its screen would say the bot is gone over a chat that still opens.
+func routedOwner(
+    thread: String, known: String?, bots: Set<String>, groups: Set<String>,
+    botOf: (String) -> String?, groupOf: (String) -> String?
+) -> String {
+    if let known, bots.contains(known) || groups.contains(known) { return known }
+    return groupOf(thread) ?? botOf(thread) ?? dotAgentId
+}
+
+/// A chat pushed over another page (Agents, Activity, a team's bots, a schedule's history, the new chat's day
+/// strip; item 3647): the bot's own screen, header and menu, not a bare chat. `back` clears the push, which is
+/// also where deleting the bot from its menu lands.
+struct PushedBotChat: View {
+    let route: BotRoute
+    let back: () -> Void
+
+    var body: some View {
+        BotChatScreen(route: route, back: back, newChatRequest: NewChatRequest(bot: "", count: 0))
+    }
 }
 
 /// A bot's chat with its header, its profile pushed from the pill, and the menu's sheets and confirmations.
