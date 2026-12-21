@@ -138,6 +138,7 @@ from dotagent.store.models import (
     OwnerWord,
     ProofCheck,
     RewindCut,
+    RunCursor,
     RunMode,
     RunPicks,
     RunRecord,
@@ -147,6 +148,7 @@ from dotagent.store.models import (
     TeamRecord,
     ThreadRecord,
     chat_team,
+    read_run_cursor,
 )
 from dotagent.store.results import RoutineResults, UsageResults
 from dotagent.store.space import ensure_space, floor_bytes
@@ -305,9 +307,18 @@ def rewind_router(ctx: ServerContext) -> APIRouter:
 
 
 async def _list_runs(ctx: ServerContext, query: RunsQuery) -> list[RunRecord]:
-    """List the daemon's runs, newest first, with ``limit``, ``thread_id`` and ``before``."""
+    """List the daemon's runs, newest first, with ``limit``, ``thread_id`` and ``before``, or ``before_cursor`` in
+    its place when it is sent (item 3636)."""
     store: Store = ctx.runtime.store
-    return [ctx.manager.as_shown(run) for run in await store.list_runs(query.limit, query.thread_id, query.before)]
+    runs: list[RunRecord]
+    if query.before_cursor is None:
+        runs = await store.list_runs(query.limit, query.thread_id, query.before)
+    else:
+        cursor: RunCursor | None = read_run_cursor(query.before_cursor)
+        if cursor is None:
+            raise InvalidValueError("before_cursor is not a cursor the daemon gave", {"thread_id": query.thread_id})
+        runs = await store.list_runs_before_cursor(query.limit, query.thread_id, cursor)
+    return [ctx.manager.as_shown(run) for run in runs]
 
 
 async def _coding_work(ctx: ServerContext, run_id: str) -> CodingWork | None:

@@ -216,6 +216,9 @@ public struct RunRecord: Codable, Sendable, Hashable {
     public var endReason: String? = nil
     /// The stable line the Mac sends for a failed run; absent on older Macs.
     public var failureReason: String? = nil
+    /// The opaque token the daemon gave this run (item 3636): sent back as `before_cursor`, as it was given and
+    /// never built here, to read the page before this run. `nil` from a daemon from before item 3636.
+    public var cursor: String? = nil
 
     public init(
         id: String, threadId: String, goal: String, mode: String, model: String, status: String, createdAt: Double, finishedAt: Double?,
@@ -253,6 +256,7 @@ public struct RunRecord: Codable, Sendable, Hashable {
         case agentId = "agent_id"
         case endReason = "end_reason"
         case failureReason = "failure_reason"
+        case cursor
     }
 
     /// Whether the run still goes (it can be stopped, a steer reaches it).
@@ -269,6 +273,7 @@ public struct RunRecord: Codable, Sendable, Hashable {
         copy.agentId = agentId
         copy.endReason = endReason ?? self.endReason
         copy.failureReason = failureReason
+        copy.cursor = cursor
         return copy
     }
 }
