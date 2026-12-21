@@ -415,10 +415,10 @@ private struct KeyEntrySheet: View {
 
 /// AI services as Settings' search finds it: the web's own words of the page (settingstabs.js) and the same in the
 /// app's language.
-func keysIndexEntry() -> (SettingsEntry, SettingsPage) {
+func keysIndexEntry(section: SettingsSection) -> (SettingsEntry, SettingsPage) {
     (
         SettingsEntry(
-            id: "keys", title: String(localized: "AI services", comment: "Settings row: the model providers and their API keys"), path: "",
+            id: "keys", title: String(localized: "AI services", comment: "Settings row: the model providers and their API keys"), path: section.title,
             synonyms: [
                 "keys api key providers openai anthropic openrouter google gemini ollama token",
                 String(localized: "keys api key ai services word pieces token", comment: "Settings search synonyms of AI services (space separated)"),

@@ -4130,17 +4130,6 @@
         }
       }
     },
-    "Bot": {
-      "comment": "Settings section: how Dot and the bots work",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bot"
-          }
-        }
-      }
-    },
     "Bots": {
       "comment": "Group chat: the bots of the team\nSettings section: schedules, skills and agents\nTitle of the home: the list of bots",
       "localizations": {
