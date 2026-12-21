@@ -276,7 +276,8 @@ class ModelRouter:
     is measured and handed to ``recorder``.
 
     A model whose call failed with an error that says it cannot answer for a while (:func:`pause_for`) is paused until
-    a call to it is answered, the key of its provider changes (:meth:`retire`) or the pause ends. Each model has its
+    a call to it that began while it was so paused is answered on the key in use (:meth:`_end_pause`), the key of its
+    provider changes (:meth:`retire`) or the pause ends. Each model has its
     own pause: a provider's local and cloud models, or its models with limits of their own, are not held back by one
     another, at the cost of one failed call for each model of a provider whose key or quota fails them all. The
     router still sends a paused model every call it is given: the pauses only tell :mod:`dotagent.agent.helpers`
@@ -467,8 +468,10 @@ class ModelRouter:
         timeout cut off; a connector that cannot be made, such as one without its key, fails the call too). The
         seconds include the retries the connector makes and its waits between them. A failure is raised after it is
         recorded; after a reply, a recorder that fails raises its own error, as any failed write of the run does. A
-        failure that says the model cannot answer for a while pauses the model, and a reply ends its pause."""
+        failure that says the model cannot answer for a while pauses the model, and a reply ends the pause it began
+        under (:meth:`_end_pause`)."""
         started: float = time.monotonic()
+        before: Pause | None = self._pauses.get(ref.label)
         # When the first word of the reply came (item 404); a retry's reset is not a word, the start of a tool call is
         # (item 2303), and is told to no listener: it carries no words.
         first: list[float] = []
@@ -500,7 +503,7 @@ class ModelRouter:
             if begun is not None and begun.reason in MONEY_REASONS:
                 await self._tell_money(ref, begun, error.message if isinstance(error, DotError) else str(error))
             raise
-        self._pauses.pop(ref.label, None)
+        self._end_pause(ref, before, served)
         await self._recorder(_answered(ref, request, origin, time.monotonic() - started, _first(first), reply))
         return reply
 
@@ -510,6 +513,7 @@ class ModelRouter:
         Raises :class:`MissingSecretError` when there is no key, and the connector's own error otherwise."""
         started: float = time.monotonic()
         ref: ModelRef = ModelRef(provider="google", model=request.model)
+        before: Pause | None = self._pauses.get(ref.label)
         served: list[ChatProvider] = []
         try:
             async with self._leased(ref.provider) as provider:
@@ -525,16 +529,25 @@ class ModelRouter:
                 self._pause(ref, error)
             await self._record_failure(_image_call(ref, origin, time.monotonic() - started, None, type(error).__name__))
             raise
-        self._pauses.pop(ref.label, None)
+        self._end_pause(ref, before, served)
         await self._recorder(_image_call(ref, origin, time.monotonic() - started, picture, None))
         return picture
 
     def _in_service(self, name: str, served: Sequence[ChatProvider]) -> bool:
-        """Whether a call that failed speaks for the key of ``name`` in use now: it failed before it had a connector
+        """Whether a call that ended speaks for the key of ``name`` in use now: it failed before it had a connector
         (none could be made), or its connector, the one of ``served``, is still the provider's. A connector a key
-        change retired while the call went on (:meth:`retire`) speaks for the old key alone, whose failure pauses no
-        model the new key serves and tells the owner nothing of its money."""
+        change retired while the call went on (:meth:`retire`) speaks for the old key alone: its failure pauses no
+        model the new key serves and tells the owner nothing of its money, and its answer ends no pause of the new
+        key (item 3687)."""
         return not served or self._providers.get(name) is served[0]
+
+    def _end_pause(self, ref: ModelRef, before: Pause | None, served: Sequence[ChatProvider]) -> None:
+        """End the pause of ``ref``'s model after a call that was answered, when the answer speaks for it: the call's
+        connector is still the provider's (:meth:`_in_service`) and the pause is ``before``, the one the model had
+        when the call began. A pause set while the call went on (another call's failure, on this key or on a new one)
+        is a newer word than this answer and stays (item 3687)."""
+        if before is not None and self._in_service(ref.provider, served) and self._pauses.get(ref.label) is before:
+            del self._pauses[ref.label]
 
     def _pause(self, ref: ModelRef, error: Exception) -> Pause | None:
         """Pause the model of ``ref`` after ``error``; the newest error decides how long, as the provider's latest

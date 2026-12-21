@@ -12,6 +12,8 @@ from dotagent.config import load_default_config
 from dotagent.core.errors import ConfigError, ProviderQuotaError
 from dotagent.llm import router as router_module
 from dotagent.llm.calls import CallOrigin, ModelCall
+from dotagent.llm.google import GoogleProvider
+from dotagent.llm.google_image import GeneratedImage, ImageRequest
 from dotagent.llm.router import ModelRef, ModelRouter, Pause
 from dotagent.llm.types import ChatProvider, ChatRequest, DeltaSink, ModelInfo, ModelReply, StreamDelta, Usage
 
@@ -304,6 +306,107 @@ async def test_a_call_of_the_key_in_use_that_finds_its_money_spent_still_pauses_
         await router.complete(_REF, _REQUEST, _nothing, _ORIGIN)
     assert set(router.paused(time.time())) == {_REF.label}
     assert told == ["quota exhausted"]
+    await router.aclose()
+
+
+def _pause_of(router: ModelRouter, label: str) -> Pause:
+    """Pause ``label`` for ten minutes, as a failed call would, and return the pause."""
+    pause: Pause = Pause(reason="quota exhausted", until=time.time() + 600)
+    router._pauses[label] = pause
+    return pause
+
+
+async def test_an_answer_of_a_retired_connector_ends_no_pause_of_the_new_key(router: ModelRouter) -> None:
+    """Item 3687: the owner saved a new key while a call of the old one was going, a call of the new key found its
+    money spent, and the old call answered after: the model stays paused, and the next failure of the new key does not
+    tell the owner of its money again."""
+    told: list[str] = []
+
+    async def tell(ref: ModelRef, pause: Pause, words: str) -> None:
+        told.append(pause.reason)
+
+    router.on_money_pause(tell)
+    old: _Serving = _Serving("openrouter")
+    router._providers["openrouter"] = old
+    calling: asyncio.Task[ModelReply] = asyncio.create_task(router.complete(_REF, _REQUEST, _nothing, _ORIGIN))
+    await asyncio.wait_for(old.started.wait(), _SOON_S)
+    await router.retire("openrouter")
+    new: _Spent = _Spent("openrouter")
+    router._providers["openrouter"] = new
+    new.release.set()
+    with pytest.raises(ProviderQuotaError):
+        await router.complete(_REF, _REQUEST, _nothing, _ORIGIN)
+    old.release.set()
+    assert await asyncio.wait_for(calling, _SOON_S) == REPLY
+    assert set(router.paused(time.time())) == {_REF.label}
+    with pytest.raises(ProviderQuotaError):
+        await router.complete(_REF, _REQUEST, _nothing, _ORIGIN)
+    assert told == ["quota exhausted"]
+    await router.aclose()
+
+
+async def test_an_answer_ends_the_pause_it_began_under_but_not_a_newer_one(router: ModelRouter) -> None:
+    serving: _Serving = _Serving("openrouter")
+    router._providers["openrouter"] = serving
+    serving.release.set()
+    _pause_of(router, _REF.label)
+    assert await router.complete(_REF, _REQUEST, _nothing, _ORIGIN) == REPLY
+    assert router.paused(time.time()) == {}
+    # A pause another call's failure set while this call went on is a newer word than this answer.
+    serving.release.clear()
+    serving.started.clear()
+    calling: asyncio.Task[ModelReply] = asyncio.create_task(router.complete(_REF, _REQUEST, _nothing, _ORIGIN))
+    await asyncio.wait_for(serving.started.wait(), _SOON_S)
+    newer: Pause = _pause_of(router, _REF.label)
+    serving.release.set()
+    assert await asyncio.wait_for(calling, _SOON_S) == REPLY
+    assert router.paused(time.time()) == {_REF.label: newer}
+    await router.aclose()
+
+
+_PICTURE: GeneratedImage = GeneratedImage(
+    data=b"png", media_type="image/png", note="", usage=Usage(input_tokens=1, output_tokens=1, cached_tokens=0)
+)
+_DRAW: ImageRequest = ImageRequest(model="picture-model", prompt="a cat", aspect_ratio=None)
+_PICTURE_LABEL: str = ModelRef(provider="google", model=_DRAW.model).label
+
+
+class _Drawing(GoogleProvider):
+    """Google's connector whose picture comes when ``release`` is set."""
+
+    def __init__(self) -> None:
+        super().__init__(load_default_config().providers.google, "key-for-the-test")
+        self.release: asyncio.Event = asyncio.Event()
+        self.started: asyncio.Event = asyncio.Event()
+
+    async def generate_image(self, request: ImageRequest) -> GeneratedImage:
+        self.started.set()
+        await self.release.wait()
+        return _PICTURE
+
+
+async def test_a_picture_ends_the_pause_of_its_key_and_not_of_a_key_saved_while_it_was_drawn(
+    router: ModelRouter,
+) -> None:
+    """Item 3687, for ``generate_image``: a picture on the connector in use ends the pause it began under; one a
+    retired connector draws after a key change leaves the new key's pause."""
+    drawing: _Drawing = _Drawing()
+    router._providers["google"] = drawing
+    drawing.release.set()
+    _pause_of(router, _PICTURE_LABEL)
+    assert await router.generate_image(_DRAW, _ORIGIN) == _PICTURE
+    assert router.paused(time.time()) == {}
+    old: _Drawing = _Drawing()
+    router._providers["google"] = old
+    calling: asyncio.Task[GeneratedImage] = asyncio.create_task(router.generate_image(_DRAW, _ORIGIN))
+    await asyncio.wait_for(old.started.wait(), _SOON_S)
+    await router.retire("google")
+    router._providers["google"] = _Drawing()
+    newer: Pause = _pause_of(router, _PICTURE_LABEL)
+    old.release.set()
+    assert await asyncio.wait_for(calling, _SOON_S) == _PICTURE
+    assert router.paused(time.time()) == {_PICTURE_LABEL: newer}
+    await drawing.aclose()
     await router.aclose()
 
 

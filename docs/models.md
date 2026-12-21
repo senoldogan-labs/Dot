@@ -175,8 +175,9 @@ names the model, why, and the default model to send it on, and the pages keep th
 sends them on it. A model its provider only does not list is not refused.
 
 A model is left out of both lists while its provider has no key (an Ollama model needs none), and after such an error
-for the time the provider named (at most a day) or for `helper_cooldown_s` seconds, until a call to it is answered or a
-new key of its provider is saved. A model the plan of its provider does not include (HTTP 402, "not in the plan") and
+for the time the provider named (at most a day) or for `helper_cooldown_s` seconds, until a call to it that began
+during that pause is answered on the key in use (a pause a later failure set stays), or a new key of its provider is
+saved. A model the plan of its provider does not include (HTTP 402, "not in the plan") and
 a plan whose included usage is used up (Ollama's 429 that says so) are such errors too: the connector does not retry
 them, and the model is paused for `helper_cooldown_s` at once (item 254). OpenRouter's 402 that says the account's
 credits do not pay for the request pauses it as "out of credits"; one that says its other requests still hold them is
@@ -195,7 +196,8 @@ replaces a pause for another reason, tells the owner (item 1207): a notice on th
 provider's own words (which say where to top up), and a tap that opens Settings. A provider is told about at most once a day while its money stays spent, and once more after the daemon restarts; a rate
 limit, a plan's usage window that passes on its own (Ollama's hourly or weekly limit, OpenCode Go's) or a refused
 key tells nothing. A key saved anew ends the pauses of its provider's models, and a call the old key's connector
-was still serving that fails after it pauses nothing and tells nothing: it speaks for the old key (item 2292). A paused main
+was still serving that fails after it pauses nothing and tells nothing, and one it answers after ends no pause the
+new key's calls began: it speaks for the old key (items 2292, 3687). A paused main
 model is left out of Dot's own work as well (item 240): a run's summary is written by the run's own model at once, and
 `web_fetch` in its `fields` mode reads no source and says until when the main model cannot answer, instead of spending the connector's retries on a provider that has refused already. Each model is paused
 alone: a local Ollama model stays available while a cloud one is paused, and a provider whose key or quota fails all its
