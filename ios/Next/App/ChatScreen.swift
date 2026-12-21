@@ -578,7 +578,7 @@ struct ChatScreen: View {
             .onChange(of: quoted) { _, _ in keepExtras() }
             .onChange(of: attachments) { _, _ in keepExtras() }
             .onChange(of: dock) { _, entries in shownAsks = entries }
-            .onChange(of: activeRun?.id) { _, run in if run == nil { stopping = false } }
+            .onChange(of: activeRun?.id) { _, _ in stopping = false }
             .onChange(of: items.count) { _, _ in LatencyProbe.saw(items: items, model: model) }
             .task { await model.loadModels() }
             .task { OutputBox.warmUp() }
@@ -704,6 +704,12 @@ struct ChatScreen: View {
                     }
                     switch work.line {
                     case .none: EmptyView()
+                    case .modelWait(let words):
+                        ModelWaitLine(words: words) {
+                            guard activeRun?.id == run.id, !stopping else { return }
+                            stopping = true
+                            model.perform(.stop(run: run.id, thread: thread))
+                        }
                     case .waiting(let waiting, let canEnd):
                         WaitingLine(
                             words: waiting, endsWaitOf: canEnd ? run.id : nil, detail: waitingDetail(of: chat, run: run.id),

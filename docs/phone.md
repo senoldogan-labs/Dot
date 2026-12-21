@@ -759,7 +759,9 @@ behind it, and the conversation scrolls under the dock, its last line kept clear
 
 In Dot Next, Hide all and Zen hide failed steps while the task works. The live line says what the task is doing —
 with **Show steps** off, how long it has worked in whole minutes only, nothing in the first minute, never counted
-seconds (item 3629) — and has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
+seconds (item 3629) — and normally has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
+When the model cannot answer, the line instead shows why it is waiting, when the next attempt is scheduled if known,
+and **Stop** for that run. It stays visible with steps hidden. New words from the retry replace the waiting label.
 While a task works, the chat's ⋯ menu holds **Stop the task** (item 3591), so stopping never means deleting a draft
 first; the draft stays in the box.
 Hide successful keeps failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572):

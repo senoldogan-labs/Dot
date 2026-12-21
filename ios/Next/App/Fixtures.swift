@@ -37,6 +37,7 @@
         /// opens with the box shown (item 3569), so the screenshot shows it whole above the floating capsule and composer
         /// at every text size; `-DotNextWaitingOpen NO` keeps it folded until a tap.
         case waiting = "n2-waiting"
+        case modelWait = "n2-model-wait"
         case queueIdle = "n2-queue-idle"
         case queueOffline = "n2-queue-offline"
         /// A queued message being edited in the composer.
@@ -444,6 +445,9 @@
 
         private func eventsJSON(now: Double) -> String {
             if self == .emptyChat { return "[]" }
+            if self == .modelWait {
+                return #"[{"id":19,"run_id":"run_b","ts":\#(now - 3),"kind":"first_words","data":{"text":"Looking into it…"}},{"id":20,"run_id":"run_b","ts":\#(now),"kind":"model_waiting","data":{"spent":"rate limited","retry_in_s":600,"offline":null}}]"#
+            }
             if self == .failedEnds { return failedEndsEventsJSON(now: now) }
             if self == .firstMessage { return firstMessageEventsJSON(now: now) }
             let a: Double = now - 3000

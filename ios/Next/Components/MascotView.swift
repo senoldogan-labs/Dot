@@ -185,6 +185,7 @@ func mascotStatusWords(_ now: WorkNow) -> String {
     case .told: String(localized: "⚙️ Working", comment: "Chat header under Dot's name: Dot is at work (item 3009)")
     case .writing: String(localized: "✍️ Writing", comment: "Chat header under Dot's name: Dot writes a message or a file (item 3009)")
     case .waitingForYou, .waitingAway: String(localized: "🙋 Waiting for you", comment: "Chat header under Dot's name: Dot waits on the owner (item 3009)")
+    case .modelWait(let reason, _): modelWaitWords(reason, retryAt: nil)
     case .stopping: String(localized: "✋ Stopping", comment: "Chat header under Dot's name: Stop was pressed and the task has not ended (item 3009)")
     }
 }
@@ -239,7 +240,7 @@ func mascotStateWords(_ state: DotEngine.MascotState) -> String {
 func typingShown(_ now: WorkNow, showsMascot: Bool, line: ChatWorkLine) -> Bool {
     guard showsMascot, line != .live else { return false }
     return switch now {
-    case .writing, .waitingForYou, .waitingAway, .stopping: false
+    case .writing, .waitingForYou, .waitingAway, .modelWait, .stopping: false
     case .queued, .typing, .thinking, .tool, .handoff, .told: true
     }
 }
@@ -276,7 +277,8 @@ struct MascotAtWork: Equatable, Sendable {
         case .queued, .typing, .thinking: true
         default: false
         }
-        showsWords = (!thinking || line != .live) && allowsWords
+        if case .modelWait = line { showsWords = false }
+        else { showsWords = (!thinking || line != .live) && allowsWords }
     }
 }
 
