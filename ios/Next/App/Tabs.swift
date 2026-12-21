@@ -179,9 +179,10 @@ extension View {
     }
 }
 
-/// The floating glass bar of the three roots (item 3615): the chosen root on a darker rounded pill, each
-/// root a 44 pt target with its name as the VoiceOver label and the selected trait on the chosen one. The
-/// round write button stands beside it, handed in by the shell that owns writing.
+/// The floating glass bar of the three roots (item 3615): icons alone, no words under them (item 3804, the owner's
+/// shake report), the chosen one filled on a darker pill. Each root is a 44 pt target with its name as the VoiceOver
+/// label, the selected trait on the chosen one, and its name large on a long press at the accessibility text sizes,
+/// where a bar's icon does not grow with the text. The round write button stands beside it, handed in by the shell that owns writing.
 struct HomeTabBar<Compose: View>: View {
     @Binding var tab: HomeTab
     @ViewBuilder let compose: () -> Compose
@@ -191,17 +192,17 @@ struct HomeTabBar<Compose: View>: View {
             HStack(spacing: Space.xxs) {
                 ForEach(HomeTab.allCases, id: \.self) { root in
                     Button { tab = root } label: {
-                        VStack(spacing: 2) {
-                            Image(systemName: root.systemImage).font(.system(.body, weight: .medium))
-                            Text(root.title).textRole(.footnote).fontWeight(tab == root ? .semibold : .regular).lineLimit(1)
-                        }
-                        .foregroundStyle(tab == root ? Tone.text : Tone.secondary)
-                        .frame(maxWidth: .infinity, minHeight: Metric.hit)
+                        Image(systemName: root.systemImage)
+                            .font(.system(size: 20, weight: .medium))
+                            .symbolVariant(tab == root ? .fill : .none)
+                            .foregroundStyle(tab == root ? Tone.text : Tone.secondary)
+                            .frame(maxWidth: .infinity, minHeight: Metric.hit)
                         .background(tab == root ? Tone.nested : Color.clear, in: Capsule())
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(root.title)
+                    .accessibilityShowsLargeContentViewer { Label(root.title, systemImage: root.systemImage) }
                     .accessibilityAddTraits(tab == root ? [.isSelected] : [])
                     .accessibilityIdentifier("home.tab.\(root.rawValue)")
                 }

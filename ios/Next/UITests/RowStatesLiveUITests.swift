@@ -62,8 +62,9 @@ final class RowStatesLiveUITests: XCTestCase {
     func testTheSearchChipsShowEachKindAlone() throws {
         let app: XCUIApplication = try launch("en")
         XCTAssertTrue(row(app, "Writer").waitForExistence(timeout: 60))
+        app.buttons["home.searchButton"].tap()
         let field: XCUIElement = app.textFields["home.search"]
-        field.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the search button opens the field")
         for chip in ["all", "messages", "bots", "files"] {
             XCTAssertTrue(app.buttons["search.chip.\(chip)"].waitForExistence(timeout: 5), chip)
         }
