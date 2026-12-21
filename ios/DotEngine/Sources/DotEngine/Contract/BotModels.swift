@@ -292,6 +292,16 @@ public struct AgentRequest: Codable, Sendable, Hashable {
             tools: record.tools, look: record.look, refuses: record.refuses, source: nil)
     }
 
+    /// The agent with new actions from its page (item 3628): every other field exactly as saved, so a change to the
+    /// actions leaves the rest byte-identical. `tools` is what the picks say (`ToolPicksSave`): `nil` for every
+    /// action, left out of the body as the daemon reads it, or the named ones; never an empty list, which would
+    /// keep the saved actions instead of naming none.
+    public static func changing(_ record: AgentRecordView, tools: [String]?) -> AgentRequest {
+        AgentRequest(
+            name: record.name, role: record.role, instructions: record.instructions, effort: record.effort,
+            approvals: record.approvals, tools: tools, look: record.look, refuses: record.refuses, source: nil)
+    }
+
     /// The agent as its edit page leaves it (item 3515): name, role, instructions and look as written, trimmed and cut
     /// to the daemon's limits; effort, approvals, tools and what it never does as saved, read-only on the phone.
     public static func edited(_ record: AgentRecord, name: String, role: String, instructions: String, look: AgentLook?) -> AgentRequest {
