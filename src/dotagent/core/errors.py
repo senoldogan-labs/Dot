@@ -128,6 +128,10 @@ class ProviderTransportError(ProviderError):
     """Connection, timeout or stream-interruption failure."""
 
 
+class ProviderIncompleteReplyError(ProviderTransportError):
+    """The model answered successfully, but its response body ended before a complete reply arrived."""
+
+
 class ProviderProtocolError(ProviderError):
     """The provider answered successfully but the payload violated the wire format."""
 
