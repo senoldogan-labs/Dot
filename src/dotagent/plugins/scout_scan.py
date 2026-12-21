@@ -4,7 +4,8 @@ any model reads them and whatever a model later makes of them.
 It reads exactly the files an install keeps (the skills' folders, unpacked as :func:`dotagent.plugins.gallery.unpack`
 unpacks them, whose hash the candidate carries), and finds:
 
-- code: a script (by its extension or its mode), which a run may be told to run, and a binary, which no skill needs;
+- code: a script (a `#!` line, its extension or its mode), which a run may be told to run, and a binary (executable
+  magic bytes, or not text), which no skill needs;
 - what hides from a reader: invisible or direction-changing Unicode, and long base64, where an instruction can sit
   unseen by the owner and read by a model;
 - what turns a model against its owner: text that tells it to set aside its instructions or to keep something from
@@ -79,6 +80,11 @@ _BINARY_SUFFIXES: frozenset[str] = frozenset(
 _MEDIA_SUFFIXES: frozenset[str] = frozenset(
     {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".pdf", ".ttf", ".otf", ".woff", ".woff2"}
 )
+_EXECUTABLE_MAGIC: tuple[bytes, ...] = (
+    b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca",
+    b"\x7fELF", b"MZ", b"\x00asm",
+)  # fmt: skip
 # Keep ordinary emoji presentation, joiners between emoji, and the selector in keycaps.
 _EMOJI: str = r"\p{Extended_Pictographic}[\ufe0e\ufe0f]?\p{Emoji_Modifier}?"
 _SHOWN: str = (
@@ -247,9 +253,18 @@ def _negated(text: str, start: int) -> bool:
 _PLAIN_RUN: re.Pattern[bytes] = re.compile(rb"[\t\n\r\x20-\x7e]{24,}")
 
 
+def _head(path: Path) -> bytes:
+    with path.open("rb") as handle:
+        return handle.read(4)
+
+
 def runnable(path: Path) -> bool:
-    """Whether a run may be told to run ``path``: a script by its suffix, or a file marked executable."""
-    return path.suffix.lower() in _SCRIPT_SUFFIXES or bool(os.lstat(path).st_mode & stat.S_IXUSR)
+    """Whether a run may be told to run ``path``: a script by its suffix, its ``#!`` line, or its executable mode."""
+    return (
+        path.suffix.lower() in _SCRIPT_SUFFIXES
+        or bool(os.lstat(path).st_mode & stat.S_IXUSR)
+        or _head(path).startswith(b"#!")
+    )
 
 
 def text_of(path: Path, limit: int | None = None) -> str | None:
@@ -277,10 +292,13 @@ def _plain_runs(path: Path) -> str:
 def _file_findings(path: Path, relative: str) -> list[Finding]:
     suffix: str = path.suffix.lower()
     mode: int = os.lstat(path).st_mode
+    head: bytes = _head(path)
     findings: list[Finding] = []
+    if any(head.startswith(magic) for magic in _EXECUTABLE_MAGIC):
+        return [Finding(rule="binary", severity="high", path=relative, detail="a compiled or packed file")]
     if suffix in _BINARY_SUFFIXES:
         return [Finding(rule="binary", severity="high", path=relative, detail="a compiled or packed file")]
-    if suffix in _SCRIPT_SUFFIXES or mode & stat.S_IXUSR:
+    if suffix in _SCRIPT_SUFFIXES or mode & stat.S_IXUSR or head.startswith(b"#!"):
         findings.append(
             Finding(rule="script", severity="medium", path=relative, detail="code a run may be told to run")
         )

@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
-from dotagent.agent.authorization import Authorization, StepDecision
+from dotagent.agent.authorization import Authorization, StepDecision, StepSuperseded
 from dotagent.agent.executor import ToolOutcome, _execute_one
 from dotagent.codemode import install, runner, sandbox
 from dotagent.codemode.bridge import BridgeAnswer
@@ -160,12 +160,18 @@ class FakeGate:
         self.instructions: tuple[str, ...] = ()
 
     async def authorize_recorded(
-        self, info: ActionInfo, arguments: JsonObject | None = None, weighed: ActionInfo | None = None
+        self,
+        info: ActionInfo,
+        arguments: JsonObject | None = None,
+        weighed: ActionInfo | None = None,
+        superseded: Callable[[], bool] = bool,
     ) -> Authorization:
         self.asked.append(Asked(info, arguments, self.tainted))
         waiting: asyncio.Event | None = self.waits_for.get(info.tool)
         if waiting is not None:
             await waiting.wait()
+        if superseded():
+            raise StepSuperseded
         refusal: Exception | None = self.refusals.get(info.tool)
         if refusal is not None:
             raise refusal

@@ -1,13 +1,18 @@
 """The delegate tool: its run takes the parent's mode, which the model cannot choose (item 117), and in its result a
-step the plan does not have is a note, not a refusal, and closes nothing."""
+step the plan does not have is a note, not a refusal, and closes nothing. Two delegate calls of one step that name
+the same plan step close nothing either: their closings conflict, so the step stays open for the model to mark
+(item 3788)."""
 
 import pytest
 from pydantic import ValidationError
 
+from dotagent.agent.executor import ToolOutcome
+from dotagent.agent.loop import _with_delegated_closings
 from dotagent.agent.plan import PlanItem
 from dotagent.agent.verify import CallFact, RunFacts
+from dotagent.llm.types import ToolCall
 from dotagent.store.models import RunRecord, RunStatus
-from dotagent.tools.base import ToolResult
+from dotagent.tools.base import ToolResult, fail, ok
 from dotagent.tools.context import DelegateOutcome
 from dotagent.tools.delegate import (
     DelegateArgs,
@@ -161,3 +166,46 @@ def test_a_long_plan_does_not_crowd_out_the_checks_and_the_failures() -> None:
     assert "CHECKS IT RAN" in pack and "all good" in pack
     assert "FAILED CALLS IT LEFT UNRESOLVED" in pack and "1 failed" in pack
     assert len(pack) <= 3000 + 100
+
+
+def _closing(number: int, report: str, failed: bool = False) -> tuple[int, ToolOutcome]:
+    ended: str = "failed" if failed else "done"
+    text: str = (
+        f"Delegated run run_{report} on ollama:scripted ended as {ended} after 2 steps.\n{report}\n"
+        f"Plan step {number} is marked {ended} with this as its evidence."
+    )
+    call: ToolCall = ToolCall(id=f"call_{report}", name="delegate", arguments={"goal": report, "step": number})
+    return number, ToolOutcome(call=call, result=fail(text) if failed else ok(text), seconds=0.0, action=None)
+
+
+_CONFLICT: str = (
+    "step 1: 2 delegate calls named it, so their closings conflict and none of them closed it; it stays as it was"
+)
+
+
+def test_two_delegate_calls_naming_one_plan_step_leave_it_open_and_say_so() -> None:
+    # Done beside failed, in either order: neither report wins, and the failure is not dropped in silence. A step
+    # only one call named, in the same batch, still closes.
+    for closings in (
+        [_closing(1, "prices"), _closing(1, "reviews", failed=True), _closing(2, "summary")],
+        [_closing(1, "reviews", failed=True), _closing(1, "prices"), _closing(2, "summary")],
+    ):
+        steps, problems = _with_delegated_closings(STEPS, closings)
+        assert steps[0] == STEPS[0]
+        assert steps[1].status == "done" and "Report: summary" in steps[1].evidence
+        assert problems == [_CONFLICT]
+    # Reports that agree conflict all the same: each claims the step closes with its own report as the evidence,
+    # so the last one's evidence no longer silently replaces the first one's, done or failed.
+    for failed in (False, True):
+        steps, problems = _with_delegated_closings(
+            STEPS, [_closing(1, "prices", failed=failed), _closing(1, "reviews", failed=failed)]
+        )
+        assert steps == STEPS
+        assert problems == [_CONFLICT]
+
+
+def test_one_delegate_call_naming_a_plan_step_still_closes_it() -> None:
+    steps, problems = _with_delegated_closings(STEPS, [_closing(1, "prices"), _closing(2, "reviews", failed=True)])
+    assert [step.status for step in steps] == ["done", "failed"]
+    assert "Report: prices" in steps[0].evidence and "Report: reviews" in steps[1].evidence
+    assert problems == []

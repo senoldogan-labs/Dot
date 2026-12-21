@@ -1110,8 +1110,8 @@ struct ChatScreen: View {
                     summary: WorkingSummary(
                         // A run that simply works or starts has no segment (item 2105): the live line says it.
                         status: model.visibleLink == nil && !asksOpen && capsuleStatus == .waitingOnYou ? .waitingOnYou : nil,
-                        activity: model.visibleLink == nil ? activityWords : nil,
-                        since: activityWords == nil ? activeRun.map { Date(timeIntervalSince1970: $0.createdAt) } ?? startingSince : nil,
+                        helpersWaited: model.visibleLink == nil ? waitedHelpers : 0,
+                        since: activeRun.map { Date(timeIntervalSince1970: $0.createdAt) } ?? startingSince,
                         // The chat's queue on the Mac, which the segment's sheet lists; the phone's own messages still to go
                         // say so under their bubbles ("Pending", "Waiting for the link"), item 1931.
                         queued: view?.queue.messages.count ?? 0,
@@ -1649,15 +1649,13 @@ struct ChatScreen: View {
         }
     }
 
-    /// The capsule's words in place of "Working" (item 1880, the owner's reference app): "Waiting for N helpers" only while
-    /// the main run has stopped and every open call of its step waits on a helper (`waitsOnHelpers`, the owner's report of
-    /// 2026-11-27; N the helpers it still waits for); `nil` while it works itself, even with helpers at work beside it,
-    /// which the capsule says as "Working" with the turn's clock and the helpers' own segment.
-    private var activityWords: String? {
-        guard capsuleStatus == .working, let run = activeRun, let chat, waitsOnHelpers(of: chat, run: run.id) else { return nil }
-        let waited: Int = newestRunHelpers.filter { helperState($0.status).isLive && $0.blocking }.count
-        guard waited > 0 else { return nil }
-        return String(localized: "Waiting for \(waited) helpers", comment: "Capsule: the run waits for its helpers; the argument is how many still work")
+    /// How many helpers the main run still waits for (item 3780): counted only while the main run has stopped and every
+    /// open call of its step waits on a helper (`waitsOnHelpers`, the owner's report of 2026-11-27); 0 while it works
+    /// itself, even with helpers at work beside it. The pill draws no words for the wait — the people segment's count
+    /// says it once — and VoiceOver hears it in that segment's label.
+    private var waitedHelpers: Int {
+        guard capsuleStatus == .working, let run = activeRun, let chat, waitsOnHelpers(of: chat, run: run.id) else { return 0 }
+        return newestRunHelpers.filter { helperState($0.status).isLive && $0.blocking }.count
     }
 
     /// The plan of the chat's newest run, live as its steps are done; `nil` when that run keeps none. Zen filters the

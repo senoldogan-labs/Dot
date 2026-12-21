@@ -18,7 +18,7 @@ import pytest
 import pytest_asyncio
 from reaction_stand_ins import ANSWER, BURST_S, REST_S, SAID, THUMB_DOWN, finish, open_session, says
 
-from dotagent.agent.attachments import StoredAttachment, store_attachment
+from dotagent.agent.attachments import RunInbox, StoredAttachment, UserInput, store_attachment
 from dotagent.agent.reaction_words import HOLD_ENDED_EVENT, HOLD_EVENT, REACTION_ADDED_EVENT, REACTION_REMOVED_EVENT
 from dotagent.agent.reactions import ReactionOutcome
 from dotagent.config import load_default_config
@@ -210,6 +210,35 @@ async def test_a_hold_holds_the_run_before_its_next_step_until_the_owner_writes(
         assert [event.data["reason"] for event in ended] == ["message"]
 
 
+async def test_a_plain_note_of_dots_does_not_let_a_held_run_go_on(login_env: dict[str, str]) -> None:
+    """Item 3788, finding 6: only the owner's own message (or their ✋ taken back) ends their hold. A plain inbox
+    note of Dot's from another run, with no reaction on it, is read and kept for the next step, but the run stays
+    held and no step is asked until the owner writes."""
+    turns: list[ScriptedTurn] = [says(SAID), finish("Forty shelves.")]
+    async with open_session(login_env, turns, held={2}) as session:
+        run: RunRecord = await session.start()
+        await session.model.started(2)
+        await session.reactions.add(run.id, "step-1", "hold")
+        await session.held(run.id)
+        inbox: RunInbox = session.manager._handles[run.id].inbox
+        note = UserInput(
+            text="A helper finished elsewhere.", files=(), question_id=None, vouches=False, said="", of_dot=True
+        )
+        inbox.put_nowait(note)
+        await asyncio.sleep(REST_S)
+        assert session.manager.holding(run.id) and inbox.holding
+        assert len(session.model.asks) == 2
+        assert await session.events(run.id, HOLD_ENDED_EVENT) == []
+        session.manager.steer(run.id, "Use the other folder.", ())
+        await session.model.started(3)
+        assert not session.manager.holding(run.id) and not inbox.holding
+        read: str = session.model.told(3)
+        assert "A helper finished elsewhere." in read and "Use the other folder." in read
+        assert (await session.ended(run.id)).status == "done"
+        ended: list[EventRecord] = await session.events(run.id, HOLD_ENDED_EVENT)
+        assert [event.data["reason"] for event in ended] == ["message"]
+
+
 async def test_a_hold_taken_back_lets_the_run_go_on(login_env: dict[str, str]) -> None:
     turns: list[ScriptedTurn] = [says(SAID), finish("Forty shelves.")]
     async with open_session(login_env, turns, held={2}) as session:
@@ -252,10 +281,14 @@ async def test_a_run_held_and_forgotten_stops_after_the_time_of_a_hold(login_env
         run: RunRecord = await session.start()
         await session.model.started(2)
         await session.reactions.add(run.id, "step-1", "hold")
+        await session.held(run.id)
+        inbox: RunInbox = session.manager._handles[run.id].inbox
         ended: RunRecord = await session.ended(run.id)
         assert ended.status == "cancelled"
         assert ended.result.startswith("Held at your word, and nobody wrote to it for 0.02 minutes")
         assert [event.data["reason"] for event in await session.events(run.id, HOLD_ENDED_EVENT)] == ["lapsed"]
+        # The lapse cleared the hold on the inbox itself, not only by the run's handle going away (item 3788).
+        assert not inbox.holding
 
 
 async def test_a_run_held_is_stopped_by_the_owners_stop(login_env: dict[str, str]) -> None:
@@ -265,9 +298,12 @@ async def test_a_run_held_is_stopped_by_the_owners_stop(login_env: dict[str, str
         await session.model.started(2)
         await session.reactions.add(run.id, "step-1", "hold")
         await session.held(run.id)
+        inbox: RunInbox = session.manager._handles[run.id].inbox
         await session.manager.stop(run.id)
         ended: RunRecord = await session.ended(run.id)
         assert (ended.status, ended.result) == ("cancelled", "The run was stopped.")
+        # The stop cleared the hold on the inbox itself, not only by the run's handle going away (item 3788).
+        assert not inbox.holding
 
 
 async def test_a_reaction_that_comes_as_the_run_ends_is_done_as_after_the_run(login_env: dict[str, str]) -> None:

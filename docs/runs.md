@@ -239,9 +239,10 @@ is the answer (a small model that is offered both writes the call out as text).
   which it starts (340 000 tokens), and
   never less than the model's last reply with its results, so the steps after it have room: when that reply's results
   are too large for the window, Dot shortens the largest of them to fit, and when they still cannot, or a summary
-  would leave the prompt no smaller, the run ends with an error that names `num_ctx` rather than summarising again
-  (item 2823). Its writer may write the
-  words of a summary at its limit and slack and 4 000 tokens of thinking at most (7 000 tokens for 1 500 words, item
+  would leave the prompt still over the window, the run ends with an error that names `num_ctx` rather than
+  summarising again (items 2823 and 3788); a summary that leaves the prompt above 85 % but inside the window is
+  kept, and the run summarises again only once its prompt has grown past that size by the 15 % of the starting size a
+  compaction leaves free, or past the window, not at its next step. Its writer may write the words of a summary at its limit and slack and 4 000 tokens of thinking at most (7 000 tokens for 1 500 words, item
   1191: a writer that ran on wrote 35 060 tokens in 400 s while its run waited; a writer on the Claude plan,
   `claude_code`, is not held to it, as the `claude` command takes no such limit). It is tried three times: a summary
   cut off at that cap is asked again once, whole and shorter and without reasoning, a summary far over the limit is
@@ -370,7 +371,13 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   says how to work and each kind of tool in a line or two; the rest is in the tools' own descriptions. With
   `tool_surface = "grouped"` as well, a run starts lean: the shortest prompt and the core tools. Eval reports keep the
   style, and `dotx eval report` shows it beside the tool surface. `prompt = "full"` stays the default because the evals of item 280
-  (in `ROADMAP.md`, with the numbers) did not show the lean start doing as well.
+  (in `ROADMAP.md`, with the numbers) did not show the lean start doing as well. Either style names only the general
+  abilities the run's tools give it (item 3655): a run with no tools, a bounded agent's run and a research run are
+  not told they act through shell, files, a browser, the desktop, the web, memory and scheduling, their tool-kind
+  sections cover only the kinds they have (a run that only reads pages or windows, such as research, keeps the browser
+  and desktop sections' reading tips and their `<web_content>` and `<screen_content>` fences but not the lines on
+  clicking, typing or typing in a password), and a bounded run is told that plain text that looks like a tool call
+  runs nothing and is no record that anything was done.
 - `mcp_purposes` in `[agent]` (on by default, item 659) decides whether the line of an MCP server's tool group says
   what the server is for: the `description` of its `[[mcp]]` table, Dot's words for the server that comes with it, or
   what the server says of itself, made one plain line of at most 160 characters and put in quotes as its claim, with a
@@ -794,7 +801,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   owner's **Resume**.
 - Once a new instruction reaches Dot's model loop, it takes precedence over a reply that becomes ready
   at the same time. In a step already recorded, tools that have not started are marked **Not run: superseded**;
-  an action already under way keeps its real result. A quiet reaction and a note of Dot's from another run (a helper's report) do not stop a step, and the final
+  an action already under way keeps its real result. A tool waiting for your approval gives way at once: its
+  card is closed and nothing a yes would have recorded (its pace, spend, payment allowance or correspondent)
+  is recorded for it. A quiet reaction and a note of Dot's from another run (a helper's report) do not stop a step, and the final
   step past the run's limit still ends at that limit (item 3632).
 - A follow-up sent while a run works is always a steer (item 2441, the owner's decision of 2026-11-28; item 2772, the
   owner's decision of 2026-12-07, which took the **Queue** choice from the composer, its menu of both ways, ⌘⇧Enter with
@@ -1168,11 +1177,19 @@ the 1.8 GB that 397 MB of matches did (item 1956), and a wait or a count asked p
 bound is read as the bound (`terminal_send` and `terminal_read`'s `wait_s`, 60 s; `browser_wait_text`'s `timeout_s`,
 60 s; `memory`'s `limit` for a search, 20), never a bound that keeps an action safe. Any error of a tool fails that
 call, not the run: the model reads what went wrong (for an error no tool expects, its kind and its words, while the log
-keeps its traceback) and goes on. A read-only tool's call that fails is tried once more first, as a second read changes
-nothing; an acting one is never tried again. A browser or desktop step whose call answers with an error is followed by
-a read of the page or the window (`browser_snapshot`, `desktop_snapshot` of the app it named), whose result starts
-`[fallback] … The original action was not performed.`: a step of its own, checked against the other runs, decided by
-the gate and waiting while you hold the run (item 809).
+keeps its traceback) and goes on. A read-only tool's call that failed early on a timeout inside the tool or lost its
+connection on the way is tried once more, after a random pause of a quarter to three quarters of a second, with what is
+left of the call's one time limit (none when less than half a second is left, so a call cut at its limit is not tried
+again), as a second read changes nothing; any other failure (a bad argument, a refusal, a rate limit, a page that is not
+there, an error the tool answered with) is not, nor is an acting tool's call (item 3683). A browser or desktop step
+whose call fails, with an error it answered or one it raised (cut at its limit, a fault), is followed by a read of the
+page or the window (`browser_snapshot`, `desktop_snapshot` of the app it named): the result shows its first line, then
+what the step answered, then what the read answered, and the step stays a failed step in its record (item 3683). After
+an error the step answered, the result starts `[fallback] … The original action was not performed.`; after one it
+raised, which may have come once the step was done, `[fallback] … failed partway; … The original action may have been
+performed: check the page or the window before trying again.` The read is a step of its own, checked against the other
+runs, decided by the gate and waiting while you hold the run (item 809); a refused or steered step, or one you did
+yourself, is not followed by one.
 `edit_file` changes the text it is given and nothing else: a file that breaks its
 lines with CRLF keeps them, in the new text too, a file that is not UTF-8 text is refused, saying so, for the shell
 to change, and an empty text to replace is refused (item 556). A text found more than once is refused
@@ -1249,7 +1266,7 @@ is lowered to 10 and the result says so.
 
 **Crawling and extraction.** `web_fetch` is one tool with three modes (item 2773). A call that names no mode reads one
 page, as it always did; a call is held to the limits of its mode (a plain read runs beside other calls, is cut at 90 s and is
-tried once more when it fails; a crawl runs alone, is cut at 900 s and is never repeated; an extraction runs beside other
+tried once more, within those 90 s, after a timeout inside the tool or a lost connection; a crawl runs alone, is cut at 900 s and is never repeated; an extraction runs beside other
 calls, is cut at 600 s and is never repeated), and a field of another mode, or a mode there is not, is refused with the
 fields it accepts. An agent saved before with `web_crawl` or `web_extract` among its tools is read as having `web_fetch`, and an agent
 whose list names `web_fetch` has its three modes: a list that allowed reading pages now allows a crawl and typed fields
@@ -1684,9 +1701,10 @@ Several calls in one turn run side by side (up to `parallel_tools`; a group chat
 at once, as many as the team has, up to eight, when its reply's calls all send parts, item 831, and its `message_agent`
 calls return at once whatever the step, item 2893), which is how a plan's
 independent steps run at the same time; `step` names the plan step the part is, and the report closes it (see the plan
-above). A delegated run cannot delegate again (the depth is one), nor start once the run that delegated it has ended
-(item 941: it would take none of that run's taint and guards), ask you a question (its approvals still come to you)
-or consult a helper, does not take one of the `max_concurrent_runs` slots, starts as untrusted as its parent, and ends
+above). Two calls of one turn that name the same step close nothing: their closings conflict, so the step stays as it
+was and a note tells the run to read the reports and mark it itself (item 3788). A delegated run cannot delegate again
+(the depth is one), nor start once the run that delegated it has ended (item 941: it would take none of that run's
+taint and guards), ask you a question (its approvals still come to you) or consult a helper, does not take one of the `max_concurrent_runs` slots, starts as untrusted as its parent, and ends
 when the parent is cancelled. The parent's result names the model the delegated run ended on. The model cannot choose
 the delegated run's mode: a research run's helper does research and only reads, and any other run's helper, a chat's
 too, is a task run.
@@ -1740,7 +1758,7 @@ composer says "Waiting for N helpers" in place of Working only while the run has
 step that has no answer yet waits on a helper; while a command of the same step still runs, or the model thinks, it
 says Working and the helpers keep their own part), with no spinner, and the line over it says what the first helper
 does now; "N helpers keep working in the background" once it was released, and nothing when none work; on a phone
-(item 1383) the capsule's status says the same, and its **N helpers** segment opens a sheet whose first line it is, which also names what each helper does now and has
+(item 1383) the capsule shows only the people count, which VoiceOver reads with the wait (item 3780), and its **N helpers** segment opens a sheet whose first line it is, which also names what each helper does now and has
 **Details** and **Stop**. In a group chat the helpers are the team's members, and the owner's page says so (item 2896): the
 segment reads **N members at work** and stays after the lead's run ended, as long as a member it let go works on
 (the lead hands the parts out and ends; before, an idle-looking chat hid the members that still worked), the sheet's first line says

@@ -34,6 +34,7 @@ from dotagent.core.errors import ArchiveRefused, GalleryError
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.help.elsewhere import SKILL_COPY_LIMIT, CopyLimit
+from dotagent.plugins.archive import checked_members, open_archive
 from dotagent.plugins.types import MANIFEST_DIR, MANIFEST_FILE, SKILLS_DIR
 
 log = get_logger(__name__)
@@ -211,8 +212,10 @@ def _unpack_archive(
     files: int = 0
     size: int = 0
     try:
-        with tarfile.open(archive, mode="r:gz") as tar:
-            for member in tar:
+        with open_archive(archive, context) as tar:
+            for member in checked_members(
+                archive, tar, context, lambda name: _member_place(entry, name, context) is not None
+            ):
                 place: PurePosixPath | None = _member_place(entry, member.name, context)
                 if place is None:
                     continue
@@ -254,9 +257,13 @@ def unpack(entry: GalleryEntry, archive: Path, plugin: Path, limit: CopyLimit = 
     ``limit``."""
     context: dict[str, str] = {"plugin": entry.id, "repository": entry.repository}
     plugin.mkdir(mode=0o755)
-    _unpack_archive(entry, archive, plugin, limit, context)
-    _require_skills(entry, plugin, context)
-    _write_manifest(entry, plugin)
+    try:
+        _unpack_archive(entry, archive, plugin, limit, context)
+        _require_skills(entry, plugin, context)
+        _write_manifest(entry, plugin)
+    except BaseException:
+        _discard(plugin)
+        raise
 
 
 def files_hash(skills: Path) -> str:

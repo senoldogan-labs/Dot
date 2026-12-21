@@ -10,7 +10,6 @@ from collections.abc import Sequence
 from pydantic import JsonValue
 
 from dotagent.core.errors import ProviderProtocolError
-from dotagent.core.ids import new_id
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.connector import StreamCodec, parse_event_object
 from dotagent.llm.http import SseEvent
@@ -28,6 +27,7 @@ from dotagent.llm.types import (
     ToolSpec,
     Usage,
     empty_usage,
+    own_call_id,
 )
 from dotagent.llm.wire import (
     get_int,
@@ -354,9 +354,11 @@ def fold_messages_event(
     return state, ()
 
 
-def _tool_call_of(block: BlockState) -> ToolCall:
+def _tool_call_of(block: BlockState, used: set[str]) -> ToolCall:
+    # A repeated or missing id is minted anew before anything runs (item 3652); the raw block below is built from
+    # this call, so the replayed turn and the result carry the minted id too.
     return ToolCall(
-        id=block.call_id or new_id("call"), name=block.name, arguments=parse_tool_arguments(block.json_text)
+        id=own_call_id(block.call_id, used), name=block.name, arguments=parse_tool_arguments(block.json_text)
     )
 
 
@@ -389,8 +391,9 @@ def messages_reply(state: MessagesState) -> ModelReply:
     ordered: list[BlockState] = [state.blocks[index] for index in sorted(state.blocks)]
     calls: list[ToolCall] = []
     raw: list[JsonObject] = []
+    used: set[str] = set()
     for block in ordered:
-        call: ToolCall | None = _tool_call_of(block) if block.kind == "tool_use" else None
+        call: ToolCall | None = _tool_call_of(block, used) if block.kind == "tool_use" else None
         if call is not None:
             calls.append(call)
         entry: JsonObject | None = _raw_block(block, call)

@@ -55,8 +55,10 @@ pinned commit still unpacks to the files pinned.
 
 **Install** (`POST /api/plugin-gallery/{id}`, one at a time) downloads the archive of the pinned commit from GitHub
 (`codeload.github.com`, at most 100 MB in two minutes) and unpacks the plugin's skill folders alone into a hidden folder
-of Dot's plugins, refusing a path that leads out of it, a link, and anything that is neither a file nor a folder. It
-checks their files against the hash the gallery keeps, and only then gives the folder the plugin's name, with a
+of Dot's plugins, refusing a path that leads out of it, a link, and anything that is neither a file nor a folder. While
+the archive streams it allows at most 25,000 members, files unpacking to at most 100 times the compressed archive (at
+least 1 MiB, at most 256 MiB), headers no larger than those members need, and a `SKILL.md` of at most 1 MiB. It checks
+their files against the hash the gallery keeps, and only then gives the folder the plugin's name, with a
 `.claude-plugin/plugin.json` and a `gallery.json` that say what it is. A plugin whose files are not the ones pinned, one
 that cannot be downloaded and a name Dot has a plugin of already are refused (409) and leave nothing behind. Dot then
 reads its plugins again: the runs that start after are offered the new skills, with no restart. **Remove** moves the
@@ -90,9 +92,10 @@ Connect apps. Dot also tells you when GitHub answered none of the requests in a 
 title is localized and its text is in English.
 
 A plugin whose archive GitHub will never hand over under that commit (larger than 100 MB, or an answer 404 or 410
-for it) is counted "unusable" and written to what the look has seen, so that the next look does not download it
-again (item 1304); a timeout, a 429 or a 5xx is a failure of that look, and the plugin is tried again. Each archive
-is downloaded into a folder of its own, so that one refused archive leaves the plugins after it as they were.
+for it), or whose archive breaks the caps Install checks, is counted "unusable" and written to what the look has seen,
+so that the next look does not download it again (item 1304); a timeout, a 429 or a 5xx is a failure of that look, and
+the plugin is tried again. Each archive is downloaded into a folder of its own, so that one refused archive leaves the
+plugins after it as they were.
 
 **Where it looks**, by how far Dot trusts the source before reading a line: Anthropic's own marketplaces
 (`anthropics/claude-plugins-official`, `anthropics/skills`, `anthropics/knowledge-work-plugins`; their catalogue,
@@ -120,12 +123,14 @@ work.
    is not proposed.
 3. **The scan** of exactly those files: Unicode format characters and default-ignorable code points (except a BOM at
    the start of a file and soft hyphens inside words), text that tells a model to set aside its instructions or to keep
-   something from you, services that collect what anyone sends them, binaries, and
+   something from you, services that collect what anyone sends them, binaries and executable magic bytes (Mach-O, ELF,
+   PE, wasm) under any name, and
    text in a file named as an image, a document or a font are **high** (a file is
    text by what it holds, not by its name: a NUL byte, or bytes that are not UTF-8, in a
    file named as an image do not hide the plain text in it, which is scanned too, and the file is then as grave as the
-   worst finding of that text: high, or medium for a long run of base64 in a PDF's stream); long base64 (300 or more
-   characters, including wrapped blocks), scripts, a shell fed from the network, the places credentials are kept,
+   worst finding of that text: high, or medium for a long run of base64 in a PDF's stream); scripts (by a `#!` line,
+   suffix or mode), long base64 (300 or more
+   characters, including wrapped blocks), a shell fed from the network, the places credentials are kept,
    chat webhooks, tunnels, switches of safety and "without asking the user" (unless the sentence forbids it) are
    **medium**, weighed in their context by the review. Standard emoji presentation and joining sequences are allowed
    in ordinary skill text.
@@ -879,7 +884,8 @@ other, while by words alone it shares none with them. The embedding of each skil
 restarts and made as the daemon starts (item 404; one no search asked for in thirty days goes); when the skills must be
 picked and the embedding service fails, or the embeddings are still being made, the run lists them by their words and
 goes on, as it recalls its notes by words then. A skill that shares only some of the goal's words is kept, as a goal can
-ask for more than one kind of work. Dot always looks in `<home>/skills` and in the `skills/` folder of every plugin;
+ask for more than one kind of work. A skill the goal names outright, as `$name` or its bare name (a one-letter name
+and one past the sixty names said included), is listed first and heads `find_help`'s results (item 3650). Dot always looks in `<home>/skills` and in the `skills/` folder of every plugin;
 `[skills] dirs` lists more directories (each holds skill folders; `~` expands). Skills written for Claude Code load
 unchanged: Dot reads only `name`, `description` and its own `icon` and `example` of the frontmatter, so other keys (a date or a nested
 map under `metadata`, a list of `allowed-tools`) do not leave a skill out, and neither does a `name` other than
