@@ -53,7 +53,7 @@ class _Gate:
     def __init__(self, asking_s: float = 0.0) -> None:
         self.asking_s: float = asking_s
 
-    async def authorize_recorded(self, *_args: Any) -> Any:
+    async def authorize_recorded(self, *_args: Any, **_kwargs: Any) -> Any:
         return SimpleNamespace(note="", decision=None, allowance=None)
 
     async def authorize(self, _info: Any) -> str:

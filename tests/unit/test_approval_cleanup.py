@@ -11,6 +11,7 @@ import pytest_asyncio
 
 from dotagent.agent.approvals import ApprovalBroker, ApprovalOutcome
 from dotagent.core.errors import StoreError
+from dotagent.core.types import JsonObject
 from dotagent.events import EventBus
 from dotagent.store.db import Store
 from dotagent.store.models import ApprovalRecord, EventRecord, RunRecord
@@ -96,6 +97,37 @@ async def test_a_store_that_times_out_marking_the_run_blocked_is_that_failure_no
     # The question is closed all the same, as the run that stopped waiting, and no screen keeps offering it.
     record: ApprovalRecord = await _only_approval(store, run)
     assert (record.status, record.decided_by, record.note) == ("expired", "system", f"run {run.id} stopped waiting")
+    assert await _kinds(store, run) == ["approval_decided"]
+
+
+async def test_a_wait_cut_short_as_its_card_is_made_closes_the_card_it_made(
+    room: tuple[Store, EventBus, RunRecord], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3632: a steer ends an approval wait at once, even one whose card is still being created; the card
+    that creation lands is closed, never left pending with nobody waiting for it."""
+    store, bus, run = room
+    broker: ApprovalBroker = ApprovalBroker(store, bus, 30.0)
+    made, release = asyncio.Event(), asyncio.Event()
+    create = store.create_approval
+
+    async def slow_create(run_id: str, tool: str, summary: str, severity: str, args: JsonObject) -> ApprovalRecord:
+        record: ApprovalRecord = await create(run_id, tool, summary, severity, args)
+        made.set()
+        await release.wait()
+        return record
+
+    monkeypatch.setattr(store, "create_approval", slow_create)
+    asking: asyncio.Task[ApprovalOutcome] = asyncio.create_task(
+        broker.request(run.id, "shell", "Run ls", "question", _ARGS)
+    )
+    async with asyncio.timeout(10):
+        await made.wait()
+        asking.cancel()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asking
+    record: ApprovalRecord = await _only_approval(store, run)
+    assert (record.status, record.decided_by) == ("expired", "system")
     assert await _kinds(store, run) == ["approval_decided"]
 
 

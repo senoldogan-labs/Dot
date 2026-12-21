@@ -879,7 +879,8 @@ other, while by words alone it shares none with them. The embedding of each skil
 restarts and made as the daemon starts (item 404; one no search asked for in thirty days goes); when the skills must be
 picked and the embedding service fails, or the embeddings are still being made, the run lists them by their words and
 goes on, as it recalls its notes by words then. A skill that shares only some of the goal's words is kept, as a goal can
-ask for more than one kind of work. Dot always looks in `<home>/skills` and in the `skills/` folder of every plugin;
+ask for more than one kind of work. A skill the goal names outright, as `$name` or its bare name (a one-letter name
+and one past the sixty names said included), is listed first and heads `find_help`'s results (item 3650). Dot always looks in `<home>/skills` and in the `skills/` folder of every plugin;
 `[skills] dirs` lists more directories (each holds skill folders; `~` expands). Skills written for Claude Code load
 unchanged: Dot reads only `name`, `description` and its own `icon` and `example` of the frontmatter, so other keys (a date or a nested
 map under `metadata`, a list of `allowed-tools`) do not leave a skill out, and neither does a `name` other than

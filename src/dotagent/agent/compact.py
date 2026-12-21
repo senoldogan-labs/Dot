@@ -5,7 +5,8 @@ from collections.abc import Sequence
 
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.text import CHARS_PER_TOKEN, redact_secrets, truncate_middle
-from dotagent.llm.types import Message, ToolCall, ToolSpec
+from dotagent.core.types import JsonObject
+from dotagent.llm.types import Message, ToolCall, ToolSpec, own_call_id
 
 # Characters per token in the estimate; the loop calibrates the estimate against the provider's own counts.
 _TOKENS_PER_IMAGE: int = 1400
@@ -91,47 +92,78 @@ def before_shortening(messages: Sequence[Message], keep_recent_results: int) -> 
     return None if first is None or first == 0 else first - 1
 
 
+def _with_own_call_ids(message: Message) -> tuple[Message, list[tuple[str, ToolCall]]]:
+    """An assistant turn with every call's id its own within the turn (item 3652), and its calls paired with the id
+    each was stored under, in order: a turn stored before ids were made unique at parse time can repeat one, and its
+    results still name the repeated id, so they are re-paired in order by :func:`repair_history`. A minted id is
+    written into the turn's raw replay blocks too, at the call's own place among them, so the replayed turn and the
+    result keep one id."""
+    used: set[str] = set()
+    paired: list[tuple[str, ToolCall]] = [
+        (call.id, call.model_copy(update={"id": own_call_id(call.id, used)})) for call in message.tool_calls
+    ]
+    if all(stored == call.id for stored, call in paired):
+        return message, paired
+    raw: list[JsonObject] = []
+    ordinal: int = 0
+    for block in message.raw:
+        kind: object = block.get("type")
+        key: str = "id" if kind == "tool_use" else "call_id" if kind == "function_call" else ""
+        if key and ordinal < len(paired) and block.get(key) == paired[ordinal][0]:
+            raw.append({**block, key: paired[ordinal][1].id})
+            ordinal += 1
+        else:
+            raw.append(block)
+    calls: tuple[ToolCall, ...] = tuple(call for _, call in paired)
+    return message.model_copy(update={"tool_calls": calls, "raw": tuple(raw)}), paired
+
+
 def repair_history(messages: Sequence[Message]) -> list[Message]:
     """Make tool calls and tool results pair up again, as providers require.
 
     A tool result whose call is missing is dropped; a call without a result gets a placeholder result
-    directly after its assistant message.
+    directly after its assistant message. Calls of one turn that repeat an id are given ids of their own and their
+    results re-paired in order (item 3652), so no result is dropped for sharing an id; the same id in a later turn
+    pairs with that turn's own result as before.
     """
     repaired: list[Message] = []
-    open_calls: dict[str, Message] = {}
-    pending: list[Message] = []
+    # The calls of the newest assistant turn still awaiting a result, each under the id it was stored with.
+    open_calls: list[tuple[str, ToolCall]] = []
 
     def flush_pending() -> None:
-        for call_id, owner in open_calls.items():
-            call_name: str = next(call.name for call in owner.tool_calls if call.id == call_id)
+        for _, call in open_calls:
             repaired.append(
                 Message(
                     role="tool",
                     content=_MISSING_RESULT,
                     images=(),
                     tool_calls=(),
-                    tool_call_id=call_id,
-                    tool_name=call_name,
+                    tool_call_id=call.id,
+                    tool_name=call.name,
                     thinking=None,
                     raw=(),
                     raw_origin=None,
                 )
             )
         open_calls.clear()
-        repaired.extend(pending)
-        pending.clear()
 
     for message in messages:
         if message.role == "tool":
-            if message.tool_call_id is not None and message.tool_call_id in open_calls:
-                repaired.append(message)
-                del open_calls[message.tool_call_id]
+            match: int | None = next(
+                (index for index, (stored, _) in enumerate(open_calls) if stored == message.tool_call_id), None
+            )
+            if match is not None:
+                _, call = open_calls.pop(match)
+                repaired.append(
+                    message if message.tool_call_id == call.id else message.model_copy(update={"tool_call_id": call.id})
+                )
             continue
         if open_calls:
             flush_pending()
-        repaired.append(message)
+        kept: Message = message
         if message.role == "assistant" and message.tool_calls:
-            open_calls = {call.id: message for call in message.tool_calls}
+            kept, open_calls = _with_own_call_ids(message)
+        repaired.append(kept)
     if open_calls:
         flush_pending()
     return repaired
@@ -148,8 +180,17 @@ def pending_calls(messages: Sequence[Message]) -> tuple[ToolCall, ...]:
         start -= 1
     if start == 0 or messages[start - 1].role != "assistant":
         return ()
-    answered: set[str | None] = {message.tool_call_id for message in messages[start:]}
-    return tuple(call for call in messages[start - 1].tool_calls if call.id not in answered)
+    # Counted, not a set: two calls that repeat an id (item 3652) need two results between them.
+    answered: dict[str | None, int] = {}
+    for message in messages[start:]:
+        answered[message.tool_call_id] = answered.get(message.tool_call_id, 0) + 1
+    pending: list[ToolCall] = []
+    for call in messages[start - 1].tool_calls:
+        if answered.get(call.id, 0):
+            answered[call.id] -= 1
+        else:
+            pending.append(call)
+    return tuple(pending)
 
 
 def split_for_summary(messages: Sequence[Message], max_tail_tokens: int) -> tuple[list[Message], list[Message]]:

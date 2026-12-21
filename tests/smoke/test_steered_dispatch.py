@@ -11,7 +11,7 @@ from dotagent.agent.compact import repair_history
 from dotagent.agent.gate import RunGate
 from dotagent.agent.loop import _complete_unless_steered
 from dotagent.agent.manager import RunManager
-from dotagent.config import AppConfig, load_default_config
+from dotagent.config import AppConfig, PaceConfig, SpendCap, load_default_config
 from dotagent.core.errors import PolicyDenied, ToolInputError
 from dotagent.core.paths import db_path, screenshots_dir
 from dotagent.core.types import JsonObject
@@ -20,7 +20,7 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ModelReply, ToolSpec, Usage
-from dotagent.policy.types import ActionInfo
+from dotagent.policy.types import ActionInfo, Amount
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
 from dotagent.store.db import Store
@@ -39,11 +39,13 @@ def _config(**options: object) -> AppConfig:
     return config.model_copy(update={"agent": config.agent.model_copy(update=options)})
 
 
-async def _start(runtime: Runtime, manager: RunManager, turns: list[ScriptedTurn]) -> RunRecord:
+async def _start(
+    runtime: Runtime, manager: RunManager, turns: list[ScriptedTurn], approvals: str = "yolo"
+) -> RunRecord:
     provider = parse_model_ref(SCRIPTED_MODEL).provider
     await runtime.router.register(provider, ScriptedProvider(provider, turns))
     return await manager.start(
-        "Count.", "task", SCRIPTED_MODEL, None, UI_SOURCE, None, None, "standard", None, "yolo", False, ()
+        "Count.", "task", SCRIPTED_MODEL, None, UI_SOURCE, None, None, "standard", None, approvals, False, ()
     )
 
 
@@ -286,3 +288,82 @@ async def test_a_real_refusal_still_counts_when_the_owner_steers_after_it(monkey
     receipts = [e.data for e in events if e.kind == "tool_result"]
     assert len(receipts) == 2 and all(r["tool"] == name and r["refused"] is True for r in receipts)
     assert ended.status == "failed" and "neither retried nor gone round" in (ended.result or ""), ended.result
+
+
+async def test_a_steer_during_an_approval_wait_closes_it_and_records_nothing_of_the_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 3632 follow-up: the step waits on the owner's card (a payment under its caps that also posts and
+    messages), so a yes would record its pace, its spend, a payment allowance and its correspondent. The owner's
+    steer ends that wait at once instead: the card is closed, the tool never runs, and none of those is recorded."""
+    effects: list[str] = []
+    asked = asyncio.Event()
+
+    async def prepare(args: JsonObject, ctx: ToolContext) -> PreparedCall:
+        async def run(inner: ToolContext) -> ToolResult:
+            effects.append("ran")
+            return ok("counted")
+
+        action = ActionInfo(
+            tool=PROBE,
+            kind="browser_click",
+            risk="high",
+            summary="Pay and post to buyer@example.com",
+            target="https://shop.example/checkout",
+            flags=("financial", "public_post", "message_send"),
+            amount=Amount(value=12.0, currency="EUR"),
+            lone_click=True,
+        )
+        return PreparedCall(action, run)
+
+    base = _config()
+    config = base.model_copy(
+        update={
+            "policy": base.policy.model_copy(
+                update={
+                    "approval_timeout_s": 60.0,
+                    "spend": {"shop.example": SpendCap(per_purchase=20.0, per_day=30.0)},
+                    "pace": PaceConfig(
+                        public_per_hour=0, public_per_day=1, social_per_hour=0, social_per_day=0, public_spacing_s=0.0
+                    ),
+                }
+            )
+        }
+    )
+    turns = [ScriptedTurn(text="", calls=(ScriptedCall(tool=PROBE, arguments={}),)), _finish("Stopped.")]
+    with scratch_home() as home, eval_environment(home, {}):
+        runtime = await open_runtime(config, {})
+        manager = RunManager(runtime)
+        emit = runtime.bus.emit
+
+        async def watching(run_id: str, kind: str, data: JsonObject, persist: bool) -> EventRecord:
+            event = await emit(run_id, kind, data, persist)
+            if kind == "approval_requested":
+                asked.set()
+            return event
+
+        try:
+            monkeypatch.setattr(runtime.bus, "emit", watching)
+            spec = ToolSpec(name=PROBE, description="Count in memory.", parameters={"type": "object"})
+            runtime.registry.tools[PROBE] = RegisteredTool(spec, ALL_MODES, False, 10, prepare)
+            run = await _start(runtime, manager, turns, approvals="ask")
+            async with asyncio.timeout(10):
+                await asked.wait()
+                manager.steer(run.id, OWNER, ())
+                ended = await manager.wait(run.id)
+            assert ended.status == "done" and ended.result == "Stopped.", (ended.status, ended.result)
+            assert effects == []
+            (card,) = await runtime.store.run_approvals(run.id)
+            assert (card.status, card.decided_by) == ("expired", "system"), card
+            events = await runtime.store.list_events(run.id, 0, 1000)
+            kinds = [event.kind for event in events]
+            assert kinds.index("approval_requested") < kinds.index("approval_decided")
+            (result,) = [e.data for e in events if e.kind == "tool_result" and e.data.get("tool") == PROBE]
+            assert result["ran"] is False and "not run: superseded" in str(result["text"]).lower()
+            assert await runtime.store.paced_times("shop.example", "public", 0.0) == []
+            assert await runtime.store.spent_since("shop.example", 0.0) == 0.0
+            assert await runtime.store.chat_that_wrote_to("buyer@example.com", "another-chat", 0.0) is None
+            assert runtime.approvals._allowances == {}
+        finally:
+            await manager.shutdown()
+            await close_runtime(runtime)

@@ -30,7 +30,7 @@ from dotagent.agent.helper_reports import (
     keep_detached,
     kept_detached,
 )
-from dotagent.agent.manager import QUEUE_CHANGED_EVENT, RunManager
+from dotagent.agent.manager import QUEUE_CHANGED_EVENT, RunManager, _HelperNote
 from dotagent.agent.plan import PLAN_EVENT, plan_from_event
 from dotagent.config import load_default_config
 from dotagent.core.errors import ModelUnavailableError
@@ -808,6 +808,83 @@ async def test_a_helper_whose_end_the_store_has_not_taken_is_kept_by_the_run_at_
         assert "Report of stored: all good." in await _thread_text(runtime, parent.thread_id)
         assert await kept_detached(runtime.store) == [] and not manager._untold.get(parent.thread_id)
         assert [run.id for run in await _runs_of_chat(runtime, parent.thread_id)] == [parent.id]
+
+
+async def test_a_report_handed_to_a_run_that_ends_meanwhile_is_told_by_a_new_run(login_env: dict[str, str]) -> None:
+    """Item 3777: handing a report to the run at work takes it out of the waiting list while its note is built. That
+    run can end meanwhile, and the telling its end does must not look while the report is out of the list: it would
+    find nothing, the hand would then be refused and put the report back, and nobody would tell it again. The end's
+    telling waits for the hand, finds the report put back, and starts the run that reads it."""
+    roles: _Roles = _Roles(
+        main=[
+            _finish("Done."),
+            _turn("shell", {"command": "sleep 2"}),
+            _finish("Went on."),
+            _finish("Told."),
+        ],
+        helpers=[],
+    )
+    async with _session(login_env, roles) as (runtime, manager):
+        parent: RunRecord = await _start(manager)
+        assert (await _ended(manager, parent.id)).status == "done"
+        target: RunRecord = await manager.start(
+            "And now?", "task", SCRIPTED_MODEL, parent.thread_id, UI_SOURCE, None, None, "standard", None, "yolo",
+            False, (),
+        )  # fmt: skip
+
+        async def working() -> bool:
+            return len(await runtime.store.events_of_kind(target.id, "tool_call", 1)) == 1
+
+        await _until(working, "the run the report is handed to is at work")
+        helper_chat: ThreadRecord = await runtime.store.create_thread("helper", "delegate")
+        helper: RunRecord = await runtime.store.create_run(
+            helper_chat.id, f"{_HELPER_GOAL} handed late", "task", SCRIPTED_MODEL, parent.id, "delegate",
+            "medium", "standard", None, "yolo", False, None, None,
+        )  # fmt: skip
+        data: JsonObject = {"status": "done", "result": _report("handed"), "needs": ""}
+        assert await runtime.store.end_run(helper.id, "done", _report("handed"), data) is not None
+        entry: DetachedHelper = DetachedHelper(
+            helper_run_id=helper.id, parent_run_id=parent.id, thread_id=parent.thread_id, step=None, since=1.0
+        )
+        await keep_detached(runtime.store, entry)
+        manager._untold[parent.thread_id] = [entry]
+        # Hold the hand in the building of its note until the run it hands to has ended and its end has come to tell.
+        entered: asyncio.Event = asyncio.Event()
+        release: asyncio.Event = asyncio.Event()
+        follow_telling: asyncio.Event = asyncio.Event()
+        note_of = manager._helper_note
+        tell = manager._tell_helper_reports
+        gated: bool = False
+        tellings: int = 0
+
+        async def gated_note(entry: DetachedHelper) -> _HelperNote | Literal["gone", "working"]:
+            nonlocal gated
+            if not gated:
+                gated = True
+                entered.set()
+                await release.wait()
+            return await note_of(entry)
+
+        async def counted_tell(thread_id: str) -> None:
+            nonlocal tellings
+            tellings += 1
+            if tellings == 2:
+                follow_telling.set()
+            await tell(thread_id)
+
+        manager._helper_note = gated_note  # type: ignore[method-assign]
+        manager._tell_helper_reports = counted_tell  # type: ignore[method-assign]
+        handing: asyncio.Task[None] = asyncio.create_task(manager._tell_helper_reports(parent.thread_id))
+        await entered.wait()
+        async with asyncio.timeout(WAIT_S):
+            await follow_telling.wait()
+        release.set()
+        await handing
+        async with asyncio.timeout(15):
+            await _settled(runtime, manager, parent.thread_id)
+        runs: list[RunRecord] = await _runs_of_chat(runtime, parent.thread_id)
+        assert [run.source for run in runs][2:] == [HELPER_SOURCE]
+        assert "Report of handed: all good." in await _thread_text(runtime, parent.thread_id)
 
 
 _PLAN_LIMIT: str = "Your Claude plan's limit is reached."
