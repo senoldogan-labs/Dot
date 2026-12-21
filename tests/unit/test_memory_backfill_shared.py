@@ -17,7 +17,15 @@ from structlog.testing import capture_logs
 from dotagent.config import AppConfig, load_config
 from dotagent.core.errors import ProviderError
 from dotagent.memory.ranking import Vector
-from dotagent.memory.service import _BACKFILL_BATCH, MemoryHit, MemoryIndex, SavedMemory, recall_for, save_memory
+from dotagent.memory.service import (
+    _BACKFILL_BATCH,
+    MemoryHit,
+    MemoryIndex,
+    SavedMemory,
+    backfill,
+    recall_for,
+    save_memory,
+)
 from dotagent.store.db import Store
 from dotagent.store.models import AwakeNotes, MemoryRecord
 
@@ -217,5 +225,52 @@ async def test_a_save_during_a_search_shares_its_pass(tmp_path: Path, monkeypatc
         assert counted.stored == _BACKFILL_BATCH
         assert _found_by_meaning(hits)
         assert saved.created
+    finally:
+        await index.store.close()
+
+
+class _SecondBatchHeld(_GatedEmbedder):
+    """As :class:`_GatedEmbedder` for the first batch of notes; every later batch is held until ``release_second``."""
+
+    def __init__(self) -> None:
+        super().__init__(0)
+        self.release_second: asyncio.Event = asyncio.Event()
+
+    async def embed(self, texts: Sequence[str]) -> list[Vector]:
+        if len(texts) > 1 and self.batches:
+            self.batches.append(len(texts))
+            await self.release_second.wait()
+            return [(1.0, 0.0) for _ in texts]
+        return await super().embed(texts)
+
+
+async def test_a_full_backfill_shares_its_passes_with_a_search(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3796: the scheduler's full backfill goes one request-sized pass at a time through the pass searches share.
+    A recall that comes during its first pass shares that pass, so its notes are embedded once, and answers once that
+    pass ends, while the backfill goes on with the next batch."""
+    embedder: _SecondBatchHeld = _SecondBatchHeld()
+    index: MemoryIndex = await _open(tmp_path, monkeypatch, embedder)
+    try:
+        for number in range(_BACKFILL_BATCH):
+            await index.store.add_memory(f"Later note {number} is about the trains.", [], None, None, None, False)
+        counted: _Counted = _count(index.store, monkeypatch)
+        filling: asyncio.Task[int] = asyncio.create_task(backfill(index))
+        async with asyncio.timeout(_WAIT_S):
+            await embedder.entered.wait()
+        search: asyncio.Task[list[MemoryHit]] = asyncio.create_task(recall_for(index, _QUERY, 5, None))
+        await _until(lambda: counted.searched == 1)
+        embedder.release.set()
+        async with asyncio.timeout(_WAIT_S):
+            hits: list[MemoryHit] = await search
+        assert _found_by_meaning(hits)
+        assert not filling.done()
+        embedder.release_second.set()
+        async with asyncio.timeout(_WAIT_S):
+            embedded: int = await filling
+        assert embedder.batches == [_BACKFILL_BATCH, _BACKFILL_BATCH]
+        assert embedded == 2 * _BACKFILL_BATCH
+        assert counted.stored == 2 * _BACKFILL_BATCH
+        assert await index.store.memories_without_vectors(1) == []
+        assert index.request_pass.task is None
     finally:
         await index.store.close()

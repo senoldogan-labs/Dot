@@ -811,10 +811,9 @@ async def test_a_helper_whose_end_the_store_has_not_taken_is_kept_by_the_run_at_
 
 
 async def test_a_report_handed_to_a_run_that_ends_meanwhile_is_told_by_a_new_run(login_env: dict[str, str]) -> None:
-    """Item 3777: handing a report to the run at work takes it out of the waiting list while its note is built. That
-    run can end meanwhile, and the telling its end does must not look while the report is out of the list: it would
-    find nothing, the hand would then be refused and put the report back, and nobody would tell it again. The end's
-    telling waits for the hand, finds the report put back, and starts the run that reads it."""
+    """Item 3777: the run a report is handed to can end while the report's note is built, and the telling its end does
+    must find the report still waiting: the hand is then refused, and nobody would tell it again. The end's telling
+    starts the run that reads it, and the late hand leaves it alone (item 3796)."""
     roles: _Roles = _Roles(
         main=[
             _finish("Done."),
@@ -885,6 +884,134 @@ async def test_a_report_handed_to_a_run_that_ends_meanwhile_is_told_by_a_new_run
         runs: list[RunRecord] = await _runs_of_chat(runtime, parent.thread_id)
         assert [run.source for run in runs][2:] == [HELPER_SOURCE]
         assert "Report of handed: all good." in await _thread_text(runtime, parent.thread_id)
+
+
+async def test_a_second_chats_launch_does_not_wait_for_a_slow_note(login_env: dict[str, str]) -> None:
+    """Item 3796: building one chat's helper note holds nothing the other chats need, so a run launched in another chat
+    is not held up by a slow read of a helper's record."""
+    roles: _Roles = _Roles(
+        main=[
+            _finish("Done."),
+            _turn("shell", {"command": "sleep 5"}),
+            _finish("Read it."),
+            _turn("shell", {"command": "sleep 5"}),
+            _finish("Other chat."),
+        ],
+        helpers=[],
+    )
+    async with _session(login_env, roles) as (runtime, manager):
+        parent: RunRecord = await _start(manager)
+        assert (await _ended(manager, parent.id)).status == "done"
+        target: RunRecord = await manager.start(
+            "And now?", "task", SCRIPTED_MODEL, parent.thread_id, UI_SOURCE, None, None, "standard", None, "yolo",
+            False, (),
+        )  # fmt: skip
+
+        async def working() -> bool:
+            return len(await runtime.store.events_of_kind(target.id, "tool_call", 1)) == 1
+
+        await _until(working, "the first chat's run is at work")
+
+        async def ended_helper(thread_id: str, name: str) -> DetachedHelper:
+            chat: ThreadRecord = await runtime.store.create_thread("helper", "delegate")
+            helper: RunRecord = await runtime.store.create_run(
+                chat.id, f"{_HELPER_GOAL} {name}", "task", SCRIPTED_MODEL, parent.id, "delegate",
+                "medium", "standard", None, "yolo", False, None, None,
+            )  # fmt: skip
+            data: JsonObject = {"status": "done", "result": _report(name), "needs": ""}
+            assert await runtime.store.end_run(helper.id, "done", _report(name), data) is not None
+            entry: DetachedHelper = DetachedHelper(
+                helper_run_id=helper.id, parent_run_id=parent.id, thread_id=thread_id, step=None, since=1.0
+            )
+            await keep_detached(runtime.store, entry)
+            return entry
+
+        slow: DetachedHelper = await ended_helper(parent.thread_id, "slow")
+        manager._untold[parent.thread_id] = [slow]
+        other_chat: ThreadRecord = await runtime.store.create_thread("Other chat.", UI_SOURCE)
+        other: DetachedHelper = await ended_helper(other_chat.id, "other")
+        manager._untold[other_chat.id] = [other]
+
+        entered: asyncio.Event = asyncio.Event()
+        release: asyncio.Event = asyncio.Event()
+        note_of = manager._helper_note
+
+        async def gated_note(entry: DetachedHelper) -> _HelperNote | Literal["gone", "working"]:
+            if entry.helper_run_id == slow.helper_run_id:
+                entered.set()
+                await release.wait()
+            return await note_of(entry)
+
+        manager._helper_note = gated_note  # type: ignore[method-assign]
+        handing: asyncio.Task[None] = asyncio.create_task(manager._tell_helper_reports(parent.thread_id))
+        async with asyncio.timeout(WAIT_S):
+            await entered.wait()
+        try:
+            # Before item 3796 the hand held the lock every chat's launch takes while it built the slow note.
+            async with asyncio.timeout(5):
+                await manager.start(
+                    GOAL, "task", SCRIPTED_MODEL, other_chat.id, UI_SOURCE, None, None, "standard", None, "yolo",
+                    False, (),
+                )  # fmt: skip
+        finally:
+            release.set()
+            await handing
+        assert manager._untold.get(other_chat.id) in (None, [])
+
+
+async def test_a_run_the_owner_starts_while_a_wake_builds_its_note_reads_the_report(
+    login_env: dict[str, str],
+) -> None:
+    """Item 3796: a wake takes the reports out of the waiting list while it builds their notes. A run the owner starts
+    in that time finds none at its start and makes the wake's own launch a conflict: the wake hands it the report,
+    where before the report waited for a later run."""
+    roles: _Roles = _Roles(
+        main=[_finish("Done."), _turn("shell", {"command": "sleep 3"}), _finish("Read it.")], helpers=[]
+    )
+    async with _session(login_env, roles) as (runtime, manager):
+        parent: RunRecord = await _start(manager)
+        assert (await _ended(manager, parent.id)).status == "done"
+        await _settled(runtime, manager, parent.thread_id)
+        helper_chat: ThreadRecord = await runtime.store.create_thread("helper", "delegate")
+        helper: RunRecord = await runtime.store.create_run(
+            helper_chat.id, f"{_HELPER_GOAL} woken", "task", SCRIPTED_MODEL, parent.id, "delegate",
+            "medium", "standard", None, "yolo", False, None, None,
+        )  # fmt: skip
+        data: JsonObject = {"status": "done", "result": _report("woken"), "needs": ""}
+        assert await runtime.store.end_run(helper.id, "done", _report("woken"), data) is not None
+        entry: DetachedHelper = DetachedHelper(
+            helper_run_id=helper.id, parent_run_id=parent.id, thread_id=parent.thread_id, step=None, since=1.0
+        )
+        await keep_detached(runtime.store, entry)
+        manager._untold[parent.thread_id] = [entry]
+        entered: asyncio.Event = asyncio.Event()
+        release: asyncio.Event = asyncio.Event()
+        note_of = manager._helper_note
+
+        async def gated_note(entry: DetachedHelper) -> _HelperNote | Literal["gone", "working"]:
+            entered.set()
+            await release.wait()
+            return await note_of(entry)
+
+        manager._helper_note = gated_note  # type: ignore[method-assign]
+        waking: asyncio.Task[RunRecord | None] = asyncio.create_task(manager.wake_for_helpers(parent.thread_id))
+        async with asyncio.timeout(WAIT_S):
+            await entered.wait()
+            owners: RunRecord = await manager.start(
+                "And now?", "task", SCRIPTED_MODEL, parent.thread_id, UI_SOURCE, None, None, "standard", None, "yolo",
+                False, (),
+            )  # fmt: skip
+
+        async def working() -> bool:
+            return len(await runtime.store.events_of_kind(owners.id, "tool_call", 1)) == 1
+
+        await _until(working, "the owner's run is at work")
+        release.set()
+        assert await waking is None
+        assert not manager._untold.get(parent.thread_id) and await kept_detached(runtime.store) == []
+        assert (await _ended(manager, owners.id)).status == "done"
+        assert "Report of woken: all good." in await _thread_text(runtime, parent.thread_id)
+        assert [run.id for run in await _runs_of_chat(runtime, parent.thread_id)] == [parent.id, owners.id]
 
 
 _PLAN_LIMIT: str = "Your Claude plan's limit is reached."
