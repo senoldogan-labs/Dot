@@ -36,7 +36,9 @@ struct BotActionsPage: View {
                         description: picks.widens
                             ? String(localized: "Every action, and any added later", comment: "Bot actions: All actions ticked")
                             : String(localized: "\(picks.picked.filter { picks.offered.contains($0) }.count) of \(picks.offered.count)", comment: "Bot actions: how many of the offered actions stand ticked"),
-                        isOn: Binding(get: { picks.allOfferedTicked }, set: { on in update { $0.setAll(on) } }),
+                        // On exactly when a save gives every action, so a named set covering every offered action
+                        // opens off and one tap widens it.
+                        isOn: Binding(get: { picks.widens }, set: { on in update { $0.setAll(on) } }),
                         footnote: nil
                     )
                     .disabled(saving)

@@ -80,7 +80,8 @@ final class SettingsDesignUITests: XCTestCase {
 
     /// Item 3628 slice 2: the bot page's Actions row opens the picks; a ticked name no longer offered stands
     /// with the daemon's refusal beside it and Save stands enabled, unticking it and saving returns to the page
-    /// saying the new count. Shots light and dark.
+    /// saying the new count. A named set covering every offered action opens with All actions off, and one tap
+    /// and Save give the bot every action. Shots light and dark.
     func testTheBotsActionsPagePicksAndSaves() throws {
         for (scheme, extra) in [("light", [String]()), ("dark", ["-colorScheme", "dark"])] {
             let app: XCUIApplication = XCUIApplication()
@@ -98,10 +99,21 @@ final class SettingsDesignUITests: XCTestCase {
             let save: XCUIElement = app.buttons["agents.actions.save"]
             XCTAssertTrue(save.isEnabled, "Save stands enabled with the legacy row ticked")
             shot(app, "agents-bot-actions-\(scheme)")
+            let all: XCUIElement = app.switches["agents.actions.all"]
+            XCTAssertEqual(all.value as? String, "0", "a named set covering every offered action is not All actions")
             legacy.tap()
             save.tap()
             XCTAssertTrue(actions.waitForExistence(timeout: 10), "back on the bot page")
-            waitForLabel(actions, containing: "1 action")
+            waitForLabel(actions, containing: "3 actions")
+            // Now named exactly as offered: All actions stands off, and one tap and Save give every action.
+            actions.tap()
+            XCTAssertTrue(all.waitForExistence(timeout: 10), "the All actions row")
+            XCTAssertEqual(all.value as? String, "0", "the full named set opens with All actions off")
+            all.tap()
+            XCTAssertEqual(all.value as? String, "1", "one tap turns it on")
+            save.tap()
+            XCTAssertTrue(actions.waitForExistence(timeout: 10), "back on the bot page")
+            waitForLabel(actions, containing: "All actions")
             app.terminate()
         }
     }

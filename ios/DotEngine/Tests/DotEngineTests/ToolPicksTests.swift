@@ -43,6 +43,26 @@ final class ToolPicksTests: XCTestCase {
         XCTAssertEqual(picks.save, .named(offered), "re-ticking by hand is the unchanged named set again")
     }
 
+    func testANamedSetCoveringEveryOfferedActionShowsAllActionsOffAndOneTickWidens() {
+        // The All actions switch reads `widens`: off for a full named set, so one tap gives every action, not none.
+        var picks: ToolPicks = ToolPicks(offered: offered, saved: offered)
+        XCTAssertFalse(picks.widens, "the switch stands off")
+        picks.setAll(true)
+        XCTAssertTrue(picks.widens, "one tap turns it on")
+        XCTAssertEqual(picks.save, .everyTool)
+    }
+
+    func testUntickingALegacyRowKeepsAllActions() {
+        var picks: ToolPicks = ToolPicks(offered: offered, saved: offered + ["old_action"])
+        XCTAssertFalse(picks.widens)
+        picks.setAll(true)
+        XCTAssertEqual(picks.save, .everyTool)
+        picks.setTicked("old_action", false)
+        XCTAssertTrue(picks.allTicked, "every action never named the legacy row, so letting it go keeps All actions")
+        XCTAssertTrue(picks.widens)
+        XCTAssertEqual(picks.save, .everyTool)
+    }
+
     func testTickingTheLastUntickedActionByHandWidens() {
         var picks: ToolPicks = ToolPicks(offered: offered, saved: ["read_file"])
         XCTAssertEqual(picks.save, .named(["read_file"]))

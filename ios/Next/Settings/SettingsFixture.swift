@@ -153,7 +153,7 @@
             FixtureDaemonProtocol.webResearchOn = true
             FixtureDaemonProtocol.scoutApprovals = "ask"
             FixtureDaemonProtocol.scoutEffort = "high"
-            FixtureDaemonProtocol.scoutTools = ["web_fetch", "old_action"]
+            FixtureDaemonProtocol.scoutTools = ["message_agent", "read_file", "web_fetch", "old_action"]
             VaultFixture.seed(count: self == .vaultMany ? 200 : self == .vaultEmpty ? 0 : 3)
             let session: URLSession = URLSession(configuration: configuration)
             return DaemonAPI(host: Self.host, key: "phone.0123456789ab." + String(repeating: "A", count: 43), session: session, streamSession: session)
@@ -199,9 +199,9 @@
         /// Scout's approvals and effort as its page last picked them (item 3613); reset with each scene.
         nonisolated(unsafe) static var scoutApprovals: String? = "ask"
         nonisolated(unsafe) static var scoutEffort: String? = "high"
-        /// Scout's named actions as its actions page last saved them (item 3628), a name no longer offered among
-        /// them at the scene's start; reset with each scene. Empty is every action.
-        nonisolated(unsafe) static var scoutTools: [String] = ["web_fetch", "old_action"]
+        /// Scout's named actions as its actions page last saved them (item 3628): at the scene's start every offered
+        /// action and a name no longer offered beside them; reset with each scene. Empty is every action.
+        nonisolated(unsafe) static var scoutTools: [String] = ["message_agent", "read_file", "web_fetch", "old_action"]
         /// Whether Dot's built-in web research server is switched on in Connect apps (item 3397).
         nonisolated(unsafe) static var webResearchOn: Bool = true
         /// Developer mode as the fixture's Mac keeps it (item 3020): the phone's copy as the test launched it
