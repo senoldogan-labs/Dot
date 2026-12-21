@@ -67,9 +67,15 @@ def non_blank(text: str, placeholder: str) -> str:
     return text if text.strip() else placeholder
 
 
-def image_note(tool_names: list[str]) -> str:
-    """The line that introduces screenshots re-attached to a user turn because a tool result cannot hold them."""
-    return f"[Images returned by tool call(s): {', '.join(sorted(set(tool_names)))}]"
+def image_note(sources: list[tuple[str, str | None]]) -> str:
+    """The line that introduces screenshots re-attached to a user turn because a tool result cannot hold them: one
+    label per image, in the order the images follow, each naming its tool and the call it answers (item 3651), so
+    two screenshots from two calls of one tool stay told apart."""
+    labels: list[str] = [
+        f"{number}. {name} (call {call_id})" if call_id else f"{number}. {name}"
+        for number, (name, call_id) in enumerate(sources, start=1)
+    ]
+    return f"[Images returned by tool calls, in order: {', '.join(labels)}]"
 
 
 def parse_tool_arguments(raw: str) -> JsonObject:
@@ -112,13 +118,13 @@ def hoist_tool_images(messages: Sequence[Message]) -> list[Message]:
     Chat-style APIs accept images only on user turns, so a tool result keeps its text and its pictures follow it.
     """
     hoisted: list[Message] = []
-    names: list[str] = []
+    sources: list[tuple[str, str | None]] = []
     images: list[ImageData] = []
 
     def flush() -> None:
         if images:
-            hoisted.append(user_message(image_note(names), tuple(images)))
-            names.clear()
+            hoisted.append(user_message(image_note(sources), tuple(images)))
+            sources.clear()
             images.clear()
 
     for message in messages:
@@ -127,7 +133,7 @@ def hoist_tool_images(messages: Sequence[Message]) -> list[Message]:
             hoisted.append(message)
             continue
         if message.images:
-            names.append(message.tool_name or "tool")
+            sources.extend((message.tool_name or "tool", message.tool_call_id) for _ in message.images)
             images.extend(message.images)
             hoisted.append(message.model_copy(update={"images": ()}))
         else:

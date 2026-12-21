@@ -44,6 +44,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.text import fold_search, plain_line
 from dotagent.core.types import JsonArray, JsonObject
 from dotagent.llm.calls import CALL_EVENT, CallPurpose
+from dotagent.llm.images import recent_image_drops, with_omitted_note, without_omitted_note
 from dotagent.llm.pricing import TokenUse
 from dotagent.llm.types import INVALID_ARGUMENTS_KEY, Effort, ImageData, Message, OneMessage, Speed
 from dotagent.notify.tells import (
@@ -693,19 +694,29 @@ def _image_refs(parsed: JsonObject) -> list[tuple[str, str]]:
     ]
 
 
-def _decoded(parsed: JsonObject, image_dir: Path, load_images: bool) -> Message:
-    """The stored message ``parsed``, with its screenshots read back when ``load_images``, and without them else."""
-    read: list[ImageData | None] = (
-        [_read_image(image_dir, media_type, file) for media_type, file in _image_refs(parsed)] if load_images else []
-    )
+def _decoded(parsed: JsonObject, image_dir: Path, dropped: int) -> Message:
+    """The stored message ``parsed``, its newest screenshots read back and its oldest ``dropped`` of them left out
+    with the same counted note the live trim writes (item 3651), so a reloaded history reads as the live one did."""
+    read: list[ImageData | None] = [
+        _read_image(image_dir, media_type, file) for media_type, file in _image_refs(parsed)[dropped:]
+    ]
     images: list[ImageData] = [image for image in read if image is not None]
+    content: object = parsed.get("content")
+    # A message an earlier live trim stored already ends with the limit's note; it comes off first and goes back
+    # last with this reload's drops added, so a missing-file note never lands after it.
+    text, already = without_omitted_note(content if isinstance(content, str) else "")
     if len(images) < len(read):
         # The model is told that a picture was there, so that it does not reason from a result it cannot see as if it
-        # were all (the pre-push review of item 824: a screenshot's whole answer is its picture).
+        # were all (the pre-push review of item 824: a screenshot's whole answer is its picture). A file gone is
+        # said apart from the ones the limit left out: the two have different causes.
         gone: int = len(read) - len(images)
         note: str = MISSING_SCREENSHOT if gone == 1 else f"({gone} screenshots that are no longer on disk)"
-        content: object = parsed.get("content")
-        parsed = {**parsed, "content": f"{content}\n{note}" if isinstance(content, str) and content else note}
+        text = f"{text}\n{note}" if text else note
+    if already or dropped:
+        # The limit's note goes last, where a later live trim finds it and merges its own drops into it.
+        text = with_omitted_note(text, already + dropped)
+    if dropped or len(images) < len(read):
+        parsed = {**parsed, "content": text}
     return Message.model_validate({**parsed, "images": [image.model_dump(mode="json") for image in images]})
 
 
@@ -4117,7 +4128,8 @@ class Store:
         await self._unit(statements)
 
     async def load_messages(self, thread_id: str, keep_recent_images: int) -> list[Message]:
-        """Load a thread's history; only the newest ``keep_recent_images`` screenshots are re-inflated. The read waits
+        """Load a thread's history; only the newest ``keep_recent_images`` screenshots, counted as images, are
+        re-inflated, the rest left out with the live trim's note (item 3651). The read waits
         for the write under way (item 556): the connection shows its own half-done writes to a read, so one that landed
         between the delete and the insert of :meth:`replace_messages` found the history empty."""
         async with self._write_lock:
@@ -4128,13 +4140,10 @@ class Store:
 
         def decode_all() -> list[Message]:
             parsed: list[JsonObject] = [parse_json_object(body, "stored message") for body in bodies]
-            # The messages that name screenshots; a message that merely mentions a file (a call's ``file`` argument)
-            # takes none of the places.
-            with_images: list[int] = [index for index, message in enumerate(parsed) if _image_refs(message)]
-            allowed: set[int] = (
-                set(with_images[len(with_images) - keep_recent_images :]) if keep_recent_images > 0 else set()
-            )
-            return [_decoded(message, self._image_dir, index in allowed) for index, message in enumerate(parsed)]
+            # The screenshots each message names; a message that merely mentions a file (a call's ``file``
+            # argument) takes none of the places. The selection is the live trim's (item 3651).
+            drops: list[int] = recent_image_drops([len(_image_refs(message)) for message in parsed], keep_recent_images)
+            return [_decoded(message, self._image_dir, dropped) for message, dropped in zip(parsed, drops, strict=True)]
 
         return await asyncio.to_thread(decode_all)
 

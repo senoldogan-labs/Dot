@@ -538,7 +538,7 @@ Source census: 397 explicit default assignments in P/defaults.toml, cross-checke
 | scheduler | 1069–1105 | timezone, tick_s, min_interval_s, misfire_grace_s, catch_up_s, max_schedules, history_runs, history_chars, same_chat, stop_after_failures, notify, watch_look_every |
 | watchers | 1110–1120 | enabled, tick_s, tells_per_hour, runs_per_hour, judged_per_look |
 | initiative | 1126–1156 | idle_minutes, gap_minutes, look_every_hours, attempts, runs_per_day, approvals, peak_hours_utc, retry_under_tokens, review_every_days |
-| skills | 1163–1172 | dirs, elsewhere, listed, builtin |
+| skills | 1163–1172 | dirs, elsewhere, listed, builtin, min_similarity |
 | plugins | 1179 | dirs |
 | repair | 1187–1188 | time, least_seen |
 | health | 1198–1199 | report_time, canary |

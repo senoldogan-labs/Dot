@@ -290,5 +290,7 @@ def test_blank_owner_preferences_keep_the_prior_prompt_and_pin() -> None:
     # 3655 built the opening and the tool-kind sections from the tools offered: this test's own list (not
     # _TOOLS, which gives every general ability) is a bounded run's, a shell and a browser that opens and reads
     # pages without browser_act, so it gets the browser section's read lines and fence and no line on typing a
-    # password.
-    assert digest.hexdigest() == "372c0b71c2a06b89e027c4eca66643056b1c23c1a4bde379fede6d0cf1975edb"
+    # password. Recaptured again when item 3792 made the work text's hesitation and permission lines stop naming
+    # ask_user to a run not offered it: this list has no ask_user, so those two lines read "stop and report what
+    # holds you back" and "Never ask permission for an action".
+    assert digest.hexdigest() == "4ad02fdd2d68aac4f9ff99c58cb958d57937e22f37a7d1d0936e5493f1ca18ff"

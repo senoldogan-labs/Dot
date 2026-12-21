@@ -1,6 +1,8 @@
 """A run that calls finish in the same reply as a call that did not work is sent back once to read what happened (item
 552), in the real loop and store with a scripted model: its answer was written before it saw the result, and a run
-that ends on it reports work that did not happen as done. The plan's bookkeeping is not such a call."""
+that ends on it reports work that did not happen as done. The plan's bookkeeping is not such a call. A call refused
+a second time in that reply is more than unread: it ends the run refused, finish or no finish (items 2245, 3785,
+3790)."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -30,6 +32,8 @@ FIRST: str = "I read the file; it says hello."
 SECOND: str = "The file does not exist, so I could not read it."
 READ_MISSING: ScriptedCall = ScriptedCall(tool="read_file", arguments={"path": "does-not-exist.txt"})
 BAD_MARK: ScriptedCall = ScriptedCall(tool=MARK_PLAN_STEP_TOOL, arguments={"step": 7, "status": "done"})
+# No scope covers this host in the scratch home, so the scan is refused before it touches anything (item 2245).
+SCAN: ScriptedCall = ScriptedCall(tool="security_scan", arguments={"target": "www.nettiauto.com"})
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
@@ -137,3 +141,23 @@ async def test_a_finish_before_other_calls_ends_nothing_and_those_calls_run(logi
     assert "finish must be the last call of a reply" in str(results[0].data["text"])
     assert "(shell)" in str(results[0].data["text"])
     assert "sent-42" in str(results[1].data["text"])
+
+
+async def test_a_second_refusal_beside_a_finish_ends_the_run_refused(login_env: dict[str, str]) -> None:
+    """The same refused call twice in one step ends the run (items 2245, 3785), and a finish in that same reply does
+    not soften it into the sent-back-once read of item 552 (item 3790): the run ends refused on that step, so the
+    bare finish queued after it never runs."""
+    turns: list[ScriptedTurn] = [
+        ScriptedTurn(text="", calls=(SCAN, SCAN, _finish("Done."))),
+        ScriptedTurn(text="", calls=(_finish("Done."),)),
+    ]
+    ended, sent_back, results = await _run(login_env, turns)
+    assert ended.status == "failed" and ended.result is not None, ended
+    assert "neither retried nor gone round" in ended.result
+    assert sent_back == [], sent_back
+    assert [(event.data["tool"], event.data["ok"]) for event in results] == [
+        ("security_scan", False),
+        ("security_scan", False),
+        (FINISH_TOOL, True),
+    ]
+    assert all(event.data["refused"] is True for event in results[:2]), results

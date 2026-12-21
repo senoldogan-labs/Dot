@@ -2,6 +2,9 @@
 // the bytes the network hands it, before the browser's decoder takes them.
 
 export const KEY = 1;
+// A black-picture notice (item 3779), sent only to viewers that asked (`?notices=1`); this page does not, and skips
+// one if it ever comes rather than feeding it to the decoder as a delta.
+export const NOTICE = 3;
 const HEADER_BYTES = 13;
 
 /** The codec string of an `avcC` record: profile, compatibility and level, as WebCodecs names H.264. */

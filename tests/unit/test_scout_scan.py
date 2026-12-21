@@ -198,6 +198,26 @@ def test_executables_are_found_by_content_under_any_name(tmp_path: Path) -> None
     assert not [one for one in found if one.path in ("s/real.png", "s/real.jpg")]
 
 
+def test_mz_alone_is_text_and_a_pe_header_is_binary(tmp_path: Path) -> None:
+    pe: bytearray = bytearray(64)
+    pe[0:2] = b"MZ"
+    pe[0x3C:0x40] = (64).to_bytes(4, "little")
+    notes: bytes = b"MZ " + b"ordinary notes, not a program. " * 4
+    skills: Path = _skill(
+        tmp_path,
+        {
+            "s/SKILL.md": _CLEAN,
+            "s/notes.md": notes,
+            "s/tool.dat": bytes(pe) + b"PE\0\0" + bytes(24),
+        },
+    )
+    found: tuple[Finding, ...] = scan(skills)
+    assert not [one for one in found if one.path == "s/notes.md"]
+    assert [(one.rule, one.severity, one.detail) for one in found if one.path == "s/tool.dat"] == [
+        ("binary", "high", "a compiled or packed file")
+    ]
+
+
 def test_a_file_is_text_by_what_it_holds_not_by_its_name(tmp_path: Path) -> None:
     """The review of the thirteenth push: a script named setup.png was taken for an image by its name, and neither
     scanned nor shown to the review. What decides is whether it is text."""
