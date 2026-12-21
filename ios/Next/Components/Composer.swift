@@ -860,11 +860,12 @@ struct WorkingSummary: Equatable, Sendable {
     /// The chat's state while it is more than work: it waits on the owner (item 1769: never what the run does, which
     /// the transcript's live line says); `nil` while the run simply works.
     let status: ChatStatus?
-    /// "Waiting for 2 helpers" in the status's place while the main run only waits for its helpers; `nil` while it takes
-    /// a step of its own.
-    let activity: String?
+    /// How many helpers the main run still waits for while it only waits for them (item 3780); 0 while it takes a step
+    /// of its own. The pill draws no words for it — the people segment's count says it once — and only VoiceOver
+    /// hears it, in that segment's label.
+    let helpersWaited: Int
     /// Since when the run works, which the clock beside "Waiting on you" counts every second, whether events come or
-    /// not; `nil` while it waits on its helpers.
+    /// not.
     let since: Date?
     let queued: Int
     /// The helpers the run started that ended, and all of them ("2/3" in the people segment).
@@ -884,14 +885,24 @@ struct WorkingSummary: Equatable, Sendable {
     /// the segment (a chat with no other chat to go to, or one that is not a bot's).
     let chats: Int?
 
-    /// The pill opens with the link's words, the status or the wait on helpers.
-    var leads: Bool { status != nil || activity != nil || link != nil }
+    /// The pill opens with the link's words or the status.
+    var leads: Bool { status != nil || link != nil }
+
+    /// The people segment's VoiceOver label: the wait on helpers first while the run waits for them (item 3780), then
+    /// how many ended of all of them; the drawn segment is only the icon and the count.
+    var helpersLabel: String {
+        let done: String = String(localized: "Helpers, \(helpersDone) of \(helpersTotal) done", comment: "VoiceOver: the capsule segment of the run's helpers; the arguments are the helpers that ended and all of them")
+        guard helpersWaited > 0 else { return done }
+        let waiting: String = String(localized: "Waiting for \(helpersWaited) helpers", comment: "Capsule: the run waits for its helpers; the argument is how many still work")
+        return "\(waiting), \(done)"
+    }
     var isEmpty: Bool { !leads && queued == 0 && helpersTotal == 0 && plan == nil && tasks == 0 && chats == nil }
 }
 
 /// The working capsule and the scroll-to-bottom circle in one glass container, so the two merge (plan §4.1, R-a §3).
 /// The capsule is one pill for everything about the chat's work, thin dividers between its segments (item 1880, the
-/// owner's reference app): "Waiting on you, 1m 50s" or "Waiting for 2 helpers" | Plan 1/5 | queued | helpers done/total.
+/// owner's reference app): "Waiting on you, 1m 50s" | Plan 1/5 | queued | helpers done/total. A wait on helpers draws no words of its own
+/// (item 3780): the people count says it once, and VoiceOver hears the wait in its label.
 /// A run that simply works has no segment and the pill no Stop (item 2105): the live line says it, the composer's
 /// button stops it. Each segment is its own button, at least 44 pt each way. It stays one line at the default text
 /// size: in words where they fit, else the plan and the queue as their glyphs with the numbers (the smallest iPhone with
@@ -952,10 +963,6 @@ struct FloatingWorkingControl: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityIdentifier("capsule.link")
-            } else if let activity = summary.activity {
-                // No spinner (the owner's report of 2026-11-27) and no clock: the words say what the run waits on.
-                segment(action: openStatus, label: activity, inset: inset) { ActivityWord(text: activity) }
-                    .accessibilityIdentifier("capsule.status")
             } else if let status = summary.status {
                 // The status and its clock are drawn every second, whether events come or not: a clock drawn with
                 // the screen froze between events and jumped when they came (the owner's report of 2026-11-25). The
@@ -1005,7 +1012,7 @@ struct FloatingWorkingControl: View {
                 if summary.leads || summary.plan != nil || summary.queued > 0 { divider }
                 segment(
                     action: openHelpers,
-                    label: String(localized: "Helpers, \(summary.helpersDone) of \(summary.helpersTotal) done", comment: "VoiceOver: the capsule segment of the run's helpers; the arguments are the helpers that ended and all of them"),
+                    label: summary.helpersLabel,
                     inset: inset
                 ) {
                     Label { Text(verbatim: "\(summary.helpersDone)/\(summary.helpersTotal)").lineLimit(1).fixedSize() } icon: { Image(systemName: "person.2") }
@@ -1072,17 +1079,5 @@ struct FloatingWorkingControl: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityAddTraits(.isButton)
-    }
-}
-
-/// What a run does now, as the capsule's status word ("Waiting for 2 helpers"): its own width and no more, so that the
-/// plan and the helpers keep their room, and no spinner (the owner's report of 2026-11-27).
-struct ActivityWord: View {
-    let text: String
-
-    var body: some View {
-        Text(text).textRole(.label).fontWeight(.medium).lineLimit(1).fixedSize()
-            .foregroundStyle(ChatStatus.working.tone.color)
-            .accessibilityLabel(text)
     }
 }

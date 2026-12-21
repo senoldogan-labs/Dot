@@ -135,7 +135,26 @@ class ApprovalBroker:
             return await self.record_automatic(
                 run_id, tool, summary, severity, args, "denied", REVIEW_DECIDER, REVIEW_ASKS_NOBODY
             )
-        record: ApprovalRecord = await self._store.create_approval(run_id, tool, summary, severity, args)
+        # Shielded: a wait cut short as its card is being made (a steer superseding the step, item 3632) must not
+        # leave the card pending with nobody waiting for it. Creation is waited out and what it made is closed.
+        creating: asyncio.Task[ApprovalRecord] = asyncio.ensure_future(
+            self._store.create_approval(run_id, tool, summary, severity, args)
+        )
+        try:
+            record: ApprovalRecord = await asyncio.shield(creating)
+        except BaseException:
+            await asyncio.wait({creating})
+            if not creating.cancelled() and creating.exception() is None:
+                made: ApprovalRecord = creating.result()
+                abandoned: ApprovalOutcome = _abandoned(made.id, run_id)
+                await self._store.decide_approval(made.id, abandoned.status, abandoned.decided_by, abandoned.note)
+                await self._bus.emit(
+                    run_id,
+                    "approval_decided",
+                    {"approval_id": made.id, "status": abandoned.status, "note": abandoned.note},
+                    True,
+                )
+            raise
         future: asyncio.Future[ApprovalOutcome] = asyncio.get_running_loop().create_future()
         self._waiting[record.id] = future
         self._run_of[record.id] = run_id

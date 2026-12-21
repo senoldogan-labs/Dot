@@ -19,7 +19,7 @@ import os
 import re
 import secrets
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Sequence
 from io import BufferedWriter
 from pathlib import Path
 from typing import Literal
@@ -185,6 +185,25 @@ class UserInput(FrozenModel):
         return not self.of_dot and self.reaction is None
 
 
+class StepGuard:
+    """One model step's checkpoint in a run's inbox (item 3632): calling it says whether a later arrival that
+    supersedes dispatch (:meth:`UserInput.supersedes_dispatch`) reached the run, even after its message was
+    consumed, and :meth:`wait` returns once one does, so a wait of the step (an approval card) ends at once
+    rather than when it is answered. A quiet reaction and a note of Dot's from another run do neither."""
+
+    def __init__(self, inbox: "RunInbox", epoch: int) -> None:
+        self._inbox: RunInbox = inbox
+        self._epoch: int = epoch
+
+    def __call__(self) -> bool:
+        return self._inbox._interrupts != self._epoch
+
+    async def wait(self) -> None:
+        while not self():
+            self._inbox._arrived.clear()
+            await self._inbox._arrived.wait()
+
+
 class RunInbox(asyncio.Queue[UserInput]):
     """What reaches a run at work (a steer, the answer to a question it left), in the order sent. :meth:`arrival`
     waits for a message without taking it, so a step's model call can give way to one (item 509) and the message
@@ -219,10 +238,9 @@ class RunInbox(asyncio.Queue[UserInput]):
             self._owners_put += 1
         self._arrived.set()
 
-    def step_guard(self) -> Callable[[], bool]:
-        """Test whether a later interrupt superseded this model step, even after its message was consumed."""
-        epoch = self._interrupts
-        return lambda: self._interrupts != epoch
+    def step_guard(self) -> StepGuard:
+        """The guard of a model step recorded now (:class:`StepGuard`)."""
+        return StepGuard(self, self._interrupts)
 
     def close_notes(self) -> None:
         """Stop accepting Dot's notes once the run's loop has finished reading its inbox."""
