@@ -388,21 +388,20 @@ final class ChatUITests: XCTestCase {
         return now
     }
 
-    /// The owner's report of 2026-11-27: the capsule says "Waiting for N helpers" only while the main run has stopped for
-    /// them (`n2-helpers`: its step's one open call is a delegate); while it works beside its helper (`n2-chat`) it has
-    /// no status (item 2105). No spinner, and the status takes only its words' width, so that the helpers keep their room.
-    func testTheCapsuleSaysWaitingOnlyWhileTheRunWaitsAndSpinsNothing() {
+    /// Item 3780 (the owner's shake report): while the main run has stopped for its helpers (`n2-helpers`: its step's one
+    /// open call is a delegate) the capsule draws no "Waiting for N helpers" words beside the people count — the count
+    /// stands once, and VoiceOver hears the wait in the people segment's label. While it works beside its helper
+    /// (`n2-chat`) the label is the count alone. No spinner in the capsule.
+    func testTheCapsuleCountsHelpersOnceAndKeepsTheWaitInVoiceOver() {
         let waits: XCUIApplication = launch("n2-helpers")
-        let status: XCUIElement = waits.buttons["capsule.status"]
-        XCTAssertTrue(status.waitForExistence(timeout: 10))
-        XCTAssertTrue(status.label.hasPrefix("Waiting for 1 helper"), status.label)
         let people: XCUIElement = waits.buttons["capsule.helpers"]
-        XCTAssertTrue(people.exists)
+        XCTAssertTrue(people.waitForExistence(timeout: 10))
+        XCTAssertFalse(waits.buttons["capsule.status"].exists, "no waiting words beside the count")
+        XCTAssertEqual(people.label, "Waiting for 1 helper, Helpers, 1 of 2 done")
         XCTAssertFalse(waits.buttons["capsule.stop"].exists)
-        let spinners: [XCUIElement] = waits.activityIndicators.allElementsBoundByIndex.filter { $0.frame.intersects(status.frame) }
+        let spinners: [XCUIElement] = waits.activityIndicators.allElementsBoundByIndex.filter { $0.frame.intersects(people.frame) }
         XCTAssertTrue(spinners.isEmpty, "no spinner in the capsule: \(spinners.map { $0.frame })")
-        print("capsule n2-helpers: status \(status.frame) helpers \(people.frame)")
-        XCTAssertLessThanOrEqual(status.frame.width, 180, "the status keeps to its words: \(status.frame)")
+        print("capsule n2-helpers: helpers \(people.frame)")
         let shot: XCTAttachment = XCTAttachment(screenshot: waits.screenshot())
         shot.name = "capsule-n2-helpers"
         shot.lifetime = .keepAlways
@@ -411,6 +410,7 @@ final class ChatUITests: XCTestCase {
         let beside: XCUIApplication = launch("n2-chat")
         XCTAssertTrue(beside.buttons["capsule.helpers"].waitForExistence(timeout: 10))
         XCTAssertFalse(beside.buttons["capsule.status"].exists, "working beside its helper: no status")
+        XCTAssertEqual(beside.buttons["capsule.helpers"].label, "Helpers, 1 of 2 done")
         beside.terminate()
     }
 

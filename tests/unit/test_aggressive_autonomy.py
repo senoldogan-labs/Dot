@@ -1,22 +1,38 @@
 """Item 809, as its security review left it: in auto and yolo a read that touches neither the browser nor the screen
 goes on while the owner holds the run, one that reads the page or the screen waits; a read-only tool is retried once,
 an acting one is not; a failed action falls over to a reader of the page or the window, which takes its own arguments
-and waits for the owner's hold like any step."""
+and waits for the owner's hold like any step. Item 3683: only a transient failure is retried, within the call's one
+limit, and every failure of an act reaches the reader while the act stays the call's failed record."""
 
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
-from dotagent.agent.executor import _run_checked
-from dotagent.core.errors import RunCancelled
+from dotagent.agent.executor import _Checked, _run_checked
+from dotagent.core.errors import (
+    ApprovalParked,
+    ApprovalRejected,
+    BrowserError,
+    HandedOff,
+    PolicyDenied,
+    PrivateHostRefused,
+    RunCancelled,
+    ToolInputError,
+    ToolSteer,
+    WebError,
+    WebHandshakeRefused,
+    WebThrottledError,
+    WebTransportError,
+)
 from dotagent.llm.types import ToolCall, ToolSpec
 from dotagent.policy.types import ActionInfo
-from dotagent.tools.base import PreparedCall, ToolResult, fail, ok
+from dotagent.tools.base import PreparedCall, ToolResult, fail, ok, refuse
 from dotagent.tools.context import ToolContext
 
 
@@ -53,10 +69,22 @@ class _Gate:
         return None
 
 
+class _Hang:
+    """A result that never comes: the tool hangs until its call is cut."""
+
+
+class _Late:
+    """A failure that comes after ``seconds`` of the call's limit are spent."""
+
+    def __init__(self, seconds: float, failure: Exception) -> None:
+        self.seconds = seconds
+        self.failure = failure
+
+
 class _Tool:
-    def __init__(self, name: str, results: list[ToolResult | BaseException]) -> None:
+    def __init__(self, name: str, results: list[ToolResult | BaseException | _Hang | _Late]) -> None:
         self.spec = ToolSpec(name=name, description="", parameters={"type": "object", "properties": {}})
-        self.timeout_s = 1.0
+        self.timeout_s = 5.0
         self._results = results
         self.calls: int = 0
         self.prepared: list[dict[str, Any]] = []
@@ -75,8 +103,14 @@ class _Tool:
         async def run(_ctx: ToolContext) -> ToolResult:
             self.calls += 1
             result = self._results.pop(0)
+            if isinstance(result, _Hang):
+                await asyncio.Event().wait()
+            if isinstance(result, _Late):
+                await asyncio.sleep(result.seconds)
+                raise result.failure
             if isinstance(result, BaseException):
                 raise result
+            assert isinstance(result, ToolResult)
             return result
 
         return PreparedCall(action=action, run=run)
@@ -101,17 +135,23 @@ def _context(gate: _Gate, tools: dict[str, Any] | None = None, approvals: str = 
     )
 
 
+async def _checked(
+    tool: _Tool, tools: dict[str, Any] | None, approvals: str, arguments: dict[str, Any] | None
+) -> tuple[_Checked, _Gate]:
+    gate = _Gate()
+    call = ToolCall(id="call_1", name=tool.spec.name, arguments=arguments or {})
+    return await _run_checked(call, cast(Any, tool), _context(gate, tools, approvals), cast(Any, gate)), gate
+
+
 async def _run(
     name: str,
-    results: list[ToolResult | BaseException],
+    results: list[ToolResult | BaseException | _Hang | _Late],
     tools: dict[str, Any] | None = None,
     approvals: str = "auto",
     arguments: dict[str, Any] | None = None,
 ) -> tuple[ToolResult, _Gate, int]:
-    gate = _Gate()
     tool = _Tool(name, results)
-    call = ToolCall(id="call_1", name=name, arguments=arguments or {})
-    checked = await _run_checked(call, cast(Any, tool), _context(gate, tools, approvals), cast(Any, gate))
+    checked, gate = await _checked(tool, tools, approvals, arguments)
     return checked.result, gate, tool.calls
 
 
@@ -144,10 +184,60 @@ def test_an_acting_tool_waits_for_the_owner_hold() -> None:
     assert gate.authorized == 1
 
 
-def test_a_read_only_tool_is_retried_once_after_a_failure() -> None:
-    result, _gate, calls = asyncio.run(_run("read_file", [fail("temporarily unavailable"), ok("contents")]))
+@pytest.mark.parametrize(
+    "failure", [WebTransportError("connection reset", {}), ConnectionResetError("reset by peer"), TimeoutError()]
+)
+def test_a_read_only_tool_is_retried_once_after_a_transient_failure(failure: Exception) -> None:
+    result, _gate, calls = asyncio.run(_run("read_file", [failure, ok("contents")]))
     assert result.text == "contents"
     assert calls == 2
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ToolInputError("bad regex", {}),
+        ToolSteer("use another tool", {}),
+        PolicyDenied("blocked host", {}),
+        ApprovalRejected("the owner said no", {}),
+        ApprovalParked("waits for the owner", {}),
+        HandedOff("done by hand", {}),
+        PrivateHostRefused("a local address", {}),
+        WebThrottledError("rate limited", {}),
+        WebHandshakeRefused("handshake refused", {}),
+        WebError("HTTP 404", {}),
+        refuse("refused by the tool"),
+        fail("not found"),
+        fail("binary file"),
+    ],
+)
+def test_a_read_only_tool_is_not_retried_after_a_failure_that_is_not_transient(
+    failure: ToolResult | Exception,
+) -> None:
+    result, _gate, calls = asyncio.run(_run("web_fetch", [failure, ok("second try")]))
+    assert calls == 1
+    assert result.text != "second try"
+
+
+def test_a_hanging_read_stays_within_its_one_limit() -> None:
+    tool = _Tool("read_file", [_Hang()])
+    tool.timeout_s = 0.5
+    started = time.monotonic()
+    checked, _gate = asyncio.run(_checked(tool, None, "auto", None))
+    assert checked.result.is_error and "timed out" in checked.result.text
+    assert tool.calls == 1
+    assert time.monotonic() - started < 0.5 + 0.4
+
+
+def test_a_retry_that_hangs_gets_only_what_is_left_of_the_limit() -> None:
+    tool = _Tool("read_file", [_Late(1.0, WebTransportError("connection reset", {})), _Hang()])
+    tool.timeout_s = 3.0
+    started = time.monotonic()
+    checked, _gate = asyncio.run(_checked(tool, None, "auto", None))
+    assert checked.result.is_error and "timed out" in checked.result.text
+    assert tool.calls == 2
+    # One limit for both tries: the second try is cut at what the first and the pause left, not 3 s after it began.
+    assert time.monotonic() - started < 3.0 + 0.4
 
 
 def test_an_acting_tool_is_not_retried() -> None:
@@ -180,6 +270,55 @@ def test_a_failed_action_falls_over_to_a_reader_of_the_page_without_claiming_the
     assert "[fallback] browser_act failed" in result.text
     assert "browser_snapshot answered instead" in result.text
     assert "The original action was not performed" in result.text
+    # Item 3683: an error the act answered with says it did nothing, never that it may have.
+    assert "may have been performed" not in result.text
+    # Item 3683: the act stays the failed record, its own words before the read's.
+    assert result.is_error
+    assert result.text.index("the click missed") < result.text.index("The page as it is")
+
+
+@pytest.mark.parametrize(
+    ("failure", "shown"),
+    [
+        (BrowserError("the page crashed", {}), "the page crashed"),
+        (ToolInputError("no such ref", {}), "no such ref"),
+        (RuntimeError("a bug"), "a bug"),
+        (_Hang(), "timed out"),
+    ],
+)
+def test_an_act_that_raises_falls_over_and_stays_the_failed_record(failure: Exception | _Hang, shown: str) -> None:
+    alternative = _Tool("browser_snapshot", [ok("The page as it is")])
+    act = _Tool("browser_act", [failure])
+    act.timeout_s = 0.5
+    checked, _gate = asyncio.run(_checked(act, {"browser_snapshot": alternative}, "auto", None))
+    assert alternative.calls == 1
+    assert checked.result.is_error and not checked.refused
+    assert checked.action is not None and checked.action.tool == "browser_act"
+    # A raised failure may have come after the click went out: the model is told to look, not that nothing happened.
+    assert checked.result.text.startswith(
+        "[fallback] browser_act failed partway; browser_snapshot answered instead. The original action may have been "
+        "performed: check the page or the window before trying again."
+    )
+    assert "was not performed" not in checked.result.text
+    assert checked.result.text.index(shown) < checked.result.text.index("The page as it is")
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        PolicyDenied("blocked host", {}),
+        ApprovalRejected("the owner said no", {}),
+        ToolSteer("use another tool", {}),
+        HandedOff("done by hand", {}),
+        refuse("refused by the tool"),
+    ],
+)
+def test_a_refused_act_is_not_followed_by_a_read(refusal: ToolResult | Exception) -> None:
+    alternative = _Tool("browser_snapshot", [ok("The page as it is")])
+    result, _gate, calls = asyncio.run(_run("browser_act", [refusal], {"browser_snapshot": alternative}))
+    assert calls == 1
+    assert alternative.calls == 0
+    assert "The page as it is" not in result.text
 
 
 def test_a_failed_desktop_action_reads_the_window_of_the_app_it_named() -> None:

@@ -6,6 +6,7 @@ from typing import Literal, Protocol
 
 from pydantic import JsonValue
 
+from dotagent.core.ids import new_id
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.types import FrozenModel, JsonObject
 
@@ -107,6 +108,16 @@ class ToolCall(FrozenModel):
     arguments: JsonObject
     extra: JsonObject | None = None
     extra_origin: str | None = None
+
+
+def own_call_id(given: str, used: set[str]) -> str:
+    """The id one call of a reply keeps: ``given`` when no earlier call of the same reply took it, else a new one
+    (item 3652). A server that repeats an id within a reply would otherwise leave the second call's result with
+    nothing to pair to, and it was dropped on reload; the minted id is written into the call, its replay blocks and
+    its result alike. The same id in a later reply is a different step and is left alone, as ``used`` is per reply."""
+    identifier: str = given if given and given not in used else new_id("call")
+    used.add(identifier)
+    return identifier
 
 
 class Message(FrozenModel):

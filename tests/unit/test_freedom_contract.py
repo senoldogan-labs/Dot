@@ -38,7 +38,7 @@ from dotagent.agent.approvals import ApprovalBroker
 from dotagent.agent.authorization import Authorization
 from dotagent.agent.executor import ToolOutcome
 from dotagent.agent.gate import RunGate, SiteLocks
-from dotagent.agent.loop import record_refusals
+from dotagent.agent.loop import _failed_beside_finish, record_refusals
 from dotagent.agent.manager import RunManager
 from dotagent.agent.owner_words import answer_words, typed_words
 from dotagent.agent.progress import can_ask_user, declines_questions
@@ -82,7 +82,17 @@ from dotagent.store.models import (
     ThreadRecord,
     VaultRecord,
 )
-from dotagent.tools.base import ACTING_MODES, PreparedCall, RegisteredTool, ToolArgs, ToolResult, make_tool, ok, refuse
+from dotagent.tools.base import (
+    ACTING_MODES,
+    PreparedCall,
+    RegisteredTool,
+    ToolArgs,
+    ToolResult,
+    fail,
+    make_tool,
+    ok,
+    refuse,
+)
 from dotagent.tools.context import ToolContext
 from dotagent.tools.mcp import build_mcp_tools
 from dotagent.tools.meta import ASK_USER_TOOL
@@ -1808,6 +1818,35 @@ def test_the_scope_add_and_the_scan_it_answers_may_come_in_one_step() -> None:
     assert record_refusals(agent, (scope, scan)) == ()
     assert record_refusals(agent, (scan,)) == ()
     assert record_refusals(agent, (scan,)) == (scan,)
+
+
+def test_the_same_refused_call_twice_in_one_step_is_a_second_refusal() -> None:
+    """The count moves within the step (item 3785): two refusals of one call in a single reply do not both read as
+    the first, so the second ends the run as a refusal in a later step would (item 2245)."""
+    agent = SimpleNamespace(refused={})
+    scan = _refused_scan_outcome()
+    assert record_refusals(agent, (scan, scan)) == (scan,)
+
+
+def test_a_clear_bought_before_the_step_covers_only_its_first_refusal() -> None:
+    """One clear buys one try, even inside one step (items 2245, 3785): the first scan after the ``scope_add`` is
+    that try, and the same scan refused again beside it is the second refusal that ends the run."""
+    agent = SimpleNamespace(refused={})
+    scan = _refused_scan_outcome()
+    scope = _outcome("scope_add", {"hosts": ["www.nettiauto.com"]}, ok("registered"))
+    assert record_refusals(agent, (scan,)) == ()
+    assert record_refusals(agent, (scope,)) == ()
+    assert record_refusals(agent, (scan, scan)) == (scan,)
+
+
+def test_a_failure_after_the_finish_is_unread_beside_it() -> None:
+    """A finish is sent back for a call that did not work on either side of it (items 552, 3785): the answer was
+    written before the model read that result, whichever order the reply put them in."""
+    finished = _outcome("finish", {"answer": "Done.", "success": True}, ok("done"))
+    shell = _outcome("shell", {"command": "false"}, fail("[exit 1]"))
+    assert _failed_beside_finish((finished, shell), finished) == (shell,)
+    assert _failed_beside_finish((shell, finished), finished) == (shell,)
+    assert _failed_beside_finish((finished,), finished) == ()
 
 
 def _refused_scan_outcome() -> ToolOutcome:
