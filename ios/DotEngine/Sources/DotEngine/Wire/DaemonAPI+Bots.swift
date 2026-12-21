@@ -13,6 +13,11 @@ extension DaemonAPI {
         try await slowSend("POST", "/api/agents/instructions", body: Self.json(request), wait: 180)
     }
 
+    /// The names of the actions an agent may be given (`GET /api/tools`, item 3628), in the daemon's order.
+    public func tools() async throws(DaemonRequestError) -> [String] {
+        try await get("/api/tools", query: [])
+    }
+
     /// Makes an agent (`POST /api/agents`).
     public func createAgent(_ request: AgentRequest) async throws(DaemonRequestError) -> AgentRecord {
         try await send("POST", "/api/agents", body: Self.json(request))
