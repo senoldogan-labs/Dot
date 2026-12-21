@@ -333,7 +333,7 @@ async def test_a_picked_skill_and_plan_first_follow_the_owners_words_in_the_firs
     assert skills == "[Picked in the composer] The owner picked the skills below for this message."
     # The skill as the skill tool gives it: what it is and where, then its instructions inside their fence.
     assert skill.startswith(f"Skill {SKILL_NAME} (home), folder "), skill
-    assert f'name="{SKILL_NAME}">' in skill and SKILL_STEPS in skill, skill
+    assert f'name="{SKILL_NAME}" version="' in skill and SKILL_STEPS in skill, skill
     assert list(played.picks) == [{"plugins": [], "skills": [SKILL_NAME], "plan_first": True, "accounts": []}]
 
 
