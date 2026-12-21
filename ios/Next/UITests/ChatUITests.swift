@@ -965,6 +965,31 @@ final class ChatUITests: XCTestCase {
         add(shot)
     }
 
+    /// Item 3645: a loaded, truly empty chat shows its hero and the composer with no "Syncing…" over them;
+    /// a chat whose view has not arrived yet still says "Syncing…" until it loads.
+    func testALoadedEmptyChatHasNoSyncingOverItsHero() {
+        let app = launch(
+            "n2-empty-chat",
+            defaults: ["-DotNextBotChat", "YES", "-showMascot", "YES"])
+        XCTAssertTrue(
+            app.descendants(matching: .any)["chat.hero"].waitForExistence(timeout: 10),
+            "the empty chat's hero stands")
+        XCTAssertFalse(app.staticTexts["Syncing…"].exists, "no spinner over a loaded empty chat")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "empty-chat"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.terminate()
+
+        let loading = launch(
+            "n2-loading-chat",
+            defaults: ["-DotNextBotChat", "YES", "-showMascot", "YES"])
+        XCTAssertTrue(
+            loading.staticTexts["Syncing…"].waitForExistence(timeout: 10),
+            "the spinner stands while the chat loads")
+        XCTAssertFalse(loading.descendants(matching: .any)["chat.hero"].exists, "no hero before the load")
+    }
+
     /// Item 2240: with the steps opened from the live line while the model thinks, the stream's "Thinking" row stands
     /// alone; the line under it only folds the steps back (the owner's shot of two "Thinking" rows, 2026-11-30).
     func testWithTheStepsOpenTheThinkingIsSaidOnce() {
