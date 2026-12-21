@@ -396,6 +396,7 @@ def permission_action(
                 summary=f"Run: {preview} ({'; '.join(assessment.reasons)})",
                 target=command,
                 flags=assessment.flags,
+                carried=assessment.carried,
             )
         case "edit":
             edit: ActionInfo = _worst(

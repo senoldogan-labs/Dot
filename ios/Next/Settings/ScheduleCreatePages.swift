@@ -295,7 +295,7 @@ struct ScheduleHistoryPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
     @State private var state: Loadable<[ScheduleFiring]> = .loading
-    @State private var chat: String?
+    @State private var chat: BotRoute?
 
     private var macPlace: String { String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules") }
 
@@ -314,7 +314,7 @@ struct ScheduleHistoryPage: View {
                 }
             }
         }
-        .navigationDestination(item: $chat) { thread in ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil) }
+        .navigationDestination(item: $chat) { route in PushedBotChat(route: route) { chat = nil } }
         .task { await load() }
         .refreshable { await load() }
     }
@@ -323,7 +323,7 @@ struct ScheduleHistoryPage: View {
         let outcome: RunOutcome = RunOutcome(status: firing.run.status)
         let when: String = Date(timeIntervalSince1970: firing.run.createdAt).formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(locale))
         let said: String = [outcome.word, firingSummary(firing.run.result)].compactMap { $0 }.joined(separator: " · ")
-        return Button { chat = firing.run.threadId } label: {
+        return Button { chat = model.route(for: firing.run.threadId, knownOwner: firing.run.agentId ?? schedule.agentId) } label: {
             ListRow(systemImage: outcome.symbol, title: when, description: said, accessory: .chevron)
         }
         .buttonStyle(RowPressStyle())
