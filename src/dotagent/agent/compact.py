@@ -6,12 +6,12 @@ from collections.abc import Sequence
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.text import CHARS_PER_TOKEN, redact_secrets, truncate_middle
 from dotagent.core.types import JsonObject
+from dotagent.llm.images import recent_image_drops, with_omitted_note
 from dotagent.llm.types import Message, ToolCall, ToolSpec, own_call_id
 
 # Characters per token in the estimate; the loop calibrates the estimate against the provider's own counts.
 _TOKENS_PER_IMAGE: int = 1400
 _OLD_RESULT_CHARS: int = 700
-_OMITTED_IMAGE_NOTE: str = "\n[screenshot omitted: it is out of date]"
 _TRANSCRIPT_RESULT_CHARS: int = 1500
 _MISSING_RESULT: str = "[no result was recorded: the run was interrupted before this tool finished]"
 # A line of :func:`render_recent_steps`: a call's arguments, the start of a result and of what the model wrote.
@@ -33,24 +33,33 @@ def estimate_tokens(messages: Sequence[Message], tools: Sequence[ToolSpec]) -> i
 
 
 def drop_old_images(messages: Sequence[Message], keep_recent: int) -> list[Message]:
-    """Keep only the newest ``keep_recent`` images; older ones become a short note in the message text."""
-    holders: list[int] = [index for index, message in enumerate(messages) if message.images]
-    stale: set[int] = set(holders[: max(0, len(holders) - keep_recent)])
+    """Keep only the newest ``keep_recent`` images, counted as images (item 3651): a message past the limit keeps
+    the suffix of its images that is still among them, and what went becomes a counted note in its text, merged
+    into any note an earlier trim left there."""
+    drops: list[int] = recent_image_drops([len(message.images) for message in messages], keep_recent)
     return [
-        message.model_copy(update={"images": (), "content": message.content + _OMITTED_IMAGE_NOTE})
-        if index in stale
+        message.model_copy(
+            update={"images": message.images[dropped:], "content": with_omitted_note(message.content, dropped)}
+        )
+        if dropped
         else message
-        for index, message in enumerate(messages)
+        for message, dropped in zip(messages, drops, strict=True)
     ]
 
 
 def kept_as(message: Message, original: Message) -> bool:
-    """Whether ``message`` is ``original`` as :func:`drop_old_images` may have left it: the same, or with its images
-    dropped into a short note."""
+    """Whether ``message`` is ``original`` as :func:`drop_old_images` may have left it: the same, or with a prefix
+    of its images dropped into the counted note (item 3651)."""
     if message == original:
         return True
-    return bool(original.images) and message == original.model_copy(
-        update={"images": (), "content": original.content + _OMITTED_IMAGE_NOTE}
+    dropped: int = len(original.images) - len(message.images)
+    return (
+        dropped > 0
+        and message.images == original.images[dropped:]
+        and message
+        == original.model_copy(
+            update={"images": message.images, "content": with_omitted_note(original.content, dropped)}
+        )
     )
 
 
@@ -68,14 +77,14 @@ def shrink_old_tool_results(messages: Sequence[Message], keep_recent: int) -> li
 
 def last_settled(messages: Sequence[Message], keep_recent_results: int, keep_recent_images: int) -> int | None:
     """The index of the last of ``messages`` that trimming leaves as it is in the steps to come (item 237): the one
-    before the oldest of the newest ``keep_recent_results`` tool messages and the newest ``keep_recent_images``
-    messages with images, which a later step may shorten or strip. ``None`` when nothing comes before them."""
+    before the oldest of the newest ``keep_recent_results`` tool messages and the oldest message still holding one
+    of the newest ``keep_recent_images`` images (item 3651), which a later step may shorten or strip. ``None``
+    when nothing comes before them."""
     results: list[int] = [index for index, message in enumerate(messages) if message.role == "tool"]
-    holders: list[int] = [index for index, message in enumerate(messages) if message.images]
-    open_ones: list[int] = [
-        *results[max(0, len(results) - keep_recent_results) :],
-        *holders[max(0, len(holders) - keep_recent_images) :],
-    ]
+    counts: list[int] = [len(message.images) for message in messages]
+    drops: list[int] = recent_image_drops(counts, keep_recent_images)
+    holders: list[int] = [index for index, count in enumerate(counts) if count > drops[index]]
+    open_ones: list[int] = [*results[max(0, len(results) - keep_recent_results) :], *holders]
     first_open: int = min(open_ones, default=len(messages))
     return first_open - 1 if first_open > 0 else None
 

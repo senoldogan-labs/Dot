@@ -325,6 +325,7 @@ context_summarise_share = 0.85
 # reaches the model only at a compaction, a reminder and when it tries to end with open steps.
 plan_each_turn = true
 keep_recent_tool_results = 6
+# Screenshots kept sent, counted as images across the whole history (item 3651), not as the messages holding them.
 keep_recent_screenshots = 2
 # The progress watchdog looks for the same step (same calls, same results) stall_limit times in a row and answers with
 # two nudges and then a stop whose result says what was tried. stall_escalation = true makes it look also for a cycle of

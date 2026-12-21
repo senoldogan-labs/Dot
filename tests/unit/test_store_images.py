@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from structlog.testing import capture_logs
 
+from dotagent.agent.compact import drop_old_images
 from dotagent.core.errors import NotFoundError, RunConflict, StoreError
 from dotagent.llm.types import ImageData, Message, ToolCall, assistant_message, user_message
 from dotagent.store import db
@@ -322,10 +323,61 @@ async def test_a_screenshot_whose_file_is_gone_is_left_out_and_the_chat_reads_ba
         await store.append_messages(thread.id, [user_message("look", (gone, kept))])
         (images / image_file_name(gone)).unlink()
         with capture_logs() as logs:
-            history: list[Message] = await store.load_messages(thread.id, 1)
+            # Both kept, so the missing file is read for and said missing, not left out by the limit (item 3651).
+            history: list[Message] = await store.load_messages(thread.id, 2)
     finally:
         await store.close()
     assert [message.images for message in history] == [(kept,)]
     # The model is told that a picture was there.
     assert history[0].content == f"look\n{db.MISSING_SCREENSHOT}"
     assert [entry["event"] for entry in logs] == ["screenshot_missing"]
+
+
+async def test_a_reloaded_history_keeps_the_newest_images_as_the_live_trim_does(tmp_path: Path) -> None:
+    """Item 3651: the limit counts images, not the messages holding them, and a reload selects and notes exactly
+    as the live trim: of 3 + 1 + 2 screenshots the newest two stay, and at four the oldest message keeps the
+    suffix of its three that is still among them, its note counting the two that went."""
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        thread: ThreadRecord = await store.create_thread("chat", "test")
+        shots: list[ImageData] = [_image(f"shot {number}".encode()) for number in range(6)]
+        history: list[Message] = [
+            user_message("three", tuple(shots[:3])),
+            user_message("one", (shots[3],)),
+            user_message("two", tuple(shots[4:])),
+        ]
+        await store.append_messages(thread.id, history)
+        assert await store.load_messages(thread.id, 2) == drop_old_images(history, 2)
+        reloaded: list[Message] = await store.load_messages(thread.id, 4)
+        assert reloaded == drop_old_images(history, 4)
+    finally:
+        await store.close()
+    assert reloaded[0].images == (shots[2],)
+    assert reloaded[0].content == "three\n[2 screenshots omitted: only the newest screenshots are sent]"
+    # A trim of the trimmed history merges into the note instead of stacking a second one.
+    again: list[Message] = drop_old_images(reloaded, 2)
+    assert again[0].images == ()
+    assert again[0].content == "three\n[3 screenshots omitted: only the newest screenshots are sent]"
+
+
+async def test_a_reload_with_a_gone_file_keeps_the_limit_note_last_for_a_later_trim(tmp_path: Path) -> None:
+    """Item 3651: a reload that both leaves a screenshot out by the limit and finds another file gone ends with the
+    limit's note, so a later live trim merges into it instead of stacking a second one after the missing-file note."""
+    images: Path = tmp_path / "images"
+    store: Store = await Store.open(tmp_path / "dot.db", images)
+    try:
+        thread: ThreadRecord = await store.create_thread("chat", "test")
+        old, gone, kept = _image(b"old"), _image(b"gone"), _image(b"kept")
+        await store.append_messages(thread.id, [user_message("look", (old, gone, kept))])
+        (images / image_file_name(gone)).unlink()
+        [reloaded] = await store.load_messages(thread.id, 2)
+    finally:
+        await store.close()
+    assert reloaded.images == (kept,)
+    assert reloaded.content == (
+        f"look\n{db.MISSING_SCREENSHOT}\n[1 screenshot omitted: only the newest screenshots are sent]"
+    )
+    [again] = drop_old_images([reloaded], 0)
+    assert (
+        again.content == f"look\n{db.MISSING_SCREENSHOT}\n[2 screenshots omitted: only the newest screenshots are sent]"
+    )

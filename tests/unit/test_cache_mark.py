@@ -228,6 +228,23 @@ def test_the_settled_part_ends_before_what_a_later_step_may_still_shorten_or_str
     assert _marks(alone) == []
 
 
+def test_a_message_holding_several_of_the_newest_images_is_still_open() -> None:
+    """Item 3651: the image limit counts images, so a message keeping only a suffix of its screenshots can still
+    be stripped by a later step, and one whose screenshots all went is settled even inside the newest holders."""
+
+    def holder(number: int, count: int) -> Message:
+        call: ToolCall = ToolCall(id=f"toolu_holder_{number}", name="screenshot", arguments={})
+        return tool_message(call, f"Holder {number}.", (_SCREENSHOT,) * count)
+
+    # 3 + 1 + 2 images, two kept: only the last holder still holds any, so all before it is settled.
+    history: list[Message] = [user_message("Look.", ()), holder(1, 3), holder(2, 1), holder(3, 2)]
+    assert last_settled(history, 0, _KEEP_IMAGES) == 2
+    # Four kept: the first holder keeps one of its three and may lose it later, so nothing before it settles.
+    assert last_settled(history, 0, 4) == 0
+    # None kept: every screenshot is already out, so the whole history is settled.
+    assert last_settled(history, 0, 0) == len(history) - 1
+
+
 def test_the_step_that_passes_the_elision_point_reads_the_run_before_what_it_shortens() -> None:
     """Item 2636: below the elision point no old result is shortened, and the step that passes it shortens every old
     one at once, the oldest far back. On the owner's metered Claude runs of 2026-11-28 to 12-04, 46 such steps read
