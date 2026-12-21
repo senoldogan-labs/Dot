@@ -5147,8 +5147,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             # A refusal is an answer, not a failure (item 2245): the first one carries the way forward the tool names —
             # read the page, register the program, ask the owner — and the model may take it, in the same call with the
             # page it read or another. The same call refused a second time says it did not, whatever the run got done
-            # in between, and the run ends: a run that goes round the gate does so with calls that succeed. A finish
-            # in the same reply does not soften that into item 552's sent-back-once read (item 3790).
+            # in between or beside a finish (item 3790), and the run ends: going round the gate takes calls that work.
             step_outcomes: tuple[ToolOutcome, ...] = tuple(
                 one for outcome in outcomes for one in (*outcome.nested, outcome)
             )
