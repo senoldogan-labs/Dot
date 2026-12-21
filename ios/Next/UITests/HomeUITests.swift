@@ -11,6 +11,37 @@ final class HomeUITests: XCTestCase {
         return app
     }
 
+    /// Item 3781: the profile has the Gallery its chat menu offers; the row opens the same sheet, and an item's Show in
+    /// chat goes back to the chat at the message that carries it.
+    func testTheProfileGalleryRowOpensTheChatsGalleryAndShowsAnItemInItsChat() {
+        let app: XCUIApplication = XCUIApplication()
+        app.launchArguments = ["-DotNextScene", "n2-search-finds", "-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR"]
+        app.launch()
+        let message: XCUIElement = app.buttons["search.message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 15), "the find that opens the chat")
+        message.tap()
+        let pill: XCUIElement = app.buttons["botChat.pill"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 10))
+        pill.tap()
+        let gallery: XCUIElement = app.buttons["profile.gallery"]
+        XCTAssertTrue(gallery.waitForExistence(timeout: 10), "the profile's Gallery row")
+        for _ in 0..<8 where !gallery.isHittable { app.swipeUp() }
+        XCTAssertEqual(gallery.label, "Galeri")
+        gallery.tap()
+        XCTAssertTrue(app.buttons["Fotoğraflar"].waitForExistence(timeout: 10), "the gallery's Photos tab")
+        app.buttons["Dosyalar"].firstMatch.tap()
+        let menu: XCUIElement = app.buttons["ci-notes.md"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10), "the chat's file, with its menu")
+        menu.tap()
+        let show: XCUIElement = app.buttons["Sohbette göster"]
+        XCTAssertTrue(show.waitForExistence(timeout: 5))
+        show.tap()
+        let answer: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "ci-notes.md")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 10), "the chat is back, the profile gone")
+        let shown: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: answer)
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 10), .completed, "the message that carries the file is on screen")
+    }
+
     /// On a Turkish phone the last Settings row clears the floating bar and opens; a scrolled
     /// profile has neither a contrasting full-width band nor a one-pixel divider around its back button.
     func testTurkishRootEndAndPushedChromeInBothSchemes() {

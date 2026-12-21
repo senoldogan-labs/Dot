@@ -35,6 +35,13 @@ enum ProfileStart {
     case startFresh((() -> Void)?)
 }
 
+/// A profile's Gallery (item 3781): the photos and files of `thread`, the bot's main chat, else the one that moved
+/// last, so it holds what that chat's menu shows. `open` opens the chat, for Show in chat.
+struct ProfileGallery {
+    let thread: String
+    let open: (String) -> Void
+}
+
 /// A profile, section by section in the one order: its header, Chats (Start fresh and the chats list), its notices, Library and Computer, the Configure
 /// section (`configureTitle`, its rows `configure`), the Notifications switch (the phone's own unread count, keyed by
 /// `muteKey`, a bot's or a team's id) and `more`. Chats (`start`, the chats list) stand at the top, under the header (item 2730).
@@ -52,6 +59,8 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
     /// The first row of Chats: Start fresh.
     let start: ProfileStart
     var botStatus: BotProfileStatus? = nil
+    /// The Gallery row (item 3781); `nil` (a group chat, a bot with no chat) draws none.
+    var gallery: ProfileGallery? = nil
     @ViewBuilder let face: () -> Face
     @ViewBuilder let notices: () -> Notices
     @ViewBuilder let configure: () -> Configure
@@ -61,6 +70,7 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
 
     @Environment(AppModel.self) private var model: AppModel
     @State private var library: String?
+    @State private var showsGallery: Bool = false
 
     var body: some View {
         header
@@ -110,6 +120,25 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
                 .accessibilityIdentifier("profile.library")
                 .sheet(item: Binding(get: { library.map(LibraryChat.init) }, set: { library = $0?.id })) { chat in
                     RunInspector(thread: chat.id, close: { library = nil })
+                }
+            }
+            if let gallery {
+                Button { showsGallery = true } label: {
+                    ListRow(
+                        systemImage: "photo.on.rectangle",
+                        title: String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"),
+                        description: nil, accessory: .chevron)
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityIdentifier("profile.gallery")
+                .sheet(isPresented: $showsGallery) {
+                    ChatGallery(
+                        thread: gallery.thread, close: { showsGallery = false },
+                        show: { item in
+                            showsGallery = false
+                            model.galleryShow = GalleryShow(thread: gallery.thread, item: item)
+                            gallery.open(gallery.thread)
+                        })
                 }
             }
             ComputerRow(chats: chats)

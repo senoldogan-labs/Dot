@@ -6,7 +6,9 @@ import Foundation
 // the bot names, unchanged, and All actions was not ticked — those stay named, so a save that changed nothing never
 // lifts its bounds, and ticking All actions always does. One step past the web: a saved name the Mac no longer
 // offers stays as a ticked row of its own (shown as no longer offered), so a save never drops it unasked; the owner
-// unticks it to let it go. A grant of one action (`memory_save`) and a renamed tool are kept by the daemon as they
+// unticks it to let it go, and unticking it leaves an All actions tick standing. The All actions switch reads
+// `widens`, not whether every box stands ticked: a named set that covers every offered action opens with it off, so
+// one tap widens the bot to every action. A grant of one action (`memory_save`) and a renamed tool are kept by the daemon as they
 // are; a name that no longer exists there is refused until it is unticked.
 
 /// What saving the picks says (`AgentRequest.tools`): every action, named as `nil` so that actions added later are
@@ -59,12 +61,12 @@ public struct ToolPicks: Equatable, Sendable {
             + saved.filter { !offered.contains($0) }.map { Row(name: $0, offered: false) }
     }
 
-    /// Whether every offered action stands ticked, as the All actions row reads.
+    /// Whether every offered action stands ticked.
     public var allOfferedTicked: Bool {
         offered.allSatisfy { ticked.contains($0) }
     }
 
-    /// Whether some but not every offered action stands ticked, as the All actions row reads between its states.
+    /// Whether some but not every offered action stands ticked.
     public var someOfferedTicked: Bool {
         offered.contains { ticked.contains($0) } && !allOfferedTicked
     }
@@ -77,7 +79,8 @@ public struct ToolPicks: Equatable, Sendable {
     /// Whether the picks widen the bot to every action (the web's `widens`): every offered action ticked, and the
     /// bot already had every action, or All actions was ticked, or a ticked action is one the bot did not name. A
     /// saved list that already covers every offered action — a superset of them, a name no longer offered beside
-    /// them — stays named unchanged, never widened by a save that changed nothing.
+    /// them — stays named unchanged, never widened by a save that changed nothing. The All actions switch reads
+    /// this, so it stands on exactly when a save gives every action.
     public var widens: Bool {
         allOfferedTicked && (saved.isEmpty || allTicked || offered.contains { !saved.contains($0) })
     }
@@ -89,13 +92,14 @@ public struct ToolPicks: Equatable, Sendable {
         return picked.isEmpty ? .nonePicked : .named(picked)
     }
 
-    /// Ticks or unticks one row. Unticking any row lets go of an All actions tick, as on the web.
+    /// Ticks or unticks one row. Unticking an offered row lets go of an All actions tick, as on the web; unticking
+    /// a name no longer offered does not, as every action never names it.
     public mutating func setTicked(_ name: String, _ on: Bool) {
         if on {
             ticked.insert(name)
         } else {
             ticked.remove(name)
-            allTicked = false
+            if offered.contains(name) { allTicked = false }
         }
     }
 

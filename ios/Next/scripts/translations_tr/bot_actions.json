@@ -1,0 +1,8 @@
+{
+  "Pick the actions it may use, or All actions for every one.": "Kullanabileceği eylemleri seç ya da hepsi için Tüm eylemler'i aç.",
+  "Every action, and any added later": "Her eylem ve sonradan eklenenler",
+  "No longer offered": "Artık sunulmuyor",
+  "No longer offered. Your Mac refuses it: it does not exist there. Untick it to save.": "Artık sunulmuyor. Mac'in bunu reddediyor, çünkü orada yok. Kaydetmek için kapat.",
+  "No longer offered. Your Mac keeps it as it is.": "Artık sunulmuyor. Mac'in bunu olduğu gibi koruyor.",
+  "No longer offered. All actions leaves it behind.": "Artık sunulmuyor. Tüm eylemler açıkken kaydedilmez."
+}
