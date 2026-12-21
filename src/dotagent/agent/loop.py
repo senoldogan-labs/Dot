@@ -1464,6 +1464,32 @@ async def _keep_ended(agent: AgentRun, calls: Sequence[ToolCall], ended: Sequenc
         )
 
 
+async def _execute_keeping_ended(
+    agent: AgentRun,
+    calls: Sequence[ToolCall],
+    registry: ToolRegistry,
+    context: ToolContext,
+    can_see: bool,
+) -> tuple[list[ToolOutcome], list[Message]]:
+    """Run the calls Dot makes itself (a same-goal skill read, a proof check) one at a time, and their results as
+    messages. A stop or crash part way keeps the results of the calls that had ended in the thread, as a cut step of
+    the model's does (items 159, 552 and 3787), so what goes on there reads what they did instead of making them
+    again; the error that cut them is the one that goes on, whatever keeping them comes to."""
+    ended: list[ToolOutcome] = []
+    try:
+        outcomes: list[ToolOutcome] = await execute_calls(calls, registry, {}, context, agent.gate, 1, ended.append)
+        # If image description is cut, keep every completed call in its original order (item 879).
+        ended = outcomes
+        results: list[Message] = await _tool_messages(agent, outcomes, can_see)
+    except BaseException:
+        try:
+            await _keep_ended(agent, calls, ended, can_see)
+        except Exception as keeping:  # noqa: BLE001 - logged here; the error that cut the calls is raised again
+            log.error("ended_calls_not_kept", run_id=agent.run.id, error=str(keeping))
+        raise
+    return outcomes, results
+
+
 def _act_calls(outcomes: Sequence[ToolOutcome]) -> tuple[ActCall, ...]:
     """The act calls of a step as the single-action counter sees them: the batched browser and desktop calls, with
     the steps they carried and the target of their policy action (the page's address, the application)."""
@@ -1835,8 +1861,7 @@ async def _read_same_goal_skills(
     asked: Message = assistant_message("", None, calls)
     history.append(asked)
     await runtime.store.append_messages(run.thread_id, [asked])
-    outcomes: list[ToolOutcome] = await execute_calls(calls, registry, {}, context, agent.gate, 1, lambda _: None)
-    results: list[Message] = await _tool_messages(agent, outcomes, can_see)
+    _outcomes, results = await _execute_keeping_ended(agent, calls, registry, context, can_see)
     history.extend(results)
     await runtime.store.append_messages(run.thread_id, results)
 
@@ -2273,8 +2298,7 @@ async def _run_proof(
         asked: Message = assistant_message("", None, calls)
         history.append(asked)
         await runtime.store.append_messages(run.thread_id, [asked])
-        ran = await execute_calls(calls, registry, {}, context, agent.gate, 1, lambda _: None)
-        results: list[Message] = await _tool_messages(agent, ran, can_see)
+        ran, results = await _execute_keeping_ended(agent, calls, registry, context, can_see)
         history.extend(results)
         await runtime.store.append_messages(run.thread_id, results)
         outcomes = tuple(
