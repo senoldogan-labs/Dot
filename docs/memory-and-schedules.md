@@ -202,8 +202,10 @@ dotx memory reindex      # embed every note again, for example after changing [m
   time a call of the service fails after it answered, or since Dot started, Dot tells you once ("Memory is on word
   search", on your phone and desktop, opening Memory) and logs `memory_degraded`; it tells again only after the service
   answered and failed anew (`memory_embeddings_back` in the log).
-  The daemon's scheduler embeds the rest in the background, each note stored before the next batch, so a process that
-  dies mid-way leaves what it wrote and the next pass takes the rest; a pass that finds nothing to embed makes no call.
+  The daemon's scheduler embeds the rest in the background, one batch at a time through the same shared batch, so a
+  search that comes meanwhile waits for one batch at most and no note is embedded twice (item 3796); each note is
+  stored before the next batch, so a process that dies mid-way leaves what it wrote and the next pass takes the rest;
+  a pass that finds nothing to embed makes no call.
   `dotx memory reindex` embeds every note at once. The word search does not mind case, accents or
   the Turkish dotted and dotless i (`toplanti` finds `Toplantı`), and a word of five letters or more also finds the
   words that start with its first five letters, so Turkish endings meet the root (`toplantıda`, `toplantılar`). The
