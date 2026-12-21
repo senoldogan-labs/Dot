@@ -1,6 +1,9 @@
 """The ranking of help for a need: Okapi BM25 (k1 1.2, b 0.75) of the need's words over the words of each item, fused
 with a ranking by meaning when there is one (:mod:`dotagent.help.meaning`), by reciprocal rank fusion as the notes are.
-Words are compared folded (case and accents do not matter), without common English words, a plural made singular.
+Words are compared folded (case and accents do not matter), without common English or Turkish function words, a
+plural made singular. An item's Turkish index words (:mod:`dotagent.help.turkish`, item 3650) are a field of their
+own, BM25F: each field's length is measured against that field's average, so they never make the English text
+longer, and a word's uses in both fields add up before they saturate.
 An item the need names outright (``$name`` or the bare name, item 3650) ranks before that filtering, which drops
 one-letter words and parts a hyphenated name. Everything here is pure."""
 
@@ -11,6 +14,7 @@ from collections.abc import Sequence
 from functools import lru_cache
 
 from dotagent.core.text import fold_search
+from dotagent.help.turkish import stemmed
 from dotagent.help.types import HelpItem
 from dotagent.memory.ranking import reciprocal_rank_fusion
 
@@ -18,9 +22,11 @@ _WORD: re.Pattern[str] = re.compile(r"[^\W_]+")
 # A typed name as one token: ``$x``, ``x`` or ``release-notes``, never part of a longer word (``extra`` names no ``x``,
 # ``foo_bar`` no ``foo``); punctuation around it (``$x'i kullan``, ``use $x.``) is a boundary.
 _TOKEN: re.Pattern[str] = re.compile(r"(?<![\w-])\$?([a-z0-9]+(?:-[a-z0-9]+)*)(?![\w-])")
-# Words that say nothing of what a thing is for.
+# Words that say nothing of what a thing is for: English, and Turkish function words only (folded, so "için" is
+# "icin") — a Turkish verb is never one, as it can pick out the skill (item 3650).
 _COMMON: frozenset[str] = frozenset(
     {
+        "ama",
         "an",
         "and",
         "any",
@@ -67,6 +73,32 @@ _COMMON: frozenset[str] = frozenset(
         "with",
         "you",
         "your",
+        # Turkish function words, folded.
+        "bir",
+        "bu",
+        "bunu",
+        "cok",
+        "cunku",
+        "da",
+        "de",
+        "eger",
+        "en",
+        "gibi",
+        "hangi",
+        "hic",
+        "icin",
+        "ile",
+        "kadar",
+        "ki",
+        "mi",
+        "mu",
+        "nasil",
+        "ne",
+        "onu",
+        "su",
+        "sunu",
+        "ve",
+        "ya",
     }
 )
 _K1: float = 1.2
@@ -94,6 +126,12 @@ def ranked_text(name: str, about: str) -> str:
     return f"{name} {name} {about}"
 
 
+def meant_text(text: str, index: str) -> str:
+    """What an item is embedded by: its ``text`` and its ``index`` words (item 3650), one text, as its meaning holds
+    both."""
+    return f"{text} {index}" if index else text
+
+
 def words(text: str) -> list[str]:
     """The words of ``text`` that tell what it is about, in order: its runs of letters and digits (``_`` and ``-`` part
     them), folded (:func:`fold_search`), without single letters and common words, each made singular."""
@@ -103,12 +141,6 @@ def words(text: str) -> list[str]:
 def _weight(items: int, holding: int) -> float:
     """How much a word tells: more the fewer of the ``items`` hold it; never zero."""
     return math.log(1 + (items - holding + 0.5) / (holding + 0.5))
-
-
-def _fit(count: int, length: int, average: float) -> float:
-    """What ``count`` uses of a word give an item of ``length`` words, next to the ``average`` length: each use gives
-    less than the one before, and a long item's uses give less than a short one's."""
-    return count * (_K1 + 1) / (count + _K1 * (1 - _B + _B * length / average))
 
 
 def named(names: Sequence[str], need: str) -> list[int]:
@@ -127,7 +159,14 @@ def named(names: Sequence[str], need: str) -> list[int]:
 def fitting(texts: Sequence[str], need: str) -> list[int]:
     """The places in ``texts`` of the texts that share a word with ``need``, the best fit first, by Okapi BM25 of the
     need's words over the words of each text; texts that fit as well keep their order."""
-    return [index for score, index in _scored(texts, need)]
+    return [index for score, index in _scored(texts, [""] * len(texts), need)]
+
+
+def fitting_indexed(texts: Sequence[str], indexes: Sequence[str], need: str) -> list[int]:
+    """:func:`fitting` of items each ranked by its text and by its index words (``indexes``, in the same order; empty
+    for an item with none), the index a field of its own: its words never lengthen the text a need is measured
+    against, and a need's word counts there in its index form (:func:`dotagent.help.turkish.stemmed`)."""
+    return [index for score, index in _scored(texts, indexes, need)]
 
 
 # How many texts' word bags and needs' words are kept (:func:`_bag`, :func:`_asked`): a run's start ranks the same
@@ -143,27 +182,58 @@ def _bag(text: str) -> tuple[Counter[str], int]:
     return counted, counted.total()
 
 
+@lru_cache(maxsize=_BAGS_KEPT)
+def _index_bag(text: str) -> tuple[Counter[str], int]:
+    """:func:`_bag` of an index text, each word in its index form (:func:`dotagent.help.turkish.stemmed`)."""
+    counted: Counter[str] = Counter(stemmed(word) for word in words(text))
+    return counted, counted.total()
+
+
 @lru_cache(maxsize=_ASKS_KEPT)
-def _asked(need: str) -> frozenset[str]:
-    """The words of ``need`` that tell what it is about, kept for the same need."""
-    return frozenset(words(need))
+def _asked(need: str) -> tuple[tuple[str, str], ...]:
+    """The words of ``need`` that tell what it is about, each once in the order said, with its index form; kept for
+    the same need."""
+    return tuple((word, stemmed(word)) for word in dict.fromkeys(words(need)))
 
 
-def _scored(texts: Sequence[str], need: str) -> list[tuple[float, int]]:
-    """The score and the place of each text of ``texts`` that shares a word with ``need``, the best first."""
-    asked: frozenset[str] = _asked(need)
+def _average(lengths: Sequence[int]) -> float:
+    """The average of ``lengths`` over the fields that hold any word; 1 when none does."""
+    held: list[int] = [length for length in lengths if length]
+    return sum(held) / len(held) if held else 1.0
+
+
+def _uses(count: int, length: int, average: float) -> float:
+    """What ``count`` uses of a word weigh in a field of ``length`` words, next to the ``average`` length: a long
+    field's uses weigh less than a short one's."""
+    return count / (1 - _B + _B * length / average) if count else 0.0
+
+
+def _scored(texts: Sequence[str], indexes: Sequence[str], need: str) -> list[tuple[float, int]]:
+    """The score and the place of each item that shares a word with ``need``, the best first, by BM25F over its text and
+    its index (``texts`` and ``indexes`` in item order): a word's uses in each field, weighed by that field's length
+    against its own average, add up before they saturate, each use giving less than the one before."""
+    asked: tuple[tuple[str, str], ...] = _asked(need)
     if not asked or not texts:
         return []
-    counted: list[tuple[Counter[str], int]] = [_bag(text) for text in texts]
-    bags: list[Counter[str]] = [bag for bag, _ in counted]
-    lengths: list[int] = [length for _, length in counted]
-    average: float = sum(lengths) / len(bags)
-    weights: dict[str, float] = {word: _weight(len(bags), sum(1 for bag in bags if word in bag)) for word in asked}
+    fields: list[tuple[tuple[Counter[str], int], tuple[Counter[str], int]]] = [
+        (_bag(text), _index_bag(index)) for text, index in zip(texts, indexes, strict=True)
+    ]
+    text_average: float = _average([text[1] for text, _ in fields])
+    index_average: float = _average([index[1] for _, index in fields])
+    weights: dict[tuple[str, str], float] = {
+        (word, form): _weight(len(fields), sum(1 for (bag, _), (other, _) in fields if word in bag or form in other))
+        for word, form in asked
+    }
     scored: list[tuple[float, int]] = []
-    for index, (bag, length) in enumerate(zip(bags, lengths, strict=True)):
-        score: float = sum(weights[word] * _fit(bag[word], length, average) for word in asked if bag[word])
+    for place, ((text_bag, text_length), (index_bag, index_length)) in enumerate(fields):
+        score: float = 0.0
+        for word, form in asked:
+            uses: float = _uses(text_bag[word], text_length, text_average) + _uses(
+                index_bag[form], index_length, index_average
+            )
+            score += weights[(word, form)] * uses * (_K1 + 1) / (_K1 + uses)
         if score > 0:
-            scored.append((score, index))
+            scored.append((score, place))
     return sorted(scored, key=lambda pair: (-pair[0], pair[1]))
 
 
@@ -184,7 +254,7 @@ def rank(items: Sequence[HelpItem], need: str, close: Sequence[int], limit: int)
     shares words but scores less than half as well as the best one is left out of the words' ranking: it shares
     only the weaker words of a need of a few words."""
     explicit: list[int] = named([item.name for item in items], need)[:limit]
-    scored: list[tuple[float, int]] = _scored([item.text for item in items], need)
+    scored: list[tuple[float, int]] = _scored([item.text for item in items], [item.index for item in items], need)
     floor: float = scored[0][0] * _FLOOR if scored else 0.0
     by_words: list[int] = [index for score, index in scored if score >= floor]
     rest: list[int] = [index for index in fused(by_words, close, limit) if index not in explicit]
