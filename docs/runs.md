@@ -637,7 +637,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   so that its page shows each of them ended (the attempts of its chat's work orders too, item 907: a Stop of the lead, or the emergency
   stop, stops them and cancels their orders, while a turn that ends on its own leaves them going); the page of a run stored the other way, before item 197, reads how they ended from the
   database. An end the database refused (a full disk, say) is tried again every half minute until it is stored, with the
-  event that tells of it and what follows it (the chat's next message). The row is marked
+  event that tells of it and what follows it (the chat's next message). An end recorded while the secrets file
+  (`<home>/.env`) cannot be read is stored all the same, its answer, what it needs and the words of its error withheld,
+  as they cannot be masked of that file's values; the kind of its error stays (item 3723). The row is marked
   `ending` before that write, so the page says the end is being saved rather than that the run is still working, and
   a Stop does not add a second end. If even that mark is refused, the page still shows `ending` from the end this
   process is holding, and a Stop says the end is on its way. A run that could not be started is stored as
@@ -703,6 +705,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   started in the app tells it how to answer such a message (item 2955): in one short line of text before it goes on
   ("Okay, I'll also check X") when the message changes the plan or asks something, and with no reply when it only adds
   detail.
+- The store can attach a private receipt to a steering event, pointing only to words identified at intake. It stores offsets and a digest, not a second copy of the words.
+  The public event is unchanged; the receipt does not redact it. A missing receipt, an ambiguous source, or a patterns receipt the current masking rules cannot reproduce leaves the source unknown; a malformed or otherwise mismatched receipt raises an error.
+  The digest detects a mismatch, not a writer who can alter the database. Deleting events with an older version can leave opaque references, not extra copies of the words.
 - A run belongs to the daemon, not to the page that started it: leave the chat and it goes on, its status stays live in
   the sidebar, and you can steer it when you come back.
 - `dotx run` hands its run to the daemon while one runs (item 1203, [The command line](command-line.md)): it is then the
@@ -1179,7 +1184,9 @@ text in bounded chunks and refuses an image, PDF or Office file over 64 MB befor
 2512). An image goes to the model as an image, an iPhone's HEIC photo too, which macOS draws first (item 556).
 A shell command runs with the `PATH` of your login shell, in its own process
 group (cancelling a run ends the whole group) and under a timeout (`[shell] default_timeout_s`, at most
-`max_timeout_s`). An AppleScript (`apple_script`) ends with its call as well: one whose run is stopped or whose call
+`max_timeout_s`). A command that times out is said to be killed only once its whole group is gone; a group still there
+five seconds after the stop is answered as not confirmed gone, and Dot goes on stopping it until it is, a refused
+signal included (item 3686). An AppleScript (`apple_script`) ends with its call as well: one whose run is stopped or whose call
 times out is killed with the commands it started (it runs as the leader of a process group of its own, which is what
 is killed, and a process that does not exit when killed is logged, never raised in place of the timeout's own error,
 item 1299), after `[desktop] osascript_timeout_s` or the `timeout_s` the run gives a script that starts an

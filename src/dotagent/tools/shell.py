@@ -24,7 +24,7 @@ from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResu
 from dotagent.tools.context import ToolContext, run_sandbox
 from dotagent.tools.desktop_hold import planned_input
 from dotagent.tools.env_filter import hides_secret
-from dotagent.tools.owned_shell import managed_command
+from dotagent.tools.owned_shell import Ending, managed_command
 from dotagent.tools.third_party import mentions_third_party
 
 _log = get_logger(__name__)
@@ -229,6 +229,16 @@ def classify_shell(
     )
 
 
+# "Killed" is said only once the command's whole process group is confirmed gone (item 3686).
+_ENDINGS: dict[Ending, str] = {
+    Ending.EXITED: "[exit {code} in {seconds:.1f}s]",
+    Ending.KILLED: "[timed out after {timeout_s}s and was killed]",
+    Ending.STOP_UNCONFIRMED: (
+        "[timed out after {timeout_s}s; its processes are not confirmed gone yet, and Dot keeps stopping them]"
+    ),
+}
+
+
 def build_shell_tool() -> RegisteredTool:
     def classify(args: ShellArgs, ctx: ToolContext) -> ActionInfo:
         refuse_long_line(args.command, ctx)
@@ -254,7 +264,7 @@ def build_shell_tool() -> RegisteredTool:
         # The secrets the owner gave this chat on a card (item 857) join its commands' environment, by their names.
         held: dict[str, str] = await asyncio.to_thread(held_values, ctx.thread_id)
         output, started = OutputWindow(), time.monotonic()
-        code, timed_out = await managed_command(
+        code, ending = await managed_command(
             (*run_sandbox(ctx).commands, "/bin/zsh", "-c", args.command),
             cwd,
             {**ctx.runtime.shell_env, **held, RUN_ID_MARKER: ctx.run_id},
@@ -264,9 +274,7 @@ def build_shell_tool() -> RegisteredTool:
             ctx.runtime.desktop.remote_hold,
         )
         seconds = time.monotonic() - started
-        header: str = (
-            f"[timed out after {timeout_s}s and was killed]" if timed_out else f"[exit {code} in {seconds:.1f}s]"
-        )
+        header: str = _ENDINGS[ending].format(timeout_s=timeout_s, code=code, seconds=seconds)
         body: str = output.render().strip()
         text: str = f"{header}\n{body}" if body else header
         # What a line that reached the network printed was written by other people, and so is a page a crawl kept or
@@ -275,7 +283,9 @@ def build_shell_tool() -> RegisteredTool:
             args.command, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
         ).fetches
         kept: bool = mentions_third_party(args.command, cwd, ctx.workspace)
-        return ToolResult(text=text, images=(), is_error=timed_out or code != 0, untrusted=fetched or kept)
+        return ToolResult(
+            text=text, images=(), is_error=ending is not Ending.EXITED or code != 0, untrusted=fetched or kept
+        )
 
     tool = make_tool(
         name="shell",

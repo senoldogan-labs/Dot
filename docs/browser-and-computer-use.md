@@ -885,8 +885,8 @@ Releasing control never replays input. If a managed script's process group canno
 wait, the owner can still obtain the signed hold, but new managed agent actions stay paused until confirmed exit.
 The registered shell stops only its anchored group. After bounded cleanup the inert signed hold can start even if exit
 is unconfirmed; Dot stays paused until confirmed exit. If a command exits while its group still holds its output pipe open
-after the drain grace, Dot kills the group and returns the command's exit code: a background job meant to outlive its
-command redirects its output away from the pipe (for example `job > out.log 2>&1 &`).
+after the drain grace, Dot kills the group (again until it is gone) and returns the command's exit code: a background
+job meant to outlive its command redirects its output away from the pipe (for example `job > out.log 2>&1 &`).
 An unresolved new shell receipt pauses agent input on restart. A signed hold still returns a warning and sends no input.
 Dropping the hold does not clear the warning. Dot rechecks the original, readable startup receipts without removing
 them or stopping work. It clears the warning only when every receipt it pinned (the original ones and any a later recheck

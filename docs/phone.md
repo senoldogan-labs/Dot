@@ -79,6 +79,9 @@ headerless group — you, **Access**, **Usage**, **Saved** — then **General** 
 **System** (Maintenance, Backups, and developer mode's rows), the headers small, secondary and sentence case as
 written, as every grouped section's header now is. Every row is one line: an outline symbol, the title, a short
 value where the list already has one (the Mac's name by yours, the notes to check on Access) and a chevron.
+A search result names its root section under the title: Channels and AI services say **Connections**, for example.
+The headerless group has no section label; searching for Access still finds the pages it contains, and Back from
+one of those results still opens Access.
 The preference pages follow the list (item 3618, slice 1: **Chat**; slice 2: **General**): small titled groups of
 one to three short rows — Chat's are **Feel**, **Steps**, **Messages**, **Today** and **Reactions**, General's
 **Language**, **Start screen**, **Messages**, **Timestamps**, **Confirmations**, **Problems**, **Voice** and
@@ -1206,7 +1209,12 @@ that the engine no longer holds (used, out of tries, or replaced) is replaced at
 name, shows for a few seconds after a phone pairs. The grants only the Mac can give (Accessibility, Screen Recording;
 `GET` and `POST /api/desktop/permissions`) are shown with **Allow** while one is missing. The paired phones are listed
 with **Remove** (`DELETE /api/phone/phones/<id>`). The window reads the installation's token from `api-token` for every
-call and never shows it. It speaks Turkish or English, following the Mac's language.
+call and never shows it. Before each call that carries the token, and before it shows the engine as running, it asks
+what answers at the engine's address to prove it holds that token (`GET /api/proof` with a fresh challenge, item 3656),
+and sends the token only when the proof matches. No proof is kept between calls; a redirect, or a malformed,
+mismatched, refused or oversized proof, stops the call, and a health check that answers without a matching proof shows
+as failing. The proof shows who held the token when it was asked; it does not bind the later request's connection.
+It speaks Turkish or English, following the Mac's language.
 
 ## Attachments on Dot Next and the web
 
@@ -1592,8 +1600,8 @@ mode"), in the accent a step the owner can take ("Connect", "Off in iPhone Setti
 that step. Access is the one place of those pages (item 2649, the owner's ask of 2026-12-05: one place per job):
 Settings' list on Dot Next has no Permissions, Dot's computer, Memory, Installed plugins or Vault row, Maintenance no
 Browser row, and the web's list no Rules, Memory, Vault, Plugins, Phone or Browser row; Access's row counts the notes
-about you to check, and the settings search finds each page under Access (a result opens it over Access, so Back leads
-there). On Dot Next a Mac row opens its page (Installed plugins, Memory, Permissions, Vault, Dot's computer, Browser;
+about you to check. In phone search, Access is still a search word for the pages it contains, and a result opens
+over Access so Back leads there. On Dot Next a Mac row opens its page (Installed plugins, Memory, Permissions, Vault, Dot's computer, Browser;
 Mail says its accounts are signed in on the Mac, in Settings › Connect apps, since iOS lets no app read the Mail app), and
 the three iPhone rows are read live from iOS: "Connect" asks iOS's own question then and there (the calendars', the
 contacts' or the location's while in use), "Off in iPhone Settings" opens Dot Next's page of iOS

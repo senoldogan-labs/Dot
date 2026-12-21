@@ -758,23 +758,25 @@ class TalkSetupGate:
     def __init__(self) -> None:
         self.waiting = asyncio.Event()
         self.mic = asyncio.Event()
-        self.pending: asyncio.Future[bool] | None = None
+        self.pending: asyncio.Future[str | None] | None = None
 
-    async def wait(self) -> None:
+    async def wait(self) -> str:
         self.pending = asyncio.get_running_loop().create_future()
         self.mic.clear()
         self.waiting.set()
         try:
-            if not await asyncio.wait_for(self.pending, 45):
+            state = await asyncio.wait_for(self.pending, 45)
+            if state is None:
                 raise RuntimeError("Gemini Live refused the setup (fixture denied setup)")
+            return state
         finally:
             self.waiting.clear()
             self.pending = None
 
-    def decide(self, accept: bool) -> None:
+    def decide(self, state: str | None) -> None:
         if self.pending is None or self.pending.done():
             raise HTTPException(409, "no pending voice setup")
-        self.pending.set_result(accept)
+        self.pending.set_result(state)
 
     def mount(self, app: FastAPI) -> None:
         @app.get("/api/fixture/talk/waiting", status_code=204)
@@ -787,9 +789,10 @@ class TalkSetupGate:
 
         @app.post("/api/fixture/talk/{answer}", status_code=204)
         async def release(answer: str) -> None:
-            if answer not in ("accept", "refuse"):
+            states = {"accept": "listening", "greet": "speaking", "think": "thinking", "refuse": None}
+            if answer not in states:
                 raise HTTPException(400, "unknown voice fixture action")
-            self.decide(answer == "accept")
+            self.decide(states[answer])
 
 
 class ListeningConversation:
@@ -808,9 +811,8 @@ class ListeningConversation:
         self.total: int = 0
 
     async def start(self) -> None:
-        if self.gate is not None:
-            await self.gate.wait()
-        await self.send_text(json.dumps({"type": "state", "state": "listening"}))
+        first_state = "listening" if self.gate is None else await self.gate.wait()
+        await self.send_text(json.dumps({"type": "state", "state": first_state}))
         caption: dict[str, str | bool] = {"type": "caption", "who": "agent", "text": "stand-in hears", "final": True}
         await self.send_text(json.dumps(caption))
         tone: bytes = b"".join(

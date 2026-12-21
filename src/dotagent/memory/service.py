@@ -6,7 +6,8 @@ Embeddings come from Ollama or from the OpenAI API (``[memory] embed_provider``)
 the words are searched, and a failing provider is never answered by the other one. Saving a note, rewriting one and
 searching go on when the embedding service fails (:class:`~dotagent.core.errors.ProviderError`, item 1254): the failure
 is logged, the note is stored without a vector and the search returns what the words found. A search or a save embeds
-at most one batch of notes that have no vector, then uses the vectors already stored and the words (item 1263).
+at most one batch of notes that have no vector, then uses the vectors already stored and the words (item 1263); the
+searches and saves that come while that pass runs await it instead of embedding the same notes again (item 3715).
 :func:`backfill` embeds the rest, and the daemon's scheduler runs that pass in the background. A caller that must hear
 the failure (the notes a run starts with, a lesson checked by meaning) still gets the error. Any other error still
 fails the call.
@@ -24,14 +25,21 @@ import asyncio
 import re
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from sqlite3 import Error as SQLiteError
 from typing import Protocol
 
 from pydantic import ConfigDict, ValidationError
 
 from dotagent.config import AppConfig, MemoryConfig
-from dotagent.core.errors import EmbeddingModelChangedError, InvalidValueError, ProviderError, RunConflict, StoreError
+from dotagent.core.errors import (
+    DotError,
+    EmbeddingModelChangedError,
+    InvalidValueError,
+    ProviderError,
+    RunConflict,
+    StoreError,
+)
 from dotagent.core.learned_text import OWNER_MARK
 from dotagent.core.logs import get_logger
 from dotagent.core.text import estimate_text_tokens
@@ -73,13 +81,22 @@ _MIN_NOTES_FOR_SHARE: int = 4
 _MAX_NOTE_SHARE: float = 0.5
 
 
+class _SharedPass:
+    """The request-sized pass over notes that have no vector (:func:`_request_backfill`) under way, if any."""
+
+    def __init__(self) -> None:
+        self.task: asyncio.Task[int] | None = None
+
+
 @dataclass(frozen=True)
 class MemoryIndex:
-    """The note store plus the embedder that makes it searchable by meaning (``None`` when embeddings are off)."""
+    """The note store plus the embedder that makes it searchable by meaning (``None`` when embeddings are off).
+    ``request_pass`` is the backfill pass the searches and saves made through this index share (item 3715)."""
 
     store: Store
     embedder: Embedder | None
     config: MemoryConfig
+    request_pass: _SharedPass = field(default_factory=_SharedPass, compare=False, repr=False)
 
 
 def _embedding_down(purpose: str, error: ProviderError) -> None:
@@ -269,6 +286,33 @@ async def backfill(index: MemoryIndex, *, batches: int | None = None) -> int:
     return embedded
 
 
+async def _request_backfill(index: MemoryIndex) -> int:
+    """One pass of :func:`backfill` of :data:`_REQUEST_BATCHES` calls, shared by every search and save that asks for
+    one while it runs (item 3715): memory searches run side by side in a step, and each one starting its own pass
+    embedded the same notes once per search. A caller that comes during a pass awaits that pass and gets its result
+    or its error; one that comes after it ended starts a new one, so a failed pass is tried again by the next caller.
+    A cancelled caller stops waiting while the pass goes on for the others, and stores what it embedded."""
+    shared: _SharedPass = index.request_pass
+    task: asyncio.Task[int] | None = shared.task
+    if task is None:
+        task = asyncio.create_task(backfill(index, batches=_REQUEST_BATCHES), name="memory-request-backfill")
+        shared.task = task
+        task.add_done_callback(lambda done: _request_pass_ended(shared, done))
+    return await asyncio.shield(task)
+
+
+def _request_pass_ended(shared: _SharedPass, done: asyncio.Task[int]) -> None:
+    """Free the slot of the pass that ended, and log its error: every caller may have stopped waiting for it."""
+    if shared.task is done:
+        shared.task = None
+    if done.cancelled():
+        return
+    error: BaseException | None = done.exception()
+    if error is not None:
+        message: str = error.message if isinstance(error, DotError) else str(error)
+        log.warning("memory_request_backfill_failed", error_type=type(error).__name__, error=message)
+
+
 async def reindex(index: MemoryIndex) -> int:
     """Embed every note again; returns how many notes there are. A process whose model is no longer the kept one
     (:func:`_check_model`) leaves the vectors as they are and raises."""
@@ -330,7 +374,7 @@ async def save_memory(
     if vector is not None:
         try:
             # A resave refused after the exact-match race must not backfill unrelated notes.
-            await backfill(index, batches=_REQUEST_BATCHES)
+            await _request_backfill(index)
             similar = tuple(
                 hit for hit in await _similar_notes(index, vector, record.id) if visible_to(hit.record, agent_id)
             )
@@ -460,7 +504,7 @@ async def _recall(
     similarities: dict[str, float] = {}
     if index.embedder is not None:
         try:
-            await backfill(index, batches=_REQUEST_BATCHES)
+            await _request_backfill(index)
             query_vector: Vector = (await _embed(index.store, index.embedder, [text]))[0]
             close: list[Similar] = await asyncio.to_thread(
                 most_similar,

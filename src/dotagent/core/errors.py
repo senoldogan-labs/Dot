@@ -175,6 +175,10 @@ class PairingRefused(DotError):
     """A phone's pairing code is wrong, used or out of date (item 267)."""
 
 
+class PairingPaused(DotError):
+    """An active iPhone handover pauses all new pairing, without judging the code."""
+
+
 class ApprovalRejected(DotError):
     """A human rejected, or let expire, an approval request."""
 
@@ -449,6 +453,11 @@ class DiskSpaceError(StoreError):
 
 class NotFoundError(StoreError):
     """The thread, run, approval, note, schedule or terminal session asked for does not exist."""
+
+
+class UnreadableRowError(StoreError):
+    """A row the store holds does not decode (text that is not UTF-8): the context names the record and SQLite's
+    error (item 3682)."""
 
 
 class InvalidValueError(StoreError):

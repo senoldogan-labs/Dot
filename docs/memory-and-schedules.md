@@ -195,6 +195,9 @@ dotx memory reindex      # embed every note again, for example after changing [m
   way when the service fails after those retries (item 1254): the note is kept with no vector, the search returns what
   the words found, and the failure is logged (`memory_embedding_failed`). A search or a save embeds at most one batch
   (32 notes) of those that have no vector, then answers from the vectors already stored and from the words (item 1263).
+  Searches run side by side in a step, so the searches and saves that come while that batch is being embedded wait for
+  it and embed none of their own: the same notes are not paid for twice (item 3715). If it fails, they all hear the
+  failure and the next search tries again.
   The first
   time a call of the service fails after it answered, or since Dot started, Dot tells you once ("Memory is on word
   search", on your phone and desktop, opening Memory) and logs `memory_degraded`; it tells again only after the service
