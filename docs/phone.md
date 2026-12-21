@@ -172,7 +172,7 @@ removed plugin, or the version a revert replaced, to the Mac's Trash.
 **Maintenance › Diagnostics** leads with a rolling 24-hour health summary (`GET /api/diagnostics/health`, item 3395) — tasks, tool and log errors, when it was read, and one concrete next step for the worst finding — above Dot's processes, disk use,
 pauses and the last 300 lines of a selected log with secrets masked on the Mac. Filter or copy the shown lines.
 **Access › Browser** chooses the Chrome and profile Dot uses, the window and page settings, and whether tasks can
-use the browser. Sign in opens the sign-in window cast to the phone, where taps, scrolls and typing finish it; Done closes it. Clear and Delete ask before removing a profile's sign-ins and site data. A phone's key is not held back from these settings, as it is not from yolo (item 678).
+use the browser. Sign in opens the sign-in window cast to the phone, where taps, scrolls and typing finish it; Done closes it. The cast stands on black in either appearance, so the sheet's bar, address field and keyboard button draw in the dark look over it, each a 44 pt target (item 3646). Clear and Delete ask before removing a profile's sign-ins and site data. A phone's key is not held back from these settings, as it is not from yolo (item 678).
 In **Agents**, Dot stays first and your bots and group chats share one list, in the same order as Home. Bots keep their
 faces and roles; group chats keep their bots' faces, the group's name and purpose. A row opens its profile.
 **Ready-made bots** are below the list. The daily handoff list is on the web, not in the phone’s Agents list.
@@ -272,10 +272,12 @@ check from the simulator with no Google key. The same by hand:
    General › Notifications off drops the subscription.
 
 4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. Three roots
-   stand under a floating glass bar at the foot (item 3615): **Chats**, **Tasks** and **Settings**, the
-   chosen one on a darker pill, with the round write button beside the bar; there is no Bots root. Chats opens
+   stand under a floating glass bar at the foot (item 3615): **Chats**, **Tasks** and **Settings**, as icons
+   without words (item 3804; VoiceOver says each name, and a long press shows it large at the accessibility text
+   sizes), the chosen one filled on a darker pill, with the round write button beside the bar; there is no Bots root. Chats opens
    under a large **Chats** title at the left with one round glass search button at the right (item 3616), which
-   opens and focuses the search capsule at the foot; Tasks and Settings keep their own heads. The bar hides
+   opens the search field at the foot and focuses it; no field stands there until then, and its ✕ closes it (item
+   3804). Tasks and Settings keep their own heads. The bar hides
    over a pushed chat and while the keyboard is up. Settings is a root of its own, no sheet and no close button
    (a card in a chat that names a setting still opens its page as a sheet). A notification, a push or a link
    opens its chat from any root, with Chats behind it. It opens on the start screen the owner picked
@@ -311,7 +313,7 @@ check from the simulator with no Google key. The same by hand:
    A bot that exists only as a member of a team (made with the team, no chat of its own with the owner; the Mac's `team_only`, item
    2892) has no row of its own on Home: it is reached inside the team, and Settings › Agents still lists it.
    At the end of a root list the last row clears the visible floating bar; a hidden bar reserves no gap. The bar and the write button hide over any chat pushed from a root, a chat opened from Settings' own pages (Agents, a group profile, a schedule's history) included, and come back when the last chat goes (item 3669). On pages pushed from Settings and on a bot's profile, the back button keeps its glass without shading the full width of the page (item 3630).
-   At the foot of Chats and Tasks stand Connect apps and the search, over the floating bar; beside the bar the
+   Connect apps is a row of Settings (Connections), not a button at the foot of Chats (item 3804). Beside the bar the
    round write button writes to Dot (item 3573): a tap opens Dot as
    its row does, and a long press opens a picker of the bots — Dot first, then the others, each with how many of its
    chats are unread and how many are working — to open a bot's **Main chat** (or its empty chat when it has none) or a
@@ -854,6 +856,8 @@ screenshots.
 
 In the work log, the small mark beside Dot's own tools uses its saved shape and colour, or an ink circle if no
 look was set. Its two eyes scale with the mark. The tool name still identifies the row to VoiceOver (item 3627).
+Every work-log row that answers a tap — a step, its group, a thought — is a 44 pt target, and a file or reaction
+chip keeps its small pill inside one (item 3646).
 
 The words always take their whole line, and the line under them holds the "+", the model, the context meter, the microphone
 and the send, each 36 px, from the start: nothing waits for a touch and no touch elsewhere puts the line away. The model's
