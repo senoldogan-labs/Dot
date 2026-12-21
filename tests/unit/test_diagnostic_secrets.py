@@ -4,6 +4,7 @@ import json
 import os
 import stat
 import time
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -17,10 +18,11 @@ from structlog.testing import capture_logs
 
 from dotagent import secrets
 from dotagent.config import CustomProviderConfig, load_default_config
+from dotagent.core.errors import ProviderIncompleteReplyError
 from dotagent.core.logs import RotatingLog, configure_logging, get_logger
 from dotagent.core.paths import ensure_layout, log_dir
 from dotagent.llm import custom
-from dotagent.llm.http import wrap_transport_error
+from dotagent.llm.http import reply_parts, wrap_transport_error
 from dotagent.server import app as app_module
 from dotagent.server.app import _AnswerFaults
 from dotagent.server.context import ServerContext
@@ -247,6 +249,24 @@ def test_transport_error_wrap_can_mask_its_message_and_context(saved: Path) -> N
     assert _TYPED not in error.message and _STORED not in error.message
     assert _TYPED not in str(error.context) and _STORED not in str(error.context)
     assert "***" in error.message and "***" in str(error.context)
+
+
+async def test_a_cut_reply_masks_its_broken_read_like_any_transport_error(saved: Path) -> None:
+    """Item 3638 hands back a broken read as an incomplete reply; the custom provider's mask still covers its words."""
+
+    async def broken() -> AsyncGenerator[str]:
+        yield "hello"
+        raise httpx.ReadError(f"reset {_TYPED} and {_STORED}")
+
+    received: list[str] = []
+    with pytest.raises(ProviderIncompleteReplyError) as caught:
+        async for part in reply_parts(
+            broken(), {"url": "https://provider.invalid/v1"}, mask_error=secrets.diagnostic_mask(_TYPED)
+        ):
+            received.append(part)
+    assert received == ["hello"]
+    assert _TYPED not in caught.value.message and _STORED not in caught.value.message
+    assert _TYPED not in str(caught.value.context) and _STORED not in str(caught.value.context)
 
 
 def test_ordinary_transport_errors_keep_their_existing_words() -> None:

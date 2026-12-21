@@ -1,8 +1,10 @@
 """HTTP plumbing shared by all providers: client factory, error mapping, NDJSON and SSE readers."""
 
 import json
+import re
 import ssl
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import aclosing
 
 import httpx
 from pydantic import JsonValue
@@ -10,13 +12,14 @@ from pydantic import JsonValue
 from dotagent.core.errors import (
     ProviderAuthError,
     ProviderHttpError,
+    ProviderIncompleteReplyError,
     ProviderProtocolError,
     ProviderQuotaError,
     ProviderRateLimitError,
     ProviderRunnerError,
     ProviderTransportError,
 )
-from dotagent.core.text import redact_secrets, stream_lines, strip_blobs
+from dotagent.core.text import framed_lines, redact_secrets, stream_lines, strip_blobs
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.provider_errors import StatusClassifier, parse_retry_after, parse_wire_error
 
@@ -42,6 +45,7 @@ KEEPALIVE_EXPIRY_S: float = 30.0
 class SseEvent(FrozenModel):
     event: str | None
     data: str
+    at_eof: bool = False
 
 
 def build_client(connect_timeout_s: float, read_timeout_s: float) -> httpx.AsyncClient:
@@ -109,16 +113,54 @@ def transport_error_types() -> tuple[type[Exception], ...]:
     return _TRANSPORT_ERRORS
 
 
-async def iter_ndjson(response: httpx.Response, context: JsonObject) -> AsyncIterator[JsonObject]:
+def possible_json_cut(exc: json.JSONDecodeError) -> bool:
+    """Do not treat an already-invalid byte before EOF as an interrupted JSON record."""
+    tail = exc.doc[exc.pos :]
+    if exc.msg == r"Invalid \uXXXX escape":
+        return re.fullmatch(r"u[0-9a-fA-F]{0,3}", tail) is not None
+    if tail in {"-", ".", "e", "E", "e+", "E+", "e-", "E-"}:
+        # A missing digit: distinguish e.g. '1e-' from the irreparable '1e2.'.
+        try:
+            json.loads(exc.doc + "0")
+        except json.JSONDecodeError as fixed:
+            return fixed.pos == len(exc.doc) + 1
+        return True
+    return (
+        not tail.strip(" \t\n\r")
+        or exc.msg.startswith("Unterminated string")
+        or (exc.msg == "Expecting value" and any(w.startswith(tail) for w in ("true", "false", "null")))
+    )
+
+
+async def reply_parts[T](
+    parts: AsyncGenerator[T], context: JsonObject, *, mask_error: Callable[[str], str] | None
+) -> AsyncGenerator[T]:
+    """Only a broken read of an accepted reply is incomplete, not opening the connection or notifying a listener.
+    A caller that masks diagnostics passes ``mask_error``, so the broken read's words are masked too."""
+    async with aclosing(parts):
+        try:
+            async for part in parts:
+                yield part
+        except _TRANSPORT_ERRORS as exc:
+            detail = wrap_transport_error(exc, context, mask_error=mask_error)
+            raise ProviderIncompleteReplyError(detail.message, detail.context) from exc
+
+
+async def iter_ndjson(
+    response: httpx.Response, context: JsonObject, *, cut: Callable[[json.JSONDecodeError], bool] | None = None
+) -> AsyncGenerator[JsonObject]:
     """Yield one JSON object per non-empty line of a newline-delimited JSON stream."""
-    async for line in stream_lines(response.aiter_text()):
+    async for line, terminated in framed_lines(response.aiter_text()):
         stripped: str = line.strip()
         if stripped == "":
             continue
         try:
             parsed: JsonValue = json.loads(stripped)
         except json.JSONDecodeError as exc:
-            raise ProviderProtocolError("stream line is not valid JSON", {**context, "line": stripped[:500]}) from exc
+            detail: JsonObject = {**context, "line": stripped[:500]}
+            if cut is not None and not terminated and cut(json.JSONDecodeError(exc.msg, line.lstrip(), exc.pos)):
+                raise ProviderIncompleteReplyError("stream line is not valid JSON", detail) from exc
+            raise ProviderProtocolError("stream line is not valid JSON", detail) from exc
         if not isinstance(parsed, dict):
             raise ProviderProtocolError("stream line is not a JSON object", {**context, "line": stripped[:500]})
         yield parsed
@@ -144,4 +186,4 @@ async def iter_sse(response: httpx.Response) -> AsyncGenerator[SseEvent]:
         elif field == "data":
             data_lines.append(cleaned)
     if data_lines:
-        yield SseEvent(event=event_name, data="\n".join(data_lines))
+        yield SseEvent(event=event_name, data="\n".join(data_lines), at_eof=True)

@@ -1087,7 +1087,11 @@ advice from Dot's own work, to follow with their own parameters and judgement, a
 run of its own that acts (not a chat-mode run, not a resumed one) whose goal is, word for word and at least 80
 characters, the goal of a run in a learned skill's record reads that skill before its first step (item 1118; at most
 two, the newest updated first): a `skill` call the run makes itself, so the timeline shows it, its read is dated and a
-skill marked as made from content third parties can author taints the run from the start. Only Dot's own loop does
+skill marked as made from content third parties can author taints the run from the start. A skill counts as read only
+for the ranges of its current text that stand whole in the chat (item 3649): each part the `skill` tool hands over
+carries the skill's name, a hash of its text, the total length and the range it holds, so a part read, a changed skill
+and a result shortened with the old output leave ranges missing, and those ranges are read again before the step that
+needs them (a picked skill, a same-goal skill, or one the run itself read). Only Dot's own loop does
 this; a run on the Claude plan or on OpenCode's agent reads a skill when its model calls for it. A skill is put aside (moved under
 `<home>/playbooks/.retired`, no longer offered) only by you, with **Drop** or `dotx playbooks drop`.
 

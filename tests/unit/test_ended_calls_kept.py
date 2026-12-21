@@ -86,6 +86,7 @@ async def test_a_cut_skill_read_keeps_the_skill_that_had_been_read(monkeypatch: 
             cast(Any, SimpleNamespace()),
             offered,
             True,
+            set(),
         )
     kept = _kept(store)
     assert [message.tool_call_id for message in kept] == ["call_skill_0_run_1"]

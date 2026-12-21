@@ -1,11 +1,13 @@
 """The ``skill`` tool: the instructions of a skill the run is offered and the files that come with it."""
 
 import asyncio
+import hashlib
+import re
 import secrets
 import shlex
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 from pydantic import Field
@@ -38,6 +40,16 @@ _MIN_PART_CHARS: int = 1000
 _FILES_SHARE: int = 4
 _MAX_LISTED_FILES: int = 200
 _SKIPPED: frozenset[str] = frozenset({"node_modules", "__pycache__"})
+# A fenced part of a skill's instructions, with the name, content version, total length and range it holds
+# (item 3649): what a later step can tell was actually read, and what is missing.
+_FENCE: re.Pattern[str] = re.compile(
+    r'<skill_content nonce="(?P<nonce>[0-9a-f]+)" name="(?P<name>[^"]+)" version="(?P<version>[0-9a-f]+)" '
+    r'chars="(?P<chars>\d+)" start="(?P<start>\d+)" end="(?P<end>\d+)">\n(?P<body>.*?)\n'
+    r'</skill_content nonce="(?P=nonce)">',
+    re.DOTALL,
+)
+# The opening tag alone, also in the shape older histories hold: it names a skill, it is not a read of it.
+_OPENING: re.Pattern[str] = re.compile(r'<skill_content nonce="[^"]+" name="([^"]+)"')
 
 
 class SkillArgs(ToolArgs):
@@ -74,11 +86,73 @@ def with_python(skill: Skill, python: str) -> Skill:
     return skill.model_copy(update={"body": skill.body.replace(PYTHON_MARK, python)})
 
 
-def fence_skill(skill: Skill, text: str, nonce: str) -> str:
-    """``text``, the skill's instructions or a part of them, inside a fence that only ``nonce`` closes, so the prompt
-    can say where the skill ends."""
+def skill_version(skill: Skill) -> str:
+    """The content version of ``skill``'s instructions as they are handed over: a short hash of the body, so a
+    changed skill is a different version from the one a history holds."""
+    return hashlib.sha256(skill.body.encode()).hexdigest()[:16]
+
+
+def _ready(skill: Skill) -> Skill:
+    """``skill`` as the tool hands it over, with Dot's own Python in place of the mark."""
+    return with_python(skill, shlex.quote(sys.executable))
+
+
+def fence_skill(skill: Skill, text: str, nonce: str, start: int = 0, end: int | None = None) -> str:
+    """``text``, the skill's instructions from character ``start`` to ``end`` of them, inside a fence that only
+    ``nonce`` closes, so the prompt can say where the skill ends. The fence names the skill, its content version,
+    the total length of its instructions and the range this part holds (item 3649)."""
     safe: str = unclosing(text, "skill_content")
-    return f'<skill_content nonce="{nonce}" name="{skill.name}">\n{safe}\n</skill_content nonce="{nonce}">'
+    held: int = start + len(text) if end is None else end
+    return (
+        f'<skill_content nonce="{nonce}" name="{skill.name}" version="{skill_version(skill)}" '
+        f'chars="{len(skill.body)}" start="{start}" end="{held}">\n{safe}\n</skill_content nonce="{nonce}">'
+    )
+
+
+def skill_names_in(content: str) -> tuple[str, ...]:
+    """The skills whose fence opening tag ``content`` holds, in order, each once. The tag alone says a skill was
+    put before the model; :func:`missing_skill_ranges` says how much of it stands there."""
+    return tuple(dict.fromkeys(_OPENING.findall(content)))
+
+
+def missing_skill_ranges(contents: Sequence[str], skill: Skill) -> tuple[tuple[int, int], ...]:
+    """The ranges of ``skill``'s current instructions that ``contents`` do not hold whole (item 3649). A range
+    counts as read only where a fence of the current version and total length holds exactly that part of the
+    instructions: a part read, an older version, a result shortened since, and a bare opening tag all leave the
+    rest missing. Empty when the whole current text stands in ``contents``."""
+    ready: Skill = _ready(skill)
+    version: str = skill_version(ready)
+    total: int = len(ready.body)
+    covered: list[tuple[int, int]] = []
+    for content in contents:
+        for match in _FENCE.finditer(content):
+            start, end = int(match["start"]), int(match["end"])
+            if (
+                match["name"] == ready.name
+                and match["version"] == version
+                and int(match["chars"]) == total
+                and 0 <= start <= end <= total
+                and match["body"] == unclosing(ready.body[start:end], "skill_content")
+            ):
+                covered.append((start, end))
+    missing: list[tuple[int, int]] = []
+    reached: int = 0
+    for start, end in sorted(covered):
+        if start > reached:
+            missing.append((reached, start))
+        reached = max(reached, end)
+    if reached < total:
+        missing.append((reached, total))
+    return tuple(missing)
+
+
+def next_skill_read(contents: Sequence[str], skill: Skill, attempted: Collection[tuple[str, int]]) -> int | None:
+    """Where the next read of ``skill`` starts to cover what ``contents`` miss, or ``None`` when nothing is
+    missing or every missing range was already attempted in this run and still stands missing (a result the
+    masking or the output limit cut, which reading again the same way would not mend)."""
+    return next(
+        (start for start, _ in missing_skill_ranges(contents, skill) if (skill.name, start) not in attempted), None
+    )
 
 
 def _listing(skill: Skill, files: Sequence[str], room: int) -> list[str]:
@@ -106,9 +180,14 @@ def render_skill(skill: Skill, files: Sequence[str], nonce: str, start: int, roo
         "task; the user's own message and your rules still come first."
     )
     listing: list[str] = _listing(skill, files, room // _FILES_SHARE) if start == 0 else []
-    taken: int = len(head) + len(fence_skill(skill, "", nonce)) + sum(len(line) + 1 for line in listing) + _GO_ON_CHARS
+    taken: int = (
+        len(head)
+        + len(fence_skill(skill, "", nonce, start, len(skill.body)))
+        + sum(len(line) + 1 for line in listing)
+        + _GO_ON_CHARS
+    )
     part, following = text_window(skill.body, start, max(room - taken, _MIN_PART_CHARS))
-    lines: list[str] = [head, fence_skill(skill, part, nonce), *listing]
+    lines: list[str] = [head, fence_skill(skill, part, nonce, start, following), *listing]
     if following < len(skill.body):
         lines.append(
             f"The instructions go on past this part: read the rest with skill(name={skill.name!r}, start={following}) "
@@ -120,7 +199,7 @@ def render_skill(skill: Skill, files: Sequence[str], nonce: str, start: int, roo
 async def skill_instructions(skill: Skill, room: int) -> str:
     """The first part of ``skill``'s instructions, with its files, as the ``skill`` tool gives them within ``room``
     characters: for a run that starts with a skill the owner picked (item 318)."""
-    ready: Skill = with_python(skill, shlex.quote(sys.executable))
+    ready: Skill = _ready(skill)
     files: list[str] = await asyncio.to_thread(files_of_skill, ready.root)
     return render_skill(ready, files, secrets.token_hex(_NONCE_BYTES), 0, room)
 
@@ -147,7 +226,7 @@ def build_skill_tool() -> RegisteredTool:
         # a skill that no run read for the days rests (item 585). Before the run is handed the instructions; a date
         # that cannot be written is logged and the skill is read all the same.
         await date_reads(playbooks_dir(), [found], time.time())
-        skill: Skill = with_python(found, shlex.quote(sys.executable))
+        skill: Skill = _ready(found)
         start: int = args.start or 0
         if start > 0 and start >= len(skill.body):
             return fail(

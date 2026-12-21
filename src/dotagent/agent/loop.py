@@ -424,7 +424,7 @@ from dotagent.tools.office import (
 from dotagent.tools.phone_app import PHONE_APP_TOOLS
 from dotagent.tools.registry import ToolRegistry, specs_for_mode
 from dotagent.tools.scope import SCOPE_ADD_TOOL
-from dotagent.tools.skill import skill_instructions
+from dotagent.tools.skill import missing_skill_ranges, next_skill_read, skill_instructions, skill_names_in
 from dotagent.tools.team import CREATE_AGENT_TOOL, CREATE_TEAM_TOOL, MESSAGE_AGENT_TOOL, member_chat
 from dotagent.tools.terminal import terminal_specs_for_run
 from dotagent.tools.work_orders import ASSIGN_WORK_TOOL, WORK_ORDER_TOOLS
@@ -1924,11 +1924,96 @@ def restating_at_finish(
     return held
 
 
-def _carries_skill(history: Sequence[Message], name: str) -> bool:
-    """Whether a message of ``history`` holds the instructions of the skill ``name`` as the ``skill`` tool fences them:
-    a result of the tool, or the first message of a run the owner picked the skill for (item 318)."""
-    mark: str = f'name="{name}">'
-    return any("<skill_content nonce=" in message.content and mark in message.content for message in history)
+def _needed_skill_names(history: Sequence[Message], goal: Message, named: Sequence[str]) -> tuple[str, ...]:
+    """The skills this run needs whole before its next step (item 3649): the ones ``named`` for it (picked by the
+    owner, or read for a goal an earlier run had word for word), and the ones put before the model since its goal
+    (a fence in the history from the goal on, or a ``skill`` call of the run). A skill an earlier run of the chat
+    read and this run has not asked for is not read again for standing shortened in the history."""
+    found: list[str] = list(named)
+    for message in _since_goal(history, goal):
+        found.extend(skill_names_in(message.content))
+        found.extend(
+            str(call.arguments["name"])
+            for call in message.tool_calls
+            if call.name == SKILL_TOOL and isinstance(call.arguments.get("name"), str)
+        )
+    return tuple(dict.fromkeys(found))
+
+
+async def _complete_skill_reads(
+    agent: AgentRun,
+    history: list[Message],
+    registry: ToolRegistry,
+    context: ToolContext,
+    offered: Sequence[Skill],
+    names: Sequence[str],
+    can_see: bool,
+    attempted: set[tuple[str, int]],
+) -> bool:
+    """Read, before the run's next step, the missing ranges of each of ``names`` (item 3649): a skill counts as
+    read only for the ranges of its current text that stand whole in ``history``, so a part read, a changed
+    version and a result shortened since are read again from where they are missing, as ``skill`` calls of the
+    run (the timeline shows them, the read is dated, a skill made from content third parties can author taints
+    the run). ``attempted`` holds the ranges this run already read that still stand missing, so a result the
+    masking or the output limit cut is not read again the same way at every step; a range read whole and cut
+    later is read again. Whether any call was made."""
+    if SKILL_TOOL not in registry.tools:
+        return False
+    by_name: dict[str, Skill] = {skill.name: skill for skill in offered}
+    made: bool = False
+    for name in names:
+        skill: Skill | None = by_name.get(name)
+        if skill is None:
+            continue
+        while True:
+            contents: list[str] = [message.content for message in history]
+            missing: tuple[tuple[int, int], ...] = missing_skill_ranges(contents, skill)
+            attempted.difference_update(
+                {held for held in attempted if held[0] == name and not any(s <= held[1] < e for s, e in missing)}
+            )
+            start: int | None = next_skill_read(contents, skill, attempted)
+            if start is None:
+                break
+            attempted.add((name, start))
+            made = True
+            log.info("skill_range_read", run_id=agent.run.id, skill=name, start=start)
+            call: ToolCall = ToolCall(
+                id=f"call_skill_{len(history)}_{agent.run.id}",
+                name=SKILL_TOOL,
+                arguments={"name": name} if start == 0 else {"name": name, "start": start},
+            )
+            asked: Message = assistant_message("", None, (call,))
+            history.append(asked)
+            await agent.runtime.store.append_messages(agent.run.thread_id, [asked])
+            outcomes, results = await _execute_keeping_ended(agent, (call,), registry, context, can_see)
+            history.extend(results)
+            await agent.runtime.store.append_messages(agent.run.thread_id, results)
+            if outcomes[0].result.is_error:
+                break
+    return made
+
+
+async def _estimated_after_skill_reads(
+    agent: AgentRun,
+    history: list[Message],
+    registry: ToolRegistry,
+    context: ToolContext,
+    offered: Sequence[Skill],
+    goal: Message,
+    named: Sequence[str],
+    can_see: bool,
+    attempted: set[tuple[str, int]],
+    system: Message,
+    specs: Sequence[ToolSpec],
+    ratio: float,
+    estimated: int,
+) -> int:
+    """``estimated`` for the step, after the missing ranges of the skills the run needs are read again
+    (:func:`_complete_skill_reads`): the estimate again when a read was made, else ``estimated``."""
+    names: tuple[str, ...] = _needed_skill_names(history, goal, named)
+    if await _complete_skill_reads(agent, history, registry, context, offered, names, can_see, attempted):
+        return round(estimate_tokens([system, *history], specs) * ratio)
+    return estimated
 
 
 async def _read_same_goal_skills(
@@ -1938,13 +2023,15 @@ async def _read_same_goal_skills(
     context: ToolContext,
     offered: Sequence[Skill],
     can_see: bool,
-) -> None:
+    attempted: set[tuple[str, int]],
+) -> tuple[str, ...]:
     """Read, before the run's first step, the learned skills made from a run whose goal was word for word this run's
     (item 1118, :func:`same_goal_playbooks`): the model was told to read a matching skill first and did not (3 of 42
     such runs did, 2026-11-10). The read is a call of the ``skill`` tool as any, so the timeline shows it, the read is
     dated and a skill made from content third parties can author taints the run. Its
     call and result go into ``history`` and the thread. Only a run of its own of a mode that acts, not resumed, with
-    the ``skill`` tool; a skill whose instructions the history already carries is not read again."""
+    the ``skill`` tool. A skill the history already holds whole, at its current version, is not read again; the
+    ranges it misses are (item 3649). The skills, for the run to keep whole at its later steps."""
     runtime: Runtime = agent.runtime
     run: RunRecord = agent.run
     root: Path = playbooks_dir()
@@ -1954,27 +2041,20 @@ async def _read_same_goal_skills(
         or agent.opening.resumed is not None
         or SKILL_TOOL not in registry.tools
     ):
-        return
+        return ()
     entries: tuple[PlaybookEntry, ...] = await asyncio.to_thread(list_playbooks, root)
     goals: dict[str, str] = await runtime.store.goals_of([r for r in evidence_runs(entries) if r != run.id])
-    names: tuple[str, ...] = tuple(
-        name
-        for name in same_goal_playbooks(run.goal, entries, goals, {skill.name for skill in offered})
-        if not _carries_skill(history, name)
-    )
+    names: tuple[str, ...] = same_goal_playbooks(run.goal, entries, goals, {skill.name for skill in offered})
     if not names:
-        return
-    calls: tuple[ToolCall, ...] = tuple(
-        ToolCall(id=f"call_skill_{index}_{run.id}", name=SKILL_TOOL, arguments={"name": name})
-        for index, name in enumerate(names)
-    )
-    log.info("same_goal_skills_read", run_id=run.id, skills=list(names))
-    asked: Message = assistant_message("", None, calls)
-    history.append(asked)
-    await runtime.store.append_messages(run.thread_id, [asked])
-    _outcomes, results = await _execute_keeping_ended(agent, calls, registry, context, can_see)
-    history.extend(results)
-    await runtime.store.append_messages(run.thread_id, results)
+        return ()
+    contents: list[str] = [message.content for message in history]
+    unread: list[str] = [
+        name for name in names if missing_skill_ranges(contents, next(skill for skill in offered if skill.name == name))
+    ]
+    if unread:
+        log.info("same_goal_skills_read", run_id=run.id, skills=unread)
+    await _complete_skill_reads(agent, history, registry, context, offered, names, can_see, attempted)
+    return names
 
 
 async def _stored_note(agent: AgentRun, text: str) -> Message:
@@ -4616,6 +4696,12 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             kept_loop,
         )
 
+    # The skills this run needs whole and the ranges it already tried to read (item 3649); the same-goal
+    # skills join the picked ones below, before the first step.
+    attempted_skill_reads: set[tuple[str, int]] = set()
+    named_skills: tuple[str, ...] = opening.picks.skills
+    registry: ToolRegistry = callable_tools
+
     async def fit_step_context(window: int, offered: tuple[ToolSpec, ...]) -> int:
         nonlocal history, ledger
         compactions_before: int = ledger.compactions
@@ -4629,7 +4715,23 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             if again != "":
                 history.append(await _stored_note(agent, again))
                 estimated = round(estimate_tokens([system, *history], offered) * ratio)
-        return estimated
+        # A skill this run needs counts as read only for the ranges standing whole after the fitting shortened
+        # old output: its missing ranges are read again before the step that needs them (item 3649).
+        return await _estimated_after_skill_reads(
+            agent,
+            history,
+            registry,
+            context,
+            skills.skills,
+            goal,
+            named_skills,
+            info.vision,
+            attempted_skill_reads,
+            system,
+            offered,
+            ratio,
+            estimated,
+        )
 
     # The run's acting steps, for its checkpoints (item 909), and the judge asked at each.
     acted: int = 0
@@ -4664,7 +4766,10 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
 
     # A step's stream is masked as its stored message is: a secret split between two deltas is not shown (item 551).
     sink: StreamMask = StreamMask(show, STREAM_WINDOW_S)
-    await _read_same_goal_skills(agent, history, callable_tools, context, skills.skills, info.vision)
+    same_goal_skills: tuple[str, ...] = await _read_same_goal_skills(
+        agent, history, callable_tools, context, skills.skills, info.vision, attempted_skill_reads
+    )
+    named_skills = (*named_skills, *same_goal_skills)
 
     while True:
         # A stop, a cancellation or a failure while the inbox is read ends the run, and a hold it had taken with it.
@@ -4733,7 +4838,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         offered: tuple[ToolSpec, ...] = (
             offered_specs(specs, on) if allowed is None else tuple(spec for spec in specs if spec.name in allowed)
         )
-        registry: ToolRegistry = callable_tools if allowed is None else _only(callable_tools, allowed)
+        registry = callable_tools if allowed is None else _only(callable_tools, allowed)
         hidden: dict[str, str] = hidden_tools(specs, on) if allowed is None else {}
         # The open plan as a note after the history when it changed (items 87 and 825): the system message stays the
         # same for the provider's cache, and so does every message before the note.
