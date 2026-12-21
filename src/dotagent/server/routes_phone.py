@@ -17,20 +17,29 @@ from fastapi import APIRouter, Request, Response
 
 from dotagent.config import load_user_config
 from dotagent.config_edit import set_setting
-from dotagent.core.errors import ConfigError, NotFoundError, PairingRefused, PhoneOnly, PhoneSetupError
+from dotagent.core.errors import (
+    ConfigError,
+    DotError,
+    NotFoundError,
+    PairingRefused,
+    PhoneOnly,
+    PhoneSetupError,
+    TooManyRequests,
+)
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import config_path, payment_keys_path
 from dotagent.events import SYSTEM_RUN_ID
 from dotagent.notify.apns import FLEET_ID
 from dotagent.notify.apns_watch import LIVE_REGISTERED_EVENT
 from dotagent.notify.live_start import forget_live_start_token, keep_live_start_token
+from dotagent.notify.owner import tell_owner
 from dotagent.notify.private_preview import KEY_HEADER, forget_opt_in, record_opt_in
 from dotagent.notify.settings import PushSettings, forget_push_settings, keep_push_settings, push_settings_of
 from dotagent.payments.keys import PaymentKeys
 from dotagent.phone.handover import PhoneHandover
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import PHONE_STATE, refuse_from_a_phone
-from dotagent.server.pairing import PairingCode, Redeemed, new_code, redeem, shown_code
+from dotagent.server.pairing import Attempts, PairingCode, Redeemed, new_code, redeem, shown_code
 from dotagent.server.phone_metrics import forget_reports
 from dotagent.server.phones import MAX_PHONES, PairedPhones, Phone, is_phone_id
 from dotagent.server.views import (
@@ -59,11 +68,16 @@ def asking_phone(http: Request) -> str:
     return phone
 
 
+PAIRING_ROUTE: str = "#/settings/phone"
+
+
 class _Pairing:
-    """The code that is good now; one at a time, held only in memory."""
+    """The code that is good now and the wrong tries around it; one at a time, held only in memory."""
 
     def __init__(self) -> None:
         self.current: PairingCode | None = None
+        self.attempts: Attempts = Attempts()
+        self.warn: bool = False
 
 
 async def _written_reach() -> tuple[str, ...]:
@@ -151,28 +165,72 @@ async def _issue_pairing(pairing: _Pairing) -> PairingView:
     return PairingView(code=shown_code(pairing.current), expires_at=pairing.current.expires_at)
 
 
+def _source(http: Request) -> str:
+    """The address a pairing try came from, for its back-off."""
+    forwarded = http.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.rsplit(",", 1)[-1].strip()[:64] or "unknown"
+    client = http.client
+    return "unknown" if client is None else client.host
+
+
 def _claim_pair(
     phones: PairedPhones, pairing: _Pairing, request: PairRequest, http: Request
 ) -> Coroutine[Any, Any, tuple[Phone, str]]:
     """Consume the code without yielding; only a match returns the pending registry write."""
-    outcome: Redeemed = redeem(pairing.current, request.code, time.time())
+    now: float = time.time()
+    source: str = _source(http)
+    wait: float = pairing.attempts.wait(source, now)
+    if wait > 0.0:
+        raise TooManyRequests("too many wrong sign-in codes; try again in a moment", {"retry_after_s": round(wait, 1)})
+    outcome: Redeemed = redeem(pairing.current, request.code, now)
     if outcome.matched:
         phones.check_room()
     pairing.current = outcome.left
     if not outcome.matched:
-        log.warning("phone_pairing_refused", code_left=outcome.left is not None)
+        pairing.warn = pairing.attempts.wrong(source, now)
+        log.warning("phone_pairing_refused", warned=pairing.warn)
         raise PairingRefused(
-            "that sign-in code is wrong, used or out of date; ask for a new one in Settings › Devices on your Mac",
-            {"tries_left": 0 if outcome.left is None else outcome.left.tries_left},
+            "that sign-in code is wrong, used or out of date; ask for a new one in Settings › Devices on your Mac", {}
         )
-    return phones.pair(http.headers.get("user-agent"), time.time())
+    pairing.attempts.matched(source)
+    return phones.pair(http.headers.get("user-agent"), now)
+
+
+async def _tell_pairing_attempts(ctx: ServerContext) -> None:
+    """Tell the owner that wrong codes piled up. Telling raises a :class:`DotError` (the store, a route that is not
+    Dot's) or an :class:`OSError` of its own; the refusal stands then, and anything else is a bug and is not
+    swallowed."""
+    try:
+        await tell_owner(
+            ctx.runtime.bus,
+            "Wrong sign-in codes were tried",
+            "Someone tried several wrong sign-in codes to pair a phone. Pairing waits a minute before another try; "
+            "your code is still good. If it was not you, check who is on your Tailscale network.",
+            PAIRING_ROUTE,
+            "system",
+            "",
+        )
+    except (DotError, OSError) as error:
+        log.warning("phone_pairing_notice_failed", error_kind=type(error).__name__, error=str(error))
 
 
 async def _pair(
-    phones: PairedPhones, pairing: _Pairing, request: PairRequest, http: Request, handover: PhoneHandover | None
+    ctx: ServerContext,
+    phones: PairedPhones,
+    pairing: _Pairing,
+    request: PairRequest,
+    http: Request,
+    handover: PhoneHandover | None,
 ) -> PairedView:
     claim = partial(_claim_pair, phones, pairing, request, http)
-    _, key = await (claim() if handover is None else handover.pair_when_free(claim))
+    try:
+        _, key = await (claim() if handover is None else handover.pair_when_free(claim))
+    except PairingRefused:
+        if pairing.warn:
+            pairing.warn = False
+            await _tell_pairing_attempts(ctx)
+        raise
     log.info("phone_paired")
     return PairedView(token=key)
 
@@ -345,7 +403,7 @@ def _add_phone_pairing(router: APIRouter, ctx: ServerContext, phones: PairedPhon
         token. The room for one more phone is asked only of the right code, which stays good when there is none: a
         wrong one learns nothing of how many phones are paired."""
         desk = ctx.runtime.phone
-        return await _pair(phones, pairing_code, request, http, None if desk is None else desk.handover)
+        return await _pair(ctx, phones, pairing_code, request, http, None if desk is None else desk.handover)
 
     @router.get("/phone/phones")
     async def paired_phones() -> PhoneDevicesView:

@@ -368,6 +368,7 @@ _HELD_PHONE: str = (
     "Dot is using this iPhone for a task, so nothing it sends counts as your answer until you take it back: lock the "
     "phone, switch apps, or press Take back"
 )
+_PAIRING_PAUSED: str = "Pairing is paused while Dot is using the iPhone. Take it back, then try again."
 
 # Whether a run holds the paired phone of this id now (:meth:`dotagent.phone.handover.PhoneHandover.leased_phone`).
 type HeldPhone = Callable[[str], bool]
@@ -391,6 +392,8 @@ def held_phone_refusal(method: str, path: str, held: bool) -> Refusal | None:
         return None
     if method.upper() == "DELETE" and _DESKTOP_HOLD_DROP.fullmatch(path) is not None:
         return None
+    if method.upper() == "POST" and path == PAIR_PATH:
+        return Refusal(status=423, message=_PAIRING_PAUSED)
     return Refusal(status=_HTTP_FORBIDDEN, message=_HELD_PHONE)
 
 
@@ -630,8 +633,8 @@ class LocalGuard:
         )
         if refusal is None and paired is not None:
             refusal = _declared_phone_refusal(self._routes, scope)
-        if refusal is None and phone is not None and self._held is not None:
-            refusal = held_phone_refusal(str(scope.get("method", "")), path, self._held(phone))
+        if refusal is None and paired is not None and self._held is not None:
+            refusal = held_phone_refusal(str(scope.get("method", "")), path, self._held(paired))
         if refusal is None:
             if phone is not None and self._phones is not None:
                 scope.setdefault("state", {})[PHONE_STATE] = phone
