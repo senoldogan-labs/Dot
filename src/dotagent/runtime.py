@@ -802,6 +802,13 @@ async def reconcile_shell_startup(hold: RemoteHold) -> None:
     await asyncio.shield(ready)
 
 
+def _start_hub(
+    servers: tuple[McpServerConfig, ...], login_env: dict[str, str], sandbox: SwitchedSandbox
+) -> asyncio.Task[McpHub]:
+    """Start the MCP servers in the sandbox they run in outside a run (item 3769)."""
+    return asyncio.create_task(open_hub(servers, login_env, sandbox=sandbox.mcp_outside_runs()))
+
+
 async def _open_services(config: AppConfig, login_env: dict[str, str], confinement: _Confinement,
                          shell_startup: Literal["standalone", "daemon"] = "standalone") -> Runtime:  # fmt: skip
     """Every service of :func:`open_runtime`, in the confinement already made."""
@@ -837,9 +844,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         )
         # In a daemon the socket is already bound. Overlap discovery with other services, but do not
         # hand the runtime (and its tool registry) to recovery or to a request until discovery has finished.
-        opening = asyncio.create_task(
-            open_hub([*others, *connected, *bundled], login_env, sandbox=confinement.sandbox.mcp_outside_runs())
-        )
+        opening = _start_hub((*others, *connected, *bundled), login_env, sandbox)
         cleanup.push_async_callback(_close_opening_hub, opening)
         memory: MemoryIndex = await open_memory_index(store, config)
         cleanup.push_async_callback(close_memory_index, memory)
