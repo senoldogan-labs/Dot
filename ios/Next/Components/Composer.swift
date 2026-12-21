@@ -872,7 +872,8 @@ struct WorkingSummary: Equatable, Sendable {
     /// The helpers the run started that ended, and all of them ("2/3" in the people segment).
     let helpersDone: Int
     let helpersTotal: Int
-    /// The plan of the chat's newest run (item 1880); `nil` when that run keeps none.
+    /// The plan of the chat's newest run (item 1880) while it is open (`planIsOpen`, item 3805); `nil` when that run
+    /// keeps none or the plan is over.
     let plan: PlanProgress?
     /// How the link to the Mac stands while it is not live, in the status's place (item 1931); `nil` while the chat is
     /// live.

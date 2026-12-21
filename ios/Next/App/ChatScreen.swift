@@ -1132,7 +1132,9 @@ struct ChatScreen: View {
                         // say so under their bubbles ("Pending", "Waiting for the link"), item 1931.
                         queued: view?.queue.messages.count ?? 0,
                         helpersDone: newestRunHelpers.filter { !helperState($0.status).isLive }.count, helpersTotal: newestRunHelpers.count,
-                        plan: newestPlan(items).map(PlanProgress.init(steps:)),
+                        plan: newestPlan(items).flatMap { steps in
+                            planIsOpen(steps, runStatus: ownRuns.last?.status, endReason: ownRuns.last?.endReason) ? PlanProgress(steps: steps) : nil
+                        },
                         link: model.visibleLink, tasks: capsuleTaskCount(view?.tasks), unreadTasks: unreadTaskCount(view?.tasks), chats: chatsAttention),
                     showsScrollToBottom: showsJump, openStatus: { panel = .inspector },
                     openPlan: { panel = .plan }, openQueue: { panel = .queue }, openHelpers: { panel = .agents }, openTasks: { panel = .tasks },

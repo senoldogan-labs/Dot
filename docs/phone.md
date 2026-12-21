@@ -716,7 +716,7 @@ by hairlines and each at least 44 px tall, in the middle of the dock, with the w
 never a layer over it. Its segments are the run's status while it is more than work (**Waiting for you**,
 **Waiting for 2 helpers** while the run has stopped for them, or **Chat updates interrupted** if only the chat stream
 drops; a run that simply works has none, and the capsule no Stop, item 2105: the run's Stop is the composer's send while its box is empty, item 2982), its
-plan, **2 helpers**, the chat's tasks (**2 tasks**, item 2013), **1 queued**,
+plan (on the iPhone app only until the run is done or its last step is, item 3805), **2 helpers**, the chat's tasks (**2 tasks**, item 2013), **1 queued**,
 **1 running** and, for a bot with another chat, **Chats** (item 2722: the number of its other chats that work, wait for you or
 are unread), each there only while it has something to say, and with none the capsule is not drawn at all. A
 daemon outage appears in the shared line under the bar. A row too narrow says
