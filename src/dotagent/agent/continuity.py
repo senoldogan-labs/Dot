@@ -99,6 +99,10 @@ class RunLedger(FrozenModel):
     # The ids of Dot's own records the run's calls and their results named, oldest first (item 924): a compaction note
     # lists them, so that the run can read each back with the recall tool rather than lose it to the summary.
     named: tuple[str, ...] = ()
+    # The estimated tokens of the prompt right after the run's last compaction, ``None`` before its first (item
+    # 3788): a compaction that left the prompt above the point of summary is summarised again only once the prompt
+    # has grown past it by the room a compaction leaves, not at the next step.
+    compacted_at: int | None = None
 
 
 class ContinuityCheck(FrozenModel):
@@ -122,6 +126,11 @@ def with_instruction(ledger: RunLedger, text: str) -> RunLedger:
 
 def with_compaction(ledger: RunLedger) -> RunLedger:
     return ledger.model_copy(update={"compactions": ledger.compactions + 1})
+
+
+def with_compacted_size(ledger: RunLedger, tokens: int) -> RunLedger:
+    """The ledger once a compaction left the prompt at ``tokens`` estimated tokens."""
+    return ledger.model_copy(update={"compacted_at": tokens})
 
 
 def _touched_values(call: ToolCall) -> list[str]:

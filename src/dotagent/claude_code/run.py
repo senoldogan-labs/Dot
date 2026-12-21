@@ -71,11 +71,11 @@ from dotagent.agent.handover import (
     agent_tools,
     bridged_outcome,
     door_tool,
-    handed_notes,
     let_go,
     prompt_facts,
     read_chat,
     resumes_tainted,
+    store_start,
     tool_context,
     withheld_out,
     write_chat,
@@ -2351,8 +2351,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     # reads them as the owner's (a group chat's members read the lead's chat); the program gets both in one message.
     facts: PromptFacts = await prompt_facts(agent, ref, frozenset(tools.tools))
     inputs: PromptInputs = await run_prompt_inputs(agent, facts, door.specs)
-    noted: Message = user_message(await handed_notes(agent, carried, inputs, turn_skills(facts)), ())
-    await runtime.store.append_messages(run.thread_id, [goal, noted])
+    noted: Message = await store_start(agent, goal, carried, inputs, turn_skills(facts))
     prompt: str = await _prompt_of(agent, door, inputs)
     # Before the program starts (item 1400): what Dot itself left out of the run's tools is known already. Outside the
     # try below, whose end lets the chat's session go: the program never touched it.

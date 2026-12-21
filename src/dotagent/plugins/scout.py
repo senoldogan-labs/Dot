@@ -38,6 +38,7 @@ from dotagent.core.errors import ArchiveRefused, DotError, GalleryError, SkillEr
 from dotagent.core.logs import get_logger
 from dotagent.llm.router import ModelRouter
 from dotagent.memory.embedder import Embedder
+from dotagent.plugins.archive import checked_members, open_archive
 from dotagent.plugins.gallery import (
     ArchiveFetch,
     GalleryEntry,
@@ -149,15 +150,28 @@ class _Night:
     token_refused: bool = False
 
 
+def _inside_folder(name: str, folders: Sequence[str]) -> bool:
+    """Whether the archive member ``name`` lies inside one of ``folders``."""
+    path: str = "/".join(PurePosixPath(name).parts[1:])
+    return any(path == folder or path.startswith(f"{folder}/") for folder in folders)
+
+
+def _names_only(name: str) -> bool:
+    """No member of the archive is kept by :func:`skill_folders`, which reads names alone: a link elsewhere in the
+    repository (a ``CLAUDE.md`` pointing at ``AGENTS.md``) does not make it unusable."""
+    return False
+
+
 def skill_folders(archive: Path, path: str) -> tuple[str, ...]:
     """The folders under ``path`` of the repository in ``archive`` that hold a ``SKILL.md``, at most
     :data:`MAX_DEPTH` deep and :data:`MAX_SKILLS` of them, no hidden folder and none of what tools leave behind
     (:data:`_LEFT_OUT`). Raises GalleryError when the archive cannot be read."""
     prefix: tuple[str, ...] = PurePosixPath(path).parts if path else ()
     folders: set[str] = set()
+    context: dict[str, str] = {"archive": archive.name}
     try:
-        with tarfile.open(archive, mode="r:gz") as tar:
-            for member in tar:
+        with open_archive(archive, context) as tar:
+            for member in checked_members(archive, tar, context, _names_only):
                 parts: tuple[str, ...] = PurePosixPath(member.name).parts[1:]
                 if not member.isreg() or not parts or parts[-1] != "SKILL.md":
                     continue
@@ -187,9 +201,14 @@ def loadable_skills(archive: Path, folders: Sequence[str]) -> tuple[tuple[str, .
     wanted: dict[str, str] = {f"{folder}/SKILL.md": folder for folder in folders}
     problems: dict[str, str] = {}
     loaded: set[str] = set()
+
+    def inside(name: str) -> bool:
+        return _inside_folder(name, folders)
+
+    context: dict[str, str] = {"archive": archive.name}
     try:
-        with tarfile.open(archive, mode="r:gz") as tar:
-            for member in tar:
+        with open_archive(archive, context) as tar:
+            for member in checked_members(archive, tar, context, inside):
                 folder: str | None = wanted.get("/".join(PurePosixPath(member.name).parts[1:]))
                 if folder is None or not member.isreg():
                     continue

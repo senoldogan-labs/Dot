@@ -1491,9 +1491,13 @@ the key of a paired phone that is still listed (item 670, [Dot on the phone](pho
 paired phones' routes do not take (403). A request's body is read whole only within its limit, after the guard let it
 through: 4 KB on what it lets through without a token (the three routes, the pages and the files), 32 MB on every route
 that needs the token or a phone's key (an attachment of 20 MB in base64); a longer one, declared
-or streamed, is answered 413 and read no further (item 942). The one route that takes a file as its raw body,
-`PUT /api/attachments/stream`, is not read whole: a declared length over 200 MiB is answered 413 at once, and the route
-counts the rest as it writes it (item 1933). A page a run showed
+or streamed, is answered 413 and read no further (item 942). A body read whole has 10 seconds, and one more for every
+16 KB that has come (item 3680): a photo from a phone on a slow link arrives, while one that trickles in slower than that
+is answered 408 with `Connection: close`, and no more of it is read. The
+daemon serves at most 256 connections at once; a request past that is answered 503 (`Service Unavailable`) and its
+connection closed, while a phone's long-lived event streams keep their place and are not cut. The one route that takes a
+file as its raw body, `PUT /api/attachments/stream`, is not read whole: a declared length over 200 MiB is answered 413 at
+once, and the route counts the rest as it writes it (item 1933). A page a run showed
 (`/pages/<id>`) needs none: its id cannot be guessed, and it is served sandboxed (see [Tools](runs.md#tools)). `dotx url` puts
 the token in the fragment of the address (`#token=…`), so it never reaches the server or a log; the page keeps it for its
 tab at once, before its words load (item 2349), and in the browser's local storage once the daemon proves it (item 559),
