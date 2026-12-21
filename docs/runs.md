@@ -703,6 +703,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   started in the app tells it how to answer such a message (item 2955): in one short line of text before it goes on
   ("Okay, I'll also check X") when the message changes the plan or asks something, and with no reply when it only adds
   detail.
+- The store can attach a private receipt to a steering event, pointing only to words identified at intake. It stores offsets and a digest, not a second copy of the words.
+  The public event is unchanged; the receipt does not redact it. A missing receipt leaves the source unknown, and a mismatched receipt raises an error.
+  The digest detects a mismatch, not a writer who can alter the database. Deleting events with an older version can leave opaque references, not extra copies of the words.
 - A run belongs to the daemon, not to the page that started it: leave the chat and it goes on, its status stays live in
   the sidebar, and you can steer it when you come back.
 - `dotx run` hands its run to the daemon while one runs (item 1203, [The command line](command-line.md)): it is then the

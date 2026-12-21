@@ -58,6 +58,7 @@ from dotagent.policy.types import ApprovalMode, PaceClass
 from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE
 from dotagent.restart_flag import FENCE_KEY, FENCE_LEASE_S, fence_active
 from dotagent.scheduler.cron_fields import reject_random_cron
+from dotagent.store import steer_sources
 from dotagent.store.backup import PARTIAL_DIR, Backup, list_backups, make_backup
 from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
 from dotagent.store.completion import CompletionReport, read_completion
@@ -205,7 +206,7 @@ from dotagent.store.stats import (
 from dotagent.tools.team import TEAM_SOURCE
 
 if TYPE_CHECKING:
-    from dotagent.agent.attachments import AttachedFile
+    from dotagent.agent.attachments import AttachedFile, UserInput
     from dotagent.memory.correction import ObservedFact, OwnerConfirmation
 
 # How many help texts one SELECT asks for by text (SQLite binds up to 32,766 values a statement).
@@ -3600,6 +3601,11 @@ class Store:
                 for row in unreasoned
             ],
         )
+        await self._db.execute(
+            f"{doomed} DELETE FROM kv WHERE key IN (SELECT ? || run_id || ':' || id FROM events"
+            " WHERE kind = 'steer' AND run_id IN (SELECT id FROM doomed))",
+            (*named, steer_sources.PREFIX),
+        )
         await self._db.execute(f"{doomed} DELETE FROM events WHERE run_id IN (SELECT id FROM doomed)", named)
         await self._db.execute(f"{doomed} DELETE FROM approvals WHERE run_id IN (SELECT id FROM doomed)", named)
         await self._db.execute(f"{doomed} DELETE FROM shown_pages WHERE run_id IN (SELECT id FROM doomed)", named)
@@ -3839,6 +3845,11 @@ class Store:
             " OR EXISTS (SELECT 1 FROM events AS e WHERE e.run_id = r.id"
             "  AND e.kind IN ('tool_result', 'run_queued', 'steer') AND json_extract(e.data, '$.tainted') = 1))",
             (*taint_kinds, before, *taint_kinds),
+        )
+        await self._db.execute(
+            "DELETE FROM kv WHERE key IN (SELECT ? || run_id || ':' || id FROM events"
+            f" WHERE kind = 'steer' AND run_id IN ({ended}))",
+            (steer_sources.PREFIX, before),
         )
         cursor = await self._db.execute(f"DELETE FROM events WHERE run_id IN ({ended})", (before,))
         await self._db.execute(f"DELETE FROM shown_pages WHERE run_id IN ({ended})", (before,))
@@ -5195,6 +5206,44 @@ class Store:
         record: EventRecord = await self._insert_event(run_id, time.time(), kind, data)
         await self._db.commit()
         return record
+
+    async def add_steer_source(
+        self, run_id: str, sent: "UserInput", tainted: bool, known: Sequence[str]
+    ) -> EventRecord:
+        """Store the unchanged public event and its private source reference in the same commit."""
+        from dotagent.agent.attachments import steer_event
+
+        location = await asyncio.to_thread(steer_sources.locator, sent, known)
+        data = steer_event(sent, tainted)
+
+        async def statements() -> EventRecord:
+            record = await self._insert_event(run_id, time.time(), "steer", data)
+            key = f"{steer_sources.PREFIX}{run_id}:{record.id}"
+            value = steer_sources.bind(run_id, record.id, location)
+            await self._db.execute("INSERT INTO kv(key, value) VALUES(?, ?)", (key, value))
+            return record
+
+        return await self._unit(statements)
+
+    async def steer_sources(
+        self, run_id: str, after_id: int, through_id: int, limit: int
+    ) -> list[steer_sources.SteerSource]:
+        """One page of a fixed run and event range, oldest first; no public event is inferred to vouch for its text."""
+        if not 1 <= limit <= 100:
+            raise ValueError("owner-word pages contain 1 to 100 events")
+        async with self._write_lock:
+            rows = await self._all(
+                "SELECT e.id, json_extract(e.data, '$.text') AS text, kv.value FROM events AS e LEFT JOIN kv"
+                " ON kv.key = ? || e.run_id || ':' || e.id"
+                " WHERE e.run_id = ? AND e.kind = 'steer' AND e.id > ? AND e.id <= ? ORDER BY e.id LIMIT ?",
+                (steer_sources.PREFIX, run_id, after_id, through_id, limit),
+            )
+        return [
+            steer_sources.SteerSource(
+                int(row["id"]), steer_sources.read_words(run_id, int(row["id"]), row["text"], row["value"])
+            )
+            for row in rows
+        ]
 
     async def _insert_event(self, run_id: str, now: float, kind: str, data: JsonObject) -> EventRecord:
         cursor: aiosqlite.Cursor = await self._db.execute(
