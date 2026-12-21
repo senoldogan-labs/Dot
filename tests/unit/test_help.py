@@ -111,6 +111,20 @@ def test_the_item_that_shares_the_most_telling_words_with_the_need_comes_first()
     assert rank(items, "bake a cake", [], 3) == []
 
 
+def test_an_item_the_need_names_outright_ranks_first_before_word_filtering() -> None:
+    """Item 3650, first slice, for find_help too: a one-letter name the words drop is found by ``$name`` or bare."""
+    items: list[HelpItem] = [
+        _item("skill", f"filler-{number:02d}", f"filler-{number:02d} Does the {number:02d}th kind of work.")
+        for number in range(70)
+    ]
+    items.append(_item("skill", "kullan-helper", "kullan-helper kullan: the helper for using things."))
+    items.append(_item("skill", "x", "x Posts to X."))
+    for need in ("$x kullan", "x kullan"):
+        assert [item.name for item in rank(items, need, [], 8)] == ["x", "kullan-helper"], need
+    assert rank(items, "Plan a trip to Rome.", [], 8) == []
+    assert rank(items, "extra yap", [], 8) == []
+
+
 def test_an_item_close_to_the_need_in_meaning_is_found_though_it_shares_no_word_with_it() -> None:
     items: list[HelpItem] = [
         _item("skill", "weekly-report", "weekly-report Write the weekly report from the notes of the week."),
