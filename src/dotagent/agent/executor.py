@@ -98,6 +98,7 @@ class ToolOutcome:
     waited_s: float = 0.0
     refused: bool = False
     nested: tuple["ToolOutcome", ...] = ()
+    superseded: bool = False
 
 
 def with_nested(outcomes: Sequence[ToolOutcome]) -> list[ToolOutcome]:
@@ -333,6 +334,7 @@ class _Checked:
     # Whether the gate, the owner or the review refused the call, or the owner did the step themselves: it did not
     # happen.
     refused: bool = False
+    superseded: bool = False
 
 
 class _Nesting:
@@ -474,6 +476,19 @@ def _failure_result(exc: Exception, tool: RegisteredTool, limit_s: float, note: 
     return noted.model_copy(update={"steered": True}) if isinstance(exc, ToolSteer) else noted
 
 
+class _Superseded(Exception):
+    """The next invocation was not started. A started invocation retains its own result."""
+
+
+def _superseded_result() -> ToolResult:
+    return fail("Not run: superseded by a newer message.").model_copy(update={"steered": True})
+
+
+def _require_current(ctx: ToolContext) -> None:
+    if ctx.superseded():
+        raise _Superseded
+
+
 async def _run_once(
     prepared: PreparedCall, run_ctx: ToolContext, limit_s: float, at_gate: _GateTime, in_tool: _ToolTime
 ) -> ToolResult:
@@ -500,9 +515,11 @@ async def _run_attempts(
         except (RunCancelled, FailSafeTriggered):
             raise
         except (TimeoutError, DotError) as exc:
+            if run_ctx.superseded():
+                raise
             log.info("tool_retry", tool=tool.spec.name, attempt=attempt, error=_retry_error_text(exc, tool, limit_s))
             continue
-        if not result.is_error:
+        if not result.is_error or run_ctx.superseded():
             return result
         log.info("tool_retry_result", tool=tool.spec.name, attempt=attempt, text=result.text)
     return await _run_once(prepared, run_ctx, limit_s, at_gate, in_tool)
@@ -512,7 +529,7 @@ async def _maybe_failover(
     tool_name: str, call: ToolCall, ctx: ToolContext, gate: RunGate, state: _CallState
 ) -> _CallState:
     """Fall over to a diagnostic reader when an acting tool's final result is an error (item 809)."""
-    if not state.result.is_error:
+    if not state.result.is_error or ctx.superseded():
         return state
     reader: tuple[str, RegisteredTool] | None = _failover_reader(tool_name, ctx.runtime.registry.tools)
     if reader is None:
@@ -522,13 +539,16 @@ async def _maybe_failover(
     try:
         arguments: JsonObject = _failover_arguments(call)
         alt_prepared: PreparedCall = await alt_tool.prepare(arguments, ctx)
+        _require_current(ctx)
         alt_action: ActionInfo = alt_prepared.action
         # The reader is a step as any: it is checked against the other runs, decided by the gate, and waits
         # while the owner holds the run, before it reads the page or the window they have taken.
         if ctx.runtime.peers.conflict(ctx.run_id, alt_name, alt_action) is not None:
             return state
         alt_authorized: Authorization = await gate.authorize_recorded(alt_action, arguments, alt_prepared.weighed)
+        _require_current(ctx)
         added_held_s = await gate.wait_free()
+        _require_current(ctx)
         held_s: float = state.held_s + added_held_s
         if ctx.runtime.peers.take(ctx.run_id, alt_name, alt_action) is not None:
             return replace(state, held_s=held_s)
@@ -540,6 +560,8 @@ async def _maybe_failover(
         return _CallState(alt_result, alt_action, alt_authorized.note, alt_authorized.decision, held_s, banner)
     except (RunCancelled, FailSafeTriggered):
         raise
+    except _Superseded:
+        return replace(state, held_s=state.held_s + added_held_s)
     except Exception as exc:  # noqa: BLE001 - a broken reader must not eat the original failure
         log.info("tool_failover_failed", tool=alt_name, error=str(exc))
         return replace(state, held_s=state.held_s + added_held_s)
@@ -575,7 +597,9 @@ async def _run_checked(
     note: str = ""
     decision: StepDecision | None = None
     try:
+        _require_current(ctx)
         prepared: PreparedCall = await tool.prepare(call.arguments, ctx)
+        _require_current(ctx)
         action = prepared.action
         # A call that would step on another run at work does not run, and is not asked about (item 301).
         held: str | None = ctx.runtime.peers.conflict(ctx.run_id, call.name, action)
@@ -587,11 +611,13 @@ async def _run_checked(
             authorized: Authorization = await gate.authorize_recorded(action, call.arguments, prepared.weighed)
             # What the user wrote when approving the call: the model reads it with the result, a failed one's too.
             note, decision = authorized.note, authorized.decision
+            _require_current(ctx)
             held_s: float = await gate.wait_free() if _waits_for_hold(tool.spec.name, ctx.approvals) else 0.0
         finally:
             at_gate.seconds += time.monotonic() - asked_at
         # The wait may have been long, and another run may have taken the app or changed the file since: checked again,
         # and from here the check and the footprint are one step, before the call runs (item 305).
+        _require_current(ctx)
         taken: str | None = ctx.runtime.peers.take(ctx.run_id, call.name, action)
         if taken is not None:
             return _Checked(_with_approval_note(fail(taken), note), action, at_gate.seconds, decision)
@@ -607,6 +633,10 @@ async def _run_checked(
         state = await _maybe_failover(tool.spec.name, call, ctx, gate, state)
     except (RunCancelled, FailSafeTriggered):
         raise
+    except _Superseded:
+        return _Checked(
+            _with_approval_note(_superseded_result(), note), action, at_gate.seconds, decision, superseded=True
+        )
     except Exception as exc:
         # Any error fails the call, not the run: the model reads what went wrong and goes on. One that no tool expects
         # is a fault in Dot, logged with its traceback.
@@ -689,8 +719,11 @@ async def _execute_one(
     nesting: _Nesting | None = None
     decision: StepDecision | None = None
     group: str | None = hidden.get(call.name)
-    if refused is not None:
-        result: ToolResult = fail(refused)
+    superseded = ctx.superseded()
+    if superseded:
+        result: ToolResult = _superseded_result()
+    elif refused is not None:
+        result = fail(refused)
     elif tool is None:
         available: str = ", ".join(sorted(name for name, entry in registry.tools.items() if ctx.mode in entry.modes))
         result = fail(f"Unknown tool '{call.name}'. Available tools: {available}.")
@@ -713,7 +746,8 @@ async def _execute_one(
         checked: _Checked = await _run_checked(call, tool, ctx, gate, nesting)
         result, action, waited_s, decision = checked.result, checked.action, checked.waited_s, checked.decision
         ran_s, ran, was_refused = checked.ran_s, checked.ran, checked.refused
-    if group is not None:
+        superseded = checked.superseded
+    if group is not None and not superseded:
         # A call of a tool whose group was off ran as any call does (its arguments, the policy, the approval): the loop
         # turns the group on for the next step, and the result says so, since the model chose the call blind.
         result = result.model_copy(update={"text": f"{_group_turned_on_note(call.name, group)}\n\n{result.text}"})
@@ -785,7 +819,8 @@ async def _execute_one(
         action=action,
         waited_s=waited_s,
         refused=was_refused,
-        nested=() if nesting is None else tuple(nesting.outcomes),
+        nested=() if nesting is None else tuple(one for one in nesting.outcomes if not one.superseded),
+        superseded=superseded,
     )
 
 

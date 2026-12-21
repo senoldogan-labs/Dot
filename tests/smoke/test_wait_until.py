@@ -265,8 +265,8 @@ async def test_the_owners_own_message_ends_a_wait_once_and_dots_notes_do_not(
 ) -> None:
     """Item 1685: a run sat 13.7 minutes in a wait while the owner's message waited in its inbox. The owner's own
     message ends the wait now, not as a failure, with words that tell the model to read it; a note about a reaction
-    and a note of Dot's from another run do not, and a second wait of the same step does not end on the message the
-    first gave way to (the loop reads it at the next step)."""
+    and a note of Dot's from another run do not, and a second wait of the same step, not yet started when the message
+    came, is not run at all (item 3632: the loop reads the message at the next step)."""
     turns: list[ScriptedTurn] = [
         ScriptedTurn(
             text="",
@@ -321,7 +321,7 @@ async def test_the_owners_own_message_ends_a_wait_once_and_dots_notes_do_not(
         ]
     assert said[0][0] and "The owner wrote while you waited; their message follows this result." in said[0][1]
     assert "Read it and answer before waiting again." in said[0][1] and "not there yet" in said[0][1]
-    assert not said[1][0] and "did not hold within 0.05 min" in said[1][1], said
+    assert not said[1][0] and "Not run: superseded by a newer message." in said[1][1], said
 
 
 _TOKEN: str = "wait-end-token"
