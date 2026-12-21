@@ -22,9 +22,10 @@ type WatchQuality = Literal["hd", "light"]
 
 
 class WatchQuery(FrozenModel):
-    """The quality a viewer reads the screen in."""
+    """The quality a viewer reads in, and whether it takes black notices (item 3779: only kind-3 readers ask)."""
 
     quality: WatchQuality = "hd"
+    notices: bool = False
 
 
 # hd: full HD on the longest side (the owner's word was HD and smooth): at 60 frames a second an ordinary desktop is 1
@@ -71,7 +72,7 @@ def watch_router(ctx: ServerContext) -> APIRouter:
         if not ending:
             ending.append(asyncio.ensure_future(end_on_stop()))
         live.check_allowed()
-        return StreamingResponse(live.frames(), media_type=_TYPE, headers=_HEADERS)
+        return StreamingResponse(live.frames(notices=query.notices), media_type=_TYPE, headers=_HEADERS)
 
     return router
 
