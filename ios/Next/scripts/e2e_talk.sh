@@ -1,5 +1,5 @@
 #!/bin/sh
-# A disposable, booted Simulator only. Two controlled setups, one accepted and one refused; no live voice service.
+# A disposable, booted Simulator only. Three accepted first states and one refused setup; no live voice service.
 # Usage: ios/Next/scripts/e2e_talk.sh <disposable simulator udid> [derived data]
 set -eu
 udid=${1:?pass a disposable simulator UDID}
