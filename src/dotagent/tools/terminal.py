@@ -166,7 +166,7 @@ def _command_action(
     preview: str = truncate_middle(" ".join(command.split()), _PREVIEW_CHARS)
     summary: str = f"{verb}: {preview} ({'; '.join(assessment.reasons)})"
     return _action(tool, "shell", assessment.risk, summary, command, flags).model_copy(
-        update={"changes": assessment.changes}
+        update={"changes": assessment.changes, "carried": assessment.carried}
     )
 
 
