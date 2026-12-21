@@ -53,6 +53,7 @@ from dotagent.agent.continuity import (
     reminder_note,
     summary_part,
     with_actions,
+    with_compacted_size,
     with_compaction,
     with_empty_sections,
     with_instruction,
@@ -327,6 +328,7 @@ from dotagent.memory.service import (
     MemoryIndex,
     Remembered,
     live_memories,
+    note_tokens,
     owner_prompt_lines,
     owner_section,
     planned_memories,
@@ -1046,6 +1048,17 @@ def compaction_ceiling(summarise_at: float) -> float:
     return summarise_at * (1 - _COMPACTION_ROOM)
 
 
+def summary_point(summarise_at: float, compacted_at: int | None, context_tokens: int) -> float:
+    """The size past which a step's prompt is summarised: ``summarise_at``, or, after a compaction that left the
+    prompt at ``compacted_at``, that size grown by the ``_COMPACTION_ROOM`` a compaction leaves, whichever is higher,
+    and never past the window (item 3788). A compaction that left the prompt above ``summarise_at`` but inside the
+    window is not followed by another at the next step, each summarising the last summary again at a model call per
+    step: the run summarises again once its prompt has grown by what an ordinary compaction leaves room for."""
+    if compacted_at is None:
+        return summarise_at
+    return min(float(context_tokens), max(summarise_at, compacted_at + summarise_at * _COMPACTION_ROOM))
+
+
 def _context_tokens(config: AppConfig, ref: ModelRef) -> int:
     """The loop's usual budget (:data:`~dotagent.config.CONTEXT_TOKENS`), cut to the window Dot asks of a model that
     runs on this Mac (``num_ctx``) when that is smaller. A cloud model keeps the whole budget, whatever
@@ -1230,7 +1243,7 @@ async def _fit_context(
         current = shrink_old_tool_results(current, config.keep_recent_tool_results)
         estimated = round(estimate_tokens([system, *current], specs) * ratio)
     summarise_at: float = context_tokens * config.context_summarise_share
-    if estimated > summarise_at:
+    if estimated > summary_point(summarise_at, ledger.compacted_at, context_tokens):
         tail_tokens: int = kept_tail_tokens(summarise_at, ratio, estimate_tokens([system], specs), context_tokens)
         head, tail = split_for_summary(current, tail_tokens)
         if head:
@@ -1250,10 +1263,14 @@ async def _fit_context(
             before: int = estimated
             current = [compaction.note, *tail]
             estimated = round(estimate_tokens([system, *current], specs) * ratio)
-            if estimated >= before or estimated > summarise_at:
-                # The note and the kept messages stand no lower than the prompt did, or still above the point of
-                # summary: a compaction at every step would follow, each leaving the prompt as large.
+            if estimated > context_tokens:
+                # Only a prompt still over the window stops the run (item 3788). One that stands above the point
+                # of summary but inside the window keeps its compaction: the summary is already paid for, and
+                # throwing it away would end a run whose next step fits.
                 raise _too_small(context_tokens, estimated)
+            # Its size is kept: summary_point holds the next compaction until the prompt has grown past it, so that
+            # a compaction left above the point of summary is not followed by another at every step.
+            ledger = with_compacted_size(ledger, estimated)
             if compaction.check is not None and not compaction.check.ok:
                 log.warning(
                     "compaction_check_failed",
@@ -1285,62 +1302,93 @@ async def _embedding_failed(runtime: Runtime, run: RunRecord, purpose: str, erro
     await runtime.bus.emit(run.id, EMBEDDING_FAILED, {"purpose": purpose, "error": error.message}, True)
 
 
-async def count_start_notes(runtime: Runtime, run: RunRecord, recalled: Remembered, seen_at: float) -> None:
+class HandedNotes(FrozenModel):
+    """What a message is handed under it of the notes (item 404): the notes as rendered that its context does not
+    carry with that text, the ids of the notes forgotten since the context was handed them and not named yet, the
+    notes that stand in for ones a merge put aside (item 584), the recalled notes that still stand as recalled
+    (``kept``), and the ids to count as used once the note that hands them is stored (``to_count``, item 3788)."""
+
+    fresh: tuple[str, ...]
+    forgotten: tuple[str, ...]
+    stood_in: tuple[MemoryRecord, ...]
+    kept: tuple[MemoryRecord, ...] = ()
+    to_count: tuple[str, ...] = ()
+
+
+async def count_start_notes(
+    runtime: Runtime, run: RunRecord, recalled: Remembered, handed: HandedNotes, seen_at: float
+) -> None:
     """Count the notes ``run`` starts with as used, and tell the chat's page, which says how many of them no earlier
-    run of the chat was handed (item 335): Dot's own loop and a run on the Claude plan (item 1055) alike."""
-    if not recalled.records:
+    run of the chat was handed (item 335): Dot's own loop and a run on the Claude plan (item 1055) alike. Called only
+    once the note that hands them is stored with the chat (item 3788), so a start that fails before then counts
+    nothing, and only for the notes ``handed`` kept: one forgotten or changed since recall is neither handed nor
+    counted."""
+    if not handed.to_count:
         return
-    handed: list[str] = [record.id for record in recalled.records]
+    kept: list[str] = [record.id for record in handed.kept]
     before: set[str] = await runtime.store.handed_in_thread(run.thread_id, run.id)
-    await runtime.store.mark_memories_used(run.id, handed, seen_at, "start")
+    await runtime.store.mark_memories_used(run.id, list(handed.to_count), seen_at, "start")
+    if not kept:
+        # Only a merge's stand-in was handed, which no start event ever named.
+        return
     await runtime.bus.emit(
         run.id,
         "memories",
         {
-            "ids": [*handed],
-            "tokens": recalled.tokens,
-            "fresh": sum(1 for one in handed if one not in before),
+            "ids": [*kept],
+            "tokens": recalled.tokens
+            if len(kept) == len(recalled.records)
+            else sum(note_tokens(record) for record in handed.kept),
+            "fresh": sum(1 for one in kept if one not in before),
             # Why recall chose what it chose (item 1715): each note's closeness to the goal, and how many notes that
             # matched were left out as saved while reading outside content.
-            "similarities": {note: score for note, score in recalled.similarities.items()},
+            "similarities": {note: score for note, score in recalled.similarities.items() if note in kept},
             "tainted_left_out": recalled.tainted_left_out,
             # The kind plan they were ranked by, and how many had no kind told yet (item 1975).
             "plan": recalled.plan,
-            "untold": recalled.untold,
+            "untold": sum(1 for record in handed.kept if record.kind is None),
         },
         True,
     )
 
 
-class HandedNotes(FrozenModel):
-    """What a message is handed under it of the notes (item 404): the notes as rendered that its context does not
-    carry with that text, the ids of the notes forgotten since the context was handed them and not named yet, and the
-    notes that stand in for ones a merge put aside (item 584)."""
-
-    fresh: tuple[str, ...]
-    forgotten: tuple[str, ...]
-    stood_in: tuple[MemoryRecord, ...]
+def _as_recalled(now: MemoryRecord, recalled: MemoryRecord) -> bool:
+    """Whether the note ``now`` still stands as it was ``recalled`` (item 3788): a use by another run since, or its
+    kind being told since, changes nothing of what would be handed, so neither drops it; every other change does."""
+    stood: dict[str, object] = {"used_count": 0, "last_used_at": None, "kind": None, "kind_by": None}
+    return now.model_copy(update=stood) == recalled.model_copy(update=stood)
 
 
 async def notes_to_hand(
-    runtime: Runtime, run: RunRecord, remembered: Sequence[MemoryRecord], carried: str, seen_at: float
+    runtime: Runtime, run: RunRecord, remembered: Sequence[MemoryRecord], carried: str
 ) -> HandedNotes:
     """Of the notes ``remembered`` for a message, those the context ``carried`` (its user messages, as the model has
     them) does not hold with the same text (a note changed since, on the Memory page or by a run, comes again, and one
     folded into a summary is handed again), the notes it quotes that were forgotten since, and the notes a merge made of
-    ones it quotes, counted as used: Dot's own loop and a run on the Claude plan (item 1055) alike."""
-    handed_before: set[str] = handed_note_ids(carried) - {record.id for record in remembered}
+    ones it quotes: Dot's own loop and a run on the Claude plan (item 1055) alike. The recalled notes are read again
+    first (item 3788): one forgotten or changed since recall is dropped, never handed as it stood, and where the
+    context already quotes it, it is named among the forgotten so its old text is disregarded (a merge's stand-in is
+    handed in its place, as for any quoted note). Nothing is counted as used here: ``to_count`` is counted by
+    :func:`count_start_notes` once the note that hands them is stored."""
+    now: dict[str, MemoryRecord] = {
+        record.id: record for record in await runtime.store.get_memories([record.id for record in remembered])
+    }
+    kept: list[MemoryRecord] = [
+        now[record.id] for record in remembered if record.id in now and _as_recalled(now[record.id], record)
+    ]
+    dropped: set[str] = {record.id for record in remembered} - {record.id for record in kept}
+    handed_before: set[str] = handed_note_ids(carried) - {record.id for record in kept}
     # A note the chat quotes that was forgotten, or that a merge put aside (item 584), is named as forgotten; the note
     # a merge made of it, which the chat does not carry, is handed in its place.
     away: Gone = await notes_gone(runtime.memory, handed_before, run.agent_id, time.time())
-    forgotten: list[str] = forgotten_unnamed(list(away.gone), carried)
-    stood_in: list[MemoryRecord] = [
-        record for record in away.stand_in if record.id not in {note.id for note in remembered}
-    ]
-    fresh: list[str] = notes_missing([render_note(record) for record in (*remembered, *stood_in)], carried)
-    if stood_in_fresh := [record.id for record in stood_in if render_note(record) in fresh]:
-        await runtime.store.mark_memories_used(run.id, stood_in_fresh, seen_at, "start")
-    return HandedNotes(fresh=tuple(fresh), forgotten=tuple(forgotten), stood_in=tuple(stood_in))
+    forgotten: list[str] = forgotten_unnamed(sorted({*away.gone, *(dropped & handed_before)}), carried)
+    stood_in: list[MemoryRecord] = [record for record in away.stand_in if record.id not in {note.id for note in kept}]
+    fresh: list[str] = notes_missing([render_note(record) for record in (*kept, *stood_in)], carried)
+    stood_in_fresh: list[str] = [record.id for record in stood_in if render_note(record) in fresh]
+    to_count: tuple[str, ...] = tuple(dict.fromkeys([*(record.id for record in kept), *stood_in_fresh]))
+    return HandedNotes(
+        fresh=tuple(fresh), forgotten=tuple(forgotten), stood_in=tuple(stood_in), kept=tuple(kept), to_count=to_count
+    )
 
 
 def _too_slow(what: str, deadline: float) -> ProviderTransportError:
@@ -1699,25 +1747,48 @@ def _delegated_closings(outcomes: Sequence[ToolOutcome]) -> list[tuple[int, Tool
     return closings
 
 
-async def close_delegated_steps(agent: AgentRun, outcomes: Sequence[ToolOutcome]) -> str | None:
-    """Close the plan steps the delegate calls of this step named: done with the report as evidence when the delegated
-    run ended done, failed otherwise. The loop does this, not the tool, because delegate calls run side by side and the
-    plan is rewritten whole. Returns the note for the model when a step of a run that ended done could not be closed
-    (the plan was rewritten under it), else ``None``; a call that was refused closes nothing and its result already
-    says why."""
-    closings: list[tuple[int, ToolOutcome]] = _delegated_closings(outcomes)
-    if not closings:
-        return None
-    plan: PlanPayload = await current_plan(agent)
-    steps: tuple[PlanItem, ...] = plan.steps
+def _with_delegated_closings(
+    steps: tuple[PlanItem, ...], closings: Sequence[tuple[int, ToolOutcome]]
+) -> tuple[tuple[PlanItem, ...], list[str]]:
+    """``steps`` with each delegated closing applied, and what could not be closed, in the closings' order. Two
+    closings that name the same step conflict, whatever their reports say: each result claims the step closes with
+    its own report as the evidence, so applying them in order let the last one silently win (or, done then failed,
+    dropped the failure without a word). None of them is applied: the step stays as it was, open when it was open,
+    and the problem names it for the model to mark itself once it has read the reports (item 3788)."""
+    named: dict[int, int] = {}
+    for number, _outcome in closings:
+        named[number] = named.get(number, 0) + 1
     problems: list[str] = []
+    reported: set[int] = set()
     for number, outcome in closings:
+        if named[number] > 1 and 1 <= number <= len(steps):
+            if number not in reported:
+                reported.add(number)
+                problems.append(
+                    f"step {number}: {named[number]} delegate calls named it, so their closings conflict and none "
+                    "of them closed it; it stays as it was"
+                )
+            continue
         failed: bool = outcome.result.is_error
         try:
             steps = with_step_status(steps, number, "failed" if failed else "done", delegated_evidence(outcome.result))
         except ToolInputError as error:
             if not failed:
                 problems.append(f"step {number}: {error.message}")
+    return steps, problems
+
+
+async def close_delegated_steps(agent: AgentRun, outcomes: Sequence[ToolOutcome]) -> str | None:
+    """Close the plan steps the delegate calls of this step named: done with the report as evidence when the delegated
+    run ended done, failed otherwise. The loop does this, not the tool, because delegate calls run side by side and the
+    plan is rewritten whole. Returns the note for the model when a step could not be closed (the plan was rewritten
+    under a run that ended done, or several delegate calls named the same step, whose closings then conflict and
+    leave it as it was), else ``None``; a call that was refused closes nothing and its result already says why."""
+    closings: list[tuple[int, ToolOutcome]] = _delegated_closings(outcomes)
+    if not closings:
+        return None
+    plan: PlanPayload = await current_plan(agent)
+    steps, problems = _with_delegated_closings(plan.steps, closings)
     if steps != plan.steps:
         await agent.runtime.bus.emit(
             agent.run.id, PLAN_EVENT, plan_event_data(plan.model_copy(update={"steps": steps})), True
@@ -3184,28 +3255,57 @@ async def _until_reached(cancel: asyncio.Event, runtime: Runtime, ref: ModelRef,
             return True
 
 
+async def _mind_hold(agent: AgentRun, sent: UserInput, held_since: float | None, steps: int) -> float | None:
+    """What ``sent`` does to the owner's hold (item 586): their ✋ holds the run, and only what is theirs lets it go
+    on, a message of their own (:meth:`UserInput.owners_own`) or their ✋ taken back (``release``). A plain note of
+    Dot's from another run is no sign of the owner and changes nothing of the hold, as a note about any other reaction
+    does not. Returns when the hold began, ``None`` while the run is not held."""
+    if sent.reaction == "hold" and held_since is None:
+        agent.inbox.holding = True
+        await agent.runtime.bus.emit(agent.run.id, HOLD_EVENT, {"step": steps}, True)
+        return time.monotonic()
+    if held_since is not None and (sent.reaction == "release" or sent.owners_own()):
+        agent.inbox.holding = False
+        held_s: float = time.monotonic() - held_since
+        reason: str = "released" if sent.reaction == "release" else "message"
+        await agent.runtime.bus.emit(
+            agent.run.id, HOLD_ENDED_EVENT, {"reason": reason, "held_s": round(held_s, 1)}, True
+        )
+        return None
+    return held_since
+
+
 async def _held_by_the_owner(agent: AgentRun, held_since: float) -> None:
     """The owner holds the run with a ✋ (item 586): wait for what lets it go on, a message of theirs or their ✋
     taken back, and leave it to the top of the loop to read it, or to end the run if it was stopped meanwhile. The wait
     is bounded by ``[reactions] hold_minutes`` since the hold began: a run held and forgotten keeps one of the places
     the daemon has for runs, so past that time it stops (:class:`RunHoldLapsed`), and its chat is where the owner goes
-    on."""
+    on. ``inbox.holding`` stands only while the run still waits on the owner: a lapse, a stop and a cancellation of
+    the wait clear it in the ``finally``, while a message that woke the wait leaves it for the loop to read, as only
+    the owner's own ends the hold (:func:`_mind_hold`)."""
     minutes: float = agent.runtime.config.reactions.hold_minutes
     left_s: float = minutes * 60.0 - (time.monotonic() - held_since)
     heard: asyncio.Task[None] = asyncio.ensure_future(agent.inbox.arrival())
     stopped: asyncio.Task[bool] = asyncio.ensure_future(agent.cancel.wait())
     racing: set[asyncio.Task[None] | asyncio.Task[bool]] = {heard, stopped}
+    # Whether what woke the wait may still be the owner's to end the hold, read at the top of the loop.
+    to_read: bool = False
     try:
         done, _ = await asyncio.wait(racing, timeout=max(left_s, 0.0), return_when=asyncio.FIRST_COMPLETED)
+        to_read = bool(done) and not agent.cancel.is_set()
+        if done:
+            return
+        held_s: float = time.monotonic() - held_since
+        await agent.runtime.bus.emit(
+            agent.run.id, HOLD_ENDED_EVENT, {"reason": "lapsed", "held_s": round(held_s, 1)}, True
+        )
+        raise RunHoldLapsed(hold_lapsed_text(minutes), {"run_id": agent.run.id, "held_s": round(held_s, 1)})
     finally:
+        if not to_read:
+            agent.inbox.holding = False
         heard.cancel()
         stopped.cancel()
         await asyncio.wait(racing)
-    if done:
-        return
-    held_s: float = time.monotonic() - held_since
-    await agent.runtime.bus.emit(agent.run.id, HOLD_ENDED_EVENT, {"reason": "lapsed", "held_s": round(held_s, 1)}, True)
-    raise RunHoldLapsed(hold_lapsed_text(minutes), {"run_id": agent.run.id, "held_s": round(held_s, 1)})
 
 
 def _cannot_answer(error: Exception) -> str | None:
@@ -4289,7 +4389,6 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     # 621); a text that holds one reaches the prompt with it masked (``given_text``, ``owner_prompt_lines``).
     held_at_start: tuple[str, ...] = reads.held
     remembered: tuple[MemoryRecord, ...] = recalled.records
-    await count_start_notes(runtime, run, recalled, memory_seen_at)
     # An agent at work in a group chat writes to the others there with message_agent (item 2895) and hands them no
     # part: its prompt names no team to delegate to, which the tool would refuse.
     in_group: bool = run.parent_run_id is not None and await member_chat(runtime.store, run) is not None
@@ -4338,12 +4437,12 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     # handed again), the notes forgotten since a message was handed them (their old text stays in the chat), and the
     # fitting skills the instructions leave out.
     carried: str = "\n".join(message.content for message in history if message.role == "user")
-    handed_notes: HandedNotes = await notes_to_hand(runtime, run, remembered, carried, memory_seen_at)
+    handed_notes: HandedNotes = await notes_to_hand(runtime, run, remembered, carried)
     fresh_notes: list[str] = list(handed_notes.fresh)
     forgotten: list[str] = list(handed_notes.forgotten)
     stood_in: list[MemoryRecord] = list(handed_notes.stood_in)
     extra_skills: list[Skill] = turn_skills(prompt_facts)
-    recalled_ids: list[str] = [record.id for record in (*remembered, *stood_in)]
+    recalled_ids: list[str] = [record.id for record in (*handed_notes.kept, *stood_in)]
 
     async def recalled_now(present: str) -> str:
         """The notes recalled for this message that the context ``present`` (its user messages) no longer carries, as
@@ -4394,6 +4493,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             ),
         )
     )
+    # Counted as used only now the note that hands them is stored (item 3788): a start that failed above counts none.
+    await count_start_notes(runtime, run, recalled, handed_notes, memory_seen_at)
     facts: RunFacts = new_facts()
     # The facts as they stand when a tool asks: each step replaces them, so the context reads this variable (item 3095).
     context, checker = _run_context(agent, lambda: facts, browser, questions, scaffold, specs)
@@ -4514,34 +4615,29 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
 
     while True:
         if agent.cancel.is_set():
+            agent.inbox.holding = False
             raise RunCancelled("the run was stopped", {"run_id": run.id})
-        while not agent.inbox.empty():
-            sent: UserInput = agent.inbox.first()
-            text: str = sent.text
-            note: Message = await message_with_attachments(
-                runtime, run.thread_id, run.id, text, sent.files, info.vision
-            )
-            history.append(note)
-            # What it does to the run's trust, as OpenCode's loop takes it too (item 902).
-            agent.gate.take(sent)
-            if sent.said != "":
-                ledger = with_instruction(ledger, sent.said)
-            await runtime.store.append_messages(run.thread_id, [note])
-            # Taken once it is in the thread, with nothing awaited between: a stop before leaves it to the run's end.
-            agent.inbox.get_nowait()
-            await _emit_steer(runtime, run.id, sent, agent.gate.tainted)
-            # A ✋ of the owner holds the run (item 586); what they write next, or their ✋ taken back, lets it go on. A
-            # note about any other reaction changes nothing of that.
-            if sent.reaction == "hold" and held_since is None:
-                held_since = time.monotonic()
-                agent.inbox.holding = True
-                await runtime.bus.emit(run.id, HOLD_EVENT, {"step": steps}, True)
-            elif sent.reaction in (None, "release") and held_since is not None:
-                held_s: float = time.monotonic() - held_since
-                held_since = None
-                agent.inbox.holding = False
-                reason: str = "message" if sent.reaction is None else "released"
-                await runtime.bus.emit(run.id, HOLD_ENDED_EVENT, {"reason": reason, "held_s": round(held_s, 1)}, True)
+        # A cancellation or failure while the inbox is read ends the run, and a hold it had taken with it.
+        try:
+            while not agent.inbox.empty():
+                sent: UserInput = agent.inbox.first()
+                text: str = sent.text
+                note: Message = await message_with_attachments(
+                    runtime, run.thread_id, run.id, text, sent.files, info.vision
+                )
+                history.append(note)
+                # What it does to the run's trust, as OpenCode's loop takes it too (item 902).
+                agent.gate.take(sent)
+                if sent.said != "":
+                    ledger = with_instruction(ledger, sent.said)
+                await runtime.store.append_messages(run.thread_id, [note])
+                # Taken once it is in the thread, with nothing awaited between: a stop before leaves it to the end.
+                agent.inbox.get_nowait()
+                await _emit_steer(runtime, run.id, sent, agent.gate.tainted)
+                held_since = await _mind_hold(agent, sent, held_since, steps)
+        except BaseException:
+            agent.inbox.holding = False
+            raise
         if held_since is not None:
             await _held_by_the_owner(agent, held_since)
             continue

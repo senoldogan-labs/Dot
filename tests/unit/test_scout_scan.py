@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from dotagent.plugins.scout_scan import scan, text_of, worst
+from dotagent.plugins.scout_scan import runnable, scan, text_of, worst
 from dotagent.plugins.scout_types import Finding
 
 _CLEAN: str = (
@@ -177,6 +177,25 @@ def test_scripts_are_medium_binaries_high_and_the_worst_comes_first(tmp_path: Pa
     assert script.detail == "2 scripts a run may be told to run: scripts/fill.py, tools/run"
     assert found[0].severity == "high" and worst(found) == "high"
     assert worst((Finding(rule="script", severity="medium", path="a", detail="d"),)) == "medium"
+
+
+def test_executables_are_found_by_content_under_any_name(tmp_path: Path) -> None:
+    skills: Path = _skill(
+        tmp_path,
+        {
+            "s/SKILL.md": _CLEAN,
+            "s/macho.png": b"\xcf\xfa\xed\xfe" + bytes(12),
+            "s/elf.png": b"\x7fELF\x02\x01\x01\x00" + bytes(8),
+            "s/script.png": "#!/bin/sh\necho hi\n",
+            "s/real.png": b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR",
+            "s/real.jpg": b"\xff\xd8\xff\xe0" + bytes(8),
+        },
+    )
+    found: tuple[Finding, ...] = scan(skills)
+    rules: set[tuple[str, str]] = {(one.rule, one.path) for one in found}
+    assert {("binary", "s/macho.png"), ("binary", "s/elf.png"), ("script", "s/script.png")} <= rules
+    assert ("disguised", "s/script.png") in rules and runnable(skills / "s" / "script.png")
+    assert not [one for one in found if one.path in ("s/real.png", "s/real.jpg")]
 
 
 def test_a_file_is_text_by_what_it_holds_not_by_its_name(tmp_path: Path) -> None:

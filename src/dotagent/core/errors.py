@@ -427,8 +427,8 @@ class GalleryError(DotError):
 
 class ArchiveRefused(GalleryError):
     """The archive of a plugin's commit will not be handed over however often it is asked for: it is larger than the
-    limit, or GitHub answers that the commit or repository is not there. A timeout or a 5xx is a plain GalleryError
-    that a later night tries again (item 1304)."""
+    limit, GitHub answers that the commit or repository is not there, or a member breaks the archive caps (item 3678).
+    A timeout or a 5xx is a plain GalleryError that a later night tries again (item 1304)."""
 
 
 class ElsewhereError(DotError):
