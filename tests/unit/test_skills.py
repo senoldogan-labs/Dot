@@ -16,7 +16,7 @@ from dotagent.agent.prompt import build_system_prompt, collect_prompt_inputs
 from dotagent.config import McpServerConfig, PluginsConfig, SkillsConfig
 from dotagent.core.errors import PluginError, SkillError
 from dotagent.doctor import CheckResult, _office_row, _onedrive_row, _skills_row
-from dotagent.help.listed import SkillListing, listed_skills
+from dotagent.help.listed import SkillListing, listed_skills, skill_text
 from dotagent.plugins.catalog import load_plugins, read_plugin
 from dotagent.plugins.manifest import PluginVariables, parse_manifest, parse_servers_file, to_server_config
 from dotagent.plugins.types import McpServerJson, PluginCatalog
@@ -745,6 +745,56 @@ def test_a_run_offered_many_skills_is_listed_those_that_fit_its_goal_and_told_of
     # A skill close in meaning joins those that share words, after them when it ranks no higher.
     joined: SkillListing = listed_skills(skills, "Fill in the invoice form.", [2], 3)
     assert [skill.name for skill in joined.skills] == ["invoice-pdf", "weekly-report"]
+
+
+def test_a_turkish_goal_finds_the_excel_word_and_mac_settings_skills_by_their_index_words(tmp_path: Path) -> None:
+    """Item 3650, second slice: a spreadsheet, document or Mac-settings skill is ranked by Turkish action words and
+    their suffixed forms in its index text alone, so a Turkish goal that names no skill and shares no English word
+    with its description still lists it first, with the embeddings off; the description shown does not change."""
+    builtin: list[Skill] = [
+        parse_skill(path, path.read_text(encoding="utf-8"), BUILTIN_SOURCE)
+        for path in (BUILTIN_SKILLS / name / "SKILL.md" for name in ("excel", "word", "deep-os"))
+    ]
+    others: list[Skill] = [
+        Skill(name=name, description=description, root=tmp_path / name, body="x", source="home", icon="sparkle")
+        for name, description in (
+            ("release-notes", "Write the release notes of a version from its commits."),
+            ("invoice-pdf", "Fill in the invoice PDF form of a client."),
+        )
+    ]
+    skills: list[Skill] = [*builtin, *others]
+    # Turkish phrasings no index line copies whole: the suffixed nouns and verbs carry the match.
+    for goal, first in (
+        ("Tablodaki toplamları hesaplayıp yeni satır ekle.", "excel"),
+        ("Çalışma kitabındaki hücreleri güncelle.", "excel"),
+        ("Belgeye başlık ekleyip biçimlendirmeyi koru.", "word"),
+        ("Metindeki paragrafları düzenle.", "word"),
+        ("Wi-Fi'ı kapatıp ses seviyesini düşür.", "deep-os"),
+        ("Ayarlardan parlaklığı yükselt.", "deep-os"),
+        # English controls: the added Turkish words do not push the English match down.
+        ("Add a row and fix the formulas in the workbook.", "excel"),
+        ("Add a heading to the document without losing its formatting.", "word"),
+        ("Turn Wi-Fi off and lower the volume.", "deep-os"),
+        ("Write the release notes.", "release-notes"),
+    ):
+        listing: SkillListing = listed_skills(skills, goal, [], 3)
+        assert listing.skills and listing.skills[0].name == first, goal
+    # An unrelated Turkish goal lists none, and neither does one sharing only the function word "ve" with the
+    # Turkish index: generic verbs (aç, ekle, kaydet, düzenle) are not index words either.
+    assert listed_skills(skills, "Uçak bileti alıp otel rezervasyonu yap.", [], 3).skills == ()
+    assert listed_skills(skills, "Bu haftanın raporunu yaz ve ekibe e-postayla gönder.", [], 3).skills == ()
+    assert listed_skills(skills, "Şunu aç ve ekle, sonra kaydet.", [], 3).skills == ()
+    # Words that say other work as often are not index words: an open pull request, a bank account, a web page.
+    for goal in ("GitHub'daki açık PR'ları incele.", "Yeni bir hesap aç.", "Bu sayfayı özetle.", "Verileri yedekle."):
+        assert listed_skills(skills, goal, [], 3).skills == (), goal
+    # A Turkish verb that picks out one kind of work still lists its skill, with no noun to help it.
+    assert listed_skills(skills, "Şunu hesapla.", [], 3).skills[0].name == "excel"
+    assert listed_skills(skills, "Şunu kapat.", [], 3).skills[0].name == "deep-os"
+    # Index only: the Turkish words are in what the skill is ranked by, not in the description a run is shown.
+    for skill, suffixed in zip(builtin, ("tablodaki", "belgeye", "ayarları"), strict=True):
+        assert suffixed in skill_text(skill)
+        assert suffixed not in skill.description
+    assert "tablodaki" not in _prompt(["shell", "skill"], builtin, 0)
 
 
 def test_the_names_of_the_skills_not_listed_are_said_up_to_sixty_and_the_rest_counted(tmp_path: Path) -> None:

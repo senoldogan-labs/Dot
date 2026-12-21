@@ -11,12 +11,15 @@ from pathlib import Path
 
 import pytest
 
+from dotagent.config import load_default_config
 from dotagent.help import meaning
 from dotagent.help.apps import scriptable_apps
+from dotagent.help.listed import skill_text
 from dotagent.help.meaning import _BATCH, _COLD_TEXTS, _KEPT_TEXTS, HelpVectors, HelpVectorsCold
 from dotagent.help.rank import fitting, rank, words
 from dotagent.help.types import HelpItem
 from dotagent.memory.ranking import Vector
+from dotagent.skills.types import Skill
 
 _SDEF: str = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
@@ -69,6 +72,9 @@ def _bundle(root: Path, name: str, info: dict[str, object], sdef: str | None) ->
 def test_words_are_compared_in_lower_case_without_common_words_plurals_or_underscores() -> None:
     assert words("Add the Events to my_calendar, weekly-report") == ["add", "event", "calendar", "weekly", "report"]
     assert words("Classes, repositories and branches; its status") == ["class", "repository", "branch", "status"]
+    # Turkish function words say nothing of what a thing is for; a Turkish verb does, and stays (item 3650).
+    assert words("ve bir bu şu için ile de da ki") == []
+    assert words("Şunu hesapla ve kapat") == ["hesapla", "kapat"]
 
 
 def test_a_text_and_a_need_are_counted_once_for_ranking_while_their_words_stay_the_same(
@@ -148,6 +154,82 @@ async def test_each_text_is_embedded_once_before_the_need_and_the_close_ones_are
     assert await vectors.closest("bir rapor yaz", [report, invoice, monthly]) == [0, 2]
     # The texts not embedded before, each once, then the need (item 404: a need alone is cheap to send again).
     assert embedder.requests == [[report, invoice], ["haftalık rapor"], [monthly], ["bir rapor yaz"]]
+
+
+class _TurkishEmbedder:
+    """A fake embedding service for item 3650: a text with the Turkish index words of one kind of work, and a
+    Turkish need phrased otherwise for that work, point the same way; anything else points a fourth way."""
+
+    @property
+    def model(self) -> str:
+        return "turkish-fake"
+
+    async def embed(self, texts: Sequence[str]) -> list[Vector]:
+        axes: tuple[tuple[tuple[str, ...], Vector], ...] = (
+            (("tablodaki", "hesaplayıver"), (1.0, 0.0, 0.0, 0.0)),
+            (("belgeye", "yazıyıver"), (0.0, 1.0, 0.0, 0.0)),
+            (("ayarları", "kapatıver"), (0.0, 0.0, 1.0, 0.0)),
+            (("uçak",), (0.0, 0.0, 0.0, -1.0)),
+        )
+        return [
+            next(
+                (axis for marks, axis in axes if any(mark in text.casefold() for mark in marks)),
+                (0.0, 0.0, 0.0, 1.0),
+            )
+            for text in texts
+        ]
+
+    async def aclose(self) -> None:
+        return None
+
+
+async def test_a_turkish_need_is_close_to_the_skill_whose_index_carries_its_turkish_words() -> None:
+    """Item 3650, second slice, by meaning: the index text a skill is embedded by holds its Turkish words, so a
+    Turkish need the fake embedder puts with them finds that skill; an unrelated need finds none."""
+    skills: list[Skill] = [
+        Skill(name=name, description=description, root=Path("/tmp"), body="x", source="home", icon="sparkle")
+        for name, description in (
+            ("excel", "Read, make or change Excel workbooks (.xlsx) on this Mac."),
+            ("word", "Read, make or change Word documents (.docx) on this Mac."),
+            ("deep-os", "Use when a task is a Mac setting or a system action."),
+            ("release-notes", "Write the release notes of a version from its commits."),
+        )
+    ]
+    texts: list[str] = [skill_text(skill) for skill in skills]
+    vectors: HelpVectors = HelpVectors(_TurkishEmbedder(), load_default_config().skills.min_similarity, None)
+    assert await vectors.closest("Şu toplamları hesaplayıver.", texts) == [0]
+    assert await vectors.closest("Başlığı yazıyıver.", texts) == [1]
+    assert await vectors.closest("Wi-Fi'ı kapatıver.", texts) == [2]
+    assert await vectors.closest("Uçak bileti alıp otel rezervasyonu yap.", texts) == []
+
+
+def test_the_skill_threshold_is_its_own_and_starts_where_the_notes_threshold_does() -> None:
+    """Item 3650, second slice: ``[skills] min_similarity`` tunes how close a skill must be in meaning, apart from
+    the notes' ``[memory] min_similarity``; it is not lowered on the few samples here, so both start at 0.50."""
+    config = load_default_config()
+    assert config.skills.min_similarity == config.memory.min_similarity == 0.50
+    tuned = config.model_copy(update={"skills": config.skills.model_copy(update={"min_similarity": 0.70})})
+    assert tuned.skills.min_similarity == 0.70
+    assert tuned.memory.min_similarity == 0.50
+
+
+async def test_a_skill_at_the_skill_threshold_is_close_and_one_below_it_is_not() -> None:
+    """The threshold the runtime hands HelpVectors decides closeness: a text at cosine 0.6 to the need is close at
+    the default 0.50 and not close when the skills' threshold is tuned to 0.70."""
+
+    class _TiltedEmbedder:
+        @property
+        def model(self) -> str:
+            return "tilted"
+
+        async def embed(self, texts: Sequence[str]) -> list[Vector]:
+            return [(1.0, 0.0) if text == "need" else (0.6, 0.8) for text in texts]
+
+        async def aclose(self) -> None:
+            return None
+
+    assert await HelpVectors(_TiltedEmbedder(), 0.50, None).closest("need", ["a skill"]) == [0]
+    assert await HelpVectors(_TiltedEmbedder(), 0.70, None).closest("need", ["a skill"]) == []
 
 
 async def test_texts_are_embedded_in_batches_and_a_cold_search_warms_them_in_the_background() -> None:

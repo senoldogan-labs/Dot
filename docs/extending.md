@@ -878,9 +878,12 @@ when one covers the work. It is the same in a run of Dot's own loop, on the owne
 the `skill` tool is defined in the prompt of each from the start, not behind `ToolSearch`: `find_help` searches them
 all, and `skill` reads one by its name. A skill fits by the words it
 shares with the goal and, with the memory's embeddings on,
-by how close it is to the goal in meaning (at least `min_similarity` under `[memory]`), the two rankings fused as the
+by how close it is to the goal in meaning (at least `min_similarity` under `[skills]`, the skills' own threshold
+apart from the notes' under `[memory]`), the two rankings fused as the
 notes' are; bge-m3 reads Turkish as well as English, so a goal in one language is given the skills described in the
-other, while by words alone it shares none with them. The embedding of each skill is made once, kept in the store across
+other, and a spreadsheet, document or Mac-settings skill is ranked by Turkish words for that work too (its suffixed
+forms included), in the text it is ranked by alone, never in the description shown, so a Turkish goal shares words
+with it even with the embeddings off. The embedding of each skill is made once, kept in the store across
 restarts and made as the daemon starts (item 404; one no search asked for in thirty days goes); when the skills must be
 picked and the embedding service fails, or the embeddings are still being made, the run lists them by their words and
 goes on, as it recalls its notes by words then. A skill that shares only some of the goal's words is kept, as a goal can

@@ -1,6 +1,7 @@
 """The ranking of help for a need: Okapi BM25 (k1 1.2, b 0.75) of the need's words over the words of each item, fused
 with a ranking by meaning when there is one (:mod:`dotagent.help.meaning`), by reciprocal rank fusion as the notes are.
-Words are compared folded (case and accents do not matter), without common English words, a plural made singular.
+Words are compared folded (case and accents do not matter), without common English or Turkish function words, a
+plural made singular.
 An item the need names outright (``$name`` or the bare name, item 3650) ranks before that filtering, which drops
 one-letter words and parts a hyphenated name. Everything here is pure."""
 
@@ -18,9 +19,11 @@ _WORD: re.Pattern[str] = re.compile(r"[^\W_]+")
 # A typed name as one token: ``$x``, ``x`` or ``release-notes``, never part of a longer word (``extra`` names no ``x``,
 # ``foo_bar`` no ``foo``); punctuation around it (``$x'i kullan``, ``use $x.``) is a boundary.
 _TOKEN: re.Pattern[str] = re.compile(r"(?<![\w-])\$?([a-z0-9]+(?:-[a-z0-9]+)*)(?![\w-])")
-# Words that say nothing of what a thing is for.
+# Words that say nothing of what a thing is for: English, and Turkish function words only (folded, so "için" is
+# "icin") — a Turkish verb is never one, as it can pick out the skill (item 3650).
 _COMMON: frozenset[str] = frozenset(
     {
+        "ama",
         "an",
         "and",
         "any",
@@ -67,6 +70,33 @@ _COMMON: frozenset[str] = frozenset(
         "with",
         "you",
         "your",
+        # Turkish function words, folded.
+        "bir",
+        "bu",
+        "bunu",
+        "cok",
+        "cunku",
+        "da",
+        "de",
+        "eger",
+        "en",
+        "gibi",
+        "hangi",
+        "hem",
+        "hic",
+        "icin",
+        "ile",
+        "kadar",
+        "ki",
+        "mi",
+        "mu",
+        "nasil",
+        "ne",
+        "onu",
+        "su",
+        "sunu",
+        "ve",
+        "ya",
     }
 )
 _K1: float = 1.2
