@@ -68,4 +68,15 @@ final class ChatNoticesTests: XCTestCase {
         let shared: String = modelSwitchWords(from: "a:one", to: "b:one", reason: "", label: label)
         XCTAssertTrue(shared.contains("a:one") && shared.contains("b:one"), shared)
     }
+
+    /// Item 3807: the scope notice always says its hosts, and what Remove came to under them.
+    func testTheScopeNoticeSaysItsHostsAndWhatRemoveCameTo() {
+        let hosts: [String] = ["acme.example", "api.acme.example"]
+        func lines(_ state: ScopeAddedRow.RemoveState) -> [String] { scopeNoticeLines(hosts: hosts, state: state).map(\.text) }
+        XCTAssertEqual(lines(.idle), ["acme.example, api.acme.example"])
+        XCTAssertEqual(lines(.removing), lines(.idle))
+        XCTAssertEqual(lines(.failed("The Mac did not answer.")), ["acme.example, api.acme.example", "The Mac did not answer."])
+        XCTAssertEqual(lines(.removed(any: true)).count, 2)
+        XCTAssertNotEqual(lines(.removed(any: true)), lines(.removed(any: false)))
+    }
 }

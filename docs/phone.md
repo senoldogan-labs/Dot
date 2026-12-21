@@ -494,10 +494,10 @@ instructions stand folded to their first four lines behind **Show all** (item 35
    view, the icons asked of a site only once the answer is whole; nothing is listed under the answer, items 1935 and 1961; a
    table's long cells wrap inside their rows and its columns fit the screen. Changing the chat's text size or typeface
    makes the table fit its columns again (item 3453). The chat shows what Dot needs from you
-   above the composer. What the chat says about itself has two shapes (items 3783 and 3806), both centred, with no icon,
+   above the composer. What the chat says about itself has two shapes (items 3783, 3806 and 3807), both centred, with no icon,
    no fill and no warning colour: a **notice** is a title with the lines that say why and small buttons under them, for a
-   run that failed, was stopped, was cut off, met a limit, waits on you, ended partly done or not verified, and for a
-   refused card; an **event** is one quiet line, for a changed model (by its name in the model list), a bot that was
+   run that failed, was stopped, was cut off, met a limit, waits on you, ended partly done or not verified, for a
+   refused card and for hosts a run added to a program's scope; an **event** is one quiet line, for a changed model (by its name in the model list), a bot that was
    stopped, a routine's replayed steps or a permission given. A scheduled command that worked shows what it printed; one that failed says
    "The command ended with exit code 1." with its output behind **Details**, never the raw `[exit 1 in 5.3s]`. The small marks that say
    something waits for you (the Experimental badge, a memory note from outside content) wear a trace of the theme's warning tone, never a fixed
