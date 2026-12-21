@@ -11,20 +11,26 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import aclosing
 
 import httpx
 from pydantic import JsonValue
 
 from dotagent.config import OllamaConfig
-from dotagent.core.errors import ProviderHttpError, ProviderProtocolError, ProviderTransportError
+from dotagent.core.errors import (
+    ProviderHttpError,
+    ProviderIncompleteReplyError,
+    ProviderProtocolError,
+)
 from dotagent.core.logs import get_logger
 from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import FrozenModel, JsonObject
-from dotagent.llm.connector import get_json, post_json, retry_with_reset
+from dotagent.llm.connector import get_json, post_json, retry_with_reset, selected_json_cut
 from dotagent.llm.http import (
     build_client,
     iter_ndjson,
     raise_for_provider_status,
+    reply_parts,
     request_context,
     transport_error_types,
     wrap_transport_error,
@@ -599,16 +605,19 @@ class OllamaProvider:
         try:
             async with self._client.stream("POST", url, content=json.dumps(payload), headers=self._headers) as response:
                 await raise_for_provider_status(response, context, classify_ollama)
-                async for chunk in iter_ndjson(response, context):
-                    state, deltas = apply_chunk(state, chunk, context)
-                    for delta in deltas:
-                        await sink(delta)
-                    if state.done:
-                        break
+                async with aclosing(
+                    reply_parts(iter_ndjson(response, context, cut=selected_json_cut), context, mask_error=None)
+                ) as parts:
+                    async for chunk in parts:
+                        state, deltas = apply_chunk(state, chunk, context)
+                        for delta in deltas:
+                            await sink(delta)
+                        if state.done:
+                            break
         except transport_error_types() as exc:
             raise wrap_transport_error(exc, context) from exc
         if not state.done:
-            raise ProviderTransportError(
+            raise ProviderIncompleteReplyError(
                 "stream ended before the final 'done' message", {**context, "text_so_far": state.text[:300]}
             )
         return to_reply(state)

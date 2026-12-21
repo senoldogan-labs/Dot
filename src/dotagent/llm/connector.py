@@ -2,14 +2,22 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from contextlib import aclosing
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from contextlib import aclosing, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
+from typing import Literal
 
 import httpx
 from pydantic import JsonValue
 
-from dotagent.core.errors import JsonParseError, ProviderProtocolError, ProviderTransportError
+from dotagent.core.errors import (
+    JsonParseError,
+    ProviderError,
+    ProviderIncompleteReplyError,
+    ProviderProtocolError,
+    ProviderTransportError,
+)
 from dotagent.core.jsonutil import parse_json_object
 from dotagent.core.logs import get_logger
 from dotagent.core.retry import RetryPolicy, retry_async
@@ -18,7 +26,9 @@ from dotagent.llm.http import (
     SseEvent,
     is_retryable_provider_error,
     iter_sse,
+    possible_json_cut,
     raise_for_provider_status,
+    reply_parts,
     request_context,
     retry_after_hint,
     transport_error_types,
@@ -32,7 +42,7 @@ log = get_logger(__name__)
 
 # How long to keep reading a stream whose reply is already complete so the connection can be reused.
 _DRAIN_TIMEOUT_S: float = 1.0
-_DRAIN_ERRORS: tuple[type[Exception], ...] = (TimeoutError, *transport_error_types())
+_DRAIN_ERRORS: tuple[type[Exception], ...] = (TimeoutError, ProviderIncompleteReplyError, *transport_error_types())
 
 
 @dataclass(frozen=True)
@@ -52,7 +62,8 @@ def parse_event_object(event: SseEvent, context: JsonObject) -> JsonObject:
     try:
         parsed: JsonValue = json.loads(event.data)
     except json.JSONDecodeError as exc:
-        raise ProviderProtocolError("stream event is not valid JSON", shown) from exc
+        error = ProviderIncompleteReplyError if event.at_eof and selected_json_cut(exc) else ProviderProtocolError
+        raise error("stream event is not valid JSON", shown) from exc
     if not isinstance(parsed, dict):
         raise ProviderProtocolError("stream event is not a JSON object", shown)
     return parsed
@@ -86,7 +97,7 @@ async def stream_model_reply[S](
     try:
         async with client.stream("POST", url, content=body, headers=headers) as response:
             await raise_for_provider_status(response, context, classify)
-            async with aclosing(iter_sse(response)) as events:
+            async with aclosing(reply_parts(iter_sse(response), context, mask_error=mask_error)) as events:
                 async for event in events:
                     state, deltas = codec.fold(state, event, context)
                     for delta in deltas:
@@ -97,14 +108,62 @@ async def stream_model_reply[S](
     except transport_error_types() as exc:
         raise wrap_transport_error(exc, context, mask_error=mask_error) from exc
     if not (codec.is_final(state) or codec.accepts_eof(state)):
-        raise ProviderTransportError("stream ended before the reply was complete", context)
+        raise ProviderIncompleteReplyError("stream ended before the reply was complete", context)
     return codec.to_reply(state)
+
+
+@dataclass
+class _RetryOwner:
+    task: asyncio.Task[object] | None
+    attempt: Literal["initial", "last"]
+    sent: bool = False
+    failure: ProviderError | None = None
+
+    async def final_post(self, send: Callable[[], Awaitable[ModelReply]], label: str) -> ModelReply:
+        if self.sent:
+            raise self.failure or ProviderIncompleteReplyError(
+                "the last model request was already sent", {"call": label}
+            )
+        self.sent = True
+        try:
+            return await send()
+        except ProviderError as error:
+            self.failure = error
+            raise
+
+
+_RETRY_OWNER: ContextVar[_RetryOwner | None] = ContextVar("incomplete_reply_owner", default=None)
+
+
+@contextmanager
+def caller_handles_incomplete_reply(*, attempt: Literal["initial", "last"] = "initial") -> Iterator[None]:
+    """Inside the selected router call's own task: hand an incomplete reply straight back. Its last attempt gets one
+    model POST, even if opening it fails or the adapter would retransmit. Other tasks keep their normal retries."""
+    token = _RETRY_OWNER.set(_RetryOwner(asyncio.current_task(), attempt))
+    try:
+        yield
+    finally:
+        _RETRY_OWNER.reset(token)
+
+
+def _this_call() -> _RetryOwner | None:
+    owner = _RETRY_OWNER.get()
+    return owner if owner is not None and owner.task is asyncio.current_task() else None
+
+
+def selected_json_cut(exc: json.JSONDecodeError) -> bool:
+    """Only the chosen step treats incomplete JSON framing as a retryable interruption."""
+    return _this_call() is not None and possible_json_cut(exc)
+
+
+def _hand_back(error: Exception) -> bool:
+    return isinstance(error, ProviderIncompleteReplyError) and _this_call() is not None
 
 
 def _worth_retrying(error: Exception) -> bool:
     """A failure retrying can get past, unless its server cannot be connected to (item 769): the network is down, or a
     local server is not running, and the caller says so at once instead of retrying in silence for a minute."""
-    return is_retryable_provider_error(error) and out_of_reach(error) is None
+    return not _hand_back(error) and is_retryable_provider_error(error) and out_of_reach(error) is None
 
 
 # The time after which a connector's retries begin no new pause and no new try, below the run loop's
@@ -126,6 +185,8 @@ async def _unless_out_of_reach[T](operation: Callable[[], Awaitable[T]]) -> T:
     try:
         return await operation()
     except ProviderTransportError as error:
+        if _hand_back(error):
+            raise
         unreachable: ProviderTransportError | None = await cannot_connect(error)
         if unreachable is None:
             raise
@@ -141,6 +202,9 @@ async def retry_with_reset(
     mask_error: Callable[[str], str] | None = None,
 ) -> ModelReply:
     """Run a streaming call with retries; each retry first tells the sink to drop what the failed try streamed."""
+    owner = _this_call()
+    if owner is not None and owner.attempt == "last":
+        return await owner.final_post(attempt_once, label)
     started: list[bool] = []
 
     async def attempt() -> ModelReply:
