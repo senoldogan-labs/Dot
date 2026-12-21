@@ -16,13 +16,17 @@ payload starts with the decoder's configuration (the ``avcC`` record, after its 
 
 A black picture is never sent as if it were the screen (item 3779): sampled luma and blank/suspended frames tell
 viewers that asked (``?notices=1``) a ``NOTICE`` on the same header, its payload the reason or ``clear``.
+
+The live capture excludes the windows a screenshot hides (item 3798): password managers' windows, and Dot's own while
+the vault shows a secret. A watcher thread checks the window list off the frame path and updates the stream's filter
+in place when the hidden set changes.
 """
 
 import asyncio
 import struct
 import threading
 import time
-from collections.abc import AsyncGenerator, Callable, Coroutine
+from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -35,8 +39,10 @@ from Foundation import NSObject
 
 from dotagent.core.errors import DesktopError, DesktopPermissionError
 from dotagent.core.logs import get_logger
-from dotagent.desktop import screen
+from dotagent.desktop import apps, screen
 from dotagent.desktop.blackframe import BlackReason, BlackWatch, is_black, reason_of
+from dotagent.desktop.live_filter import HiddenWatch
+from dotagent.vault import shown
 
 log = get_logger(__name__)
 
@@ -54,6 +60,8 @@ _CONFIG_LENGTH: struct.Struct = struct.Struct(">H")
 _USER_DECLINED: int = -3801  # SCStreamErrorUserDeclined: Screen Recording is not granted
 _PIXEL_FORMAT_420V: int = 875704438  # '420v', what the hardware encoder takes without a conversion
 _ANSWER_S: float = 5.0
+# How often the hidden-window watcher reads the window list: about 0.2 ms a read, and no work in the frame path.
+_HIDDEN_POLL_S: float = 0.25
 # Frames a viewer may have waiting before it is behind: half a second at 60 frames a second.
 _BACKLOG: int = 30
 
@@ -139,7 +147,18 @@ class _Capture:
         self._lifecycle: threading.Lock = threading.Lock()
         self._started: bool = False
         self._closed: bool = False
-        display: object = _main_display()
+        self._hidden: HiddenWatch = HiddenWatch()
+        self._hidden_stop: threading.Event = threading.Event()
+        self._hidden_thread: threading.Thread | None = None
+        display, shareable = _main_content()
+        self._display: object = display
+        hidden_ids: frozenset[int] = (
+            self._hidden.refresh(screen.windows_on_screen(), shown.on_screen(), apps.bundle_ids) or frozenset()
+        )
+        # Before the encoder: a window that cannot be left out raises here, with nothing to let go yet.
+        self._filter: object = SCK.SCContentFilter.alloc().initWithDisplay_excludingWindows_(
+            display, _excluded_windows(shareable, hidden_ids)
+        )
         width, height = frame_size(
             (float(display.width()), float(display.height())),  # type: ignore[attr-defined]  # an SCDisplay
             _display_pixels(int(display.displayID())),  # type: ignore[attr-defined]
@@ -153,9 +172,8 @@ class _Capture:
         config.setPixelFormat_(_PIXEL_FORMAT_420V)
         config.setShowsCursor_(True)
         config.setQueueDepth_(5)
-        content_filter = SCK.SCContentFilter.alloc().initWithDisplay_excludingWindows_(display, [])
         self._output: _StreamOutput = _StreamOutput.alloc().initWithCapture_(self)
-        self._stream = SCK.SCStream.alloc().initWithFilter_configuration_delegate_(content_filter, config, self._output)
+        self._stream = SCK.SCStream.alloc().initWithFilter_configuration_delegate_(self._filter, config, self._output)
         added, error = self._stream.addStreamOutput_type_sampleHandlerQueue_error_(
             self._output, SCK.SCStreamOutputTypeScreen, None, None
         )
@@ -169,6 +187,11 @@ class _Capture:
             # Marked before it is asked: a start that times out may still start the stream, which the close then stops.
             self._started = True
             _await_answer(self._stream.startCaptureWithCompletionHandler_, "startCapture")
+            if self._hidden_thread is None:
+                self._hidden_thread = threading.Thread(
+                    target=self._watch_hidden, name="screen-watch-hidden", daemon=True
+                )
+                self._hidden_thread.start()
 
     def close(self) -> None:
         """Stop the stream unless macOS stopped it already, and let the encoder go whatever the stop answered."""
@@ -176,6 +199,7 @@ class _Capture:
             if self._closed:
                 return
             self._closed = True
+            self._hidden_stop.set()
             try:
                 if self._started and not self._stream_stopped.is_set():
                     _await_answer(self._stream.stopCaptureWithCompletionHandler_, "stopCapture")
@@ -184,6 +208,39 @@ class _Capture:
 
     def want_key(self) -> None:
         self._key_wanted.set()
+
+    def _watch_hidden(self) -> None:
+        """Poll the window list off the frame path; update the filter in place, and fail closed when it cannot."""
+        while not self._hidden_stop.wait(_HIDDEN_POLL_S):
+            if self._closed or self.failed.is_set():
+                return
+            try:
+                self._refresh_hidden()
+            except Exception as error:  # noqa: BLE001 - a filter that cannot be refreshed must fail the capture closed
+                message: str = error.message if isinstance(error, DesktopError) else str(error)
+                self._fail(f"the hidden-window filter could not be refreshed: {message}", 0)
+                return
+
+    def _refresh_hidden(self) -> None:
+        """Change the running stream's filter to the hidden windows now, without restarting the stream. A close waits
+        for it, at most ScreenCaptureKit's two answers."""
+        windows = screen.windows_on_screen()
+        ids: frozenset[int] | None = self._hidden.refresh(windows, shown.on_screen(), apps.bundle_ids)
+        if ids is None:
+            return
+        with self._lifecycle:
+            if self._closed:
+                return
+            _, shareable = _main_content()
+            content_filter = SCK.SCContentFilter.alloc().initWithDisplay_excludingWindows_(
+                self._display, _excluded_windows(shareable, ids)
+            )
+            _await_answer(
+                lambda completion: self._stream.updateContentFilter_completionHandler_(content_filter, completion),
+                "updateContentFilter",
+            )
+            self._filter = content_filter
+        log.info("screen_watch_hidden_changed", windows=sorted(ids))
 
     def encode(self, sample: object) -> None:
         """Hand a captured frame to the encoder, then maybe look whether it is black; frames ScreenCaptureKit marks as
@@ -378,7 +435,26 @@ def _await_answer(start: object, what: str) -> None:
         raise DesktopError(f"{what} failed", context)
 
 
-def _main_display() -> object:
+def _excluded_windows(windows: Sequence[object], ids: frozenset[int]) -> list[object]:
+    """The ScreenCaptureKit windows with ``ids``. One that closed since it was read is left out; one still on the screen
+    that ScreenCaptureKit does not list raises, rather than stream what a screenshot hides."""
+    by_id: dict[int, object] = {
+        int(window.windowID()): window  # type: ignore[attr-defined]  # an SCWindow
+        for window in windows
+    }
+    absent: frozenset[int] = ids.difference(by_id)
+    if absent:
+        still_open: list[int] = sorted(w.window_id for w in screen.windows_on_screen() if w.window_id in absent)
+        if still_open:
+            raise DesktopError(
+                "ScreenCaptureKit did not list a window the screenshot rule hides",
+                {"window_ids": ", ".join(str(window_id) for window_id in still_open)},
+            )
+    return [by_id[window_id] for window_id in sorted(ids) if window_id in by_id]
+
+
+def _main_content() -> tuple[object, tuple[object, ...]]:
+    """The main display and the shareable windows ScreenCaptureKit lists now."""
     done: threading.Event = threading.Event()
     answer: list[tuple[object | None, object | None]] = []
 
@@ -400,7 +476,7 @@ def _main_display() -> object:
     main_id: int = int(Quartz.CGMainDisplayID())
     for display in content.displays():  # type: ignore[attr-defined]
         if int(display.displayID()) == main_id:
-            return display
+            return display, tuple(content.windows())  # type: ignore[attr-defined]
     raise DesktopError("the main display is not among those ScreenCaptureKit lists", {"display_id": main_id})
 
 
