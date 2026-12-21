@@ -101,21 +101,36 @@ def checked_members(
         if path.is_absolute() or ".." in path.parts:
             raise ArchiveRefused("the plugin's archive holds a path that leads out of its folder", where)
         if kept(member.name):
-            if member.issym() or member.islnk():
-                raise ArchiveRefused("the plugin's archive holds a link, which Dot does not install", where)
-            if not (member.isreg() or member.isdir()):
-                raise ArchiveRefused("the plugin's archive holds something that is neither a file nor a folder", where)
+            refuse_unsupported_kind(member, where)
         if member.isreg():
-            if path.name == "SKILL.md" and member.size > MAX_SKILL_MD_BYTES:
-                raise ArchiveRefused(
-                    f"the plugin's SKILL.md is larger than {MAX_SKILL_MD_BYTES // 2**20} MiB",
-                    {**where, "size_bytes": str(member.size)},
-                )
+            refuse_oversized_skill(member, path, where)
             expanded += member.size
-            if expanded > limit:
-                raise ArchiveRefused(
-                    f"the plugin's archive unpacks to more than {limit} bytes (100 times its compressed size, "
-                    f"at least {RATIO_GRACE_BYTES // 2**20} MiB and at most {MAX_EXPANDED_BYTES // 2**20} MiB)",
-                    {**where, "expanded_bytes": str(expanded), "limit_bytes": str(limit)},
-                )
+            refuse_over_limit(expanded, limit, where)
         yield member
+
+
+def refuse_unsupported_kind(member: tarfile.TarInfo, where: dict[str, str]) -> None:
+    """Raise ArchiveRefused when a member Dot unpacks or reads is a link or anything but a file or folder."""
+    if member.issym() or member.islnk():
+        raise ArchiveRefused("the plugin's archive holds a link, which Dot does not install", where)
+    if not (member.isreg() or member.isdir()):
+        raise ArchiveRefused("the plugin's archive holds something that is neither a file nor a folder", where)
+
+
+def refuse_oversized_skill(member: tarfile.TarInfo, path: PurePosixPath, where: dict[str, str]) -> None:
+    """Raise ArchiveRefused when a SKILL.md member is larger than MAX_SKILL_MD_BYTES."""
+    if path.name == "SKILL.md" and member.size > MAX_SKILL_MD_BYTES:
+        raise ArchiveRefused(
+            f"the plugin's SKILL.md is larger than {MAX_SKILL_MD_BYTES // 2**20} MiB",
+            {**where, "size_bytes": str(member.size)},
+        )
+
+
+def refuse_over_limit(expanded: int, limit: int, where: dict[str, str]) -> None:
+    """Raise ArchiveRefused when the members seen so far unpack to more than ``limit`` bytes."""
+    if expanded > limit:
+        raise ArchiveRefused(
+            f"the plugin's archive unpacks to more than {limit} bytes (100 times its compressed size, "
+            f"at least {RATIO_GRACE_BYTES // 2**20} MiB and at most {MAX_EXPANDED_BYTES // 2**20} MiB)",
+            {**where, "expanded_bytes": str(expanded), "limit_bytes": str(limit)},
+        )
