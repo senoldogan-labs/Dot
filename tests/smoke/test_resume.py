@@ -19,7 +19,7 @@ from dotagent.agent.manager import RunManager
 from dotagent.agent.plan import PLAN_EVENT
 from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT
 from dotagent.config import AppConfig, load_default_config
-from dotagent.core.errors import RunConflict
+from dotagent.core.errors import RunConflict, StoreError
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.paths import db_path, workspace_dir
 from dotagent.core.types import JsonObject
@@ -334,18 +334,35 @@ async def test_a_run_a_crash_cut_off_in_a_command_goes_on_by_itself_told_to_chec
 _UNREADABLE: str = f"{PREFIX_INTERNAL_ERROR}Dot could not read this run when it started, so it did not resume it: "
 
 
-def _corrupt(database: Path, run_id: str, thread_id: str) -> None:
-    """Make the row of the run ``run_id`` and the history of the chat ``thread_id`` unreadable: text the store holds
-    that is not UTF-8, which SQLite returns as an error for that row alone."""
+def _corrupt(database: Path, run_ids: tuple[str, ...], thread_id: str) -> None:
+    """Make the rows of the runs ``run_ids`` and the history of the chat ``thread_id`` unreadable: text the store
+    holds that is not UTF-8, which SQLite returns as an error for that row alone."""
     with sqlite3.connect(database) as connection:
-        connection.execute("UPDATE runs SET goal = CAST(X'FF' AS TEXT) WHERE id = ?", (run_id,))
+        for run_id in run_ids:
+            connection.execute("UPDATE runs SET goal = CAST(X'FF' AS TEXT) WHERE id = ?", (run_id,))
         connection.execute("UPDATE messages SET body = CAST(X'FF' AS TEXT) WHERE thread_id = ?", (thread_id,))
+
+
+def _ends(database: Path, run_ids: tuple[str, ...]) -> list[tuple[str, str, str]]:
+    """The status, result and stored ending of each of ``run_ids``, read beside the store."""
+    with sqlite3.connect(database) as connection:
+        return [
+            connection.execute("SELECT status, result, end_reason FROM runs WHERE id = ?", (run_id,)).fetchone()
+            for run_id in run_ids
+        ]
+
+
+def _damage_id(database: Path, run_id: str) -> None:
+    """Make the id of the run ``run_id`` unreadable, so that the list of the runs to resume cannot be read."""
+    with sqlite3.connect(database) as connection:
+        connection.execute("UPDATE runs SET id = CAST(X'FF' AS TEXT) WHERE id = ?", (run_id,))
 
 
 async def test_a_run_the_store_cannot_read_is_marked_failed_and_the_other_runs_still_resume_at_the_start(
     login_env: dict[str, str],
 ) -> None:
-    """Item 3682: one unreadable run (its row, or its chat's history) no longer stops the daemon's start."""
+    """Item 3682: a cut-off run whose row or chat history does not decode is marked failed and the start goes on; a
+    damaged run that ended done keeps its end; a list of the runs that cannot be read stops the start."""
     ask: ScriptedTurn = _turn(
         (ScriptedCall(tool=ASK_USER_TOOL, arguments={"question": "Which title?", "options": ["A", "B"], "wait": True}),)
     )
@@ -354,27 +371,13 @@ async def test_a_run_the_store_cannot_read_is_marked_failed_and_the_other_runs_s
     with scratch_home() as home, eval_environment(home, {}):
         runtime: Runtime = await open_runtime(waiting, login_env)
         try:
-            await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, [ask, ask, ask]))
+            await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, [_turn((FINISH,)), ask, ask, ask]))
             manager: RunManager = RunManager(runtime)
             try:
+                async with asyncio.timeout(_TIME_LIMIT_S):
+                    finished: RunRecord = await manager.wait((await _start(manager, "Done")).id)
                 async with runtime.bus.subscribe(None) as subscription:
-                    runs: list[RunRecord] = [
-                        await manager.start(
-                            goal,
-                            "task",
-                            SCRIPTED_MODEL,
-                            None,
-                            UI_SOURCE,
-                            None,
-                            None,
-                            "standard",
-                            None,
-                            "yolo",
-                            False,
-                            (),
-                        )
-                        for goal in ("Row", "History", GOAL)
-                    ]
+                    runs: list[RunRecord] = [await _start(manager, goal) for goal in ("Row", "History", GOAL)]
                     async with asyncio.timeout(_TIME_LIMIT_S):
                         for run in runs:
                             await _until(subscription, run.id, "approval_requested")
@@ -384,7 +387,7 @@ async def test_a_run_the_store_cannot_read_is_marked_failed_and_the_other_runs_s
         finally:
             await close_runtime(runtime)
         bad_row, bad_history, readable = runs
-        await asyncio.to_thread(_corrupt, database, bad_row.id, bad_history.thread_id)
+        await asyncio.to_thread(_corrupt, database, (bad_row.id, finished.id), bad_history.thread_id)
         runtime = await open_runtime(waiting, login_env)
         try:
             await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, [_turn((FINISH,))]))
@@ -396,14 +399,30 @@ async def test_a_run_the_store_cannot_read_is_marked_failed_and_the_other_runs_s
                     assert (await manager.wait(resumed[0].id)).status == "done"
             finally:
                 await manager.shutdown()
-            failed: RunRecord = await runtime.store.get_run(bad_history.id)
         finally:
             await close_runtime(runtime)
-        with sqlite3.connect(database) as connection:
-            row_end: tuple[str, str, str] = connection.execute(
-                "SELECT status, result, end_reason FROM runs WHERE id = ?", (bad_row.id,)
-            ).fetchone()
-    assert (failed.status, failed.end_reason) == ("failed", "internal_error")
-    assert failed.result.startswith(f"{_UNREADABLE}OperationalError: Could not decode to UTF-8 column 'body'")
-    assert (row_end[0], row_end[2]) == ("failed", "internal_error")
-    assert row_end[1].startswith(f"{_UNREADABLE}OperationalError: Could not decode to UTF-8 column 'goal'")
+        ends: list[tuple[str, str, str]] = await asyncio.to_thread(
+            _ends, database, (bad_row.id, bad_history.id, finished.id)
+        )
+        await asyncio.to_thread(_damage_id, database, finished.id)
+        runtime = await open_runtime(waiting, login_env)
+        try:
+            manager = RunManager(runtime)
+            try:
+                with pytest.raises(StoreError, match="the store cannot list the runs to resume"):
+                    await manager.resume_safe()
+            finally:
+                await manager.shutdown()
+        finally:
+            await close_runtime(runtime)
+    for (status, result, reason), column in zip(ends[:2], ("goal", "body"), strict=True):
+        assert (status, reason) == ("failed", "internal_error")
+        assert result.startswith(f"{_UNREADABLE}Could not decode to UTF-8 column '{column}'")
+    assert ends[2] == ("done", finished.result, "finished")
+
+
+async def _start(manager: RunManager, goal: str) -> RunRecord:
+    """A run of the web UI on ``goal``, in a chat of its own."""
+    return await manager.start(
+        goal, "task", SCRIPTED_MODEL, None, UI_SOURCE, None, None, "standard", None, "yolo", False, ()
+    )
