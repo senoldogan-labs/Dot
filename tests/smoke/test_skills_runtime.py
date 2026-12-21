@@ -40,7 +40,8 @@ FIXTURE: Path = Path(__file__).resolve().parent.parent / "fixtures" / "mcp_fixtu
 MODEL: str = "gpt-oss:20b-cloud"
 CLI_TIMEOUT_S: float = 90.0
 FENCE: re.Pattern[str] = re.compile(
-    r'<skill_content nonce="(?P<nonce>[0-9a-f]+)" name="(?P<name>[^"]+)">\n(?P<body>.*)\n</skill_content '
+    r'<skill_content nonce="(?P<nonce>[0-9a-f]+)" name="(?P<name>[^"]+)" version="[0-9a-f]+" chars="\d+" '
+    r'start="\d+" end="\d+">\n(?P<body>.*)\n</skill_content '
     r'nonce="(?P=nonce)">',
     re.DOTALL,
 )
