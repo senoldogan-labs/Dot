@@ -295,6 +295,8 @@ answer keeps its words, Ollama's too.
   has), and the registry's own refusal (such as an HTTP 503) is shown in the dialog in its words.
 - **OpenAI**: on the Responses wire Dot sends the whole conversation on every call (`store: false`) and carries the
   encrypted reasoning items from step to step, so no state lives on the server.
+  If the final list omits a completed message or reasoning item, Dot restores it when its position is known.
+  A changed or missing completed tool call, or output that contradicts the stream, fails before any tool runs.
 - **Google**: a key from [Google AI Studio](https://aistudio.google.com/api-keys) serves the Gemini and Gemma models over
   `https://generativelanguage.googleapis.com/v1beta/openai`; `dotx auth set GOOGLE_API_KEY` stores it. The key's
   project is on the free tier until billing is set up, and each model keeps its own daily request limit there (Gemini 3.x

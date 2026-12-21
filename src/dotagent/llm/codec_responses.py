@@ -5,12 +5,15 @@ the same model is replayed as the output items the server produced, encrypted re
 is rebuilt from its neutral fields.
 """
 
+import json
+from collections import defaultdict, deque
 from collections.abc import Sequence
 
 from pydantic import JsonValue
 
-from dotagent.core.errors import ProviderError, ProviderProtocolError
+from dotagent.core.errors import JsonParseError, ProviderError, ProviderProtocolError
 from dotagent.core.ids import new_id
+from dotagent.core.jsonutil import parse_json_object
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.connector import StreamCodec, parse_event_object
 from dotagent.llm.http import SseEvent
@@ -83,7 +86,12 @@ def _is_replayable(raw: Sequence[JsonObject]) -> bool:
 
 def _assistant_items(message: Message, origin: str) -> list[JsonObject]:
     if message.raw and message.raw_origin == origin and _is_replayable(message.raw):
-        return list(message.raw)
+        raw: list[JsonObject] = list(message.raw)
+        if message.content.strip() and not any(_message_text(item) for item in raw if _is_message_item(item)):
+            # An abbreviated snapshot may contain just reasoning and calls. Replay the words the user saw
+            # once, leaving every original reasoning/call pair intact. This also covers already saved turns.
+            raw.insert(0, {"role": "assistant", "content": message.content})
+        return raw
     items: list[JsonObject] = []
     if message.content.strip():
         items.append({"role": "assistant", "content": message.content})
@@ -211,6 +219,7 @@ class ResponsesState(FrozenModel):
     stop_reason: str
     usage: Usage
     final_output: tuple[JsonObject, ...]
+    message_ends: tuple[int, ...] = ()  # Offsets before the separators inserted for later messages.
     # Whether the model declined: a refusal came in the stream (item 552).
     refused: bool = False
 
@@ -262,7 +271,8 @@ def _reasoning_part_added(state: ResponsesState) -> tuple[ResponsesState, tuple[
 def _added_item(state: ResponsesState, item: JsonObject) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
     item_kind: str = get_str(item, "type")
     if item_kind == "message" and state.text:
-        return _with_text(state, "\n\n")
+        separated = state.model_copy(update={"message_ends": (*state.message_ends, len(state.text))})
+        return _with_text(separated, "\n\n")
     if item_kind == "function_call":
         # A call's start is the reply's first word when it has no words before it (item 2303).
         return state, (StreamDelta(kind="call", text=""),)
@@ -270,8 +280,14 @@ def _added_item(state: ResponsesState, item: JsonObject) -> tuple[ResponsesState
 
 
 def _done_item(state: ResponsesState, data: JsonObject) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
-    items: dict[int, JsonObject] = {**state.items, get_int(data, "output_index"): get_obj(data, "item")}
-    return state.model_copy(update={"items": items}), ()
+    index, item = get_int(data, "output_index"), get_obj(data, "item")
+    if index in state.items:
+        if not _same_done(state.items[index], item):
+            raise ProviderProtocolError(
+                "received a conflicting repeat of a completed output index", {"output_index": index}
+            )
+        return state, ()
+    return state.model_copy(update={"items": {**state.items, index: item}}), ()
 
 
 def _stream_error(
@@ -423,9 +439,135 @@ def _finish_of(state: ResponsesState, has_calls: bool) -> FinishReason:
     return "other"
 
 
+def _same_arguments(left: str, right: str) -> bool:
+    if left == right:
+        return True
+    # A gateway may reserialize the JSON. Plain dict equality would also equate true with 1.
+    try:
+        first = parse_json_object(left.strip() or "{}", "completed call")
+        second = parse_json_object(right.strip() or "{}", "terminal call")
+    except JsonParseError:
+        return False
+    return json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
+
+
+def _finished_call(item: JsonObject) -> bool:
+    return get_str(item, "type") == "function_call" and _keep(item)
+
+
+def _same_done(first: JsonObject, second: JsonObject) -> bool:
+    if first == second:
+        return True
+    if not (_finished_call(first) and _finished_call(second)):
+        return False
+    return {**first, "arguments": ""} == {**second, "arguments": ""} and _same_arguments(
+        get_str(first, "arguments"), get_str(second, "arguments")
+    )
+
+
+def _item_key(item: JsonObject) -> tuple[str, str, str]:
+    kind = get_str(item, "type")
+    if kind == "function_call":
+        return kind, "call", get_str(item, "call_id")
+    if item_id := get_str(item, "id"):
+        return kind, "id", item_id
+    if kind == "message":
+        return kind, "words", _message_text(item)
+    return kind, "content", get_str(item, "encrypted_content")
+
+
+def _restore_done(item: JsonObject) -> bool:
+    return _is_message_item(item) or (get_str(item, "type") == "reasoning" and bool(get_str(item, "encrypted_content")))
+
+
+def _output_gap(start: int, missing: Sequence[tuple[int, JsonObject]], extra: Sequence[JsonObject]) -> list[JsonObject]:
+    # When both sides have unmatched items, only a known consecutive prefix of missing messages can
+    # safely precede snapshot-only non-message items. Do not invent an ordering or double the words.
+    if missing and extra:
+        prefix = all(index == start + offset for offset, (index, _) in enumerate(missing))
+        # Missing reasoning cannot be placed next to a snapshot-only item instead of its original successor.
+        if (
+            not prefix
+            or any(_is_message_item(item) for item in extra)
+            or any(not _is_message_item(item) for _, item in missing)
+        ):
+            raise ProviderProtocolError("cannot place completed output in terminal snapshot", {"from_index": start})
+    return [*(item for _, item in missing), *extra]
+
+
+def _with_done_output(state: ResponsesState) -> tuple[JsonObject, ...]:
+    """Restore observed messages and opaque reasoning in their proven order without inventing calls."""
+    output = state.final_output
+    positions: dict[tuple[str, str, str], deque[int]] = defaultdict(deque)
+    for position, item in enumerate(output):
+        positions[_item_key(item)].append(position)
+    merged: list[JsonObject] = []
+    missing: list[tuple[int, JsonObject]] = []
+    start = cursor = 0
+    for index, before in sorted(state.items.items()):
+        found = positions.get(_item_key(before))
+        if not found:
+            if _restore_done(before):
+                missing.append((index, before))
+            continue
+        pos = found.popleft()
+        if pos < cursor or (_restore_done(before) and not _same_content(before, output[pos])):
+            raise ProviderProtocolError("terminal snapshot changed completed output", {"output_index": index})
+        merged.extend(_output_gap(start, missing, output[cursor:pos]))
+        merged.append(output[pos])
+        start, cursor = index + 1, pos + 1
+        missing.clear()
+    merged.extend(_output_gap(start, missing, output[cursor:]))
+    return tuple(merged)
+
+
+def _same_content(first: JsonObject, second: JsonObject) -> bool:
+    if get_str(first, "type") == "reasoning":
+        return first.get("encrypted_content") == second.get("encrypted_content")
+    return _message_text(first) == _message_text(second) and _refusal_of(first) == _refusal_of(second)
+
+
+def _terminal_output(state: ResponsesState) -> tuple[JsonObject, ...]:
+    done = tuple(state.items[index] for index in sorted(state.items))
+    if not state.final_output:
+        return done
+    observed = [item for item in done if _finished_call(item)]
+    ids = {get_str(item, "call_id") for item in observed}
+    matched = [item for item in state.final_output if _finished_call(item) and get_str(item, "call_id") in ids]
+    if len(matched) != len(observed):
+        raise ProviderProtocolError(
+            "terminal output disagrees with completed function call count",
+            {"observed_count": len(observed), "matched_count": len(matched)},
+        )
+    for ordinal, (before, after) in enumerate(zip(observed, matched, strict=True)):
+        if any(before.get(key) != after.get(key) for key in ("call_id", "name")) or not _same_arguments(
+            get_str(before, "arguments"), get_str(after, "arguments")
+        ):
+            raise ProviderProtocolError("terminal output changed a completed function call", {"call_index": ordinal})
+    return _with_done_output(state) if any(_restore_done(item) for item in done) else state.final_output
+
+
+def _reply_words(state: ResponsesState, texts: Sequence[str]) -> str:
+    words = [text for text in texts if text]
+    if not words:
+        return state.text
+    # A delta alone is not a completed item we can splice into the ordered raw output. If other
+    # words survived the snapshot, they must cover every visible message, in order, or we stop.
+    remaining = iter(words)
+    start = 0
+    for ordinal, end in enumerate((*state.message_ends, len(state.text))):
+        visible = state.text[start:end]
+        if visible and not any(visible in text for text in remaining):
+            raise ProviderProtocolError(
+                "terminal output does not contain the visible words", {"message_index": ordinal}
+            )
+        start = end + 2
+    return "\n\n".join(words)
+
+
 def responses_reply(state: ResponsesState) -> ModelReply:
-    """The finished reply. The terminal event's output list wins; otherwise the items finished one by one."""
-    output: tuple[JsonObject, ...] = state.final_output or tuple(state.items[index] for index in sorted(state.items))
+    """The finished reply. The terminal snapshot may supply items, but cannot take a completed call back."""
+    output: tuple[JsonObject, ...] = _terminal_output(state)
     kept: tuple[JsonObject, ...] = _with_own_call_ids([item for item in output if _keep(item)])
     calls: tuple[ToolCall, ...] = tuple(
         _tool_call_of(item) for item in kept if get_str(item, "type") == "function_call"
@@ -440,7 +582,7 @@ def responses_reply(state: ResponsesState) -> ModelReply:
     )
     return ModelReply(
         model=state.model,
-        text="\n\n".join(text for text in texts if text) or state.text,
+        text=_reply_words(state, texts),
         thinking="\n\n".join(text for text in thoughts if text) or state.thinking,
         tool_calls=calls,
         usage=state.usage,
