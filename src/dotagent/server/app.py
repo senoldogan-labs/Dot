@@ -5,6 +5,7 @@ import functools
 import mimetypes
 import os
 import traceback
+from contextlib import suppress
 from functools import partial
 from pathlib import Path, PurePath
 
@@ -211,20 +212,24 @@ def _masked_error_context(context: JsonObject) -> JsonObject:
 
 def _fault_response(exc: Exception, method: str, path: str) -> JSONResponse:
     """Format and mask once off the event loop: no raw exception reaches a logger or the phone."""
+    message = "Dot failed on an error it did not expect"
     try:
         mask = diagnostic_mask()
-    except (OSError, UnicodeError):
-        error = "diagnostic details withheld: stored keys could not be read for masking"
-        log.error("request_crashed", error=error)
-    else:
         error = truncate_middle(mask(f"{type(exc).__name__}: {exc}"), _FAULT_CHARS)
+        response = _error_response(_SERVER_FAULT, message, {"error": error})
         log.error(
             "request_crashed",
             method=mask(method),
             path=mask(path),
             exception=mask("".join(traceback.format_exception(exc))),
         )
-    return _error_response(_SERVER_FAULT, "Dot failed on an error it did not expect", {"error": error})
+        return response
+    except Exception:  # noqa: BLE001 - handling an existing fault; its diagnostic must not become a second traceback.
+        withheld = "diagnostic details withheld: could not safely mask or format the error"
+        # Even if the sink itself failed, send a safe response without passing either exception to an outer logger.
+        with suppress(Exception):
+            log.error("request_crashed", error=withheld)
+        return JSONResponse({"message": message, "context": {"error": withheld}}, status_code=_SERVER_FAULT)
 
 
 class _AnswerFaults:

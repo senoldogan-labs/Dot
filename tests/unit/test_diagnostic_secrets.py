@@ -1,17 +1,22 @@
 """Item 3677: provider and server diagnostic text are useful without repeating held values."""
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
 import httpx
 import pytest
+import structlog
 from fastapi import FastAPI
 from starlette.types import Receive, Scope, Send
 from structlog.testing import capture_logs
 
+from dotagent import secrets
 from dotagent.config import CustomProviderConfig, load_default_config
+from dotagent.core.logs import configure_logging
 from dotagent.llm import custom
+from dotagent.server import app as app_module
 from dotagent.server.app import _AnswerFaults
 from dotagent.server.context import ServerContext
 from dotagent.server.phones import PairedPhones
@@ -29,12 +34,13 @@ def saved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
+@pytest.mark.parametrize("test_key", [_TYPED, "~"])
 async def test_custom_check_masks_the_unsaved_key_and_another_saved_key_before_clipping(
-    saved: Path, monkeypatch: pytest.MonkeyPatch
+    saved: Path, monkeypatch: pytest.MonkeyPatch, test_key: str
 ) -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
-        assert request.headers["Authorization"] == f"Bearer {_TYPED}"
-        words = f"Denied {_STORED}:".ljust(291, ".") + _TYPED
+        assert request.headers["Authorization"] == f"Bearer {test_key}"
+        words = f"Denied {_STORED}:".ljust(291, ".") + test_key
         return httpx.Response(401, json={"error": {"message": words}})
 
     monkeypatch.setattr(custom, "build_client", lambda *_: httpx.AsyncClient(transport=httpx.MockTransport(refuse)))
@@ -47,8 +53,9 @@ async def test_custom_check_masks_the_unsaved_key_and_another_saved_key_before_c
             "models": [],
         }
     )
-    result = await custom.check_call("custom", config, _TYPED, "")
-    assert not result.ok
+    with capture_logs() as logs:
+        result = await custom.check_call("custom", config, test_key, "")
+    assert not result.ok and test_key not in result.detail + str(logs)
     assert "401" in result.detail and "Denied ***:" in result.detail
     assert "sample-typed" not in result.detail and "sample-ty" not in result.detail
 
@@ -118,3 +125,80 @@ async def test_unavailable_masking_does_not_repeat_the_fault_in_stderr_or_the_re
             reply = await api.get(f"/operation/{_STORED}")
     assert reply.status_code == 500 and "mask" in reply.text
     assert _STORED not in reply.text and _STORED not in str(logs)
+
+
+def test_diagnostic_floor_is_only_for_saved_values(saved: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    saved.write_text("SWITCH=on\nVERSION=1\nEXAMPLE_KEY=XYZ\n", encoding="utf-8")
+    monkeypatch.setattr(secrets, "_filled", frozenset())
+    monkeypatch.setattr(secrets, "_resolved", set())
+    secrets.hold_filled("9")
+    mask = secrets.diagnostic_mask("~")
+    assert mask("connection 1: XYZ; tried ~; filled 9") == "connection 1: ***; tried ***; filled ***"
+
+
+async def test_unreadable_store_sends_no_request_to_the_custom_provider(
+    unreadable: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"data": []})
+
+    monkeypatch.setattr(custom, "build_client", lambda *_: httpx.AsyncClient(transport=httpx.MockTransport(respond)))
+    config = CustomProviderConfig.model_validate(
+        {"protocol": "chat", "base_url": "https://provider.invalid/v1", "list_models": True, "models": []}
+    )
+    result = await custom.check_call("custom", config, _TYPED, "")
+    assert not result.ok and "cannot be read for masking" in result.detail
+    assert _TYPED not in result.detail and not requests
+
+
+@pytest.mark.parametrize("failure", ["snapshot", "mask", "format", "encode"])
+async def test_a_secondary_diagnostic_failure_withholds_the_whole_fault(
+    failure: str, saved: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(*_: object) -> str:
+        raise ValueError(f"unrenderable {_TYPED}")
+
+    class BrokenError(RuntimeError):
+        def __str__(self) -> str:
+            return broken() if failure == "format" else f"unencodable \ud800{_STORED}"
+
+    if failure == "snapshot":
+        monkeypatch.setattr(app_module, "diagnostic_mask", broken)
+    elif failure == "mask":
+        monkeypatch.setattr(app_module, "diagnostic_mask", lambda: broken)
+
+    async def crash(scope: Scope, receive: Receive, send: Send) -> None:
+        raise BrokenError(_STORED)
+
+    prior = structlog.get_config()
+    try:
+        configure_logging("error", True, None)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=_AnswerFaults(crash)), base_url="http://test"
+        ) as api:
+            response = await api.get(f"/fault/{_STORED}")
+    finally:
+        structlog.configure(**prior)
+    assert response.status_code == 500
+    error = response.json()["context"]["error"]
+    assert error == "diagnostic details withheld: could not safely mask or format the error"
+    line = json.loads(capsys.readouterr().err)
+    assert line["event"] == "request_crashed" and line["error"] == error
+    assert "path" not in line and "exception" not in line
+    assert all(value not in str(line) + response.text for value in (_TYPED, _STORED))
+
+
+async def test_a_broken_log_sink_cannot_make_the_fault_escape(saved: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken_sink(*_: object, **__: object) -> None:
+        raise RuntimeError(f"unwritable {_TYPED}")
+
+    monkeypatch.setattr(app_module, "log", SimpleNamespace(error=broken_sink))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_AnswerFaults(_crash)), base_url="http://test"
+    ) as api:
+        response = await api.get("/fault")
+    assert response.status_code == 500 and "details withheld" in response.text
+    assert _TYPED not in response.text and _STORED not in response.text

@@ -35,6 +35,7 @@ _KEYCHAIN_HOLDS_NONE: frozenset[int] = frozenset({44, 37, 50})
 _KEYCHAIN_ERROR_CHARS: int = 300
 _TAIL_CHARS: int = 4
 _TAIL_MIN_CHARS: int = 16
+_DIAGNOSTIC_SAVED_MIN_CHARS: int = 3
 # The name of an entry of the env file, as a shell names a variable.
 _ENTRY_NAME: re.Pattern[str] = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _LOCK_FILE_MODE: int = 0o600
@@ -311,9 +312,11 @@ def known_secrets(*, filled: bool) -> tuple[str, ...]:
 
 def diagnostic_mask(typed: str | None = None) -> Callable[[str], str]:
     """Take a snapshot for diagnostic output, not a policy decision. A key being tested need not be saved yet.
-    In errors even short saved keys must not be repeated. Blocking; an unreadable store never means no keys."""
+    One- and two-character settings in the env file would erase ordinary words. A value actually tested,
+    resolved as a credential or filled into a page is always masked here. An unreadable store raises."""
     saved = _read_env_file_cached(env_file_path())
-    values = frozenset(value for value in (*saved.values(), *_resolved, *_filled, typed) if value)
+    saved_values = frozenset(value for value in saved.values() if len(value) >= _DIAGNOSTIC_SAVED_MIN_CHARS)
+    values = saved_values.union(_resolved, _filled, (typed,) if typed else ())
 
     def mask(text: str) -> str:
         return redact_secrets(mask_values(text, values, "***", 1))

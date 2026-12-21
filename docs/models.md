@@ -765,7 +765,9 @@ check, **Check key**, **Add key** or **Replace key** in a secure field and **Rem
 comes back to the phone beyond the last four characters the web shows. The check's words are the provider's own, as the
 web shows them. Custom-provider checks mask the submitted key and secret values known to Dot before shortening an
 upstream diagnostic or a successful sample reply. A key Dot cannot read to mask is reported without the provider's
-answer. Built-in checks can show a provider's own shortened identifier (OpenAI's refusal names a key by its own mask, its first three and last four characters). A phone may change keys at most
+answer. To keep diagnostics readable, one- and two-character settings from the keys file are not treated as secrets
+solely because they occur there. A key under test, a resolved credential, or a value filled into a page is masked
+regardless of length in these diagnostics. Built-in checks can show a provider's own shortened identifier (OpenAI's refusal names a key by its own mask, its first three and last four characters). A phone may change keys at most
 5 times in 10 minutes (a removal of a key Dot does not hold changes nothing and does not count) and ask a key's check
 once in 10 seconds (429 past that); every key a phone saves or removes is
 told to you at once (the desktop notification, the push, your Messages channel), naming the provider and the phone, so
