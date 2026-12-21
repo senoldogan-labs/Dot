@@ -151,6 +151,8 @@ struct ChatScreen: View {
     /// Opens the waiting line's detail at once (the debug fixture `n2-waiting`, item 3569), so the scene shows it whole
     /// at every text size; `false` in the app, where a tap opens it.
     let waitingStartsOpen: Bool
+    /// Says at once that Talk was refused (the debug fixture `n2-talk-refused`, item 3809); `false` in the app.
+    let talkRefused: Bool
     /// The search's find in this chat: a message opens Find in chat on the search's words, at that message; a file
     /// opens at the message carrying it; both ring it for a moment (item 3577).
     let find: ChatFind?
@@ -250,6 +252,8 @@ struct ChatScreen: View {
     /// Talk to Dot in this chat (items 2739 and 2744): started from the ⋯ menu or the empty composer's voice-chat
     /// button (item 3620), it shows the call screen over the chat.
     @State private var talk: TalkSession = TalkSession()
+    /// The composer's dictation: held here so that its notice stands over the capsule (item 3809).
+    @State private var voice: VoiceInput = VoiceInput()
     /// Dot's mascot session (item 3067): one player, in the header or the empty chat's hero, never both.
     @State private var mascot: MascotSession = MascotSession()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
@@ -257,7 +261,7 @@ struct ChatScreen: View {
     init(
         thread: String, initialPanel: ChatPanel?, editsFirstQueued: Bool, find: ChatFind?,
         arrivesFromHome: Bool = false,
-        showsEditedFile: Bool = false, showsRecoveredWords: Bool = false, waitingStartsOpen: Bool = false
+        showsEditedFile: Bool = false, showsRecoveredWords: Bool = false, waitingStartsOpen: Bool = false, talkRefused: Bool = false
     ) {
         self.thread = thread
         self.initialPanel = initialPanel
@@ -267,6 +271,7 @@ struct ChatScreen: View {
         self.showsEditedFile = showsEditedFile
         self.showsRecoveredWords = showsRecoveredWords
         self.waitingStartsOpen = waitingStartsOpen
+        self.talkRefused = talkRefused
     }
 
     private var chat: ChatProjection? { model.chat(thread) }
@@ -539,6 +544,9 @@ struct ChatScreen: View {
                         attachments = [pick]
                     }
                 }
+                #if DEBUG
+                    if talkRefused { talk.refuseForFixture() }
+                #endif
                 if showsRecoveredWords {
                     // The owner's own words, as the fixture's messages are: no string of the app's to translate.
                     composer.text = "Book me the dentist for next week, Thursday morning instead, and ask about parking."
@@ -1121,6 +1129,7 @@ struct ChatScreen: View {
     @ViewBuilder private func bottom(_ items: [TranscriptItem]) -> some View {
         let entries: [DockEntry] = dock
         VStack(alignment: .leading, spacing: Space.xs) {
+            ComposerNotices(voice: voice, talk: talk)
             ScrollJumpFollow(pinned: $pinned) { showsJump in
                 FloatingWorkingControl(
                     summary: WorkingSummary(
@@ -1153,7 +1162,7 @@ struct ChatScreen: View {
             }
             if (entries.isEmpty && !hasCorrectionFixture) || dockFolded {
                 ChatComposerBar(
-                    thread: thread, composer: composer, attachments: $attachments, quote: $quoted,
+                    thread: thread, composer: composer, voice: voice, attachments: $attachments, quote: $quoted,
                     placeholder: model.startingChats[thread] != nil
                         ? String(localized: "Starting the chat…", comment: "Placeholder of the composer while a new chat waits for the Mac to name it")
                         // A run at work keeps the box's own words (item 2946): a message to it steers it.
@@ -1950,6 +1959,7 @@ private struct HelperChats: ViewModifier {
 private struct ChatComposerBar: View {
     let thread: String
     let composer: ComposerDraft
+    let voice: VoiceInput
     @Binding var attachments: [ComposerAttachment]
     @Binding var quote: String?
     let placeholder: String
@@ -1990,7 +2000,7 @@ private struct ChatComposerBar: View {
                 runActive: runActive, editing: composer.edit != nil),
             perform: perform,
             model: choice, openSettings: openSettings,
-            suggestions: suggestions, call: call, callLabel: callLabel
+            suggestions: suggestions, call: call, callLabel: callLabel, voice: voice
         )
         .disabled(disabled)
         .onChange(of: composer.text) { _, typed in
