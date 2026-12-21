@@ -242,7 +242,8 @@ async def _try_engine(ctx: ServerContext, engine: SearchEngine) -> SearchTryView
         None,
         config.web.searxng_url or None,
         keys,
-        web_research_search(ctx.runtime) if engine == "web_research" else None,
+        # No run asks this try: the hub's own sandbox (item 3769).
+        web_research_search(ctx.runtime, ctx.runtime.mcp.sandbox) if engine == "web_research" else None,
     )
     started: float = time.monotonic()
     try:

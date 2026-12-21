@@ -745,10 +745,10 @@ class Scheduler:
                 log.info("memory_kinds_told", notes=told, model=ref.label)
 
     async def _embed_missing(self) -> None:
-        """One background pass of :func:`dotagent.memory.service.backfill`. A service that fails is logged; the next
-        tick tries again. Vectors of another model than the daemon's (another process took a new one, item 2641) are
-        logged once: no tick helps until a restart. A fault that is not the service's is logged here, so the task's
-        error is not lost."""
+        """One background pass of :func:`dotagent.memory.service.backfill`, which shares its embedding calls with
+        searches and saves (item 3796). A service that fails is logged; the next tick tries again. Vectors of another
+        model than the daemon's (another process took a new one, item 2641) are logged once: no tick helps until a
+        restart. A fault that is not the service's is logged here, so the task's error is not lost."""
         try:
             embedded: int = await backfill(self._runtime.memory)
         except EmbeddingModelChangedError as error:

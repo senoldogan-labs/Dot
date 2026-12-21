@@ -1413,9 +1413,26 @@ checks hold for such a run, and neither asks you:
   `$HOME` for the home folder, in any letter case, the daemon's address, or in a command Dot's own program, `dotx` or
   `dotagent`. What none of the three reads is not seen: a command that builds a path as it runs, in a way the guard does
   not flag, and an MCP server that takes a path relative to a folder of its own or builds one. A step counts when the
-  policy refused it too: the run tried. Outside `yolo` the sandbox below holds the commands; a server of files is a
-  process of its own that no sandbox of Dot's holds. A skill whose steps may come from outside content is offered with
-  the lines that name an address, run a command or reach a path withheld, as before.
+  policy refused it too: the run tried. Outside `yolo` the sandbox below holds the commands, and an MCP server Dot
+  starts as a program of its own (a stdio server) follows the same modes (item 3769): a run's call reaches it in the
+  sandbox the run's shell commands start in, but in a profile of its own. It neither reads nor changes Dot's own
+  files below (its key file, token, database, browser profiles and the rest), your Chrome profiles or the keychain
+  `DOT_KEYCHAIN` names. It reads nothing in your keychains (`~/Library/Keychains`) and cannot start `security`, so
+  the items Dot keeps in your login Keychain stay out of its reach: the vault (`dot-vault`), the tokens of your
+  accounts (`dot-oauth`) and keys kept there (`dot-agent`). It changes nothing Dot loads and runs (Dot's code and
+  Python, plugins, skills, checks, playbooks, its records of the servers it starts, `connected-servers.json` and
+  `added-servers.json`), and nothing else in Dot's home or its logs but the workspace, the folder it starts in when
+  that is in Dot's home (the web-research server's data folder) and a plugin server's own data folder
+  (`${CLAUDE_PLUGIN_DATA}`); outside Dot's home and logs it writes as your account does (its own folder, the caches
+  of npm and uv). What it starts is held the same. In free mode it follows the shell: its file rules are left out,
+  your keychains and `security` with them. A program it starts that needs your login Keychain (a Chrome
+  started without `--use-mock-keychain`, git's `osxkeychain` helper) fails there; what that program then shows is
+  not measured. What no run asks
+  (connecting a server, listing its tools, a prompt you fill in, `dotx mcp list`, a search from the web search page)
+  takes that profile while `[shell] sandbox` is on. Each sandbox has a session of the server of its own, so a `yolo`
+  run and an `ask` run never restart or cut each other's calls; a server whose program is not found does not start.
+  A skill whose steps may come from outside content is offered with the lines that name an address, run a command or
+  reach a path withheld, as before.
 - Outside a `yolo` run the processes of a run start in a macOS sandbox (`sandbox-exec`; `[shell] sandbox`, on by
   default), and so do those of a run nobody started in every mode (below, `[shell] sandbox_unattended`): a shell command, a terminal session, an AppleScript and what it runs can neither read nor change Dot's own
   files above (its key file, token, push key, APNs key, MCP sign-ins, browser profiles, configuration, database and
@@ -1538,7 +1555,8 @@ checks hold for such a run, and neither asks you:
   the keychain (service `dot-agent`) can be read by a command through `security`, in the sandbox too, and so can
   the tokens of the accounts of Google and Microsoft signed in (service `dot-oauth`, item 422) and Dot's own vault
   (service `dot-vault`, item 621: the guard asks about a line that names it, which is what it can read of a program
-  that does).
+  that does). An MCP server's sandbox closes them outside free mode (item 3769, above); Apple Events are as open to
+  it as to a command.
 
 **Typed judgments (optional, off by default).** The policy reads what a click does from the control's label, with
 patterns in English and Turkish, and a few in Finnish ("Post", "Send", "Delete", "Pay now", "Paylaş", "Lähetä"…); a
