@@ -76,6 +76,8 @@ final class AppModel {
     /// team's bots at work). The dictionary itself changes only when a chat is opened or closed.
     private(set) var chatSlots: [String: ChatSlot] = [:]
     private(set) var galleryCache = GalleryCache()
+    /// The gallery item a profile's Show in chat asked for (item 3781), until its chat's screen takes it.
+    var galleryShow: GalleryShow?
     @ObservationIgnored private var galleryReads: [String: (id: UUID, cursor: String?, task: Task<SettingsFailure?, Never>)] = [:]
     @ObservationIgnored private(set) var galleryEpoch = UUID()
     @ObservationIgnored private var sweptDrafts = false

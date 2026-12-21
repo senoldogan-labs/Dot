@@ -449,6 +449,12 @@
             // The home search's finds for the `n2-search-finds` scene (item 3577): one message and one file of the fixture chat.
             case ("GET", "/api/threads/search"):
                 return (200, #"[{"thread_id":"thr_fixture","seq":7,"kind":"m","ref":"user","snippet":"Book me the dentist for next week, [afternoons] if you can."}]"#)
+            // A chat's gallery (item 3781): one file the fixture chat's first run made.
+            case ("GET", _) where path.hasPrefix("/api/threads/") && path.hasSuffix("/gallery"):
+                return (
+                    200,
+                    #"{"items":[{"id":"gal_notes","kind":"file","name":"ci-notes.md","size":2048,"at":\#(now - 2900),"run_id":"run_a","message_id":"r:run_a","source":"path","source_ref":"~/Desktop/ci-notes.md","thumbnail_url":null,"download_url":null}],"next_before":null}"#
+                )
             case ("GET", "/api/threads/search/files"):
                 return (200, #"[{"thread_id":"thr_fixture","run_id":"run_a","kind":"made","name":"ci-notes.md","path":"~/Desktop/ci-notes.md","attachment_id":null,"at":\#(now - 2900)}]"#)
             // A group chat (item 2285): the team Desk, Scout and Writer.

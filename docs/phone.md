@@ -538,7 +538,8 @@ instructions stand folded to their first four lines behind **Show all** (item 35
    [the engine](https://github.com/senoldogann/Dot/blob/main/ios/Next/README.md#the-engine-iosdotengine) for the cache and outbox, and
    [push and Live Activities](#dotnext-push-and-live-activities) for notifications.
 
-   **Gallery** (item 2960): open the chat's **⋯** menu and choose **Gallery** to see its **Photos** and **Files**.
+   **Gallery** (items 2960 and 3781): open the chat's **⋯** menu and choose **Gallery**, or choose **Gallery** on
+   the agent's profile beside **Library**, to see its **Photos** and **Files**.
    Tap a photo and swipe to see another. An item's menu can **Show in chat**, **Save** it to **Saved**, or keep a
    copy on your iPhone: **Save to Photos** for pictures and **Share** for other files. You can also hold a photo or
    file in the chat to save it without opening Gallery. Gallery shows the list it last read at once and reads the
