@@ -19,7 +19,7 @@ import os
 import re
 import secrets
 from collections import deque
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from io import BufferedWriter
 from pathlib import Path
 from typing import Literal
@@ -168,6 +168,16 @@ class UserInput(FrozenModel):
     # that reaches the end too late to read it (item 2737): the chat's queue keeps it as the follow-up it was.
     follow_up: FollowUpOf | None = None
 
+    def interrupts_step(self) -> bool:
+        """Quiet reactions and peer notices wait for the next step rather than superseding this one."""
+        return self.reaction != "quiet"
+
+    def supersedes_dispatch(self) -> bool:
+        """Whether this arrival stops calls of a recorded step that have not started. A note of Dot's from another
+        run (a helper's report, a work order's end, a task's result) is information, not an instruction: it is read at
+        the next step and does not turn back what the model already chose (item 1685 pins that a wait goes on)."""
+        return self.interrupts_step() and not self.of_dot
+
     def owners_own(self) -> bool:
         """Whether these are the owner's own words: a message, the answer to a question, or a queued message they sent
         on; not a note about a reaction nor a note of Dot's from another run (a helper's report, a work order). Only
@@ -182,6 +192,7 @@ class RunInbox(asyncio.Queue[UserInput]):
 
     def __init__(self) -> None:
         super().__init__()
+        self._interrupts: int = 0
         self._arrived: asyncio.Event = asyncio.Event()
         # Dot's notes go only to a run that can still read another step. Owner input remains accepted until shutdown.
         self._accepts_notes: bool = True
@@ -202,9 +213,16 @@ class RunInbox(asyncio.Queue[UserInput]):
             raise asyncio.QueueShutDown
         super()._put(item)
         self._order.append(item)
+        if item.supersedes_dispatch():
+            self._interrupts += 1
         if item.owners_own():
             self._owners_put += 1
         self._arrived.set()
+
+    def step_guard(self) -> Callable[[], bool]:
+        """Test whether a later interrupt superseded this model step, even after its message was consumed."""
+        epoch = self._interrupts
+        return lambda: self._interrupts != epoch
 
     def close_notes(self) -> None:
         """Stop accepting Dot's notes once the run's loop has finished reading its inbox."""
@@ -225,7 +243,7 @@ class RunInbox(asyncio.Queue[UserInput]):
         that asks nothing (item 586), which is read at the next step and is not worth a step given up, nor one more
         step when the run is about to end. A note from another agent of a group chat (item 2895) gives way to nothing
         either, but a run about to end (``at_end``) reads it first: it holds what an agent wrote to it."""
-        return any(item.reaction != "quiet" or (at_end and item.of_peer) for item in self._order)
+        return any(item.interrupts_step() or (at_end and item.of_peer) for item in self._order)
 
     async def arrival(self) -> None:
         """Return once the inbox holds a message that asks the step to give way (:meth:`asks`)."""

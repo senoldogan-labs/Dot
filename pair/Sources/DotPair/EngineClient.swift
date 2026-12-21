@@ -43,17 +43,22 @@ struct EngineClient: Sendable {
     }
 
     private func call(_ method: String, _ path: String, json: Data?) async throws -> Data {
-        var request: URLRequest = URLRequest(url: base.appendingPathComponent(path))
+        let endpoint = base
+        let secret = try token()
+        try await prove(endpoint: endpoint, token: secret)
+        try Task.checkCancellation()
+        var request = URLRequest(url: endpoint.appendingPathComponent(path))
         request.httpMethod = method
         request.timeoutInterval = 8
-        request.setValue("Bearer \(try token())", forHTTPHeaderField: "Authorization")
+        request.httpShouldHandleCookies = false
+        request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
         if let json: Data = json {
             request.httpBody = json
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await session.data(for: request, delegate: PairNoRedirect())
         } catch {
             throw EngineError(path: path, status: nil, body: String(describing: error))
         }
@@ -75,12 +80,20 @@ struct EngineClient: Sendable {
     /// What `GET /api/health` says: up, not running (nothing listens on the port), or failing with the reason.
     func health() async -> EngineState {
         struct Health: Decodable { let ok: Bool }
-        var request: URLRequest = URLRequest(url: base.appendingPathComponent("api/health"))
+        let endpoint = base
+        var request = URLRequest(url: endpoint.appendingPathComponent("api/health"))
         request.timeoutInterval = 8
         do {
-            let (data, response): (Data, URLResponse) = try await session.data(for: request)
+            let (data, response): (Data, URLResponse) = try await session.data(for: request, delegate: PairNoRedirect())
             let status: Int? = (response as? HTTPURLResponse)?.statusCode
             let saysDot: Bool = (try? JSONDecoder().decode(Health.self, from: data))?.ok == true
+            if status == 200, saysDot {
+                do {
+                    try await prove(endpoint: endpoint, token: token())
+                } catch {
+                    return .failing("The local engine did not pass its identity check: \(error)")
+                }
+            }
             let detail: String = "api/health answered \(status.map(String.init) ?? "nothing"): "
                 + String(decoding: data.prefix(200), as: UTF8.self)
             return engineState(connectionRefused: false, status: status, saysDot: saysDot, detail: detail)
