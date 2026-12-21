@@ -62,6 +62,10 @@ So a task's question to Dot Next (its calendars, location or contacts) fails at 
 saying so, rather than waiting out its time for an answer the daemon would refuse; one the phone took before the
 hold began ends saying the same, as whether it was done is not known (item 2370).
 
+New pairing pauses for every phone while a task holds the iPhone. The Mac does not check the sign-in code or spend
+a try. After **Take back** or expiry, a code that is still valid works normally. A pairing already saving its new
+phone finishes before a task can take the iPhone.
+
 The phone is given back when the task ends, when its time is up, when you press **Take back** (Dot Next's This Mac
 page, Settings › Devices on the Mac, or the App Intent "Take My Phone Back from Dot" from Siri, the Action button or a
 Shortcut; `DELETE /api/phone/lease`), and when you take it: before each call and each frame

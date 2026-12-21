@@ -8,7 +8,9 @@ with the code on screen."""
 
 import asyncio
 import time
-from typing import Literal
+from collections.abc import Coroutine
+from functools import partial
+from typing import Any, Literal
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request, Response
@@ -25,11 +27,12 @@ from dotagent.notify.live_start import forget_live_start_token, keep_live_start_
 from dotagent.notify.private_preview import KEY_HEADER, forget_opt_in, record_opt_in
 from dotagent.notify.settings import PushSettings, forget_push_settings, keep_push_settings, push_settings_of
 from dotagent.payments.keys import PaymentKeys
+from dotagent.phone.handover import PhoneHandover
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import PHONE_STATE, refuse_from_a_phone
 from dotagent.server.pairing import PairingCode, Redeemed, new_code, redeem, shown_code
 from dotagent.server.phone_metrics import forget_reports
-from dotagent.server.phones import MAX_PHONES, PairedPhones, is_phone_id
+from dotagent.server.phones import MAX_PHONES, PairedPhones, Phone, is_phone_id
 from dotagent.server.views import (
     ApnsRegistration,
     AwakeRequest,
@@ -148,7 +151,10 @@ async def _issue_pairing(pairing: _Pairing) -> PairingView:
     return PairingView(code=shown_code(pairing.current), expires_at=pairing.current.expires_at)
 
 
-async def _pair(phones: PairedPhones, pairing: _Pairing, request: PairRequest, http: Request) -> PairedView:
+def _claim_pair(
+    phones: PairedPhones, pairing: _Pairing, request: PairRequest, http: Request
+) -> Coroutine[Any, Any, tuple[Phone, str]]:
+    """Consume the code without yielding; only a match returns the pending registry write."""
     outcome: Redeemed = redeem(pairing.current, request.code, time.time())
     if outcome.matched:
         phones.check_room()
@@ -159,7 +165,14 @@ async def _pair(phones: PairedPhones, pairing: _Pairing, request: PairRequest, h
             "that sign-in code is wrong, used or out of date; ask for a new one in Settings › Devices on your Mac",
             {"tries_left": 0 if outcome.left is None else outcome.left.tries_left},
         )
-    _, key = await phones.pair(http.headers.get("user-agent"), time.time())
+    return phones.pair(http.headers.get("user-agent"), time.time())
+
+
+async def _pair(
+    phones: PairedPhones, pairing: _Pairing, request: PairRequest, http: Request, handover: PhoneHandover | None
+) -> PairedView:
+    claim = partial(_claim_pair, phones, pairing, request, http)
+    _, key = await (claim() if handover is None else handover.pair_when_free(claim))
     log.info("phone_paired")
     return PairedView(token=key)
 
@@ -331,7 +344,8 @@ def _add_phone_pairing(router: APIRouter, ctx: ServerContext, phones: PairedPhon
         """A key of the phone's own (item 670), for the code that is good now; the code is used up by it. Needs no
         token. The room for one more phone is asked only of the right code, which stays good when there is none: a
         wrong one learns nothing of how many phones are paired."""
-        return await _pair(phones, pairing_code, request, http)
+        desk = ctx.runtime.phone
+        return await _pair(phones, pairing_code, request, http, None if desk is None else desk.handover)
 
     @router.get("/phone/phones")
     async def paired_phones() -> PhoneDevicesView:

@@ -30,6 +30,7 @@ from dotagent.core.errors import (
     InvalidValueError,
     McpError,
     NotFoundError,
+    PairingPaused,
     PairingRefused,
     PaymentNotProven,
     PhoneOnly,
@@ -147,6 +148,7 @@ _FAULT_CHARS: int = 500
 # logged.
 _STATUS_BY_ERROR: tuple[tuple[type[DotError], int], ...] = (
     (PairingRefused, 403),
+    (PairingPaused, 423),
     (PhoneRefused, 403),
     (PaymentNotProven, 403),
     (PhoneOnly, 403),

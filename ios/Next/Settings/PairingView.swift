@@ -197,6 +197,8 @@ func pairingWords(_ problem: PairingProblem) -> String {
         String(localized: "Wrong code. Check Dot Pair on your Mac. Tries left: \(triesLeft).", comment: "Pairing error: the code was wrong and tries are left; the argument is how many")
     case .pairing(.codeGone):
         String(localized: "That code no longer works. Use the new code in Dot Pair on your Mac.", comment: "Pairing error: the code is used, used up or out of date")
+    case .pairing(.pairingPaused):
+        String(localized: "Pairing is paused while Dot is using the iPhone. Take it back, then try again.", comment: "Pairing is paused because a run holds the iPhone; the pairing code was not checked")
     case .pairing(.tooManyTries):
         String(localized: "Too many tries. Wait a bit, then choose New code in Dot Pair on your Mac.", comment: "Pairing error: too many tries for now")
     case .pairing(.networkFailed):
