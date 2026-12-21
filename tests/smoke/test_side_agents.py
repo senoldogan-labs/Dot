@@ -320,6 +320,8 @@ async def test_a_group_chats_row_says_where_the_chats_its_team_leads_stand(
     scribe: AgentRecord = await runtime.store.create_agent(
         "Scribe", "Writes the weekly note", "", None, None, (), None, None
     )
+    # A bot in no team: Scribe, with no chat of its own, is reached inside Desk (item 3808).
+    loner: AgentRecord = await runtime.store.create_agent("Loner", "", "", None, None, (), None, None)
     team: TeamRecord = await runtime.store.create_team("Desk", "Plans the launch", [scribe.id], None)
     chat: ThreadRecord = await runtime.store.create_thread("Plan the launch", "ui", team.id)
     run: RunRecord = await runtime.store.create_run(
@@ -340,15 +342,16 @@ async def test_a_group_chats_row_says_where_the_chats_its_team_leads_stand(
                     await expect(page.locator("[data-bot='dot']")).to_have_attribute("data-state", "rest")
                     # A pinned bot stands under Pinned, in the one list's head; unpinned, it stands by its recency.
                     pinned_rows: Locator = page.locator("section", has=page.get_by_role("heading", name="Pinned"))
-                    idle_bot: Locator = page.locator(f"[data-bot='{scribe.id}']")
+                    idle_bot: Locator = page.locator(f"[data-bot='{loner.id}']")
                     await expect(pinned_rows.locator("[data-bot]")).to_have_count(0)
                     await idle_bot.click(button="right")
                     await page.get_by_role("menuitem", name="Pin", exact=True).click()
-                    await expect(pinned_rows.locator(f"[data-bot='{scribe.id}']")).to_have_count(1)
+                    await expect(pinned_rows.locator(f"[data-bot='{loner.id}']")).to_have_count(1)
                     await idle_bot.click(button="right")
                     await page.get_by_role("menuitem", name="Unpin", exact=True).click()
                     await expect(pinned_rows.locator("[data-bot]")).to_have_count(0)
                     await expect(idle_bot).to_have_count(1)
+                    await expect(page.locator(f"[data-bot='{scribe.id}']")).to_have_count(0)
                     await page.screenshot(path=str(tmp_path / f"team-working-{width}-{scheme}.png"))
                     await page.close()
                 assert await runtime.store.finish_run(run.id, "done", "The launch plan is in plan.md.")
@@ -365,6 +368,7 @@ async def test_a_group_chats_row_says_where_the_chats_its_team_leads_stand(
         await runtime.store.delete_threads([chat.id])
         await runtime.store.delete_team(team.id)
         await runtime.store.delete_agent(scribe.id)
+        await runtime.store.delete_agent(loner.id)
 
 
 async def test_a_bots_and_a_group_chats_row_have_their_menu(

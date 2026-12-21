@@ -125,6 +125,3 @@ async def test_a_run_makes_its_agents_then_the_team_of_them(runtime: Runtime) ->
     assert not said[2][0] and "no agent has the name Nobody Made Me" in said[2][1]
     assert not said[3][0] and "a team has two agents at least" in said[3][1]
     assert not said[4][0] and "create_team was refused 3 times in this run" in said[4][1]
-    # The agents the run made for the team are the team's (item 2892); the one the owner had is not.
-    assert agents["Press Writer"].made_with_team == team.id == agents["Launch Planner"].made_with_team
-    assert reviewer.made_with_team is None and (await runtime.store.get_agent(reviewer.id)).made_with_team is None

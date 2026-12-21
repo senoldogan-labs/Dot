@@ -490,9 +490,6 @@ class AgentRecord(FrozenModel):
     # When the owner hid the agent from the lists (item 2465); ``None`` while it is in sight. Its schedules, watchers,
     # runs and asks go on as any agent's do: hiding only moves its row.
     hidden_at: float | None = None
-    # The team the agent was made with (item 2892): the one whose creation made it, by a ready team's Use or by the run
-    # that made the agent and then the team. ``None`` for an agent made on its own, as every agent was before.
-    made_with_team: str | None = None
 
 
 class BotLoadRow(FrozenModel):
