@@ -505,6 +505,11 @@ struct ChatScreen: View {
                     actions: askActions))
             .environment(\.galleryBubbleSave, GalleryBubbleSave(model: model, thread: thread, toast: $toast))
             .sheet(item: $panel) { panel in sheet(panel) }
+            .onChange(of: galleryAsked, initial: true) { _, item in
+                guard let item else { return }
+                galleryFocus = item
+                model.galleryShow = nil
+            }
             .task(id: galleryFocus) { if let item = galleryFocus { await focusGallery(item) } }
             .toastHost($toast, seconds: 4) { _ in }
             .modifier(RouteToastHost(thread: thread, routeToast: $routeToast, moving: $moving, open: { openTask($0) }, tell: { toast = $0 }))
@@ -926,6 +931,12 @@ struct ChatScreen: View {
             pinned = false
             position.scrollTo(id: anchor, anchor: .top)
         }
+    }
+
+    /// The gallery item the bot's profile asked this chat to show (item 3781), once the chat has blocks to find it in.
+    private var galleryAsked: GalleryItem? {
+        guard let ask = model.galleryShow, ask.thread == thread, !built.blocks.isEmpty else { return nil }
+        return ask.item
     }
 
     /// Bring the originating turn into the transcript, reading older pages through the existing history path.
