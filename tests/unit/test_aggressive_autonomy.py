@@ -40,7 +40,7 @@ class _Gate:
         self.authorized: int = 0
         self.arguments: list[Any] = []
 
-    async def authorize_recorded(self, _action: Any, arguments: Any, *_args: Any) -> Any:
+    async def authorize_recorded(self, _action: Any, arguments: Any, *_args: Any, **_kwargs: Any) -> Any:
         self.authorized += 1
         self.arguments.append(arguments)
         return SimpleNamespace(note="", decision=None, allowance=None)
