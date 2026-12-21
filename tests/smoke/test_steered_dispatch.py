@@ -1,9 +1,11 @@
 """Owner steers and stale tool replies, without a network or desktop: the only tool effect is a list append."""
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable
 
 import pytest
+from payment_proofs import OwnersFace
 
 from dotagent.agent import executor
 from dotagent.agent.attachments import RunInbox, UserInput
@@ -20,6 +22,7 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ModelReply, ToolSpec, Usage
+from dotagent.policy.pace import PacedAction
 from dotagent.policy.types import ActionInfo, Amount
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
@@ -361,6 +364,102 @@ async def test_a_steer_during_an_approval_wait_closes_it_and_records_nothing_of_
             (result,) = [e.data for e in events if e.kind == "tool_result" and e.data.get("tool") == PROBE]
             assert result["ran"] is False and "not run: superseded" in str(result["text"]).lower()
             assert await runtime.store.paced_times("shop.example", "public", 0.0) == []
+            assert await runtime.store.spent_since("shop.example", 0.0) == 0.0
+            assert await runtime.store.chat_that_wrote_to("buyer@example.com", "another-chat", 0.0) is None
+            assert runtime.approvals._allowances == {}
+        finally:
+            await manager.shutdown()
+            await close_runtime(runtime)
+
+
+async def test_a_steer_during_the_pace_wait_records_nothing_of_the_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 3791: the owner says yes to a paced step (a payment under its caps that also posts and messages), and
+    the step then waits out the site's public spacing. A steer in that wait supersedes it before it runs, so
+    nothing a yes would record (its pace, its spend, a payment allowance, its correspondent) is recorded for it,
+    as docs/runs.md states; only the earlier paced action that made it wait stands."""
+    effects: list[str] = []
+    asked = asyncio.Event()
+    spacing = asyncio.Event()
+
+    async def prepare(args: JsonObject, ctx: ToolContext) -> PreparedCall:
+        async def run(inner: ToolContext) -> ToolResult:
+            effects.append("ran")
+            return ok("counted")
+
+        action = ActionInfo(
+            tool=PROBE,
+            kind="browser_click",
+            risk="high",
+            summary="Pay and post to buyer@example.com",
+            target="https://shop.example/checkout",
+            flags=("financial", "public_post", "message_send"),
+            amount=Amount(value=12.0, currency="EUR"),
+            lone_click=True,
+        )
+        return PreparedCall(action, run)
+
+    space = RunGate._space
+
+    async def watching_space(gate: RunGate, paced: PacedAction) -> None:
+        spacing.set()
+        await space(gate, paced)
+
+    monkeypatch.setattr(RunGate, "_space", watching_space)
+    base = _config()
+    config = base.model_copy(
+        update={
+            "policy": base.policy.model_copy(
+                update={
+                    "approval_timeout_s": 60.0,
+                    "spend": {"shop.example": SpendCap(per_purchase=20.0, per_day=30.0)},
+                    "pace": PaceConfig(
+                        public_per_hour=0,
+                        public_per_day=10,
+                        social_per_hour=0,
+                        social_per_day=0,
+                        public_spacing_s=60.0,
+                    ),
+                }
+            )
+        }
+    )
+    turns = [ScriptedTurn(text="", calls=(ScriptedCall(tool=PROBE, arguments={}),)), _finish("Stopped.")]
+    with scratch_home() as home, eval_environment(home, {}):
+        runtime = await open_runtime(config, {})
+        manager = RunManager(runtime)
+        emit = runtime.bus.emit
+
+        async def watching(run_id: str, kind: str, data: JsonObject, persist: bool) -> EventRecord:
+            event = await emit(run_id, kind, data, persist)
+            if kind == "approval_requested":
+                asked.set()
+            return event
+
+        try:
+            monkeypatch.setattr(runtime.bus, "emit", watching)
+            face = OwnersFace(home)
+            face.wire(runtime.approvals)
+            # An earlier public action on the site: this step, once let through, waits out the spacing after it.
+            await runtime.store.record_paced_action("shop.example", "public", time.time(), "earlier-run")
+            spec = ToolSpec(name=PROBE, description="Count in memory.", parameters={"type": "object"})
+            runtime.registry.tools[PROBE] = RegisteredTool(spec, ALL_MODES, False, 10, prepare)
+            run = await _start(runtime, manager, turns, approvals="ask")
+            async with asyncio.timeout(10):
+                await asked.wait()
+                (card,) = await runtime.store.list_approvals("pending", 10)
+                await runtime.approvals.resolve(card.id, True, UI_SOURCE, "", face.proof(card.id))
+                # The spacing wait begins only once the step is let through; steer inside it.
+                await spacing.wait()
+                manager.steer(run.id, OWNER, ())
+                ended = await manager.wait(run.id)
+            assert ended.status == "done" and ended.result == "Stopped.", (ended.status, ended.result)
+            assert effects == []
+            events = await runtime.store.list_events(run.id, 0, 1000)
+            (result,) = [e.data for e in events if e.kind == "tool_result" and e.data.get("tool") == PROBE]
+            assert result["ran"] is False and "not run: superseded" in str(result["text"]).lower()
+            assert len(await runtime.store.paced_times("shop.example", "public", 0.0)) == 1
             assert await runtime.store.spent_since("shop.example", 0.0) == 0.0
             assert await runtime.store.chat_that_wrote_to("buyer@example.com", "another-chat", 0.0) is None
             assert runtime.approvals._allowances == {}

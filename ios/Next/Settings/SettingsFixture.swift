@@ -490,8 +490,7 @@
             case ("GET", "/api/runs/run_lead"):
                 return (200, #"{"run":{"id":"run_lead","thread_id":"thr_desk1","parent_run_id":null,"goal":"Check leads","mode":"task","model":"fixture","status":"done","created_at":1,"result":"Three checked.","source":"ui"}}"#)
             case ("GET", _) where path.hasPrefix("/api/agents/"):
-                // Scout has a chat of its own, so Chat with Scout pushes it (item 3669's bar test).
-                return (200, #"{"record":\#(agent("ag_scout", "Scout", "Finds leads and checks them", now: now, effort: Self.scoutEffort, approvals: Self.scoutApprovals)),"runs":[],"messages":[],"learned":{"skills":[]},"usage":null,"work":null,"home":{"id":"thr_scout","title":"Leads","source":"phone","created_at":\#(now - 7200),"updated_at":\#(now - 3600),"pinned_at":null,"run_count":1,"latest_run_id":"run_thr_scout","latest_status":"done","latest_created_at":\#(now - 4200),"unread":false,"actor_id":"ag_scout","last_message":"Three checked.","last_role":"assistant"}}"#)
+                return (200, #"{"record":\#(agent("ag_scout", "Scout", "Finds leads and checks them", now: now, effort: Self.scoutEffort, approvals: Self.scoutApprovals)),"runs":[],"messages":[],"learned":{"skills":[]},"usage":null,"work":null,"home":\#(fixtureChat("thr_scout", "Leads in Oulu", "Twelve leads, three checked.", now - 1800, actor: "ag_scout"))}"#)
             case ("PUT", _) where path.hasPrefix("/api/agents/"):
                 // A bot page pick kept (item 3613): the record back with the fields the page sent.
                 let fields: [String: Any] = (sentBody().flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
@@ -795,7 +794,12 @@
 
         /// A chat of the team Desk as the daemon lists it (`ThreadSummary`).
         private func deskChat(_ id: String, _ title: String, _ last: String, _ at: Double) -> String {
-            #"{"id":"\#(id)","title":"\#(title)","source":"phone","created_at":\#(at - 3600),"updated_at":\#(at),"pinned_at":null,"run_count":1,"latest_run_id":"run_\#(id)","latest_status":"done","latest_created_at":\#(at - 600),"unread":false,"actor_id":"team_desk","last_message":"\#(last)","last_role":"assistant"}"#
+            fixtureChat(id, title, last, at, actor: "team_desk")
+        }
+
+        /// A finished chat of `actor`, a bot or a team.
+        private func fixtureChat(_ id: String, _ title: String, _ last: String, _ at: Double, actor: String) -> String {
+            #"{"id":"\#(id)","title":"\#(title)","source":"phone","created_at":\#(at - 3600),"updated_at":\#(at),"pinned_at":null,"run_count":1,"latest_run_id":"run_\#(id)","latest_status":"done","latest_created_at":\#(at - 600),"unread":false,"actor_id":"\#(actor)","last_message":"\#(last)","last_role":"assistant"}"#
         }
 
         private func agent(_ id: String, _ name: String, _ role: String, now: Double, effort: String?, approvals: String?) -> String {

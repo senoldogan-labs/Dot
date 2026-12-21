@@ -328,7 +328,10 @@ check from the simulator with no Google key. The same by hand:
    A group keeps its bots' faces and is read again when you return to Home or pull to refresh. A chat a team leads is the team's, not Dot's, item 2277: the team's row says where it stands as a
    bot's does (Needs you, Working…, else the last line of its latest chat, else who is in it), with the time, always shown, and the unread dot, and opens its main chat (item 2650) under the team's own header, the pill its bots' faces and its
    name; Dot's row and Dot's chats no longer carry it. The pill opens the group chat's profile, the one a bot has (below; its chats open
-   in place); the Chats button on its composer lists the team's chats (item 2722, below). A group chat opens on the team's main chat
+   in place); the Chats button on its composer lists the team's chats (item 2722, below). A chat opened from
+   Settings › Agents, from Activity, from a team's Bots, from a schedule's history or from the new chat's day
+   strip opens under the same header of its bot or team, pill and ⋯ menu included (item 3647); a chat no bot's
+   or team's list holds (a task's, a deleted bot's) opens as Dot's, as it does from the home. A group chat opens on the team's main chat
    and has no New chat, as a bot (item 2650): **Start fresh** in its ⋯ menu and its profile's Chats
    (`POST /api/teams/{id}/fresh`) leaves the main chat for the team's empty chat in place, whose first message starts
    the team's new main chat; a Mac from before item 2650, which names no main chat, opens the team's latest chat, and
@@ -478,9 +481,10 @@ folded to their first four lines behind **Show all** (item 3565).
    view, the icons asked of a site only once the answer is whole; nothing is listed under the answer, items 1935 and 1961; a
    table's long cells wrap inside their rows and its columns fit the screen. Changing the chat's text size or typeface
    makes the table fit its columns again (item 3453). The chat shows what Dot needs from you
-   above the composer; a run that ended waiting on you, partly done or not verified says so once, after its answer, in the
-   attention block (item 2777: a quiet tint of the theme's own card with a trace of its warning tone, read at 4.5:1 in every
-   theme, the same block the web draws, holding every line of what Dot asks, item 2835); the small marks that say
+   above the composer; a run that ended waiting on you says so once, after its answer, as a centred plain notice with no
+   filled bar and no icon, and a refused card stands the same way (item 3783); one ended partly done or not verified says
+   so in the attention block (item 2777: a quiet tint of the theme's own card with a trace of its warning tone, read at
+   4.5:1 in every theme, the same block the web draws, holding every line of what Dot asks, item 2835); the small marks that say
    something waits for you (the Experimental badge, a memory note from outside content) wear its tint too, never a fixed
    amber (item 2890). It supports queued messages, drafts, attachments and dictation. Held, a message stands sharp over
    the dimmed, blurred chat (item 2449): Dot's answer with its six reactions over it, a "…" listing what each does, and

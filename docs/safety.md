@@ -574,7 +574,8 @@ yolo and free mode are what keep runs off those files.
    as a hand-off wherever it stands), how many of those ran in yolo runs or were settled before any rule, and which
    rules decide the others. Before a rule is added it is tried on the steps of past runs (`POST /api/rules/preview`,
    item 469), as the policy matches rules, but on the step's summary and target alone (a past page script's record
-   keeps its start, not the whole script the policy reads, item 985), and nothing is written: a line says how many of
+   keeps its start, not the whole script the policy reads, item 985, and no record keeps what a command was handed, so
+   a rule for `find` counts a past `find . -delete` it would not decide, item 3775), and nothing is written: a line says how many of
    the things Dot did in the
    last 30 days it fits, and under the draft's Details **Test on the last 30 days** gives the whole of it, again once a
    part is changed: how many steps it fits and which earlier rules
@@ -598,8 +599,13 @@ yolo and free mode are what keep runs off those files.
    me.") for the main model, which drafts the rule's parts, the tool, the answer and the commands or words the
    action must mention, and Dot writes the expression from them, so that a rule that lets Dot run a command fits it
    run alone with plain arguments (after a `cd` at most; nothing chained to it, substituted into it or sent on with
-   `|` or `>`), and a rule that stops Dot fits the command or the word wherever the action mentions it, as a whole
-   word (`x.com` does not fit `netflix.com`), its edges told as the engine that matches it tells a word character
+   `|` or `>`), and only while the command does its own work: when an argument makes it delete, write or run
+   something your words do not name (`find ~/Documents -exec rm -rf {} +` or `find . -delete` under a rule for `find`,
+   `tar --to-command`, `sort --compress-program`, `git rebase --exec`, `env rm -rf`, `uv run rm -rf`), the rule is
+   passed over and the other rules and the preset decide; name it to allow it ("find . -delete", item 3775). For a
+   command that is there to run others (`env`, `uv run`), that is so only when what it runs is flagged or of high
+   risk, so `uv run pytest` stays allowed. A rule that stops Dot fits the command or the word wherever the action
+   mentions it, as a whole word (`x.com` does not fit `netflix.com`), its edges told as the engine that matches it tells a word character
    (`x²` fits "run x² now", item 629). So a word that ends in a vowel sign, as Thai and Hindi words often do, is a
    whole word as any other: in a script written without spaces, a rule that stops Dot at it does not fit it inside
    running text. A rule that lets Dot act in the shell is made from commands only: a draft

@@ -1119,24 +1119,29 @@ _AS_CONTINUATIONS: tuple[str, ...] = ("¬", "&", "+", "(", ",")
 class Finding(FrozenModel):
     """What one part of a line does. ``fetches``: it may bring in what other people wrote (it reads from the network,
     talks to a remote machine, or is code the guard cannot read), so its output is untrusted. ``changes``: the files it
-    changes or removes, as far as the line shows them (item 305, :func:`_changing`)."""
+    changes or removes, as far as the line shows them (item 305, :func:`_changing`). ``carried``: what the line's
+    command was handed that makes it do this (:func:`_handed`), empty for what the command itself does."""
 
     risk: Risk
     flags: tuple[Flag, ...]
     reason: str
     fetches: bool
     changes: tuple[str, ...]
+    carried: tuple[str, ...]
 
 
 class ShellAssessment(FrozenModel):
     """How a line is judged, and the files it changes or removes as far as it shows them (``changes``, absolute paths
-    from each directory the line may be in), which the runs at work at the same time keep to (item 305)."""
+    from each directory the line may be in), which the runs at work at the same time keep to (item 305). ``carried`` is
+    what its commands were handed that deletes, writes or runs something (item 3775): ``-delete``, ``-exec``, the line
+    of an option that runs one, the command a wrapper runs."""
 
     risk: Risk
     flags: tuple[Flag, ...]
     reasons: tuple[str, ...]
     fetches: bool
     changes: tuple[str, ...]
+    carried: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -1231,17 +1236,37 @@ class _InterpreterLine:
 
 
 def _finding(risk: Risk, flags: tuple[Flag, ...], reason: str) -> Finding:
-    return Finding(risk=risk, flags=flags, reason=reason, fetches=False, changes=())
+    return Finding(risk=risk, flags=flags, reason=reason, fetches=False, changes=(), carried=())
 
 
 def _fetching(risk: Risk, flags: tuple[Flag, ...], reason: str) -> Finding:
-    return Finding(risk=risk, flags=flags, reason=reason, fetches=True, changes=())
+    return Finding(risk=risk, flags=flags, reason=reason, fetches=True, changes=(), carried=())
 
 
 def _changing(paths: list[str]) -> list[Finding]:
     """A part that changes or removes the files ``paths``: it only carries them (item 305) and takes no part in the
     judgement (:func:`_merge` leaves it out)."""
-    return [Finding(risk="safe", flags=(), reason=_CHANGES, fetches=False, changes=tuple(paths))] if paths else []
+    if not paths:
+        return []
+    return [Finding(risk="safe", flags=(), reason=_CHANGES, fetches=False, changes=tuple(paths), carried=())]
+
+
+def _marked(found: Finding, given: str) -> Finding:
+    return found.model_copy(update={"carried": (*found.carried, given)})
+
+
+def _handed(given: str, findings: list[Finding]) -> list[Finding]:
+    """``findings``, all but the safe ones marked as the work of ``given``: the option or the line that makes a command
+    delete, write or run something its own name does not say (``find -delete``, ``tar --to-command``). A rule of the
+    owner's that names the command alone says nothing of it (item 3775, :func:`dotagent.policy.engine.match_rule`)."""
+    return [found if found.risk == "safe" else _marked(found, given) for found in findings]
+
+
+def _handed_risky(given: str, findings: list[Finding]) -> list[Finding]:
+    """As :func:`_handed`, for a command that is there to run another (``env``, ``uv run``) and for an option that may
+    hold no command line at all: only the findings with flags or of high risk are marked, so that a rule for ``uv run``
+    lets ``uv run pytest`` through under every preset."""
+    return [_marked(found, given) if found.flags or found.risk == "high" else found for found in findings]
 
 
 def _unknown(reason: str) -> Finding:
@@ -2964,12 +2989,15 @@ def _git_runs_and_writes(args: list[str], scope: ShellScope) -> list[Finding]:
         lines.extend(_git_pagers(rest))
     if sub == "submodule" and rest[:1] == ["foreach"]:
         lines.append(" ".join(word for word in rest[1:] if word not in _GIT_FOREACH_SWITCHES))
-    findings: list[Finding] = _writes_to(
-        f"git {sub}", [value for value in written if value not in _QUIET_TARGETS], where
-    )
+    findings: list[Finding] = [
+        found
+        for value in written
+        if value not in _QUIET_TARGETS
+        for found in _handed(value, _writes_to(f"git {sub}", [value], where))
+    ]
     if sub == "bisect" and rest[:1] == ["run"]:
-        findings.extend(_assess_simple(rest[1:], where, _NO_INPUT))
-    findings.extend(found for line in lines if line.strip() for found in _assess_all(line, where))
+        findings.extend(_handed(" ".join(rest[1:2]), _assess_simple(rest[1:], where, _NO_INPUT)))
+    findings.extend(found for line in lines if line.strip() for found in _handed(line, _assess_all(line, where)))
     return findings
 
 
@@ -3940,9 +3968,11 @@ def _walks_over_protected(command: str, args: list[str], scope: ShellScope) -> l
     """A finding when ``command`` reads every file under a folder that holds a protected location (item 531):
     ``grep -r secret ~``, ``find ~/Library -exec cat {} \\;``, ``cp -R ~/Library copy``. The guard reads the line, not
     what the program finds in the folders it walks, so a folder above a protected location is asked about."""
-    if _holds_protected(_walked_roots(command, args), scope):
-        return [_maybe_protected("reads every file under a folder that holds a protected location")]
-    return []
+    if not _holds_protected(_walked_roots(command, args), scope):
+        return []
+    walks: list[Finding] = [_maybe_protected("reads every file under a folder that holds a protected location")]
+    runs: str | None = next((word for word in args if word in _FIND_EXEC), None) if command == "find" else None
+    return walks if runs is None else _handed(runs, walks)
 
 
 def _reads_a_name_list(command: str, args: list[str]) -> bool:
@@ -3979,15 +4009,15 @@ def _assess_find(args: list[str], scope: ShellScope) -> list[Finding]:
     while at < len(expression):
         word: str = expression[at]
         if word == "-delete":
-            findings.append(_assess_delete(["--", *searched], scope))
+            findings.extend(_handed(word, [_assess_delete(["--", *searched], scope)]))
         elif word in _FIND_EXEC:
             end: int = next(
                 (stop for stop in range(at + 1, len(expression)) if expression[stop] in (";", "+")), len(expression)
             )
-            findings.extend(_runs_with(expression[at + 1 : end], searched, scope, re.compile(r"\{\}")))
+            findings.extend(_handed(word, _runs_with(expression[at + 1 : end], searched, scope, re.compile(r"\{\}"))))
             at = end
         elif word in _FIND_WRITES and at + 1 < len(expression):
-            findings.extend(_writes_to("find", [expression[at + 1]], scope))
+            findings.extend(_handed(word, _writes_to("find", [expression[at + 1]], scope)))
             at += 1
         at += 1
     return findings or [_finding("safe", (), "find")]
@@ -4001,7 +4031,7 @@ def _assess_fd(args: list[str], scope: ShellScope) -> list[Finding]:
         return [_finding("safe", (), "fd")]
     roots: list[str] = [word for word in args[:start] if not word.startswith("-")] or ["."]
     end: int = next((stop for stop in range(start + 1, len(args)) if args[stop] == ";"), len(args))
-    return _runs_with(args[start + 1 : end], roots, scope, _FD_PLACEHOLDER)
+    return _handed(args[start], _runs_with(args[start + 1 : end], roots, scope, _FD_PLACEHOLDER))
 
 
 def _assess_rg(args: list[str], scope: ShellScope) -> list[Finding]:
@@ -4011,7 +4041,10 @@ def _assess_rg(args: list[str], scope: ShellScope) -> list[Finding]:
         return [_finding("safe", (), "rg")]
     files: list[str] = [word for word in args if not word.startswith("-") and word not in programs] or ["."]
     return [
-        found for program in programs for file in files for found in _assess_simple([program, file], scope, _NO_INPUT)
+        found
+        for program in programs
+        for file in files
+        for found in _handed(program, _assess_simple([program, file], scope, _NO_INPUT))
     ]
 
 
@@ -4113,12 +4146,16 @@ def _assess_awk(command: str, args: list[str], scope: ShellScope) -> list[Findin
     for pattern in (_AWK_SYSTEM, _AWK_PIPE_OUT, _AWK_PIPE_IN):
         for match in pattern.finditer(blanked):
             if match.group(1) is None:
-                findings.append(_unknown(f"{command} runs a command it puts together while it runs"))
+                findings.extend(
+                    _handed(program, [_unknown(f"{command} runs a command it puts together while it runs")])
+                )
                 continue
             line: str = strings[int(match.group(1))]
-            findings.extend(_assess_all(line, scope))
+            findings.extend(_handed(line, _assess_all(line, scope)))
             if pattern is _AWK_PIPE_OUT and _reads_code_from_input(line, scope):
-                findings.append(_unknown(f"{command} pipes text it puts together into {line}, which runs it"))
+                findings.extend(
+                    _handed(line, [_unknown(f"{command} pipes text it puts together into {line}, which runs it")])
+                )
     literals: list[str] = []
     for target in _awk_redirect_targets(blanked):
         named: re.Match[str] | None = _AWK_TARGET.fullmatch(target)
@@ -4171,7 +4208,9 @@ def _assess_reader(command: str, args: list[str], scope: ShellScope) -> list[Fin
     reaches an address. None for any other command."""
     if command == "sort":
         programs: list[str] = _option_values(args, "", "--compress-program")
-        runs: list[Finding] = [found for program in programs for found in _assess_simple([program], scope, _NO_INPUT)]
+        runs: list[Finding] = [
+            found for program in programs for found in _handed(program, _assess_simple([program], scope, _NO_INPUT))
+        ]
         return [*_writes_to("sort", _option_values(args, "-o", "--output"), scope), *runs] or [
             _finding("safe", (), "sort")
         ]
@@ -4844,7 +4883,7 @@ def _lisp_findings(program: str, scope: ShellScope) -> list[Finding]:
     findings: list[Finding] = [found for line in lines for found in _assess_all(line, scope)]
     if spawns > len(lines):
         findings.append(_unknown("emacs evaluates Lisp that starts a program, which the guard does not read"))
-    return findings
+    return _handed(program, findings)
 
 
 def _carried_lines(command: str, args: list[str], scope: ShellScope, given: _Input) -> list[Finding] | None:
@@ -4872,7 +4911,7 @@ def _carried_lines(command: str, args: list[str], scope: ShellScope, given: _Inp
         return [found for program in programs for found in _lisp_findings(program, scope)]
     else:
         return None
-    return [found for line in lines if line.strip() for found in _assess_all(line, scope)]
+    return [found for line in lines if line.strip() for found in _handed(line, _assess_all(line, scope))]
 
 
 def _given_lines(args: list[str], scope: ShellScope) -> list[Finding]:
@@ -4890,7 +4929,7 @@ def _given_lines(args: list[str], scope: ShellScope) -> list[Finding]:
         found
         for line in lines
         if any(char in line for char in _LINE_CHARS) or "$(" in line
-        for found in _assess_all(line, scope)
+        for found in _handed_risky(line, _assess_all(line, scope))
     ]
 
 
@@ -4908,7 +4947,7 @@ def _assess_privileged(command: str, args: list[str], scope: ShellScope, given: 
     if command == "su":
         lines: list[str] = [value for name, value in options if name in ("-c", "--command")]
         return [elevated, *[found for line in lines for found in _assess_all(line, scope)]]
-    return [elevated, *_assess_simple(rest, scope, given)]
+    return [elevated, *_run_for(rest, scope, given)]
 
 
 # The options that move a command into another folder before it reads the names it is given: ``-C`` of git, make, tar
@@ -4946,6 +4985,13 @@ def _moved_scopes(words: list[str], scope: ShellScope) -> list[ShellScope] | Non
     return moved
 
 
+def _run_for(words: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
+    """The command ``words`` that a wrapper or a runner runs, marked as handed to it by its name (:func:`_handed`), the
+    assignments before the name passed over."""
+    name: str = next((word for word in words if not _ENV_ASSIGNMENT.fullmatch(word)), "")
+    return _handed_risky(name, _assess_simple(words, scope, given))
+
+
 def _assess_wrapped(command: str, args: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
     """A wrapper judged by the command it runs, its options and their values passed over: ``env`` in the directory of
     its ``-C`` and with the words of its ``-S``, ``timeout`` past its duration, ``watch`` on the line it repeats."""
@@ -4956,20 +5002,20 @@ def _assess_wrapped(command: str, args: list[str], scope: ShellScope, given: _In
         words: list[str] = rest[1:] if rest[:1] == ["-"] else rest
         split: list[str] = [value for name, value in options if name in ("-S", "--split-string")]
         if not split:
-            return _assess_simple(words, here, given)
+            return _run_for(words, here, given)
         parts: list[str] | None = _split_words(split[-1])
         if parts is None:
             return [_unknown("env -S is given a string that cannot be parsed")]
-        return _assess_simple([*parts, *words], here, given)
+        return _run_for([*parts, *words], here, given)
     if command in _WRAPPER_SKIPS:
-        return _assess_simple(rest[_WRAPPER_SKIPS[command] :], scope, given)
+        return _run_for(rest[_WRAPPER_SKIPS[command] :], scope, given)
     if command == "watch":
-        return _assess_all(" ".join(rest), scope)
+        return _handed_risky(" ".join(rest[:1]), _assess_all(" ".join(rest), scope))
     if command == "command" and any(name in ("-v", "-V") for name, _ in options):
         return [_finding("safe", (), "command -v")]
     if command == "xcrun" and any(name in ("-f", "--find") for name, _ in options):
         return [_finding("safe", (), "xcrun --find")]
-    return _assess_simple(rest, scope, given)
+    return _run_for(rest, scope, given)
 
 
 # zsh's tables (of its zsh/parameter module) whose elements are aliases and function bodies: setting one defines it.
@@ -5051,7 +5097,7 @@ def _assess_runner(command: str, args: list[str], scope: ShellScope, given: _Inp
             return None
         rest = args[at + 1 :]
     starts: list[int] = _runner_starts(rest, _RUNNER_OPERANDS.get(command, 0))
-    readings: list[Finding] = [found for index in starts for found in _assess_simple(rest[index:], scope, given)]
+    readings: list[Finding] = [found for index in starts for found in _run_for(rest[index:], scope, given)]
     # ``npx -c 'line'``, ``npm exec --call 'line'`` and ``pnpm exec -c`` run their line in a shell (K1-04).
     return [_finding("low", (), f"runs {command}"), *readings, *_given_lines(rest, scope)]
 
@@ -5222,7 +5268,9 @@ def _merge(findings: list[Finding]) -> ShellAssessment:
     changes: tuple[str, ...] = tuple(dict.fromkeys(path for finding in findings for path in finding.changes))
     judged: list[Finding] = [finding for finding in findings if finding.reason != _CHANGES]
     if not judged:
-        return ShellAssessment(risk="low", flags=(), reasons=("empty command",), fetches=False, changes=changes)
+        return ShellAssessment(
+            risk="low", flags=(), reasons=("empty command",), fetches=False, changes=changes, carried=()
+        )
     risk: Risk = max((finding.risk for finding in judged), key=lambda value: _RISK_ORDER[value])
     flags: list[Flag] = []
     for finding in judged:
@@ -5234,6 +5282,7 @@ def _merge(findings: list[Finding]) -> ShellAssessment:
         reasons=tuple(dict.fromkeys(reasons)) or ("read-only command",),
         fetches=any(finding.fetches for finding in judged),
         changes=changes,
+        carried=tuple(dict.fromkeys(given for finding in judged for given in finding.carried)),
     )
 
 
