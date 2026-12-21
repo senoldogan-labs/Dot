@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from hashlib import sha256
+from re import fullmatch
 from typing import TYPE_CHECKING
 
 from dotagent.core.errors import StoreError
@@ -17,6 +18,10 @@ PREFIX = "steer-source:v1:"
 _UNKNOWN = "?"
 _NO_OWNER_WORDS = "-"
 _MASK = "***"
+
+
+class _InvalidReference(StoreError):
+    """A single stored reference does not describe its event."""
 
 
 @dataclass(frozen=True)
@@ -38,22 +43,22 @@ def _typed(sent: "UserInput") -> str | None:
     return sent.said
 
 
-def locator(sent: "UserInput", known: Sequence[str]) -> str:
-    """Locate only the text separately supplied by the live intake. Never guess its start in a legacy wrapper.
-
-    Keep one pair of offsets for each distinct held form actually replaced, in masking order. Thus a key no
-    longer held after restart still stays masked; literal asterisks do not affect storage. No second copy of personal
-    text survives deletion by an older version. A changed representation never widens the source.
-    """
+def prepare(sent: "UserInput", known: Sequence[str]) -> tuple[str, str | None]:
+    """The expected masked words are transient: only the reference goes to disk."""
     typed = _typed(sent)
     if typed is None:
-        return _UNKNOWN
+        return _UNKNOWN, None
     if not typed:
-        return _NO_OWNER_WORDS
-    start = sent.text.rfind(typed)
-    if start < 0:
-        return _UNKNOWN
+        return _NO_OWNER_WORDS, ""
     safe = redact_known(typed, known)
+    return _location(sent.text, typed, safe, known), safe
+
+
+def _location(text: str, typed: str, safe: str, known: Sequence[str]) -> str:
+    """Keep offsets only for a unique typed span and each distinct held form actually replaced."""
+    start = text.find(typed)
+    if start < 0 or text.find(typed, start + 1) >= 0:
+        return _UNKNOWN
     digest = sha256(safe.encode()).hexdigest()
     if safe == typed:
         return f"{digest} {start}:{start + len(typed)}"
@@ -65,10 +70,7 @@ def locator(sent: "UserInput", known: Sequence[str]) -> str:
         if here >= 0:
             offsets.append(f"{here}:{here + len(form)}")
             current = current.replace(form, _MASK)
-    pattern_masked = current != safe
-    if pattern_masked and redact_secrets(current) != safe:
-        return _UNKNOWN
-    return " ".join((digest, "patterns" if pattern_masked else "held", *offsets))
+    return " ".join((digest, "patterns" if current != safe else "held", *offsets))
 
 
 def bind(run_id: str, event_id: int, location: str) -> str:
@@ -86,21 +88,35 @@ def read_words(run_id: str, event_id: int, public_text: str, saved: str | None) 
     if stored == _NO_OWNER_WORDS:
         return ""
     digest, *offsets = stored.split(" ")
-    try:
-        # Original v1 receipts are survivor intervals. Never replay them as substitutions.
-        reader = _replay if offsets[0] in ("held", "patterns") else _survivors
-        safe = reader(public_text, offsets)
-    except (IndexError, ValueError):
-        raise StoreError("stored owner-word reference has invalid offsets", {}) from None
+    if not offsets or fullmatch("[0-9a-f]{64}", digest) is None:
+        raise _InvalidReference("stored owner-word reference has invalid shape", {})
+    # Original v1 receipts are survivor intervals. Never replay them as substitutions.
+    safe = _replay(public_text, offsets) if offsets[0] in ("held", "patterns") else _survivors(public_text, offsets)
     if sha256(safe.encode()).hexdigest() != digest:
-        raise StoreError("stored owner-word reference no longer matches its event", {})
+        if offsets[0] == "patterns":
+            # The rule that masked the text at intake may have changed. Never return the new reconstruction.
+            return None
+        raise _InvalidReference("stored owner-word reference no longer matches its event", {})
     return safe
 
 
+def checked_binding(run_id: str, event_id: int, text: str, location: str, expected: str | None) -> str:
+    """Only publish a known reference if the same reader can reconstruct it from this event."""
+    candidate = bind(run_id, event_id, location)
+    try:
+        words = read_words(run_id, event_id, text, candidate)
+    except _InvalidReference:
+        words = None
+    return candidate if words is not None and words == expected else bind(run_id, event_id, _UNKNOWN)
+
+
 def _bounds(offset: str, minimum: int, maximum: int) -> tuple[int, int]:
-    start, end = (int(value) for value in offset.split(":"))
+    try:
+        start, end = (int(value) for value in offset.split(":"))
+    except ValueError:
+        raise _InvalidReference("stored owner-word reference has invalid offsets", {}) from None
     if not minimum <= start <= end <= maximum:
-        raise ValueError
+        raise _InvalidReference("stored owner-word reference has invalid offsets", {})
     return start, end
 
 
@@ -114,11 +130,13 @@ def _survivors(text: str, offsets: list[str]) -> str:
 
 
 def _replay(text: str, offsets: list[str]) -> str:
+    if len(offsets) < 2:
+        raise _InvalidReference("stored owner-word reference has invalid offsets", {})
     start, end = _bounds(offsets[1], 0, len(text))
     current = text[start:end]
     for offset in offsets[2:]:
         start, end = _bounds(offset, 0, len(current))
         if end - start < KNOWN_SECRET_MIN_CHARS:
-            raise ValueError
+            raise _InvalidReference("stored owner-word reference has invalid offsets", {})
         current = current.replace(current[start:end], _MASK)
     return redact_secrets(current) if offsets[0] == "patterns" else current

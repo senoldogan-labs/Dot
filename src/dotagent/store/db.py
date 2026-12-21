@@ -5213,13 +5213,13 @@ class Store:
         """Store the unchanged public event and its private source reference in the same commit."""
         from dotagent.agent.attachments import steer_event
 
-        location = await asyncio.to_thread(steer_sources.locator, sent, known)
+        prepared = await asyncio.to_thread(steer_sources.prepare, sent, known)
         data = steer_event(sent, tainted)
 
         async def statements() -> EventRecord:
             record = await self._insert_event(run_id, time.time(), "steer", data)
             key = f"{steer_sources.PREFIX}{run_id}:{record.id}"
-            value = steer_sources.bind(run_id, record.id, location)
+            value = await asyncio.to_thread(steer_sources.checked_binding, run_id, record.id, sent.text, *prepared)
             await self._db.execute("INSERT INTO kv(key, value) VALUES(?, ?)", (key, value))
             return record
 
