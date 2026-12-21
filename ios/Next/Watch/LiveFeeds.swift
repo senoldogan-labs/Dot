@@ -66,6 +66,8 @@ private enum FeedReport: Sendable {
     case size(CGSize)
     case meter(firstFrameMs: Int?, fps: Double)
     case behind
+    /// The picture is black and why, or it came back (`clear`) (item 3779).
+    case notice(BlackReason)
 }
 
 /// How long the feed waits before the next try: 1, 2, 4, then 8 s.
@@ -127,6 +129,8 @@ final class ScreenFeed {
     private(set) var pictureSize: CGSize = CGSize(width: 1920, height: 1248)
     private(set) var fps: Double = 0
     private(set) var firstFrameMs: Int?
+    /// Why the picture is black, while it is (item 3779): the view says this instead of "Live" over black.
+    private(set) var blackReason: BlackReason?
     /// The quality read now.
     private(set) var quality: WatchQuality = .hd
     /// The owner's choice (Settings of the viewer); Auto lets the link decide.
@@ -174,6 +178,7 @@ final class ScreenFeed {
         task = nil
         state = .idle
         fps = 0
+        blackReason = nil
     }
 
     private func linkChanged(costly: Bool) {
@@ -188,6 +193,7 @@ final class ScreenFeed {
         quality = watchQuality(choice: choice, costlyLink: costly, fellBehindInHD: fellBehind)
         firstFrameMs = nil
         fps = 0
+        blackReason = nil
         state = .connecting
         let quality: WatchQuality = quality
         let feeder: H264Feeder = H264Feeder(renderer: picture.displayLayer.sampleBufferRenderer)
@@ -233,7 +239,7 @@ final class ScreenFeed {
         case .size(let size):
             pictureSize = size
         case .meter(let first, let rate):
-            freshness.arrived()
+            if blackReason == nil { freshness.arrived() }  // black frames arrive, but are not a fresh picture (3779)
             if state != .live { state = .live }
             if firstFrameMs == nil, let first {
                 firstFrameMs = first
@@ -241,6 +247,9 @@ final class ScreenFeed {
             }
             fps = rate
             WatchProbe.note("screen quality=\(quality.rawValue) fps=\(String(format: "%.1f", rate))")
+        case .notice(let reason):
+            blackReason = reason == .clear ? nil : reason
+            if reason != .clear { freshness.reset() }
         case .behind:
             // HD fell behind the link: Auto goes on in the light quality.
             guard quality == .hd, choice == .auto, !fellBehind else { return }
@@ -265,6 +274,10 @@ final class ScreenFeed {
             for frame in split.frames {
                 // A reader that was replaced (a quality change) draws nothing more: the new one owns the layer.
                 try Task.checkCancellation()
+                if frame.kind == .notice {  // not a picture: never the decoder or the meter (item 3779)
+                    if let reason: BlackReason = DotEngine.blackReason(of: frame) { await report(.notice(reason)) }
+                    continue
+                }
                 if let size: CGSize = try feeder.feed(frame) { await report(.size(size)) }
                 let now: Double = ProcessInfo.processInfo.systemUptime
                 meter = meter.seeing(at: now)

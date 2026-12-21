@@ -2,7 +2,37 @@
 
 import struct
 
-from dotagent.desktop.live import DELTA, KEY, avc_message, frame_size
+from dotagent.desktop.blackframe import BlackWatch
+from dotagent.desktop.live import (
+    DELTA,
+    KEY,
+    NOTICE,
+    LiveScreen,
+    LiveSettings,
+    Viewer,
+    _Capture,
+    _luma_is_black,
+    avc_message,
+    frame_size,
+    notice_message,
+)
+
+_420V: int = 0x34323076
+
+
+def _luma_buffer(value: int, lit: int) -> object:
+    """A 1920x1080 ``420v`` pixel buffer whose luma is ``value`` everywhere but ``lit`` bytes at the start."""
+    import Quartz  # macOS frameworks load lazily (TID253), as the module under test does
+
+    created, pixels = Quartz.CVPixelBufferCreate(None, 1920, 1080, _420V, None, None)
+    assert created == 0
+    Quartz.CVPixelBufferLockBaseAddress(pixels, 0)
+    stride: int = int(Quartz.CVPixelBufferGetBytesPerRowOfPlane(pixels, 0))
+    plane: memoryview = Quartz.CVPixelBufferGetBaseAddressOfPlane(pixels, 0).as_buffer(stride * 1080)
+    plane[:] = bytes([value]) * len(plane)
+    plane[:lit] = b"\xc8" * lit
+    Quartz.CVPixelBufferUnlockBaseAddress(pixels, 0)
+    return pixels
 
 
 def test_a_frame_is_full_hd_at_most_never_more_than_the_display_and_even() -> None:
@@ -23,3 +53,50 @@ def test_a_key_frame_carries_its_configuration_and_a_delta_only_itself() -> None
     delta: bytes = avc_message(DELTA, 1_516_666, b"", b"\x00\x00\x00\x01\x41")
     assert struct.unpack(">BIQ", delta[:13]) == (DELTA, 5, 1_516_666)
     assert delta[13:] == b"\x00\x00\x00\x01\x41"
+
+
+def test_a_black_notice_rides_the_same_header_and_reaches_only_viewers_that_asked() -> None:
+    notice: bytes = notice_message("display_asleep")
+    kind, length, micros = struct.unpack(">BIQ", notice[:13])
+    assert (kind, length, micros) == (NOTICE, len("display_asleep"), 0)
+    assert notice[13:] == b"display_asleep"
+    screen: LiveScreen = LiveScreen(LiveSettings(max_edge=1920, fps=60, bitrate=8_000_000, key_every_s=4))
+    asked, plain = Viewer(notices=True), Viewer(notices=False)
+    asked.needs_key = True  # a notice bypasses the key-frame wait and a full backlog alike
+    for _ in range(30):
+        asked.frames.put_nowait(b"frame")
+    screen._viewers = {asked, plain}
+    screen._capture = object()  # type: ignore[assignment]  # only identity is read by the delivery
+    screen._deliver_notice(screen._capture, "locked", notice_message("locked"))  # type: ignore[arg-type]
+    assert plain.frames.empty()
+    assert asked.frames.qsize() == 30
+    waiting: list[bytes | None] = [asked.frames.get_nowait() for _ in range(30)]
+    assert waiting[-1] == notice_message("locked")
+    assert screen._notice == notice_message("locked")
+    screen._deliver_notice(screen._capture, "clear", notice_message("clear"))  # type: ignore[arg-type]
+    assert screen._notice is None
+
+
+def test_the_luma_of_a_real_pixel_buffer_is_read_in_place() -> None:
+    assert _luma_is_black(_luma_buffer(16, 0)) is True
+    assert _luma_is_black(_luma_buffer(16, 64)) is False  # a lit corner is a picture
+
+
+def test_a_black_screen_that_stops_changing_is_still_told_on_its_idle_frames() -> None:
+    # An unchanged screen sends idle frames only: the black frame that came between looks is looked at on them.
+    told: list[bytes] = []
+    capture: _Capture = _Capture.__new__(_Capture)
+    capture._on_notice = lambda _capture, _reason, message: told.append(message)
+    capture._black = BlackWatch()
+    capture._unlooked = _luma_buffer(16, 0)
+    capture._looked_at = 0.0
+    capture._last_black = False
+    capture._black_check_failed = False
+    for _ in range(3):
+        capture._looked_at = 0.0  # as if half a second went by
+        capture._no_new_picture(1)  # SCFrameStatusIdle
+    assert [message[0] for message in told] == [NOTICE]
+    capture._unlooked = _luma_buffer(16, 64)
+    capture._looked_at = 0.0
+    capture._no_new_picture(1)
+    assert told[-1] == notice_message("clear")

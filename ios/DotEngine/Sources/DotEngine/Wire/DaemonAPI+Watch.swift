@@ -7,7 +7,7 @@ extension DaemonAPI {
     /// The Mac's screen as H.264 frames, in chunks as the network hands them (`GET /api/screen/live?quality=`); read
     /// them with `splitLiveFrames`. A Mac without Screen Recording answers 4xx/5xx with its reason.
     public func screenLive(quality: WatchQuality) -> AsyncThrowingStream<Data, any Error> {
-        chunks(path: "/api/screen/live", query: [URLQueryItem(name: "quality", value: quality.rawValue)], accept: "application/octet-stream")
+        chunks(path: "/api/screen/live", query: [URLQueryItem(name: "quality", value: quality.rawValue), URLQueryItem(name: "notices", value: "1")], accept: "application/octet-stream")
     }
 
     /// The run's browser tab as Chrome paints it, in chunks of its event stream (`GET /api/runs/{id}/screencast`); read

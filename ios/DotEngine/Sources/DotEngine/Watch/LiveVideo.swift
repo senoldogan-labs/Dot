@@ -9,6 +9,25 @@ import Foundation
 public enum LiveFrameKind: UInt8, Sendable, Equatable {
     case key = 1
     case delta = 2
+    /// Why the picture is black, or that it came back (item 3779); sent only to a viewer that asked (`notices=1`).
+    case notice = 3
+}
+
+/// Why the Mac's picture is black, as a notice's payload names it; `clear` when a real frame returned.
+public enum BlackReason: String, Sendable, Equatable {
+    case locked
+    case displayAsleep = "display_asleep"
+    case screensaver
+    case permission
+    case hidden
+    case blackUnknown = "black_unknown"
+    case clear
+}
+
+/// A notice frame's reason; `nil` for a frame that is not a notice or names no reason this app knows.
+public func blackReason(of frame: LiveFrame) -> BlackReason? {
+    guard frame.kind == .notice else { return nil }
+    return BlackReason(rawValue: String(decoding: frame.payload, as: UTF8.self))
 }
 
 /// One frame of the live stream.

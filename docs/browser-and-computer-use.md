@@ -1168,4 +1168,7 @@ picture within a third of a second.
   fifth of the bit rate and a key frame every 2 s rather than 4; the page reads `hd`, the default. Its format is in
   `dotagent/desktop/live.py`. A Mac that has not granted Screen Recording to the app that runs Dot answers with that
   error.
+- A black picture is never shown as live (item 3779): sampled frames that stay black, or blank/suspended ones, tell a
+  viewer that asked (`?notices=1`, as the phone does) why — locked, display asleep, screen saver, no Screen Recording
+  grant, hidden, or plainly unknown — and the phone shows that instead of "Live" until a real frame clears it.
 - The whole screen goes: what it shows, passwords typed in the open included, is seen by whoever holds a key.
