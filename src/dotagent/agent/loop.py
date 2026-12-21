@@ -4,7 +4,7 @@ import asyncio
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -686,6 +686,46 @@ class RunOutcome(FrozenModel):
     pending_questions: int = 0
     pending_approvals: int = 0
     wait_noted: bool = False
+
+
+def _raise_if_stopped(agent: AgentRun) -> None:
+    """End the run as stopped when its stop was asked for (item 3784): checked after a reply, before its tools and
+    proof checks, and before every end the loop returns, so a stop that landed mid-step is not read as done. The
+    manager also cancels the run's task, but a cancellation a step's own timeout or shield consumed leaves the event
+    as the record that the owner stopped it."""
+    if agent.cancel.is_set():
+        raise RunCancelled("the run was stopped", {"run_id": agent.run.id})
+
+
+def _settled[T](agent: AgentRun, outcome: T) -> T:
+    """``outcome``, unless the run was stopped while it was reached (item 3784)."""
+    _raise_if_stopped(agent)
+    return outcome
+
+
+async def _unless_stopped[T](agent: AgentRun, work: Awaitable[T]) -> T:
+    """``work`` raced against the run's stop (item 3784), as the owner's hold races it (:func:`_held_by_the_owner`):
+    a stop asked for while ``work`` waits cancels it and ends the run stopped, and one already asked for, or asked
+    for as ``work`` ends, wins over what ``work`` came to. Nothing of ``work`` runs when the stop came first."""
+    if agent.cancel.is_set():
+        if isinstance(work, Coroutine):
+            work.close()
+        _raise_if_stopped(agent)
+    task: asyncio.Future[T] = asyncio.ensure_future(work)
+    stopped: asyncio.Task[bool] = asyncio.ensure_future(agent.cancel.wait())
+    racing: set[asyncio.Future[T] | asyncio.Task[bool]] = {task, stopped}
+    try:
+        await asyncio.wait(racing, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        stopped.cancel()
+        if not task.done():
+            task.cancel()
+        await asyncio.wait(racing)
+    if agent.cancel.is_set():
+        if not task.cancelled():
+            task.exception()  # observed: the stop, not the work's end, ends the run
+        _raise_if_stopped(agent)
+    return task.result()
 
 
 async def _discard(delta: StreamDelta) -> None:
@@ -1992,6 +2032,7 @@ async def asked_owner_end(agent: AgentRun, ended: RunOutcome, hold: bool) -> Run
     answers first (:func:`_hold_for_answers`): only a loop that reads its inbox again after the end can go on with
     one, which Dot's own loop does and the Claude Code and opencode runtimes, whose inbox is drained as it arrives,
     do not."""
+    _raise_if_stopped(agent)
     questions, approvals = await _pending_counts(agent.runtime, agent.run)
     # A finish that claimed success waits on a question of its task; one without success on any card it left.
     waits: bool = questions > 0 if ended.status != "failed" else questions + approvals > 0
@@ -2025,7 +2066,7 @@ async def _wait_end(
     in the inbox: the loop reads it as the run's next turn instead of ending, and this end is not used."""
     if hold and questions > 0:
         await _hold_for_answers(agent)
-    return _marked_wait(ended, reason, questions, approvals, noted)
+    return _settled(agent, _marked_wait(ended, reason, questions, approvals, noted))
 
 
 async def _asked_while_working(agent: AgentRun) -> list[ApprovalRecord]:
@@ -2047,7 +2088,8 @@ async def _hold_for_answers(agent: AgentRun) -> None:
     run ends as a wait as it did. The answer is read by the loop as the run's next turn, in the same run with its
     context. Only a run the owner watches and can answer while it works holds: a yolo run, a delegated run and a run
     nobody watches (a schedule's firing) end and are carried on by their answers, as before. The time it waited does not
-    count in its limits."""
+    count in its limits. A stop asked for while it waits ends the hold and the run (item 3784)."""
+    _raise_if_stopped(agent)
     if not await _asked_while_working(agent):
         return
     run: RunRecord = agent.run
@@ -2063,7 +2105,7 @@ async def _hold_for_answers(agent: AgentRun) -> None:
     await store.set_run_status(run.id, "blocked")
     try:
         async with asyncio.timeout(agent.runtime.config.policy.approval_timeout_s):
-            await agent.inbox.arrival_or_queued(seen)
+            await _unless_stopped(agent, agent.inbox.arrival_or_queued(seen))
     except TimeoutError:
         log.info("answers_not_given_in_time", run_id=run.id)
     finally:
@@ -2253,7 +2295,9 @@ async def _run_proof(
     model, as item 1118's skill read is: the same tool, gate, sandbox, events, masking and time limit (each check's
     own) as a call of the model's, so the gate asks what it asks for that command in the run's mode and no more. Their
     calls and results go into ``history`` and the thread, so the run reads what they printed. ``look`` tells the
-    calls of one look from another's. Returns the calls' outcomes and what each check came to."""
+    calls of one look from another's. Returns the calls' outcomes and what each check came to. A stop asked for
+    before or during the checks ends the run stopped instead (item 3784)."""
+    _raise_if_stopped(agent)
     runtime: Runtime = agent.runtime
     run: RunRecord = agent.run
     ran: list[ToolOutcome] = []
@@ -2272,7 +2316,7 @@ async def _run_proof(
         asked: Message = assistant_message("", None, calls)
         history.append(asked)
         await runtime.store.append_messages(run.thread_id, [asked])
-        ran = await execute_calls(calls, registry, {}, context, agent.gate, 1, lambda _: None)
+        ran = await _unless_stopped(agent, execute_calls(calls, registry, {}, context, agent.gate, 1, lambda _: None))
         results: list[Message] = await _tool_messages(agent, ran, can_see)
         history.extend(results)
         await runtime.store.append_messages(run.thread_id, results)
@@ -2284,6 +2328,7 @@ async def _run_proof(
             )
             for check, outcome in zip(checks, ran, strict=True)
         )
+    _raise_if_stopped(agent)
     log.info("proof_checked", run_id=run.id, look=look, ends=[outcome.end for outcome in outcomes])
     await runtime.bus.emit(run.id, PROOF_CHECKED_EVENT, checked_event_data(outcomes), True)
     return ran, outcomes
@@ -2682,6 +2727,7 @@ async def check_goal(
     whether an end that waits on the owner may hold for their answers first (:func:`asked_owner_end`). A goal
     that holds no task (a greeting, thanks, a closing) ends as it stands with no check at all (item 3579), as it
     does with goal mode off."""
+    _raise_if_stopped(agent)
     if goal_check_stands_down(agent.run.goal, ended.result):
         return await asked_owner_end(agent, ended, hold)
     asked: GoalVerdict | RunOutcome = await _ask_checker(agent, checker, history, goal, ended, sent_back, facts)
@@ -2699,6 +2745,7 @@ async def check_goal(
         settled = held_verdict(asked, plain, blocked_in_a_row(decisions), patience)
     if isinstance(settled, RunOutcome):
         settled = await _agree_owner_wait(agent, settled, hold)
+    _raise_if_stopped(agent)
     await agent.runtime.bus.emit(
         agent.run.id,
         "goal_check",
@@ -2731,6 +2778,7 @@ async def _check_goal_at_limit(
     """What the checker makes of the finish of a run past its limit: its verdict is final, as the run cannot be sent
     back to work. A finish the check stands down for (item 3579) ends as it stands here too, not failed by a
     verdict on a goal that held no task."""
+    _raise_if_stopped(agent)
     if goal_check_stands_down(agent.run.goal, ended.result):
         return await asked_owner_end(agent, ended, False)
     asked: GoalVerdict | RunOutcome = await _ask_checker(agent, checker, history, goal, ended, sent_back, facts)
@@ -2881,7 +2929,9 @@ async def _answer_alert(
             return await _consult(agent, consultant, alert, history, goal, ledger, plan)
         case "stop":
             await agent.runtime.bus.emit(agent.run.id, "stall", _stall_data(alert, {}), True)
-            return RunOutcome(status="failed", result=stop_result(alert.detail, ledger, plan), needs="")
+            return _settled(
+                agent, RunOutcome(status="failed", result=stop_result(alert.detail, ledger, plan), needs="")
+            )
         case "nudge":
             note: str = nudge_note(alert)
         case "replan":
@@ -2903,7 +2953,7 @@ async def _limit_end(agent: AgentRun, reached: LimitReached, ledger: RunLedger, 
     """The end of a run that did not finish in the step after it was told that its limit is reached; ``reply`` is the
     text that step's reply had."""
     plan: str = plan_lines(await current_plan(agent))
-    return RunOutcome(status="failed", result=limit_result(reached, ledger, plan, reply), needs="")
+    return _settled(agent, RunOutcome(status="failed", result=limit_result(reached, ledger, plan, reply), needs=""))
 
 
 async def _refused_end(agent: AgentRun, refused: Sequence[ToolOutcome], ledger: RunLedger) -> RunOutcome:
@@ -2913,7 +2963,7 @@ async def _refused_end(agent: AgentRun, refused: Sequence[ToolOutcome], ledger: 
     said: str = " ".join(f"{outcome.call.name}: {outcome.result.text}" for outcome in refused)
     plan: str = plan_lines(await current_plan(agent))
     reasons: str = f"A refused call was tried again, and a refused call is neither retried nor gone round: {said}"
-    return RunOutcome(status="failed", result=stop_account(reasons, ledger, plan), needs="")
+    return _settled(agent, RunOutcome(status="failed", result=stop_account(reasons, ledger, plan), needs=""))
 
 
 def refused_signature(call: ToolCall) -> str:
@@ -4011,6 +4061,7 @@ async def _finish_at_limit(
     restating: tuple[tuple[int, str], ...],
 ) -> RunOutcome:
     """Resolve a run's final outcome once it is past its limit (proof checks, open acts, goal check)."""
+    _raise_if_stopped(agent)
     runtime: Runtime = agent.runtime
     run: RunRecord = agent.run
     limit_checks: tuple[ProofCheck, ...] = (
@@ -4025,11 +4076,13 @@ async def _finish_at_limit(
         if unproved is not None:
             return with_restated(restating, unproved)
     if ended.status == "done" and facts.open_acts:
-        return with_restated(restating, unverified_end(facts, ended))
+        return _settled(agent, with_restated(restating, unverified_end(facts, ended)))
     at_limit: RunOutcome = (
-        ended if checker is None else await _check_goal_at_limit(agent, checker, history, goal, ended, sent_back, facts)
+        ended
+        if checker is None
+        else await _unless_stopped(agent, _check_goal_at_limit(agent, checker, history, goal, ended, sent_back, facts))
     )
-    return with_restated(restating, at_limit)
+    return _settled(agent, with_restated(restating, at_limit))
 
 
 async def _emit_steer(runtime: Runtime, run_id: str, sent: UserInput, tainted: bool) -> None:
@@ -4490,8 +4543,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     await _read_same_goal_skills(agent, history, callable_tools, context, skills.skills, info.vision)
 
     while True:
-        if agent.cancel.is_set():
-            raise RunCancelled("the run was stopped", {"run_id": run.id})
+        _raise_if_stopped(agent)
         while not agent.inbox.empty():
             sent: UserInput = agent.inbox.first()
             text: str = sent.text
@@ -4643,8 +4695,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 config.connection_check_s,
             )
             step_guard = bool if past_limit is not None else agent.inbox.step_guard()
-            heard: ModelReply | None = (
-                await call if past_limit is not None else await _complete_unless_steered(agent.inbox, call)
+            heard: ModelReply | None = await _unless_stopped(
+                agent, call if past_limit is not None else _complete_unless_steered(agent.inbox, call)
             )
             if heard is None:
                 # A message arrived while the model was at the step: the step is given up and asked again with it.
@@ -4653,6 +4705,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 steps -= 1
                 continue
             reply: ModelReply = heard
+            _raise_if_stopped(agent)
             await sink.flush()
             # A reply the service's content filter stopped: a routed step goes back to the run's own model; on the
             # run's own model the run ends saying so.
@@ -4683,6 +4736,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                     RESULT_EMPTY_REPLIES, {"model": step_ref.label, "step": steps, "nudges": nudges}
                 )
         except (ProviderError, MissingSecretError) as error:
+            _raise_if_stopped(agent)
             reduced: int | None = await _shrunk_for_overflow(
                 error,
                 already_retried,
@@ -4730,7 +4784,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 steps -= 1
                 continue
             if standby is None and isinstance(error, ProviderEmptyError):
-                return RunOutcome(status="failed", result=RESULT_EMPTY_REPLIES, needs="")
+                return _settled(agent, RunOutcome(status="failed", result=RESULT_EMPTY_REPLIES, needs=""))
             if standby is None:
                 model_wait = await _wait_unreachable_model(agent, ref, error, steps, config, sink, model_wait)
                 steps -= 1
@@ -4811,14 +4865,17 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         if reply.tool_calls:
             calls_ended: list[ToolOutcome] = []
             try:
-                outcomes: list[ToolOutcome] = await execute_calls(
-                    reply.tool_calls,
-                    registry,
-                    hidden,
-                    replace(context, superseded=step_guard),
-                    agent.gate,
-                    step_parallelism(reply.tool_calls, group_parallelism, config.parallel_tools),
-                    calls_ended.append,
+                outcomes: list[ToolOutcome] = await _unless_stopped(
+                    agent,
+                    execute_calls(
+                        reply.tool_calls,
+                        registry,
+                        hidden,
+                        replace(context, superseded=step_guard),
+                        agent.gate,
+                        step_parallelism(reply.tool_calls, group_parallelism, config.parallel_tools),
+                        calls_ended.append,
+                    ),
                 )
                 # If image description is cut, keep every completed call in its original order (item 879).
                 calls_ended = outcomes
@@ -4871,12 +4928,15 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 one for outcome in outcomes for one in (*outcome.nested, outcome)
             )
             refused_again: tuple[ToolOutcome, ...] = record_refusals(agent, step_outcomes)
+            _raise_if_stopped(agent)
             if refused_again and finished is None:
                 return await _refused_end(agent, refused_again, ledger)
             if step_guard():
                 continue
             refused_turn: str | RunOutcome | None = (
-                await _refusal_turn(agent, ref, _finish_result(finished).result, refusal_asked, refusal_narrowed)
+                await _unless_stopped(
+                    agent, _refusal_turn(agent, ref, _finish_result(finished).result, refusal_asked, refusal_narrowed)
+                )
                 if finished is not None and past_limit is None
                 else None
             )
@@ -4886,7 +4946,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 history.append(await _stored_note(agent, refused_turn))
                 continue
             if refused_turn is not None:
-                return refused_turn
+                return _settled(agent, refused_turn)
             if finished is not None:
                 ended = _finish_result(finished)
                 unread = _failed_before_finish(outcomes, finished)
@@ -4901,7 +4961,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 acted += 1
                 drift: _Drift | None = None
                 if alert is None and checkpoint_due(acted, config.checkpoint_steps):
-                    judged: _Drift | bool = await _checkpoint(agent, judge, history, goal)
+                    judged: _Drift | bool = await _unless_stopped(agent, _checkpoint(agent, judge, history, goal))
                     if isinstance(judged, _Drift):
                         drift = judged
                         watch, alert = drift_alert(watch, ladder)
@@ -4924,7 +4984,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                         stopped: str = stop_result(
                             f"{alert.detail} {drift.diagnosis}", ledger, plan_lines(await current_plan(agent))
                         )
-                        return RunOutcome(status="failed", result=stopped, needs="")
+                        return _settled(agent, RunOutcome(status="failed", result=stopped, needs=""))
                     # A re-plan's or a question's rung keeps the next step's tools to planning or asking, as for a
                     # pattern's alert (the security review), and says so after the judge's steps.
                     limited: str = (
@@ -4938,8 +4998,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                     history.append(await _stored_note(agent, f"{advice}\n\n{limited}" if limited else advice))
                     allowed = restriction_for(alert.rung, can_ask)
                 elif alert is not None:
-                    answer: StallAnswer | RunOutcome = await _answer_alert(
-                        agent, consultant, alert, can_ask, history, goal, ledger
+                    answer: StallAnswer | RunOutcome = await _unless_stopped(
+                        agent, _answer_alert(agent, consultant, alert, can_ask, history, goal, ledger)
                     )
                     if isinstance(answer, RunOutcome):
                         return answer
@@ -4974,10 +5034,11 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 continue
             # Words that decline go the text-based way; a decline with no words ends the run at once (item 3043).
             # Past its limit, _declined_end returns None and the run ends with its limit below.
-            said_no: str | RunOutcome | None = (
-                await _refusal_turn(agent, ref, reply.text, refusal_asked, refusal_narrowed)
+            said_no: str | RunOutcome | None = await _unless_stopped(
+                agent,
+                _refusal_turn(agent, ref, reply.text, refusal_asked, refusal_narrowed)
                 if answered and past_limit is None
-                else await _declined_end(agent, reply, step_ref.label, past_limit is not None)
+                else _declined_end(agent, reply, step_ref.label, past_limit is not None),
             )
             if step_guard():
                 continue
@@ -4989,9 +5050,9 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 history.append(await _stored_note(agent, said_no))
                 continue
             elif said_no is not None:
-                return said_no
+                return _settled(agent, said_no)
             elif reply.finish in _CUT_SHORT and nudges >= config.finish_nudges:
-                return _cut_short_end(reply)
+                return _settled(agent, _cut_short_end(reply))
             elif reply.finish in _CUT_SHORT:
                 nudges += 1
                 history.append(await _stored_note(agent, _CUT_SHORT_NOTE.format(reason=_ended_with(reply))))
@@ -5006,7 +5067,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 continue
         # The run wants to end here. Past its limit it ends with this finish: nothing sends it back, goal mode's verdict
         # on it is final, and what the user sent during the step comes too late for it (the manager keeps an answer in
-        # the thread for the next run).
+        # the thread for the next run). A stop asked for by now ends it stopped, not done (item 3784).
+        _raise_if_stopped(agent)
         if past_limit is not None:
             return await _finish_at_limit(
                 agent,
@@ -5039,7 +5101,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         if hands_back(ended, run) and not agent.inbox.asks(at_end=True):
             # A part not reached in whole goes back to the run that asked, said in the answer (item 2243): no goal
             # check or plan reminder holds a finish that already says it did not get there.
-            return with_restated(restating, handed_back_end(ended))
+            return _settled(agent, with_restated(restating, handed_back_end(ended)))
         if run.mode != "chat":
             unclosed: tuple[int, ...] = open_steps((await current_plan(agent)).steps)
             if unclosed and plan_reminders < config.stall_limit:
@@ -5061,7 +5123,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 proved: RunOutcome | SendBack | None = _after_proof(proof, ended, sent_back, config.goal_patience)
                 if isinstance(proved, RunOutcome):
                     if not agent.inbox.asks(at_end=True):
-                        return with_restated(restating, proved)
+                        return _settled(agent, with_restated(restating, proved))
                     continue
                 if isinstance(proved, SendBack):
                     sent_back += 1
@@ -5080,7 +5142,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 continue
             if isinstance(recorded, RunOutcome):
                 if not agent.inbox.asks(at_end=True):
-                    return with_restated(restating, recorded)
+                    return _settled(agent, with_restated(restating, recorded))
                 continue
             # An outcome the owner's request owes and the record does not show delivered (item 2581) sends the finish
             # back once, with the same budget as the acts above: one reminder in all. The end itself is assessed where
@@ -5102,12 +5164,12 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 # The reminder bound is spent. Goal mode's checker takes the finish; an open plan still blocks a
                 # finish the checker does not accept, and one more finish with steps open reaches the progress stop.
                 plan_handed = True
-                plan_verdict: RunOutcome | SendBack = await check_goal(
-                    agent, checker, history, goal, ended, sent_back, facts, True
+                plan_verdict: RunOutcome | SendBack = await _unless_stopped(
+                    agent, check_goal(agent, checker, history, goal, ended, sent_back, facts, True)
                 )
                 if isinstance(plan_verdict, RunOutcome):
                     if not agent.inbox.asks(at_end=True):
-                        return with_restated(restating, plan_verdict)
+                        return _settled(agent, with_restated(restating, plan_verdict))
                     continue
                 sent_back += 1
                 nudges = 0
@@ -5124,7 +5186,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                     ledger,
                     plan_lines(await current_plan(agent)),
                 )
-                return RunOutcome(status="failed", result=stopped_plan, needs="")
+                return _settled(agent, RunOutcome(status="failed", result=stopped_plan, needs=""))
         if config.verify_answer_paths and not paths_reminded and run.mode != "chat" and ended.status == "done":
             missing: tuple[str, ...] = await _missing_in_answer(agent, ended.result, facts)
             if missing:
@@ -5134,14 +5196,15 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 history.append(await _stored_note(agent, paths_note(missing)))
                 await runtime.bus.emit(run.id, "answer_paths", {"missing": list(missing)}, True)
                 continue
-        settled: RunOutcome | SendBack = (
-            await asked_owner_end(agent, ended, True)
+        settled: RunOutcome | SendBack = await _unless_stopped(
+            agent,
+            asked_owner_end(agent, ended, True)
             if checker is None
-            else await check_goal(agent, checker, history, goal, ended, sent_back, facts, True)
+            else check_goal(agent, checker, history, goal, ended, sent_back, facts, True),
         )
         if isinstance(settled, RunOutcome):
             if not agent.inbox.asks(at_end=True):
-                return with_restated(restating, settled)
+                return _settled(agent, with_restated(restating, settled))
             # The user sent something during this step, such as the answer to a question the run left: the run reads it
             # before it ends. Nothing awaits between this check and the moment the manager shuts the inbox.
             continue

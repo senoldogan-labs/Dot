@@ -1,4 +1,4 @@
-src/dotagent/agent/loop.py::run_agent	95
+src/dotagent/agent/loop.py::run_agent	94
 src/dotagent/agent/manager.py::RunManager._register_run	16
 src/dotagent/agent/manager.py::RunManager._tell_ended_commands	11
 src/dotagent/agent/manager.py::RunManager.route_message	12
