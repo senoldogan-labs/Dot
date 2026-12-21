@@ -553,6 +553,9 @@ def _failure_result(exc: Exception, tool: RegisteredTool, limit_s: float, note: 
 
 # The next invocation was not started. A started invocation retains its own result.
 _Superseded = StepSuperseded
+# What a call's prepare raises that is no failed act (item 3794): besides a refusal, a steer or a stop, arguments the
+# tool cannot take and a newer message that superseded the step. No reader follows them.
+_NOT_FAILED_PREPARES: tuple[type[Exception], ...] = (*_NOT_FAILED_ACTS, ToolInputError, _Superseded)
 
 
 def _superseded_result() -> ToolResult:
@@ -662,6 +665,43 @@ async def _run_attempts(
     return await _run_once(prepared, run_ctx, limit_s - in_tool.seconds - paused_s, at_gate, in_tool)
 
 
+def _raised_failure(
+    exc: Exception,
+    tool: RegisteredTool,
+    ctx: ToolContext,
+    gate: RunGate,
+    action: ActionInfo | None,
+    limit_s: float,
+) -> ToolResult | None:
+    """The failed result of an act that raised ``exc``, or ``None`` when it has no diagnostic reader to follow it."""
+    if _failover_reader(tool.spec.name, ctx.runtime.registry.tools) is None:
+        return None
+    # As the outer handler of :func:`_run_checked` does: a fault no tool expects is logged with its traceback.
+    if not isinstance(exc, DotError | TimeoutError | OSError):
+        log.exception("tool_crashed", run_id=ctx.run_id, tool=tool.spec.name)
+    if _taints_on_error(action, exc):
+        gate.taint()
+    return _failure_result(exc, tool, limit_s, "")
+
+
+async def _prepared_or_failed(
+    call: ToolCall, tool: RegisteredTool, ctx: ToolContext, gate: RunGate, limit_s: float
+) -> PreparedCall | _CallState:
+    """The prepared call, or for an act with a diagnostic reader whose prepare or classify raised (a locked Mac, no
+    window: item 3794) its failed state with the reader's read after it. Prepare runs before the gate, so the action was
+    not performed and the state is not ``raised``. What :data:`_NOT_FAILED_PREPARES` names and every failure of another
+    tool are raised."""
+    try:
+        return await tool.prepare(call.arguments, ctx)
+    except _NOT_FAILED_PREPARES:
+        raise
+    except Exception as exc:
+        failed: ToolResult | None = _raised_failure(exc, tool, ctx, gate, None, limit_s)
+        if failed is None:
+            raise
+        return await _maybe_failover(tool.spec.name, call, ctx, gate, _CallState(failed, None, "", None, 0.0))
+
+
 async def _attempted(
     prepared: PreparedCall,
     tool: RegisteredTool,
@@ -681,15 +721,10 @@ async def _attempted(
     except _NOT_FAILED_ACTS:
         raise
     except Exception as exc:
-        # The registry is looked up only for a failure, as :func:`_maybe_failover` does for an error result.
-        if _failover_reader(tool.spec.name, run_ctx.runtime.registry.tools) is None:
+        failed: ToolResult | None = _raised_failure(exc, tool, run_ctx, gate, prepared.action, limit_s)
+        if failed is None:
             raise
-        # As the outer handler of :func:`_run_checked` does: a fault no tool expects is logged with its traceback.
-        if not isinstance(exc, DotError | TimeoutError | OSError):
-            log.exception("tool_crashed", run_id=run_ctx.run_id, tool=tool.spec.name)
-        if _taints_on_error(prepared.action, exc):
-            gate.taint()
-        return _Tried(_failure_result(exc, tool, limit_s, ""), True)
+        return _Tried(failed, True)
 
 
 async def _maybe_failover(
@@ -773,7 +808,10 @@ async def _run_checked(
     allowance_id: str | None = None
     try:
         _require_current(ctx)
-        prepared: PreparedCall = await tool.prepare(call.arguments, ctx)
+        ready: PreparedCall | _CallState = await _prepared_or_failed(call, tool, ctx, gate, limit_s)
+        if isinstance(ready, _CallState):
+            return await _checked_from_state(call.name, tool.spec.name, ctx, gate, ready, at_gate, in_tool)
+        prepared: PreparedCall = ready
         _require_current(ctx)
         action = prepared.action
         # A call that would step on another run at work does not run, and is not asked about (item 301).
