@@ -120,8 +120,10 @@ def with_commands_captured(match_regex: str) -> str | None:
     line is told from the arguments after them; None for any other pattern, whose words are all the owner's."""
     if not match_regex.startswith(_BEFORE_COMMANDS) or not match_regex.endswith(_AFTER_COMMANDS):
         return None
-    commands: str = match_regex[len(_BEFORE_COMMANDS) : -len(_AFTER_COMMANDS)]
-    return f"{_BEFORE_COMMANDS}({commands}){_AFTER_COMMANDS}"
+    # The longest first, so that a rule for ``find`` and ``find . -delete`` fits the second by all its words. A command
+    # holds no ``|`` of its own (``_UNPLAIN``).
+    commands: list[str] = match_regex[len(_BEFORE_COMMANDS) : -len(_AFTER_COMMANDS)].split("|")
+    return f"{_BEFORE_COMMANDS}({'|'.join(sorted(commands, key=len, reverse=True))}){_AFTER_COMMANDS}"
 
 
 def mention_pattern(mentions: Sequence[str]) -> str:

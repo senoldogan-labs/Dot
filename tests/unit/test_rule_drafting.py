@@ -135,6 +135,8 @@ def test_what_no_rule_names_is_asked_by_the_preset(tmp_path: Path) -> None:
     for command, preset, verdict in steps:
         action: ActionInfo = _shell(command, tmp_path)
         assert decide_past_review(action, "task", False, preset, [_record(rule)], None).verdict == verdict, command
+    both: DraftedRule = rule_from_draft(_draft("shell", "allow", ["find", "find . -delete"], []), TOOLS)
+    assert _fits(both, _shell("find . -delete", tmp_path)), "the longer of two commands names it"
     stopping: DraftedRule = rule_from_draft(_draft("shell", "handoff", ["find"], []), TOOLS)
     assert _fits(stopping, _shell("find . -delete", tmp_path)), "a rule that stops Dot stops this too"
 
