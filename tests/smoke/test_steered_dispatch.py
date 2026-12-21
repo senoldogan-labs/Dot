@@ -67,7 +67,7 @@ async def test_only_the_owners_words_and_held_reactions_supersede_a_recorded_ste
     inbox = RunInbox()
     guard = inbox.step_guard()
     base = UserInput(text=OWNER, files=(), question_id=None, vouches=False, said="")
-    changes: dict[str, dict[str, object]] = {
+    changes: dict[str, dict[str, str | bool]] = {
         "owner": {"vouches": True, "said": OWNER},
         "reaction": {"reaction": "note"},
         "quiet": {"reaction": "quiet"},
