@@ -79,3 +79,14 @@ test("the composer's @ rows wear each agent's own coloured face (item 3508)", ()
   assert.match(list, /\.frame\(minHeight: Metric\.hit\)/, "the row height is unchanged");
   assert.match(composer, /\.accessibilityIdentifier\("picker\.row"\)/, "the row identifier is unchanged");
 });
+
+test("the waiting and refusal notices stand centred and plain, with no filled bar (item 3783)", () => {
+  const block = source("Components/AttentionBlock");
+  const notice = block.split("struct CentredNotice")[1].split("func endStandsAsCentredNotice")[0];
+  assert.match(notice, /VStack\(alignment: \.center/);
+  assert.match(notice, /multilineTextAlignment\(\.center\)/);
+  assert.match(notice, /foregroundStyle\(Tone\.text\)/);
+  assert.doesNotMatch(notice, /\.background\(|Symbol\(name:/);
+  assert.match(block, /status == waitingEnd/);
+  assert.match(source("Components/WorkLog"), /anchorStandsAsCentredNotice\(status: anchor\.status, severity: anchor\.severity\)/);
+});

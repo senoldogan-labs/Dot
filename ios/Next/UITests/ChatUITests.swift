@@ -414,6 +414,27 @@ final class ChatUITests: XCTestCase {
         beside.terminate()
     }
 
+    /// Item 3783 (the owner's shake report): in `n2-notices` the refused secret card and the "Waiting for you" end
+    /// stand centred in the transcript, plain system notices with no filled bar; VoiceOver still reads both (their
+    /// labels), and the question card stays in the dock.
+    func testTheRefusalAndTheWaitingNoticeStandCentredAndPlain() {
+        let app: XCUIApplication = launch("n2-notices")
+        let waiting: XCUIElement = app.descendants(matching: .any).matching(identifier: "end.line").firstMatch
+        XCTAssertTrue(waiting.waitForExistence(timeout: 10))
+        XCTAssertEqual(waiting.label, "Waiting for you")
+        let refusal: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Declined")).firstMatch
+        XCTAssertTrue(refusal.waitForExistence(timeout: 10), "the refusal notice is read")
+        for notice in [waiting, refusal] {
+            XCTAssertEqual(notice.frame.midX, app.frame.midX, accuracy: 24, "\(notice.label) centred: \(notice.frame)")
+        }
+        print("notices n2-notices: refusal \(refusal.frame), waiting \(waiting.frame)")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "notices-n2-notices"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.terminate()
+    }
+
     /// Items 2946 and 2982 (the owner's decisions of 2026-12-08 and 2026-12-09): while a run works the box says "Message
     /// Dot"; the composer's button is the Stop over the empty box and the Send as soon as there are words, a long press
     /// offers no other way, and a tap sends the draft into the run. No Stop in the chat's header.
