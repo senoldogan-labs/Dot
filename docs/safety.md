@@ -1413,12 +1413,14 @@ checks hold for such a run, and neither asks you:
   `$HOME` for the home folder, in any letter case, the daemon's address, or in a command Dot's own program, `dotx` or
   `dotagent`. What none of the three reads is not seen: a command that builds a path as it runs, in a way the guard does
   not flag, and an MCP server that takes a path relative to a folder of its own or builds one. A step counts when the
-  policy refused it too: the run tried. Outside `yolo` the sandbox below holds the commands. Every MCP server Dot
-  starts as a program of its own (a stdio server) starts in one sandbox of its own, in every run mode, `yolo` too,
-  while `[shell] sandbox` or `[shell] sandbox_unattended` was on at the daemon's start (item 3769): it reads neither Dot's own files below, its vault
-  and database, Dot's browser profiles, your Chrome profiles nor the keychain `DOT_KEYCHAIN` names, and what it
-  starts is held the same; its own folder and your login Keychains stay open to it. One server serves every run, so
-  switching either reaches it at the next start, and a server whose program is not found does not start.
+  policy refused it too: the run tried. Outside `yolo` the sandbox below holds the commands, and an MCP server Dot
+  starts as a program of its own (a stdio server) follows the same modes (item 3769): a run's call reaches it in the
+  sandbox the run's shell commands start in, but in a profile of its own that keeps it from Dot's own files below,
+  its vault and database, Dot's browser profiles, your Chrome profiles and the keychain `DOT_KEYCHAIN` names, and
+  what it starts is held the same; its own folder and your login Keychains stay open to it. What no run asks
+  (connecting a server, listing its tools, a prompt you fill in, `dotx mcp list`, a search from the web search page)
+  takes that profile while `[shell] sandbox` is on. Each sandbox has a session of the server of its own, so a `yolo`
+  run and an `ask` run never restart or cut each other's calls; a server whose program is not found does not start.
   A skill whose steps may come from outside content is offered with the lines that name an address, run a command or
   reach a path withheld, as before.
 - Outside a `yolo` run the processes of a run start in a macOS sandbox (`sandbox-exec`; `[shell] sandbox`, on by

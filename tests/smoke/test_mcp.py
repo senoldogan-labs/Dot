@@ -36,7 +36,7 @@ from dotagent.mcp.connection import McpConnection
 from dotagent.mcp.hub import McpHub, ServerReport, inspect_servers, open_hub
 from dotagent.mcp.types import McpFailure
 from dotagent.memory.service import MemoryIndex
-from dotagent.policy.sandbox import Sandbox
+from dotagent.policy.sandbox import UNSANDBOXED, Sandbox
 from dotagent.policy.types import ActionInfo
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.store.db import Store
@@ -654,7 +654,7 @@ async def test_when_one_server_fails_the_others_serve_their_tools(login_env: dic
         assert [failure.server for failure in hub.failures] == ["ghost"]
         assert "the command of the MCP server was not found" in hub.failures[0].error
         add = next(tool for tool in hub.tools if tool.remote_name == "add")
-        assert (await hub.call(add, {"a": 2, "b": 3})).result.structured_content == {"result": 5}
+        assert (await hub.call(add, {"a": 2, "b": 3}, sandbox=hub.sandbox)).result.structured_content == {"result": 5}
     finally:
         await hub.close()
     await _assert_gone(marker)
@@ -745,7 +745,7 @@ async def test_a_missing_working_directory_is_named_rather_than_the_command(
     )
     try:
         with pytest.raises(McpError) as raised:
-            await connection.list_tools()
+            await connection.list_tools(UNSANDBOXED)
     finally:
         await connection.close()
     assert raised.value.message == "the working directory of the MCP server does not exist"

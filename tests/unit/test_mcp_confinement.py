@@ -1,7 +1,8 @@
-"""Every MCP stdio child starts in one sandbox, chosen from ``[shell] sandbox`` at the daemon's start and the same for
-every caller and run mode (item 3769): Dot's secrets, Dot's browser profiles, the owner's Chrome profiles and
-DOT_KEYCHAIN stay unreadable; owner login Keychains, the child's folder and env stay its own. The real child is marked
-macos."""
+"""An MCP stdio child follows the run's shell's modes, in the MCP profile (item 3769): full, its file rules left out in
+free mode, none in yolo or with the shell sandbox off, full unattended; what no run asks takes the full profile while
+``[shell] sandbox`` is on. Each sandbox has a session of its own, so runs in different modes neither restart nor cut
+each other. Confined, Dot's secrets, Dot's browser profiles, the owner's Chrome profiles and DOT_KEYCHAIN stay
+unreadable; owner login Keychains, the child's folder and env stay its own. The real child is marked macos."""
 
 import asyncio
 import errno
@@ -19,7 +20,7 @@ from dotagent.config import AppConfig, McpServerConfig, load_config, load_defaul
 from dotagent.core.types import JsonObject
 from dotagent.mcp.confinement import mcp_profile, mcp_sandbox
 from dotagent.mcp.connection import McpConnection
-from dotagent.policy.sandbox import SANDBOX_EXEC, UNSANDBOXED, Sandbox
+from dotagent.policy.sandbox import NO_SEAL, SANDBOX_EXEC, UNSANDBOXED, Sandbox, SwitchedSandbox
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.tools.context import ToolContext
 from dotagent.tools.mcp import build_mcp_tools
@@ -52,7 +53,9 @@ def test_the_mcp_profile_seals_dot_secrets_owner_chrome_and_named_keychain(
                         ("DOT_KEYCHAIN", keychain), ("HOME", owner)):  # fmt: skip
         monkeypatch.setenv(name, str(value))
     sealed: str = next(
-        line for line in mcp_profile(load_default_config()).splitlines() if line.startswith("(deny file-read*")
+        line
+        for line in mcp_profile(load_default_config(), paths_open=False).splitlines()
+        if line.startswith("(deny file-read*")
     )
     for kept in (home / ".env", home / "browser-profile", tmp_path / "dot-chrome", keychain,
                  owner / "Library" / "Application Support" / "Google" / "Chrome"):  # fmt: skip
@@ -61,25 +64,25 @@ def test_the_mcp_profile_seals_dot_secrets_owner_chrome_and_named_keychain(
         assert f'(subpath "{Path(os.path.realpath(open_path))}")' not in sealed
 
 
-def _with(config: AppConfig, sandbox: bool, approvals: str, unattended: bool) -> AppConfig:
-    return config.model_copy(
-        update={
-            "shell": config.shell.model_copy(update={"sandbox": sandbox, "sandbox_unattended": unattended}),
-            "policy": config.policy.model_copy(update={"approvals": approvals, "free": approvals == "yolo"}),
-        }
+def test_the_mcp_sandbox_follows_the_shells_modes_and_no_run_takes_the_full_one() -> None:
+    full, opened = (
+        Sandbox(commands=("sandbox-exec", "-p", "FULL"), search=()),
+        Sandbox(commands=("sandbox-exec", "-p", "OPEN"), search=()),
     )
-
-
-def test_the_mcp_sandbox_follows_the_shell_switches_and_not_the_approval_mode() -> None:
+    on = SwitchedSandbox(UNSANDBOXED, NO_SEAL, True, True, paths_open=opened, mcp=(full, opened))
+    off = SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, True, paths_open=opened, mcp=(full, opened))
+    followed = SwitchedSandbox(UNSANDBOXED, NO_SEAL, True, False, paths_open=opened, mcp=(full, opened))
+    assert on.for_mcp("ask", False, free=False) == on.for_mcp("ask", True, free=False) == full
+    assert on.for_mcp("ask", False, free=True) == opened and on.for_mcp("ask", True, free=True) == full
+    assert on.for_mcp("yolo", False, free=False) == on.for_mcp("yolo", False, free=True) == UNSANDBOXED
+    assert off.for_mcp("ask", False, free=False) == UNSANDBOXED and off.for_mcp("ask", True, free=True) == full
+    assert followed.for_mcp("ask", True, free=True) == followed.for_mcp("ask", False, free=True) == opened
+    assert on.mcp_outside_runs() == full and off.mcp_outside_runs() == UNSANDBOXED
     config: AppConfig = load_default_config()
-    assert mcp_sandbox(_with(config, False, "ask", False)) == UNSANDBOXED
-    confined: Sandbox = mcp_sandbox(_with(config, True, "ask", False))
-    # Either switch confines the one child that serves the owner's runs and the runs nobody started.
-    assert mcp_sandbox(_with(config, False, "ask", True)) == mcp_sandbox(_with(config, True, "yolo", True)) == confined
+    shell_off = config.model_copy(update={"shell": config.shell.model_copy(update={"sandbox": False})})
+    assert mcp_sandbox(shell_off) == UNSANDBOXED
     if sys.platform == "darwin":
-        assert confined.commands[:2] == (SANDBOX_EXEC, "-p")
-    else:
-        assert confined == UNSANDBOXED
+        assert mcp_sandbox(config).commands[:2] == (SANDBOX_EXEC, "-p")
 
 
 def test_a_found_command_is_wrapped_by_its_absolute_path_and_a_missing_one_is_refused(tmp_path: Path) -> None:
@@ -90,8 +93,8 @@ def test_a_found_command_is_wrapped_by_its_absolute_path_and_a_missing_one_is_re
     probe = McpServerConfig(name="probe", command="server", args=["--stdio"], env={"CONFIGURED": "yes"})
     # A relative PATH folder is the child's: taken from its own folder, where exec looks once the child moved there.
     env: dict[str, str] = {"PATH": "bin", "CONFIGURED": "yes"}
-    conn = McpConnection(probe, env, {}, None, tmp_path, tmp_path / "mcp.log", sandbox=_WRAP)
-    params = conn._stdio_params("server")
+    conn = McpConnection(probe, env, {}, None, tmp_path, tmp_path / "mcp.log")
+    params = conn._stdio_params("server", _WRAP)
     assert (params.command, params.args, params.env) == (
         "/usr/bin/sandbox-exec",
         ["-p", "PROFILE", str(server), "--stdio"],
@@ -99,18 +102,22 @@ def test_a_found_command_is_wrapped_by_its_absolute_path_and_a_missing_one_is_re
     )
     for command in ("dot-no-such-server-binary", "-f", "./bin"):
         ghost = McpConnection(
-            McpServerConfig(name="ghost", command=command), env, {}, None, tmp_path, tmp_path / "mcp.log", sandbox=_WRAP
+            McpServerConfig(name="ghost", command=command), env, {}, None, tmp_path, tmp_path / "x.log"
         )
         with pytest.raises(FileNotFoundError) as missing:
-            ghost._stdio_params(command)
+            ghost._stdio_params(command, _WRAP)
         assert missing.value.filename == command
-    unconfined = McpConnection(probe, env, {}, None, tmp_path, tmp_path / "mcp.log", sandbox=UNSANDBOXED)
-    assert (unconfined._stdio_params("gone").command, unconfined._stdio_params("gone").args) == ("gone", ["--stdio"])
+    unconfined = conn._stdio_params("gone", UNSANDBOXED)
+    assert (unconfined.command, unconfined.args) == ("gone", ["--stdio"])
 
 
-async def _ask(runtime: Runtime, server: str, remote_name: str, arguments: JsonObject) -> str:
+def _ask_run(runtime: Runtime) -> Sandbox:
+    return runtime.sandbox.for_mcp("ask", False, free=False)
+
+
+async def _ask(runtime: Runtime, server: str, remote_name: str, arguments: JsonObject, sandbox: Sandbox) -> str:
     tool = next(tool for tool in runtime.mcp.tools if tool.server == server and tool.remote_name == remote_name)
-    answer = await runtime.mcp.call(tool, arguments)
+    answer = await runtime.mcp.call(tool, arguments, sandbox=sandbox)
     assert answer.result.is_error is False, answer.result
     return "".join(block.text for block in answer.result.content if isinstance(block, TextContent))
 
@@ -122,7 +129,7 @@ def _config(tmp_path: Path, own: Path, owner_chrome: Path) -> Path:
             [
                 '[builtin_mcp]\nweb_research = false\n[models]\nmain = "ollama:gpt-oss:20b-cloud"\n'
                 "[memory]\nembed_enabled = false",
-                f'[policy]\napprovals = "yolo"\nfree = true\nsealed_paths = [{json.dumps(str(owner_chrome))}]',
+                f"[policy]\nsealed_paths = [{json.dumps(str(owner_chrome))}]",
                 f'[[mcp]]\nname = "probe"\ncommand = {json.dumps(sys.executable)}\nargs = ["-c", {json.dumps(_PROBE)}]'
                 f"\ncwd = {json.dumps(str(own))}\ncall_timeout_s = 10",
                 f'[[mcp]]\nname = "fixture"\ncommand = {json.dumps(sys.executable)}'
@@ -138,7 +145,7 @@ def _config(tmp_path: Path, own: Path, owner_chrome: Path) -> Path:
 
 @pytest.mark.macos
 @pytest.mark.asyncio
-async def test_a_real_confined_stdio_child_is_refused_dot_secrets_and_cookies_on_every_path_in_yolo(
+async def test_a_real_stdio_child_is_confined_as_the_runs_shell_on_a_session_per_sandbox(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     home, keychain = tmp_path / "dot-home", tmp_path / "tests.keychain-db"
@@ -157,29 +164,34 @@ async def test_a_real_confined_stdio_child_is_refused_dot_secrets_and_cookies_on
     runtime = await build_runtime(load_config(config_path))
     try:
         assert {"probe", "fixture"} <= set(runtime.mcp.connected()), runtime.mcp.failures
+        ask, yolo = _ask_run(runtime), runtime.sandbox.for_mcp("yolo", False, free=False)
+        assert ask.commands and yolo == UNSANDBOXED and runtime.mcp.sandbox == ask
         for path in secrets:
-            assert _denied(await _ask(runtime, "probe", "read_path", {"path": str(path)})), path
+            assert _denied(await _ask(runtime, "probe", "read_path", {"path": str(path)}, ask)), path
         databases: list[Path] = await asyncio.to_thread(lambda: sorted(home.glob("dot.sqlite3*")))
         assert databases
         for path in databases:
-            assert _denied(await _ask(runtime, "probe", "read_path", {"path": str(path)})), path
-        assert await _ask(runtime, "probe", "write_path", {"path": "own.txt", "text": "kept"}) == "ok"
-        assert await _ask(runtime, "probe", "read_path", {"path": "own.txt"}) == "kept"
+            assert _denied(await _ask(runtime, "probe", "read_path", {"path": str(path)}, ask)), path
+        assert await _ask(runtime, "probe", "write_path", {"path": "own.txt", "text": "kept"}, ask) == "ok"
+        assert await _ask(runtime, "probe", "read_path", {"path": "own.txt"}, ask) == "kept"
         assert await asyncio.to_thread((own / "own.txt").read_text, encoding="utf-8") == "kept"
-        assert "3" in await _ask(runtime, "fixture", "add", {"a": 1, "b": 2})
-        # The paths that name no run reach the same confined child: web_search's unoffered call and a prompt.
-        started: str = await _ask(runtime, "probe", "pid", {})
-        unoffered = await runtime.mcp.call_unoffered("probe", "read_path", {"path": str(secrets[0])})
+        assert "3" in await _ask(runtime, "fixture", "add", {"a": 1, "b": 2}, ask)
+        # web_search's unoffered call in an ask run, and a prompt (no run: the hub's own sandbox), are confined.
+        unoffered = await runtime.mcp.call_unoffered("probe", "read_path", {"path": str(secrets[0])}, sandbox=ask)
         assert _denied("".join(block.text for block in unoffered.content if isinstance(block, TextContent)))
         prompt = await runtime.mcp.get_prompt("probe", "read_prompt", {"path": str(secrets[0])})
         assert _denied("".join(m.content.text for m in prompt.messages if isinstance(m.content, TextContent)))
-        # A yolo run's call neither starts the child again nor opens it.
+        # Through the MCP tool, each run reaches the server in its own run's sandbox: an ask run is refused, a yolo
+        # run reads as its shell does.
         tool = next(tool for tool in build_mcp_tools(runtime.mcp) if tool.spec.name.endswith("probe__read_path"))
-        yolo = cast(ToolContext, SimpleNamespace(runtime=runtime, approvals="yolo", unattended=False,
-                                                 output_chars=4000, workspace=own))  # fmt: skip
-        result = await (await tool.prepare({"path": str(secrets[0])}, yolo)).run(yolo)
-        assert "PermissionError:" in str(result), result
-        assert await _ask(runtime, "probe", "pid", {}) == started
+        for approvals, read in (("ask", "PermissionError:"), ("yolo", "secret-0"), ("ask", "PermissionError:")):
+            context = cast(ToolContext, SimpleNamespace(runtime=runtime, approvals=approvals, unattended=False,
+                                                        output_chars=4000, workspace=own))  # fmt: skip
+            result = await (await tool.prepare({"path": str(secrets[0])}, context)).run(context)
+            assert read in str(result), (approvals, result)
+        # Alternating calls of the two modes run on two sessions, and neither is started again.
+        pids = [await _ask(runtime, "probe", "pid", {}, sandbox) for sandbox in (ask, yolo, ask, yolo)]
+        assert pids[0] == pids[2] != pids[1] == pids[3], pids
     finally:
         await close_runtime(runtime)
 

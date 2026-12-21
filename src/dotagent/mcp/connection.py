@@ -65,7 +65,7 @@ from dotagent.mcp.types import (
     McpTool,
     ToolHints,
 )
-from dotagent.policy.sandbox import UNSANDBOXED, Sandbox
+from dotagent.policy.sandbox import Sandbox
 
 # The protocol versions without a ping, from the mcp SDK's own types package (installed with it, not a dependency of
 # Dot's): where a later SDK moves it, every session is pinged as before rather than the daemon failing to start.
@@ -304,7 +304,6 @@ class McpConnection:
         auth: httpx2.Auth | None,
         cwd: Path,
         log_path: Path,
-        sandbox: Sandbox | None = None,
     ) -> None:
         self._config: McpServerConfig = config
         self._env: dict[str, str] = env
@@ -312,11 +311,12 @@ class McpConnection:
         self._auth: httpx2.Auth | None = auth
         self._cwd: Path = cwd
         self._log_path: Path = log_path
-        self._sandbox: Sandbox = sandbox if sandbox is not None else UNSANDBOXED
         self._lock: asyncio.Lock = asyncio.Lock()
-        self._live: _Live | None = None
+        # One session per sandbox a caller names (item 3769), by :meth:`_key`: a run in yolo and one in ``ask`` each
+        # talk to a child of their own, so neither restarts nor releases the other's.
+        self._lives: dict[tuple[str, ...], _Live] = {}
         self.catalogue: McpCatalogue = McpCatalogue()
-        # Copied out under ``_lock`` when the session is replaced, so :meth:`instructions` does not read ``_live``
+        # Copied out under ``_lock`` when a session is replaced, so :meth:`instructions` does not read ``_lives``
         # while a reconnect clears it.
         self._instructions: str | None = None
         # The calls out to the server now, by a number of their own (item 2330): what a request for input is about.
@@ -348,13 +348,19 @@ class McpConnection:
             return {}
         return {"stderr_tail": await asyncio.to_thread(_read_tail, self._log_path, offset)}
 
-    async def _hold(self, slot: _Slot) -> None:
-        """Owner task: open the session over the configured transport and keep it open until asked to stop."""
+    def _key(self, sandbox: Sandbox) -> tuple[str, ...]:
+        """The session ``sandbox`` is served by: its words for a server Dot starts, one for a server reached at a URL,
+        which is no process of Dot's."""
+        return sandbox.commands if self._config.command is not None else ()
+
+    async def _hold(self, slot: _Slot, sandbox: Sandbox) -> None:
+        """Owner task: open the session over the configured transport, a server Dot starts in ``sandbox``, and keep it
+        open until asked to stop."""
         kind: McpTransport = self._config.transport_kind()
         command: str | None = self._config.command
         url: str | None = self._config.url
         if kind == "stdio" and command is not None:
-            await self._hold_stdio(slot, command)
+            await self._hold_stdio(slot, command, sandbox)
         elif kind == "http" and url is not None:
             await self._hold_http(slot, url)
         elif kind == "sse" and url is not None:
@@ -362,12 +368,12 @@ class McpConnection:
         else:
             raise McpError("the MCP server configuration names no way to reach it", self._context())
 
-    def _stdio_params(self, command: str) -> StdioServerParameters:
-        program, args = confine_stdio(self._sandbox, command, self._config.args, env=self._env, cwd=self._cwd)
+    def _stdio_params(self, command: str, sandbox: Sandbox) -> StdioServerParameters:
+        program, args = confine_stdio(sandbox, command, self._config.args, env=self._env, cwd=self._cwd)
         return StdioServerParameters(command=program, args=args, env=self._env, cwd=self._cwd)
 
-    async def _hold_stdio(self, slot: _Slot, command: str) -> None:
-        params: StdioServerParameters = self._stdio_params(command)
+    async def _hold_stdio(self, slot: _Slot, command: str, sandbox: Sandbox) -> None:
+        params: StdioServerParameters = self._stdio_params(command, sandbox)
         with await asyncio.to_thread(_open_log, self._log_path) as errlog:
             async with Client(
                 stdio_client(params, errlog=errlog), mode="auto", elicitation_callback=self._elicit
@@ -417,10 +423,10 @@ class McpConnection:
         )
         return decision.result
 
-    async def _start(self) -> _Live:
+    async def _start(self, sandbox: Sandbox) -> _Live:
         offset: int = await asyncio.to_thread(_prepare_log, self._log_path)
         slot: _Slot = _Slot()
-        owner: asyncio.Task[None] = asyncio.create_task(self._hold(slot), name=f"mcp-{self.name}")
+        owner: asyncio.Task[None] = asyncio.create_task(self._hold(slot, sandbox), name=f"mcp-{self.name}")
         waiting: set[asyncio.Future[None]] = {owner, slot.ready}
         try:
             await asyncio.wait(waiting, timeout=self._config.startup_timeout_s, return_when=asyncio.FIRST_COMPLETED)
@@ -477,21 +483,25 @@ class McpConnection:
             raise McpError(message, context) from exc
         raise McpError("the MCP server task ended before it connected", self._context())
 
-    async def _ensure_live(self) -> _Live:
+    async def _ensure_live(self, sandbox: Sandbox) -> _Live:
+        """The session of ``sandbox`` when it is healthy, else a new one in it; the sessions of other sandboxes are left
+        as they are."""
         async with self._lock:
-            current: _Live | None = self._live
+            current: _Live | None = self._lives.get(self._key(sandbox))
             if current is not None and not current.broken and not current.owner.done() and await self._answers(current):
                 return current
-            return await self._replace(current)
+            return await self._replace(sandbox, current)
 
-    async def _replace(self, current: _Live | None) -> _Live:
-        """Release ``current`` when there is one and start a new session. Called with ``_lock`` held."""
+    async def _replace(self, sandbox: Sandbox, current: _Live | None) -> _Live:
+        """Release ``current``, the session of ``sandbox``, when there is one and start a new session in ``sandbox``.
+        Called with ``_lock`` held."""
+        key: tuple[str, ...] = self._key(sandbox)
         if current is not None:
             log.warning("mcp_server_restart", server=self.name)
             await _release(current, self._config)
-            self._set_live(None)
-        started: _Live = await self._start()
-        self._set_live(started)
+            self._set_live(key, None)
+        started: _Live = await self._start(sandbox)
+        self._set_live(key, started)
         return started
 
     async def _answers(self, live: _Live) -> bool:
@@ -538,10 +548,15 @@ class McpConnection:
             {**self._context(), "code": error.code, "error": error.message, **await self._tail_since(0)},
         )
 
-    def _set_live(self, live: _Live | None) -> None:
-        """Remember the session and the instructions it sent. Called with ``_lock`` held."""
-        self._live = live
-        self._instructions = None if live is None else live.client.instructions
+    def _set_live(self, key: tuple[str, ...], live: _Live | None) -> None:
+        """Remember the session of ``key`` (none: forget it) and the instructions the server sent. Called with ``_lock``
+        held."""
+        if live is None:
+            self._lives.pop(key, None)
+        else:
+            self._lives[key] = live
+        shown: _Live | None = live if live is not None else next(iter(self._lives.values()), None)
+        self._instructions = None if shown is None else shown.client.instructions
 
     def instructions(self) -> str | None:
         """What the server said of itself when it connected: the ``instructions`` of its initialize result, ``None``
@@ -595,30 +610,31 @@ class McpConnection:
             {**self._context(), "method": method, "pages": _MAX_LIST_PAGES},
         )
 
-    async def list_tools(self) -> tuple[McpTool, ...]:
-        """Every tool the server offers, following its pagination."""
-        live: _Live = await self._ensure_live()
+    async def list_tools(self, sandbox: Sandbox) -> tuple[McpTool, ...]:
+        """Every tool the server offers, following its pagination, from the session of ``sandbox``."""
+        live: _Live = await self._ensure_live(sandbox)
         if live.client.server_capabilities.tools is None:
             log.warning("mcp_server_without_tools_capability", server=self._config.name)
             return ()
         tools: tuple[Tool, ...] = await self._list(live, "tools/list", live.client.list_tools, _page_tools)
         return tuple(_to_tool(self._config, tool) for tool in tools)
 
-    async def _usable_live(self) -> _Live:
-        """The current session as it is, or a new one when there is none or it broke, without the quiet check's ping."""
+    async def _usable_live(self, sandbox: Sandbox) -> _Live:
+        """The session of ``sandbox`` as it is, or a new one when there is none or it broke, without the quiet check's
+        ping."""
         async with self._lock:
-            current: _Live | None = self._live
+            current: _Live | None = self._lives.get(self._key(sandbox))
             if current is not None and not current.broken and not current.owner.done():
                 return current
-            return await self._replace(current)
+            return await self._replace(sandbox, current)
 
-    async def discover_catalogue(self) -> None:
+    async def discover_catalogue(self, sandbox: Sandbox) -> None:
         """Snapshot the listings of the resource and prompt capabilities the server advertised. It runs right after
         :meth:`list_tools` at connect, on the session that just answered, so it does not ping that session again (the
         quiet check of item 513 is for a session that went quiet, and a second ping here spent it before the first
         call). A session known broken is replaced first; one that breaks during the listing fails it, which the hub
         logs while keeping the tools, and the next call connects again."""
-        live: _Live = await self._usable_live()
+        live: _Live = await self._usable_live(sandbox)
         resources: tuple[Resource, ...] = ()
         prompts: tuple[Prompt, ...] = ()
         if live.client.server_capabilities.resources is not None:
@@ -644,29 +660,29 @@ class McpConnection:
             ),
         )
 
-    async def get_prompt(self, name: str, arguments: dict[str, str]) -> GetPromptResult:
-        live: _Live = await self._ensure_live()
+    async def get_prompt(self, name: str, arguments: dict[str, str], sandbox: Sandbox) -> GetPromptResult:
+        live: _Live = await self._ensure_live(sandbox)
         if live.client.server_capabilities.prompts is None:
             raise McpError("the MCP server no longer offers prompts", {"server": self.name})
         return await self._request(
             live, "prompts/get", self._config.call_timeout_s, live.client.get_prompt(name, arguments)
         )
 
-    async def call_tool(self, name: str, arguments: JsonObject, read_only: bool) -> McpAnswer:
+    async def call_tool(self, name: str, arguments: JsonObject, read_only: bool, sandbox: Sandbox) -> McpAnswer:
         """Run a tool: its result, and what the server asked for while it ran, with Dot's answers (item 2330). A call
         that failed is not repeated, since the tool may already have done part of its work, but for one the server
         declares ``read_only`` whose connection broke while it was out (item 513): it reads and changes nothing, so it
         is called once more, on a new connection, with a warning."""
         try:
-            return await self._call_once(name, arguments, read_only)
+            return await self._call_once(name, arguments, read_only, sandbox)
         except _ConnectionLost as lost:
             if not read_only:
                 raise
             log.warning("mcp_call_repeated", server=self.name, tool=name, error=lost.message)
-            return await self._call_once(name, arguments, read_only)
+            return await self._call_once(name, arguments, read_only, sandbox)
 
-    async def _call_once(self, name: str, arguments: JsonObject, read_only: bool) -> McpAnswer:
-        live: _Live = await self._ensure_live()
+    async def _call_once(self, name: str, arguments: JsonObject, read_only: bool, sandbox: Sandbox) -> McpAnswer:
+        live: _Live = await self._ensure_live(sandbox)
         self._out_count += 1
         key: int = self._out_count
         out: _Out = _Out(tool=name, read_only=read_only, heard=[])
@@ -705,8 +721,10 @@ class McpConnection:
         return McpAnswer(result=result, elicitations=tuple(out.heard))
 
     async def close(self) -> None:
+        """Release every session, one per sandbox."""
         async with self._lock:
-            live: _Live | None = self._live
-            self._set_live(None)
-        if live is not None:
+            lives: list[_Live] = list(self._lives.values())
+            self._lives.clear()
+            self._instructions = None
+        for live in lives:
             await _release(live, self._config)

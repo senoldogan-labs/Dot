@@ -82,7 +82,7 @@ from dotagent.llm.main_model import MainModel
 from dotagent.llm.price_list import PriceList, open_price_list
 from dotagent.llm.router import ModelRouter
 from dotagent.mcp.builtin import builtin_servers
-from dotagent.mcp.confinement import mcp_sandbox
+from dotagent.mcp.confinement import mcp_sandboxes
 from dotagent.mcp.connected import ConnectedServers, read_connected
 from dotagent.mcp.hub import McpHub, open_hub
 from dotagent.memory.service import MemoryIndex, close_memory_index, open_memory_index
@@ -108,7 +108,6 @@ from dotagent.plugins.catalog import PluginShelf, load_plugins, plugin_roots
 from dotagent.plugins.types import PluginCatalog
 from dotagent.policy.paths import expand_protected
 from dotagent.policy.sandbox import (
-    UNSANDBOXED,
     Sandbox,
     Seal,
     SwitchedSandbox,
@@ -535,17 +534,24 @@ async def _run_sandbox(config: AppConfig, protected: tuple[Path, ...], dot_paths
         sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=ports,
         daemon_port=config.server.port, paths_open=True,
     )  # fmt: skip
+    # The MCP profile's two (item 3769), which a run's MCP call picks from by its mode as its shell does.
+    mcp_full, mcp_open = await asyncio.to_thread(mcp_sandboxes, config)
     # The profile matches paths: a hard link to a sealed file made outside the sandbox is a path it does not name,
     # so a sandboxed or unattended run fails closed at the start rather than reading through the other name.
     if config.shell.sandbox or config.shell.sandbox_unattended:
         await asyncio.to_thread(refuse_hard_linked, sealed)
         await check_sandbox(built)
         await check_sandbox(paths_open)
+        await check_sandbox(mcp_full)
+        await check_sandbox(mcp_open)
     else:
         for linked, names in (await asyncio.to_thread(hard_linked, sealed)).items():
             log.warning("sealed_file_has_other_names", path=str(linked), names=names)
     seal: Seal = Seal(sealed=sealed, unwritable=dot_paths, closed=closed, open_folders=workspace)
-    return SwitchedSandbox(built, seal, config.shell.sandbox, config.shell.sandbox_unattended, paths_open=paths_open)
+    return SwitchedSandbox(
+        built, seal, config.shell.sandbox, config.shell.sandbox_unattended, paths_open=paths_open,
+        mcp=(mcp_full, mcp_open),
+    )  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -556,17 +562,6 @@ class _Confinement:
     protected: tuple[Path, ...]
     dot_paths: tuple[Path, ...]
     sandbox: SwitchedSandbox
-    # The one sandbox every MCP stdio child starts in, for every caller and run mode (item 3769).
-    mcp: Sandbox
-
-
-async def _mcp_sandbox(config: AppConfig) -> Sandbox:
-    """:func:`mcp_sandbox`, checked to start when it confines, so a Mac that refuses its profile fails the start rather
-    than every MCP server."""
-    sandbox: Sandbox = await asyncio.to_thread(mcp_sandbox, config)
-    if sandbox != UNSANDBOXED:
-        await check_sandbox(sandbox)
-    return sandbox
 
 
 async def _confinement(config: AppConfig) -> _Confinement:
@@ -575,7 +570,7 @@ async def _confinement(config: AppConfig) -> _Confinement:
     await asyncio.to_thread(ensure_layout)
     protected, dot_paths = await _confined_paths(config)
     sandbox: SwitchedSandbox = await _run_sandbox(config, protected, dot_paths)
-    return _Confinement(protected=protected, dot_paths=dot_paths, sandbox=sandbox, mcp=await _mcp_sandbox(config))
+    return _Confinement(protected=protected, dot_paths=dot_paths, sandbox=sandbox)
 
 
 def _call_recorder(store: Store, bus: EventBus) -> CallRecorder:
@@ -842,7 +837,9 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         )
         # In a daemon the socket is already bound. Overlap discovery with other services, but do not
         # hand the runtime (and its tool registry) to recovery or to a request until discovery has finished.
-        opening = asyncio.create_task(open_hub([*others, *connected, *bundled], login_env, sandbox=confinement.mcp))
+        opening = asyncio.create_task(
+            open_hub([*others, *connected, *bundled], login_env, sandbox=confinement.sandbox.mcp_outside_runs())
+        )
         cleanup.push_async_callback(_close_opening_hub, opening)
         memory: MemoryIndex = await open_memory_index(store, config)
         cleanup.push_async_callback(close_memory_index, memory)

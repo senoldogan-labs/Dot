@@ -524,9 +524,11 @@ class SwitchedSandbox:
     sandboxes are built at start whatever the settings, and checked to start each time the switch is turned on, so
     that a Mac without ``sandbox-exec`` refuses the switch rather than every process of a run."""
 
-    def __init__(self, built: Sandbox, seal: Seal, on: bool, unattended: bool, *, paths_open: Sandbox) -> None:
+    def __init__(self, built: Sandbox, seal: Seal, on: bool, unattended: bool, *, paths_open: Sandbox,
+                 mcp: tuple[Sandbox, Sandbox] = (UNSANDBOXED, UNSANDBOXED)) -> None:  # fmt: skip
         self._built: Sandbox = built
         self._paths_open: Sandbox = paths_open
+        self._mcp_full, self._mcp_open = mcp
         self._seal: Seal = seal
         self._on: bool = on
         self._unattended: bool = unattended
@@ -567,6 +569,22 @@ class SwitchedSandbox:
             return self._paths_open
         return self._built
 
+    def for_mcp(self, approvals: ApprovalMode, unattended: bool, *, free: bool) -> Sandbox:
+        """The sandbox an MCP stdio child of a run starts in (item 3769), by the rule :meth:`for_run` picks a run's
+        processes by, in the MCP profile (Dot's secrets, vault, database, browser profiles and ``DOT_KEYCHAIN``
+        sealed, :mod:`dotagent.mcp.confinement`): full unattended, none in yolo mode or with the shell sandbox off,
+        its file rules left out in free mode, else full."""
+        if unattended and self._unattended:
+            return self._mcp_full
+        if approvals == "yolo" or not self._on:
+            return UNSANDBOXED
+        return self._mcp_open if free else self._mcp_full
+
+    def mcp_outside_runs(self) -> Sandbox:
+        """The sandbox of an MCP stdio child no run asks for (item 3769: connecting, listing, a prompt, a search from
+        the web search page): the full MCP profile while the owner's switch is on, else none."""
+        return self._mcp_full if self._on else UNSANDBOXED
+
     def confines_as_far(self, session: tuple[str, ...], run: tuple[str, ...]) -> bool:
         """Whether a terminal session started by the words ``session`` keeps its lines in at least as far as the
         commands of a run that start with ``run`` do (item 3479): the same profile, or a run with no sandbox (yolo, or
@@ -588,5 +606,7 @@ class SwitchedSandbox:
             await asyncio.to_thread(refuse_hard_linked, self._seal.sealed)
             await check_sandbox(self._built)
             await check_sandbox(self._paths_open)
+            await check_sandbox(self._mcp_full)
+            await check_sandbox(self._mcp_open)
         self._on = on
         log.info("sandbox_switched", on=on)

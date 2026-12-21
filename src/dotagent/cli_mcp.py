@@ -87,7 +87,7 @@ async def cmd_mcp_list(command: McpListCommand) -> int:
     starting: int = sum(1 for server in servers if server.enabled)
     sys.stderr.write(f"Starting {starting} MCP server(s); the first start of a server can take a while...\n")
     login_env: dict[str, str] = await read_login_env(config.shell.login_env_timeout_s, ())
-    # The one sandbox the daemon starts every MCP stdio child in (item 3769).
+    # No run asks this: the full MCP profile while [shell] sandbox is on, as the daemon's own connecting (item 3769).
     sandbox: Sandbox = await asyncio.to_thread(mcp_sandbox, config)
     reports: tuple[ServerReport, ...] = await inspect_servers(servers, login_env, sandbox=sandbox)
     for report in reports:

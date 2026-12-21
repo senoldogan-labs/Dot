@@ -1,7 +1,7 @@
-"""The sandbox every MCP stdio child starts in (item 3769): it cannot read Dot's secrets, browser profiles, owner Chrome
-profiles or ``DOT_KEYCHAIN``. One sandbox for every caller, chosen from ``[shell]`` at the daemon's start
-(:func:`mcp_sandbox`); it keeps the owner's login Keychains open (Chrome shows a "Keychain Not Found" dialog without a
-mock keychain)."""
+"""The sandbox an MCP stdio child starts in (item 3769): confined, it cannot read Dot's secrets, browser profiles, owner
+Chrome profiles or ``DOT_KEYCHAIN``. A run's call follows the run's shell's mode (:meth:`SwitchedSandbox.for_mcp`), on
+a session of its sandbox's own; what no run asks takes the full profile while ``[shell] sandbox`` is on. It keeps the
+owner's login Keychains open (Chrome shows a "Keychain Not Found" dialog without a mock keychain)."""
 
 import errno
 import os
@@ -45,12 +45,13 @@ def _paths(config: AppConfig) -> tuple[Path, ...]:
                      (*_guarded_files(config), core_paths.dot_home() / "vault", *_keychain_places()))  # fmt: skip
 
 
-def mcp_profile(config: AppConfig) -> str:
-    """The MCP stdio child's profile: the sealed paths, owner browser defaults, phone ports and daemon port."""
+def mcp_profile(config: AppConfig, *, paths_open: bool) -> str:
+    """The MCP stdio child's profile: the sealed paths, owner browser defaults, phone ports and daemon port; with
+    ``paths_open`` its file rules left out, as free mode's shell profile (item 3479)."""
     try:
         launch_agents: Path = Path(os.path.realpath(Path.home() / "Library" / "LaunchAgents"))
         return sandbox_profile(_paths(config), (), launch_agents, phone_ports=phone_ports(config.phone.wda_urls),
-                               daemon_port=config.server.port)  # fmt: skip
+                               daemon_port=config.server.port, paths_open=paths_open)  # fmt: skip
     except ValueError as exc:
         raise ConfigError(
             "the MCP sandbox profile cannot be built",
@@ -58,16 +59,24 @@ def mcp_profile(config: AppConfig) -> str:
         ) from exc
 
 
+def _wrapped(config: AppConfig, *, paths_open: bool) -> Sandbox:
+    return Sandbox(commands=(SANDBOX_EXEC, "-p", mcp_profile(config, paths_open=paths_open)), search=())
+
+
+def mcp_sandboxes(config: AppConfig) -> tuple[Sandbox, Sandbox]:
+    """The full MCP sandbox and the one with its file rules left out, for :class:`SwitchedSandbox` to pick from by a
+    run's mode (:meth:`SwitchedSandbox.for_mcp`); none where macOS's sandbox is not there."""
+    if sys.platform != "darwin":
+        return UNSANDBOXED, UNSANDBOXED
+    return _wrapped(config, paths_open=False), _wrapped(config, paths_open=True)
+
+
 def mcp_sandbox(config: AppConfig) -> Sandbox:
-    """The one sandbox every MCP stdio child starts in, whoever calls it and whatever a run's approval mode, yolo and
-    free mode too (the lead's decision of 2026-12-21 under the owner's autonomy): :func:`mcp_profile` while ``[shell]
-    sandbox`` or ``[shell] sandbox_unattended`` is on, as the daemon read them at its start, since one child serves the
-    owner's runs and the runs nobody started alike; none while both are off, or where macOS's sandbox is not there. No
-    MCP server needs Dot's secrets or the owner's browser cookies, so a run's mode does not open it; the run's own
-    shell keeps its mode's freedom."""
-    if not (config.shell.sandbox or config.shell.sandbox_unattended) or sys.platform != "darwin":
+    """The sandbox of what no run asks (``dotx mcp list``; the hub's connecting, listing and prompts take the same
+    from :meth:`SwitchedSandbox.mcp_outside_runs`): the full MCP profile while ``[shell] sandbox`` is on, else none."""
+    if not config.shell.sandbox or sys.platform != "darwin":
         return UNSANDBOXED
-    return Sandbox(commands=(SANDBOX_EXEC, "-p", mcp_profile(config)), search=())
+    return _wrapped(config, paths_open=False)
 
 
 def _found(command: str, env: Mapping[str, str], cwd: Path) -> Path | None:

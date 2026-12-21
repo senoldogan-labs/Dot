@@ -221,7 +221,9 @@ async def test_the_owner_adds_what_other_agents_set_up_and_dot_uses_it_until_it_
             tools: dict[str, McpTool] = {
                 tool.remote_name: tool for tool in runtime.mcp.tools if tool.server == "fixture-notes"
             }
-            result: CallToolResult = (await runtime.mcp.call(tools["environment"], {"name": "KEY"})).result
+            result: CallToolResult = (
+                await runtime.mcp.call(tools["environment"], {"name": "KEY"}, sandbox=runtime.mcp.sandbox)
+            ).result
             # What a run may read but never change: the copy and the record.
             guarded: list[str] = [
                 classify_path(path.resolve(), workspace_dir(), runtime.protected, runtime.dot_paths)
