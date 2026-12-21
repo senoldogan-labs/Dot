@@ -47,7 +47,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testPostCardsShowTheirThreadAndUseADraft",
         "testShowStepsOffLeavesTheMessagesAndOneLiveLine",
         "testSlashOpensTheCommandsPanelFilteredAsTheOwnerTypes",
-        "testTheCapsuleSaysWaitingOnlyWhileTheRunWaitsAndSpinsNothing",
+        "testTheCapsuleCountsHelpersOnceAndKeepsTheWaitInVoiceOver",
         "testTheDockShowsEachAskInTurnAndFoldsBackToTheComposer",
         "testTheFirstWordsStandUntilTheRunsOwnWordsTakeTheirPlace",
         "testTheSwitcherGoesBetweenAChatsHelpers",

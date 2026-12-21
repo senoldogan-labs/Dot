@@ -36,8 +36,9 @@ chat with its face and state; inside a helper's
 sheet the strip goes to a sister helper in the same sheet, and the main chat's chip closes it. Each open chat is
 observed on its own (`AppModel.chatSlots`, item 2239): a chat streaming beside the one on screen does not draw it again.
 The floating capsule says nothing while the run simply works (item 2105: the live line says it, the composer's button stops it) and, while the run waits on the owner, "Waiting on you" with a clock that ticks every second whether events come or not, and no spinner;
-"Waiting for N helpers" stands in its place only while the main run has stopped for them, every open call of its step a
-wait on a helper (`waitsOnHelpers`, DotEngine), never while it works beside them. The link to the Mac is told only when
+while the main run has stopped for its helpers, every open call of its step a wait on a helper (`waitsOnHelpers`,
+DotEngine), the capsule draws no waiting words (item 3780): the people segment's count stands alone and VoiceOver
+hears "Waiting for N helpers" in its label, never while it works beside them. The link to the Mac is told only when
 it is a lasting problem, and only there: Offline, or Can't reach <the Mac> once it lasted five seconds (`linkLine`,
 `linkLineDelay`); a reconnection that mends and a chat being brought up to date show nowhere, and a bot's header pill is
 always its face and name. Dot's own tools

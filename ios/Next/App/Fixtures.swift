@@ -77,8 +77,8 @@
         /// the thread of a reply and "Use this draft" (`UITests/ChatUITests.swift`).
         case postCards = "n2-post-cards"
         /// The main run has stopped and only waits for a helper it delegated to (its newest step's one open call is a
-        /// delegate): the capsule says "Waiting for 1 helper" (the owner's report of 2026-11-27). In `n2-chat` the run works
-        /// beside its helper and says "Working".
+        /// delegate): the capsule's people segment counts 1/2 with no waiting words beside it (item 3780; the wait is in its
+        /// VoiceOver label). In `n2-chat` the run works beside its helper.
         case helpersWait = "n2-helpers"
         /// The first run a schedule fired (owner 2026-11-27): its message is the routine's compact row, not a bubble.
         case routine = "n2-routine"

@@ -29,6 +29,11 @@ class StepDecision(FrozenModel):
     tainted: bool | None = None
 
 
+class StepSuperseded(Exception):
+    """A newer instruction superseded the step before it started (item 3632): it is not run, and nothing a yes to
+    it would have recorded (its pace, spend, payment allowance or correspondent) is recorded for it."""
+
+
 class Authorization(FrozenModel):
     """A step let through: the note the owner wrote when approving it (empty when none), and what decided it."""
 

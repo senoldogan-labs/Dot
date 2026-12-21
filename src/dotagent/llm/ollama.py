@@ -17,7 +17,6 @@ from pydantic import JsonValue
 
 from dotagent.config import OllamaConfig
 from dotagent.core.errors import ProviderHttpError, ProviderProtocolError, ProviderTransportError
-from dotagent.core.ids import new_id
 from dotagent.core.logs import get_logger
 from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import FrozenModel, JsonObject
@@ -45,6 +44,7 @@ from dotagent.llm.types import (
     ToolCall,
     Usage,
     empty_usage,
+    own_call_id,
 )
 from dotagent.llm.wire import function_tools, hoist_tool_images, parse_tool_arguments
 
@@ -282,7 +282,9 @@ def _parse_arguments(raw: JsonValue, context: JsonObject) -> JsonObject:
     )
 
 
-def _parse_tool_calls(raw: JsonValue, context: JsonObject) -> tuple[ToolCall, ...]:
+def _parse_tool_calls(raw: JsonValue, context: JsonObject, used: set[str]) -> tuple[ToolCall, ...]:
+    """The calls one chunk carries; ``used`` holds the ids the reply's earlier calls took, so a repeated or missing
+    id is minted anew before anything runs (item 3652)."""
     if not isinstance(raw, list):
         return ()
     calls: list[ToolCall] = []
@@ -295,7 +297,7 @@ def _parse_tool_calls(raw: JsonValue, context: JsonObject) -> tuple[ToolCall, ..
         identifier: JsonValue = entry.get("id")
         calls.append(
             ToolCall(
-                id=identifier if isinstance(identifier, str) and identifier else new_id("call"),
+                id=own_call_id(identifier if isinstance(identifier, str) else "", used),
                 name=str(function["name"]),
                 arguments=_parse_arguments(function.get("arguments"), context),
             )
@@ -331,7 +333,7 @@ def apply_chunk(
         if isinstance(reasoning, str) and reasoning:
             thinking += reasoning
             deltas.append(StreamDelta(kind="thinking", text=reasoning))
-        calls = calls + _parse_tool_calls(message.get("tool_calls"), context)
+        calls = calls + _parse_tool_calls(message.get("tool_calls"), context, {call.id for call in calls})
         if len(calls) > len(state.tool_calls):
             # A call's start is the reply's first word when it has no words before it (item 2303).
             deltas.append(StreamDelta(kind="call", text=""))
