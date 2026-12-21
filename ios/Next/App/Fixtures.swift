@@ -176,6 +176,11 @@
         /// the box naming Scout — in Turkish "Scout'a yaz", with the suffix the name takes — and, the box empty, the
         /// voice-chat button in the microphone's place. Checked in Turkish, light and dark.
         case botChat = "n2-bot-chat"
+        /// A loaded chat with nothing in it yet (item 3645): the hero and the composer, no "Syncing…" over them.
+        /// Checked in Turkish, light and dark.
+        case emptyChat = "n2-empty-chat"
+        /// A chat whose view has not arrived yet, the link up (item 3645): "Syncing…" stands until it loads.
+        case loadingChat = "n2-loading-chat"
 
         /// What `n2-new-chat-kept` was handed as kept (item 3582), over the fixture daemon's Opus.
         static let keptChoices: ChatSettingsDraft = ChatSettingsDraft(
@@ -219,7 +224,7 @@
                     bySettingHour: 14, minute: 5, second: 0, of: Date(timeIntervalSince1970: now)
                 )?.timeIntervalSince1970
             }
-            let freshness: Freshness = self == .deleted ? .deleted : self == .offline ? .empty : self == .offlineSaved ? .cached : .live
+            let freshness: Freshness = self == .deleted ? .deleted : self == .offline || self == .loadingChat ? .empty : self == .offlineSaved ? .cached : .live
             if self == .team {
                 snapshot.chats[Self.thread] = TeamChat.chat(now: now)
                 snapshot.list = ListProjection.drawn(rows: decode(rowsJSON(now: now)))
@@ -231,7 +236,7 @@
                 snapshot.list = ListProjection.drawn(rows: decode(rowsJSON(now: now)))
                 return snapshot
             }
-            if self != .offline {
+            if self != .offline && self != .loadingChat {
                 let view: ThreadView = decode(viewJSON(now: now))
                 var chat: ChatProjection = ChatProjection.drawn(view: view, events: decode(eventsJSON(now: now)), freshness: freshness)
                 if self == .work { chat = chat.writing("Checking the second **calendar** now", run: "run_b") }
@@ -379,7 +384,15 @@
             """
         }
 
+        /// `n2-empty-chat` (item 3645): a loaded view with no runs, asks or helpers.
+        private func emptyChatViewJSON(now: Double) -> String {
+            """
+            {"revision":1,"thread":{"id":"thr_fixture","title":"A new chat","source":"phone","created_at":\(now - 60),"updated_at":\(now),"agent_id":null},"summary":null,"runs":[],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,"queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},"asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[]}
+            """
+        }
+
         private func viewJSON(now: Double) -> String {
+            if self == .emptyChat { return emptyChatViewJSON(now: now) }
             if self == .failedEnds { return failedEndsViewJSON(now: now) }
             if self == .firstMessage { return firstMessageViewJSON(now: now) }
             let queue: String =
@@ -430,6 +443,7 @@
         }
 
         private func eventsJSON(now: Double) -> String {
+            if self == .emptyChat { return "[]" }
             if self == .failedEnds { return failedEndsEventsJSON(now: now) }
             if self == .firstMessage { return firstMessageEventsJSON(now: now) }
             let a: Double = now - 3000

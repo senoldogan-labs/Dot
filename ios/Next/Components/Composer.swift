@@ -511,11 +511,12 @@ extension ComposerView {
 
     /// The microphone's place: the voice-chat button while the box is empty in a chat Talk can start in (item 3620,
     /// `composerShowsTalk`), the microphone as soon as there are words, files or a quote, or an edit to confirm.
+    /// Talk wears the phone glyph, as the chat menu's call does, so it cannot be mistaken for dictation (item 3645).
     @ViewBuilder fileprivate var micOrTalkButton: some View {
         let hasContent: Bool = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !attachments.isEmpty || quote != nil || preparing != nil
         if composerShowsTalk(hasContent: hasContent, editing: buttons.primary == .confirmEdit, canTalk: call != nil), let call {
-            ComposerIconButton(systemImage: "waveform", label: callLabel, action: call)
+            ComposerIconButton(systemImage: "phone", label: callLabel, action: call)
                 .accessibilityIdentifier("composer.talk")
         } else {
             micButton
