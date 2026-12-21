@@ -487,7 +487,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   (see [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). It ends when the model calls `finish` with the plan closed, when the progress watchdog stops it (see
   [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)), when a model call still fails after its retries and
   the wait for a model out of reach, at the default ceiling of 120 minutes or 10,000,000 tokens (or the limit you set),
-  or when you stop it. In goal mode the goal
+  or when you stop it. A stop is honoured in the middle of a step (item 3784): during the model call, its tools, a
+  proof check or the wait for your answer, and after a reply before its tools run, the run ends stopped and nothing
+  more of the step runs. In goal mode the goal
   check can also end it (see [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)).
   The check judges this run's request and your words to it, not an earlier unfinished request in the same chat. A
   continuation keeps the owner words it explicitly carries. The separate review of actions still keeps the chat's

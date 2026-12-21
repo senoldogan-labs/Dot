@@ -44,6 +44,7 @@ def _agent(store: _Store) -> Any:
         run=SimpleNamespace(id="run_1", thread_id="thread_1", parent_run_id=None, mode="task", goal="do it"),
         gate=object(),
         opening=SimpleNamespace(resumed=None),
+        cancel=asyncio.Event(),
     )
 
 
