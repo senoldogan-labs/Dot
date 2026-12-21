@@ -109,6 +109,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testTypingSeveralLinesKeepsTheNewestWordsAboveTheComposer",
         "testFoldStepsStartsAFinishedRunsStepsFoldedAndATapOpensThem",
         "testStopTheTaskInTheMenuKeepsTheDraft",
+        "testALoadedEmptyChatHasNoSyncingOverItsHero",
     ),
 }
 
