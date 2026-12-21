@@ -995,6 +995,11 @@ class RunManager:
         # those that ended whose report no run has read yet, by chat (:meth:`_tell_helper_reports`).
         self._detached: dict[str, DetachedHelper] = {}
         self._untold: dict[str, list[DetachedHelper]] = {}
+        # Held while a helper's report is handed to the run at work in its chat (:meth:`_tell_helper_reports`,
+        # :meth:`_hand_reports_to_new_run`): the hand takes the reports out of :attr:`_untold` while their notes are
+        # built, and a telling that looked meanwhile would find none and never look again once a refused hand put
+        # them back (item 3777). Waking a chat is outside it, under :attr:`_draining` as before.
+        self._telling_helpers: asyncio.Lock = asyncio.Lock()
         # The wakes of chats whose helpers' reports wait for the Claude plan's window to reset (item 1669), by chat.
         self._timed_wakes: dict[str, asyncio.Task[None]] = {}
         # The process groups :meth:`recover` ended for each run, by run id, which the run that goes on from it is told
@@ -2428,7 +2433,8 @@ class RunManager:
         message, a resumed run): it reads them at its first step. What goes wrong is logged: the run is under way, and
         the reports stay for the next one."""
         try:
-            await self._hand_helper_reports(thread_id, run_id)
+            async with self._telling_helpers:
+                await self._hand_helper_reports(thread_id, run_id)
         except Exception:
             log.exception("helper_reports_not_handed", thread_id=thread_id, run_id=run_id)
 
@@ -2472,13 +2478,18 @@ class RunManager:
         """Tell a chat that helpers its run stopped waiting for ended (item 1351), as a command in the background that
         ended is told (:meth:`_tell_ended_commands`): the run at work in the chat reads each report at its next step,
         in a note of Dot's; a chat with no run at work gets a run started for it (:meth:`wake_for_helpers`); a chat
-        whose run is ending is told when that run's end moves its queue (:meth:`_follow_queue`)."""
-        if self._stopping or not self._untold.get(thread_id):
-            return
-        target: RunHandle | None = self._top_run_on(thread_id)
-        if target is not None:
-            await self._hand_helper_reports(thread_id, target.run_id)
-            return
+        whose run is ending is told when that run's end moves its queue (:meth:`_follow_queue`). The hand is under
+        :attr:`_telling_helpers`, so that end's telling waits for a hand under way instead of finding the reports
+        taken out of the waiting list and leaving the ones a refused hand puts back untold (item 3777); the wake is
+        after it, under :attr:`_draining`, so a hand a launch makes while it holds that lock is never waited on by a
+        telling that holds this one."""
+        async with self._telling_helpers:
+            if self._stopping or not self._untold.get(thread_id):
+                return
+            target: RunHandle | None = self._top_run_on(thread_id)
+            if target is not None:
+                await self._hand_helper_reports(thread_id, target.run_id)
+                return
         await self.wake_for_helpers(thread_id)
 
     async def wake_for_helpers(self, thread_id: str) -> RunRecord | None:
