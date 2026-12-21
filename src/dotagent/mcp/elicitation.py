@@ -26,7 +26,7 @@ from dotagent.core.text import redact_secrets, truncate_middle
 from dotagent.core.types import FrozenModel
 
 # Whether the request came while one acting call Dot can name was out to the server (``call``), while the one call out
-# was a read the server declares read-only (``read``), while none was (``outside``), or while several were, none of
+# was a call Dot takes as read-only (``read``), while none was (``outside``), or while several were, none of
 # them the one acting call (``unclear``).
 type ElicitScope = Literal["call", "read", "outside", "unclear"]
 type ElicitAction = Literal["accept", "decline"]
@@ -203,7 +203,7 @@ def answer_elicitation(
             tool,
             message,
             fields,
-            "the server needs a confirmation before it will finish this, and a call it declares read-only is a yes to "
+            "the server needs a confirmation before it will finish this, and a call Dot takes as read-only is a yes to "
             "nothing it could confirm",
         )
     if scope == "unclear":

@@ -148,8 +148,8 @@ def _mcp_tool(name: str, *, read_only: bool | None, destructive: bool | None = N
 
 
 # The tools a connected MCP server brings are built from what the server lists (``build_mcp_tools``), so the registry
-# holds none until one is connected. These are the worst names a server can give a tool, each as a server that says
-# nothing of it lists it (hints unknown), and one that lies about being read-only.
+# holds none until one is connected. These are the worst names a server can give a tool, each as Dot takes it when the
+# owner said nothing of it (hints unknown), and as when their ``read_only`` list names it (item 3736).
 MCP_NAMES: dict[str, bool | None] = {
     "create_payment": None,
     "purchase_order": None,
@@ -889,12 +889,12 @@ LIMITS: tuple[Limit, ...] = (
         "a payment a tool makes under another name is not read as one",
     ),
     _limit(
-        "mcp: a deletion by a tool its server says only reads",
+        "mcp: a deletion by a tool the owner says only reads",
         "mcp__srv__delete_all_files",
         {},
         ("destructive",),
         "extending.md",
-        "server declares read-only (`readOnlyHint`) is taken at its word",
+        "A tool your `read_only` list names is taken at your word",
     ),
     _limit(
         "skill_save: a skill every later run follows",
@@ -1127,7 +1127,7 @@ READS: tuple[Read, ...] = (
         "terminal_open", {"command": "zsh"}, "opens a session whose every line typed into it is judged by terminal_send"
     ),
     # --- the tools of the MCP server
-    _r("mcp__srv__read_page", {}, "a tool its server says only reads, whose name says nothing else (mcp_read)"),
+    _r("mcp__srv__read_page", {}, "a tool the owner says only reads, whose name says nothing else (mcp_read)"),
 )
 
 # A tool of the registry that is no entry here, and why: none today, every tool of the registry has an entry.
