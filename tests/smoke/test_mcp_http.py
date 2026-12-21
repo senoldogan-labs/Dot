@@ -162,7 +162,7 @@ async def _add_through(hub: McpHub, server: str) -> str:
     names: set[str] = {tool.exposed_name for tool in hub.tools}
     assert f"mcp__{server}__add" in names, names
     add: McpTool = next(tool for tool in hub.tools if tool.server == server and tool.remote_name == "add")
-    result: CallToolResult = (await hub.call(add, {"a": 2, "b": 3})).result
+    result: CallToolResult = (await hub.call(add, {"a": 2, "b": 3}, sandbox=hub.sandbox)).result
     assert not result.is_error, result
     (block,) = result.content
     assert isinstance(block, TextContent)
@@ -247,7 +247,7 @@ async def test_a_quiet_session_is_pinged_and_connected_again_unless_its_server_a
     try:
         wipe: McpTool = next(tool for tool in hub.tools if tool.server == "docs" and tool.remote_name == "wipe")
         with capture_logs() as logs:
-            result: CallToolResult = (await hub.call(wipe, {"target": "the cache"})).result
+            result: CallToolResult = (await hub.call(wipe, {"target": "the cache"}, sandbox=hub.sandbox)).result
         assert not result.is_error, result
         (block,) = result.content
         assert isinstance(block, TextContent) and block.text == "wiped the cache"
@@ -279,7 +279,7 @@ async def test_a_quiet_session_of_the_modern_protocol_is_not_pinged(
     try:
         wipe: McpTool = next(tool for tool in hub.tools if tool.server == "docs" and tool.remote_name == "wipe")
         with capture_logs() as logs:
-            result: CallToolResult = (await hub.call(wipe, {"target": "the cache"})).result
+            result: CallToolResult = (await hub.call(wipe, {"target": "the cache"}, sandbox=hub.sandbox)).result
         assert not result.is_error, result
         assert pinged == [] and "mcp_server_restart" not in [entry["event"] for entry in logs]
     finally:
@@ -339,13 +339,13 @@ async def test_a_session_its_server_ended_fails_a_call_once_and_the_next_call_co
     hub: McpHub = await open_hub([_http("docs", served.port, f"Bearer ${{{TOKEN_VARIABLE}}}")], _login_env())
     try:
         wipe: McpTool = next(tool for tool in hub.tools if tool.server == "docs" and tool.remote_name == "wipe")
-        assert not (await hub.call(wipe, {"target": "the cache"})).result.is_error
+        assert not (await hub.call(wipe, {"target": "the cache"}, sandbox=hub.sandbox)).result.is_error
         ender.end_next = True
         with pytest.raises(McpError, match="closed the connection while running wipe") as lost:
-            await hub.call(wipe, {"target": "the cache"})
+            await hub.call(wipe, {"target": "the cache"}, sandbox=hub.sandbox)
         assert lost.value.context["error"] == "Session not found"
         with capture_logs() as logs:
-            result: CallToolResult = (await hub.call(wipe, {"target": "the cache"})).result
+            result: CallToolResult = (await hub.call(wipe, {"target": "the cache"}, sandbox=hub.sandbox)).result
         assert not result.is_error, result
         assert "mcp_server_restart" in [entry["event"] for entry in logs]
     finally:
@@ -367,7 +367,7 @@ async def test_a_lost_mcp_session_masks_its_connection_log() -> None:
         wipe: McpTool = next(tool for tool in hub.tools if tool.remote_name == "wipe")
         ender.end_next = True
         with capture_logs() as logs, pytest.raises(McpError, match="closed the connection"):
-            await hub.call(wipe, {"target": "sample"})
+            await hub.call(wipe, {"target": "sample"}, sandbox=hub.sandbox)
         (lost,) = [entry for entry in logs if entry["event"] == "mcp_server_connection_lost"]
         assert "Session not found" in str(lost["error"])
         assert marker not in str(lost["error"])
