@@ -3531,7 +3531,9 @@ async def _refusal_turn(
     ``None`` when it does not decline it. When the task has grounds (:func:`~dotagent.agent.refusal.refusal_grounds`),
     the note that gives them to the model, once (``asked`` says it was, a move to another family gives them too), then
     the note that asks it to say in one line what it will not do and do the rest, once (``narrowed``). Otherwise the
-    run's end, failed with the model's own words: the owner restarts the task on a model they pick from its page."""
+    run's end, failed with the model's own words: the owner restarts the task on a model they pick from its page. A
+    stop asked for by now ends the run stopped instead (item 3784)."""
+    _raise_if_stopped(agent)
     if not looks_like_refusal(text):
         return None
     run: RunRecord = agent.run
@@ -4928,7 +4930,6 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 steps -= 1
                 continue
             reply: ModelReply = heard
-            _raise_if_stopped(agent)
             await sink.flush()
             # A reply the service's content filter stopped: a routed step goes back to the run's own model; on the
             # run's own model the run ends saying so.
@@ -5151,15 +5152,12 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 one for outcome in outcomes for one in (*outcome.nested, outcome)
             )
             refused_again: tuple[ToolOutcome, ...] = record_refusals(agent, step_outcomes)
-            _raise_if_stopped(agent)
             if refused_again and finished is None:
                 return await _refused_end(agent, refused_again, ledger)
             if step_guard():
                 continue
             refused_turn: str | RunOutcome | None = (
-                await _unless_stopped(
-                    agent, _refusal_turn(agent, ref, _finish_result(finished).result, refusal_asked, refusal_narrowed)
-                )
+                await _refusal_turn(agent, ref, _finish_result(finished).result, refusal_asked, refusal_narrowed)
                 if finished is not None and past_limit is None
                 else None
             )
