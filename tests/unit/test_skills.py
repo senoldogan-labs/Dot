@@ -768,6 +768,56 @@ def test_the_names_of_the_skills_not_listed_are_said_up_to_sixty_and_the_rest_co
     assert "and 0 more" not in exactly and exactly.split("They are: ", 1)[1].split("\n", 1)[0].endswith("skill-59.")
 
 
+def test_a_skill_the_goal_names_outright_is_listed_first_however_large_the_catalogue(tmp_path: Path) -> None:
+    """Item 3650, first slice: ``$name`` or the bare name is matched before word filtering, which drops a one-letter
+    name and parts a hyphenated one, and over the whole catalogue, past the sixty names the prompt says."""
+    skills: list[Skill] = [
+        Skill(
+            name=f"filler-{number:02d}",
+            description=f"Does the {number:02d}th kind of work.",
+            root=tmp_path / f"s{number}",
+            body="x",
+            source="home",
+            icon="sparkle",
+        )
+        for number in range(70)
+    ]
+    # A skill the goal's other word fits, and the one-letter skill last, past the sixty names said.
+    skills.append(
+        Skill(
+            name="kullan-helper",
+            description="kullan: the helper for using things.",
+            root=tmp_path / "kullan-helper",
+            body="x",
+            source="home",
+            icon="sparkle",
+        )
+    )
+    skills.append(
+        Skill(
+            name="deep-skill",
+            description="The deep kind of work.",
+            root=tmp_path / "deep-skill",
+            body="x",
+            source="home",
+            icon="sparkle",
+        )
+    )
+    skills.append(
+        Skill(name="x", description="Posts to X.", root=tmp_path / "x", body="x", source="home", icon="sparkle")
+    )
+    for goal in ("$x kullan", "x kullan", "$X'i kullan"):
+        listing: SkillListing = listed_skills(skills, goal, [], 20)
+        assert [skill.name for skill in listing.skills] == ["x", "kullan-helper"], goal
+        assert "x" not in listing.left_names and listing.left == 71, goal
+    # A bare hyphenated name past the first sixty is found whole, and named before a $-named one typed after it.
+    beyond: SkillListing = listed_skills(skills, "deep-skill ile $x kullan", [], 20)
+    assert [skill.name for skill in beyond.skills] == ["deep-skill", "x", "kullan-helper"]
+    # Nothing named and nothing sharing a word: still none, and a longer word names no one-letter skill.
+    assert listed_skills(skills, "Plan a trip to Rome.", [], 20).skills == ()
+    assert listed_skills(skills, "extra yap", [], 20).skills == ()
+
+
 def test_the_prompt_asks_for_the_smallest_fitting_work_and_for_looking_things_up() -> None:
     prompt: str = _prompt(["shell"], [], 0)
     assert "simplest approach that fully does it" in prompt

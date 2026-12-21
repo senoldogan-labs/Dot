@@ -1,7 +1,8 @@
 """The ranking of help for a need: Okapi BM25 (k1 1.2, b 0.75) of the need's words over the words of each item, fused
 with a ranking by meaning when there is one (:mod:`dotagent.help.meaning`), by reciprocal rank fusion as the notes are.
 Words are compared folded (case and accents do not matter), without common English words, a plural made singular.
-Everything here is pure."""
+An item the need names outright (``$name`` or the bare name, item 3650) ranks before that filtering, which drops
+one-letter words and parts a hyphenated name. Everything here is pure."""
 
 import math
 import re
@@ -14,6 +15,9 @@ from dotagent.help.types import HelpItem
 from dotagent.memory.ranking import reciprocal_rank_fusion
 
 _WORD: re.Pattern[str] = re.compile(r"[^\W_]+")
+# A typed name as one token: ``$x``, ``x`` or ``release-notes``, never part of a longer word (``extra`` names no ``x``,
+# ``foo_bar`` no ``foo``); punctuation around it (``$x'i kullan``, ``use $x.``) is a boundary.
+_TOKEN: re.Pattern[str] = re.compile(r"(?<![\w-])\$?([a-z0-9]+(?:-[a-z0-9]+)*)(?![\w-])")
 # Words that say nothing of what a thing is for.
 _COMMON: frozenset[str] = frozenset(
     {
@@ -107,6 +111,19 @@ def _fit(count: int, length: int, average: float) -> float:
     return count * (_K1 + 1) / (count + _K1 * (1 - _B + _B * length / average))
 
 
+def named(names: Sequence[str], need: str) -> list[int]:
+    """The places in ``names`` of the names ``need`` types outright, ``$name`` or the bare name, in the order the
+    need first types them (item 3650): checked before :func:`words` filters the need, so a one-letter name and a
+    hyphenated one are found whole, wherever in the catalogue the name sits. Compared folded, as words are."""
+    typed: dict[str, int] = {}
+    for match in _TOKEN.finditer(fold_search(need)):
+        typed.setdefault(match.group(1), match.start())
+    hits: list[tuple[int, int]] = [
+        (typed[folded], index) for index, name in enumerate(names) if (folded := fold_search(name)) in typed
+    ]
+    return [index for _, index in sorted(hits)]
+
+
 def fitting(texts: Sequence[str], need: str) -> list[int]:
     """The places in ``texts`` of the texts that share a word with ``need``, the best fit first, by Okapi BM25 of the
     need's words over the words of each text; texts that fit as well keep their order."""
@@ -161,11 +178,14 @@ def fused(by_words: Sequence[int], by_meaning: Sequence[int], limit: int) -> lis
 
 
 def rank(items: Sequence[HelpItem], need: str, close: Sequence[int], limit: int) -> list[HelpItem]:
-    """The ``limit`` items of ``items`` that fit ``need`` best, the best first: those that share its words
-    (:func:`fitting`, over the ``text`` of each), fused with ``close``, the places of those close to it in meaning,
-    the closest first (:func:`fused`). An item that shares words but scores less than half as well as the best one
-    is left out of the words' ranking: it shares only the weaker words of a need of a few words."""
+    """The ``limit`` items of ``items`` that fit ``need`` best, the best first: one the need names outright first
+    (:func:`named`, item 3650), then those that share its words (:func:`fitting`, over the ``text`` of each), fused
+    with ``close``, the places of those close to it in meaning, the closest first (:func:`fused`). An item that
+    shares words but scores less than half as well as the best one is left out of the words' ranking: it shares
+    only the weaker words of a need of a few words."""
+    explicit: list[int] = named([item.name for item in items], need)[:limit]
     scored: list[tuple[float, int]] = _scored([item.text for item in items], need)
     floor: float = scored[0][0] * _FLOOR if scored else 0.0
     by_words: list[int] = [index for score, index in scored if score >= floor]
-    return [items[index] for index in fused(by_words, close, limit)]
+    rest: list[int] = [index for index in fused(by_words, close, limit) if index not in explicit]
+    return [items[index] for index in [*explicit, *rest[: limit - len(explicit)]]]

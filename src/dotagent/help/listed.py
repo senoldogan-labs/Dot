@@ -1,7 +1,9 @@
 """The help a run's instructions list (item 166), picked by the words it shares with the run's goal and by how close it
 is to the goal in meaning (item 169), as find_help ranks help for a need (:func:`dotagent.help.rank.fused`). While a
 run is offered few skills, its instructions list every one; when it is offered more than ``[skills] listed``, they list
-those that fit its goal best and say what the others are called, which find_help searches. Unlike find_help, which
+those that fit its goal best and say what the others are called, which find_help searches. A skill the goal names
+outright (``$name`` or the bare name, item 3650) is listed first, before any word filtering, however far down the
+catalogue it sits: past the names the prompt says, and with a one-letter name the words drop. Unlike find_help, which
 looks for one need, the instructions keep a skill that shares only some of the goal's words: a goal can ask for more
 than one kind of work. A skill that shares none is not listed, however well it fits in meaning, when the embeddings are
 off or have not been made yet; its name is still said. A tool group's line names at most
@@ -11,7 +13,7 @@ goal come first. Everything here is pure."""
 from collections.abc import Sequence
 
 from dotagent.core.types import FrozenModel
-from dotagent.help.rank import fitting, fused, ranked_text
+from dotagent.help.rank import fitting, fused, named, ranked_text
 from dotagent.llm.types import ToolSpec
 from dotagent.skills.types import Skill
 from dotagent.tools.groups import LISTED_TOOLS, group_of
@@ -37,12 +39,17 @@ def skill_text(skill: Skill) -> str:
 
 
 def listed_skills(skills: Sequence[Skill], query: str, close: Sequence[int], limit: int) -> SkillListing:
-    """What a run's instructions list of ``skills``: all of them, in their order, when they are ``limit`` or fewer;
-    else at most ``limit`` of those that share a word with ``query`` or whose places are in ``close`` (those close to
-    it in meaning, the closest first), the best fit first."""
+    """What a run's instructions list of ``skills``: all of them when they are ``limit`` or fewer, else at most
+    ``limit`` of those that share a word with ``query`` or whose places are in ``close`` (those close to it in
+    meaning, the closest first), the best fit first. Either way a skill ``query`` names outright comes first
+    (:func:`dotagent.help.rank.named`, item 3650), the rest keeping the order above."""
+    explicit: list[int] = named([skill.name for skill in skills], query)
     if len(skills) <= limit:
-        return SkillListing(skills=tuple(skills), left_names=())
-    picked: list[int] = fused(fitting([skill_text(skill) for skill in skills], query), close, limit)
+        order: list[int] = [*explicit, *(index for index in range(len(skills)) if index not in explicit)]
+        return SkillListing(skills=tuple(skills[index] for index in order), left_names=())
+    picked: list[int] = explicit[:limit]
+    rest: list[int] = fused(fitting([skill_text(skill) for skill in skills], query), close, limit)
+    picked += [index for index in rest if index not in picked][: limit - len(picked)]
     listed: set[int] = set(picked)
     return SkillListing(
         skills=tuple(skills[index] for index in picked),
