@@ -7,6 +7,7 @@ import PairCore
 /// Intercepts every URL so a test can never contact the running engine.
 private final class StopReply: URLProtocol, @unchecked Sendable {
     static let calls = Mutex<[String]>([])
+    static let fixtureKey = Mutex("fixture-ok")
     @MainActor static var whileSending: (@MainActor @Sendable () async -> Void)?
     static var requests: [String] { calls.withLock { $0 } }
 
@@ -16,6 +17,12 @@ private final class StopReply: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         guard let url = request.url else { return }
         let key = request.value(forHTTPHeaderField: "Authorization") ?? ""
+        if url.path == "/api/proof" {
+            #expect(key.isEmpty)
+            let body = Self.fixtureKey.withLock { fixtureProofJSON(for: request, key: $0) }
+            send(url, code: 200, body: body)
+            return
+        }
         Self.calls.withLock { $0.append("\(request.httpMethod ?? "") \(url.absoluteString) \(key)") }
         if key == "Bearer fixture-offline" {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
@@ -41,6 +48,10 @@ private final class StopReply: URLProtocol, @unchecked Sendable {
         case "Bearer fixture-malformed": "{"
         default: #"{"engaged":true}"#
         }
+        send(url, code: code, body: body)
+    }
+
+    private func send(_ url: URL, code: Int, body: String) {
         let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
@@ -77,6 +88,7 @@ private final class StopReply: URLProtocol, @unchecked Sendable {
         #expect(model.stop == .sending)
     }
     defer { StopReply.whileSending = nil }
+    StopReply.fixtureKey.withLock { $0 = "fixture-ok" }
     try "fixture-ok".write(to: token, atomically: true, encoding: .utf8)
     model.requestStop()
     await model.confirmStop()
@@ -86,6 +98,7 @@ private final class StopReply: URLProtocol, @unchecked Sendable {
 
     for value in ["fixture-refused", "fixture-no", "fixture-missing", "fixture-malformed", "fixture-offline"] {
         let before = StopReply.requests.count
+        StopReply.fixtureKey.withLock { $0 = value }
         try value.write(to: token, atomically: true, encoding: .utf8)
         model.requestStop()
         await model.confirmStop()
