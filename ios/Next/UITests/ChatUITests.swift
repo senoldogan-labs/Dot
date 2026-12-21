@@ -416,18 +416,25 @@ final class ChatUITests: XCTestCase {
 
     /// Item 3783 (the owner's shake report): in `n2-notices` the refused secret card and the "Waiting for you" end
     /// stand centred in the transcript, plain system notices with no filled bar; VoiceOver still reads both (their
-    /// labels), and the question card stays in the dock.
+    /// labels), the needs read centred under the waiting title, and the question card stays in the dock. Each text is
+    /// one short line, so its box is its own width: a left-aligned one would have a far wider trailing gap.
     func testTheRefusalAndTheWaitingNoticeStandCentredAndPlain() {
         let app: XCUIApplication = launch("n2-notices")
         let waiting: XCUIElement = app.descendants(matching: .any).matching(identifier: "end.line").firstMatch
         XCTAssertTrue(waiting.waitForExistence(timeout: 10))
         XCTAssertEqual(waiting.label, "Waiting for you")
+        let needs: XCUIElement = app.staticTexts["A day for the dentist"]
+        XCTAssertTrue(needs.waitForExistence(timeout: 10), "what the wait needs is read")
+        XCTAssertGreaterThanOrEqual(needs.frame.minY, waiting.frame.maxY - 1, "the needs stand under the title: \(needs.frame)")
         let refusal: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Declined")).firstMatch
         XCTAssertTrue(refusal.waitForExistence(timeout: 10), "the refusal notice is read")
-        for notice in [waiting, refusal] {
-            XCTAssertEqual(notice.frame.midX, app.frame.midX, accuracy: 24, "\(notice.label) centred: \(notice.frame)")
+        let screen: CGRect = app.frame
+        for notice in [waiting, needs, refusal] {
+            let frame: CGRect = notice.frame
+            XCTAssertLessThan(frame.width, screen.width * 0.75, "\(notice.label) is one line its own width: \(frame)")
+            XCTAssertEqual(frame.minX - screen.minX, screen.maxX - frame.maxX, accuracy: 24, "\(notice.label) centred: \(frame)")
         }
-        print("notices n2-notices: refusal \(refusal.frame), waiting \(waiting.frame)")
+        print("notices n2-notices: refusal \(refusal.frame), waiting \(waiting.frame), needs \(needs.frame)")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "notices-n2-notices"
         shot.lifetime = .keepAlways

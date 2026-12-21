@@ -81,7 +81,8 @@
         /// VoiceOver label). In `n2-chat` the run works beside its helper.
         case helpersWait = "n2-helpers"
         /// A refused secret card over a run that ended waiting on the owner (item 3783): both notices stand centred
-        /// and plain, no filled bar and no icon, the question card still in the dock.
+        /// and plain, no filled bar and no icon, the question card still in the dock. The refusal and the needs are
+        /// short, one line each, so a notice's box is its text's own width and the UI test sees where it stands.
         case notices = "n2-notices"
         /// The first run a schedule fired (owner 2026-11-27): its message is the routine's compact row, not a bubble.
         case routine = "n2-routine"
@@ -492,9 +493,9 @@
                 ])
             case .notices:
                 events.append(contentsOf: [
-                    #"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"approval_requested","data":{"approval_id":"apr_n0","severity":"secret","summary":"The code Stripe sent"}}"#,
+                    #"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"approval_requested","data":{"approval_id":"apr_n0","severity":"secret","summary":"A code"}}"#,
                     #"{"id":30,"run_id":"run_b","ts":\#(b + 52),"kind":"approval_decided","data":{"approval_id":"apr_n0","status":"denied"}}"#,
-                    #"{"id":31,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"done","waiting":true,"needs":"Which day suits you for the dentist?","result":"Your Tuesday and Thursday afternoons are free."}}"#,
+                    #"{"id":31,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"done","waiting":true,"needs":"A day for the dentist","result":"Your Tuesday and Thursday afternoons are free."}}"#,
                 ])
             case .posts:
                 events.append(

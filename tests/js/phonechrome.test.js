@@ -86,7 +86,15 @@ test("the waiting and refusal notices stand centred and plain, with no filled ba
   assert.match(notice, /VStack\(alignment: \.center/);
   assert.match(notice, /multilineTextAlignment\(\.center\)/);
   assert.match(notice, /foregroundStyle\(Tone\.text\)/);
+  assert.match(notice, /Text\(words\)[^\n]*\.textSelection\(\.enabled\)/, "the needs stay selectable");
+  assert.match(notice, /Text\(verbatim: title\)[^\n]*\.fontWeight\(\.semibold\)/, "the title is the stronger line");
+  assert.match(notice, /\.accessibilityAddTraits\(titleTraits\)/);
   assert.doesNotMatch(notice, /\.background\(|Symbol\(name:/);
   assert.match(block, /status == waitingEnd/);
+  assert.match(
+    source("Components/RunEndCards"),
+    /CentredNotice\(title: title\(offer\), words: line\(offer\), titleIdentifier: "end\.line", titleTraits: \.isHeader\)/,
+    "the waiting notice keeps its end.line id and is a heading",
+  );
   assert.match(source("Components/WorkLog"), /anchorStandsAsCentredNotice\(status: anchor\.status, severity: anchor\.severity\)/);
 });

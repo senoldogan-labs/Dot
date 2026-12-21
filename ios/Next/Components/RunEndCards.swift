@@ -225,7 +225,6 @@ struct RunEndCard: View {
         switch ending {
         case .limit: return "info.circle"
         case .ended(let status, _):
-            if status == waitingEnd { return "hand.raised" }
             if partial { return "circle.lefthalf.filled" }
             if unverified { return "questionmark.circle" }
             return status == "failed" ? "exclamationmark.triangle" : "info.circle"
