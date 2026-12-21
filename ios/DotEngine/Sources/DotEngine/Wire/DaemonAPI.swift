@@ -393,15 +393,20 @@ extension DaemonAPI {
         try await get("/api/threads/\(thread)/view", query: [URLQueryItem(name: "tail", value: String(tail))])
     }
 
-    /// `GET /api/runs?thread_id=&before=&limit=` (item 1360): the chat's newest `limit` runs that began before `before`
-    /// (epoch seconds), newest first; the page "Load earlier activity" reads.
-    public func earlierRuns(_ thread: String, before: Double, limit: Int) async throws(DaemonRequestError) -> [RunRecord] {
-        try await get(
-            "/api/runs",
-            query: [
-                URLQueryItem(name: "thread_id", value: thread), URLQueryItem(name: "before", value: String(before)),
-                URLQueryItem(name: "limit", value: String(limit)),
-            ])
+    /// `GET /api/runs?thread_id=&before=&before_cursor=&limit=` (items 1360 and 3636): the chat's newest `limit`
+    /// runs before the run whose opaque token `cursor` is, in the list's order, newest first; the page "Load
+    /// earlier activity" reads. The token is the daemon's, sent back as it was given, never built here; `before`
+    /// is when that run began, epoch seconds, sent beside it so the daemon can fall back to the time alone, and
+    /// alone when the run holds no token (a daemon from before item 3636 gave none).
+    public func earlierRuns(_ thread: String, before: Double, cursor: String?, limit: Int) async throws(DaemonRequestError) -> [RunRecord] {
+        var query: [URLQueryItem] = [
+            URLQueryItem(name: "thread_id", value: thread), URLQueryItem(name: "before", value: String(before)),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ]
+        if let cursor {
+            query.append(URLQueryItem(name: "before_cursor", value: cursor))
+        }
+        return try await get("/api/runs", query: query)
     }
 
     public func status() async throws(DaemonRequestError) -> DaemonStatus { try await get("/api/status", query: []) }
