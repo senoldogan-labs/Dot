@@ -19,6 +19,7 @@ from dotagent.core.errors import (
     ApprovalParked,
     ApprovalRejected,
     BrowserError,
+    DesktopError,
     HandedOff,
     PolicyDenied,
     PrivateHostRefused,
@@ -319,6 +320,48 @@ def test_a_refused_act_is_not_followed_by_a_read(refusal: ToolResult | Exception
     assert calls == 1
     assert alternative.calls == 0
     assert "The page as it is" not in result.text
+
+
+class _FailsInPrepare(_Tool):
+    """An act whose prepare (its classify) raises ``failure`` before anything runs."""
+
+    def __init__(self, name: str, failure: Exception) -> None:
+        super().__init__(name, [])
+        self._failure = failure
+
+    async def prepare(self, arguments: dict[str, Any], _ctx: ToolContext) -> PreparedCall:
+        self.prepared.append(arguments)
+        raise self._failure
+
+
+def test_an_act_that_raises_in_prepare_falls_over_to_its_reader() -> None:
+    alternative = _Tool("desktop_snapshot", [ok("The window")])
+    act = _FailsInPrepare("desktop_act", DesktopError("the Mac is locked", {}))
+    checked, _gate = asyncio.run(
+        _checked(
+            act,
+            {"desktop_snapshot": alternative},
+            "auto",
+            {"app": "Notes", "steps": [{"action": "click", "ref": "3"}]},
+        )
+    )
+    assert alternative.calls == 1
+    assert checked.result.is_error and not checked.refused
+    assert checked.result.text.startswith(
+        "[fallback] desktop_act failed; desktop_snapshot answered instead. The original action was not performed."
+    )
+    assert checked.result.text.index("the Mac is locked") < checked.result.text.index("The window")
+
+
+@pytest.mark.parametrize("refusal", [ToolInputError("bad steps", {}), PolicyDenied("blocked host", {})])
+def test_a_refusal_in_prepare_gets_no_failover(refusal: Exception) -> None:
+    alternative = _Tool("desktop_snapshot", [ok("The window")])
+    act = _FailsInPrepare("desktop_act", refusal)
+    checked, _gate = asyncio.run(_checked(act, {"desktop_snapshot": alternative}, "auto", {"app": "Notes"}))
+    assert alternative.calls == 0
+    assert checked.result.is_error
+    assert str(refusal).split(" | ")[0] in checked.result.text
+    assert "The window" not in checked.result.text
 
 
 def test_a_failed_desktop_action_reads_the_window_of_the_app_it_named() -> None:

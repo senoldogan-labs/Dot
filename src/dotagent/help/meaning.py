@@ -60,8 +60,9 @@ class VectorKeeper(Protocol):
 
 class HelpVectors:
     """The embeddings of the texts that help is ranked by, kept by text. ``minimum`` is the weakest cosine similarity
-    that counts as close: ``[memory] min_similarity``, calibrated for the embedding model. ``keeper`` keeps them across
-    restarts; ``None`` keeps them in the process alone."""
+    that counts as close: ``[skills] min_similarity`` (item 3650), the skills' own threshold apart from the notes',
+    calibrated for the embedding model. ``keeper`` keeps them across restarts; ``None`` keeps them in the process
+    alone."""
 
     def __init__(self, embedder: Embedder, minimum: float, keeper: VectorKeeper | None) -> None:
         self._embedder: Embedder = embedder

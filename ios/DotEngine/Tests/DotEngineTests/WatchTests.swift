@@ -59,6 +59,28 @@ final class LiveVideoTests: XCTestCase {
         XCTAssertNil(avcConfiguration(avcc.prefix(9)), "a record cut short is no configuration")
     }
 
+    func testABlackNoticeIsReadWithItsReasonAndIsNotAPicture() throws {
+        let notice: LiveFrame = try XCTUnwrap(try splitLiveFrames(message(3, micros: 0, config: Data(), frame: Data("display_asleep".utf8))).frames.first)
+        XCTAssertEqual(notice.kind, .notice)
+        XCTAssertEqual(blackReason(of: notice), .displayAsleep)
+        XCTAssertEqual(blackReason(of: LiveFrame(kind: .notice, micros: 0, payload: Data("clear".utf8))), .clear)
+        XCTAssertNil(blackReason(of: LiveFrame(kind: .notice, micros: 0, payload: Data("later".utf8))), "an unknown reason is no reason")
+        XCTAssertNil(blackReason(of: LiveFrame(kind: .delta, micros: 0, payload: Data("locked".utf8))))
+    }
+
+    func testABlackNoticeDoesNotOutliveItsStream() {
+        // A notice, then the link breaks; the screen came back meanwhile: the new stream sends frames, no `clear`.
+        let told: BlackNotice = BlackNotice(reason: nil).hearing(.locked)
+        XCTAssertEqual(told.reason, .locked)
+        XCTAssertFalse(told.framesAreFresh, "black frames are not a fresh picture")
+        let reconnected: BlackNotice = told.streamEnded()
+        XCTAssertNil(reconnected.reason, "no stale locked/asleep words over the picture of the new stream")
+        XCTAssertTrue(reconnected.framesAreFresh, "the new stream's frames make the picture fresh again")
+        // Still black: the daemon tells the new viewer at once, and a clear ends it.
+        XCTAssertEqual(reconnected.hearing(.displayAsleep).reason, .displayAsleep)
+        XCTAssertNil(told.hearing(.clear).reason)
+    }
+
     func testAStreamThatIsNotTheDaemonsEnds() {
         var broken: Data = stream
         broken[0] = 9
@@ -250,7 +272,7 @@ final class WatchAPITests: XCTestCase {
         var read: Data = Data()
         for try await chunk in api().screenLive(quality: .light) { read.append(chunk) }
         XCTAssertEqual(read, Data([1, 2, 3, 4, 5]))
-        XCTAssertEqual(WatchStandIn.seen.first, "GET /api/screen/live?quality=light")
+        XCTAssertEqual(WatchStandIn.seen.first, "GET /api/screen/live?quality=light&notices=1")
     }
 
     func testARefusedStreamSaysTheDaemonsWords() async {
