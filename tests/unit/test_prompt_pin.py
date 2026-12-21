@@ -287,5 +287,8 @@ def test_blank_owner_preferences_keep_the_prior_prompt_and_pin() -> None:
     # Captured on 03d553e before these four optional preferences were rendered, and recaptured when item 3241 removed
     # the two Safari lines from the prompt (the safari group line and the safari_read, safari_act mention), and again
     # when item 3579 added "greet" to the Communication line and the goal checker's rule, and again when item
-    # 3655 built the opening and the tool-kind sections from the tools offered (this list is a bounded run's).
-    assert digest.hexdigest() == "76d101dc4ed3147444150e0f77e45849b49df6c2d37b622efee9c87e10a08236"
+    # 3655 built the opening and the tool-kind sections from the tools offered: this test's own list (not
+    # _TOOLS, which gives every general ability) is a bounded run's, a shell and a browser that opens and reads
+    # pages without browser_act, so it gets the browser section's read lines and fence and no line on typing a
+    # password.
+    assert digest.hexdigest() == "372c0b71c2a06b89e027c4eca66643056b1c23c1a4bde379fede6d0cf1975edb"
