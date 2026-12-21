@@ -15,7 +15,7 @@ extension EnvironmentValues {
 }
 
 /// What the transcript stacks: one item, or consecutive steps (tool calls and the model's thinking) drawn as one tight
-/// block (the reference's 28 pt pitch, §19: no gap between the rows of a stretch of work; item 1769: a thought is a row
+/// block (no gap between the rows of a stretch of work, each row a 44 pt target since item 3646; item 1769: a thought is a row
 /// of the stretch, not a block of its own).
 enum TranscriptBlock: Identifiable {
     case item(TranscriptItem)
@@ -135,7 +135,7 @@ struct ToolGroupRow: View {
                     Spacer(minLength: Space.xs)
                     Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph).rotationEffect(.degrees(open ? 180 : 0))
                 }
-                .frame(minHeight: Metric.toolRow)
+                .frame(minHeight: Metric.hit)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -156,7 +156,7 @@ struct ToolGroupRow: View {
     }
 }
 
-/// A tool call as one quiet 28 pt line (§19): a shimmer while it runs, a red ✕ when it failed; a tap opens what it was
+/// A tool call as one quiet line on a 44 pt target (item 3646): a shimmer while it runs, a red ✕ when it failed; a tap opens what it was
 /// asked and what it said (monospaced, scrolling past 210 pt) with its screenshots; a long press copies both.
 struct WorkToolRow: View {
     let entry: ToolEntry
@@ -198,7 +198,7 @@ struct WorkToolRow: View {
                             .rotationEffect(.degrees(open ? 180 : 0))
                     }
                 }
-                .frame(minHeight: Metric.toolRow)
+                .frame(minHeight: Metric.hit)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -209,6 +209,7 @@ struct WorkToolRow: View {
                 } label: { AppMenuLabel(String(localized: "Copy", comment: "Context menu of a tool call: copies its line and detail"), systemImage: "doc.on.doc") }
             }
             .modifier(ToggleMeter(open: open, kind: OutputBox.isLong(detail) ? "long" : "short"))
+            .accessibilityIdentifier("tools.row")
             .accessibilityLabel(accessibilityWords)
             .accessibilityValue(open ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure") : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
             .overlay(alignment: .trailing) {
@@ -253,6 +254,8 @@ struct WorkToolRow: View {
                             .padding(.horizontal, Space.s)
                             .frame(minHeight: Metric.toolRow)
                             .background(Tone.nested, in: rounded(Radius.inner))
+                            .frame(minWidth: Metric.hit, minHeight: Metric.hit)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(String(localized: "Show file \(name)", comment: "VoiceOver: opens a file a step wrote or made; the argument is its name"))
@@ -724,6 +727,8 @@ struct StandingReactions: View {
                     Button { toggle(reaction) } label: {
                         Text(reaction.emoji).font(.footnote).padding(.horizontal, Space.xs).frame(minHeight: Metric.toolRow)
                             .background(Tone.nested, in: Capsule())
+                            .frame(minWidth: Metric.hit, minHeight: Metric.hit)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(String(localized: "Remove reaction: \(reaction.meaning)", comment: "VoiceOver: takes a reaction off; the argument is its meaning"))
@@ -761,7 +766,7 @@ struct ThoughtRow: View {
                     Spacer(minLength: Space.xs)
                     Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph).rotationEffect(.degrees(open ? 180 : 0))
                 }
-                .frame(minHeight: Metric.toolRow)
+                .frame(minHeight: Metric.hit)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

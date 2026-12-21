@@ -1019,7 +1019,12 @@ checks hold for such a run, and neither asks you:
   application's bundle id as well as its name, so on a Mac in any language (item 555), the windows read again right after
   the capture as well as before it, so that one opened while the picture was taken is covered (item 1299), and Dot's own windows for thirty
   seconds after the eye of Settings › Vault showed a secret (item 621), which `desktop_snapshot` and `desktop_read`
-  read no more than a password manager's then; their secure fields are not masked.
+  read no more than a password manager's then; their secure fields are not masked. Watch's live screen (`GET
+  /api/screen/live`, on the Mac and the phone) builds its ScreenCaptureKit content filter with the same rule and
+  excludes those windows from the stream too (item 3798): a watcher thread checks the window list four times a second
+  without touching the encoded frames, and changes the running stream's filter in place when a hidden window opens,
+  closes or changes title, or the eye of Settings › Vault shows or hides a secret, instead of restarting the stream. A
+  filter that cannot be refreshed fails the capture instead of continuing unfiltered.
 - A login of your 1Password is filled by Dot, never by the run's model (item 493). Once you connect 1Password
   (Settings › Connect apps › 1Password: a vault "Shared with Dot" and a service account that only reads it, or a service
   account token of yours), a run sees the logins' titles and websites (`browser_logins`) and names one with the refs
@@ -1361,9 +1366,11 @@ checks hold for such a run, and neither asks you:
   call waited for its approval) is refused, and called again it is decided for where the path leads now. As it works, a
   tool that reads, writes or lists a path (`read_file`, `write_file`, `edit_file`, `list_dir`, `web_fetch` in mode `fields`) does so on
   the path it was allowed with no link followed on the way (item 681), so a link a command put on it in the meantime is
-  refused too, as is a named pipe, and a link in a folder listed is said to be one, not entered (`find_files` and
-  `search_files` hand the path to ripgrep in the run's sandbox, which enters no link below it but is given the path
-  again); `browser_upload` hands the browser copies of the files it checked, which a link made after does not change,
+  refused too, as is a named pipe, and a link in a folder listed is said to be one, not entered. `find_files` and
+  `search_files` hand ripgrep, in the run's sandbox, the path they were allowed, which enters no link below it; as it
+  takes a path and not a folder held open, they look for a link on that path before and after it runs and give nothing
+  when there is one (item 3707), so only a link put there and taken away again while it runs is not seen.
+  `browser_upload` hands the browser copies of the files it checked, which a link made after does not change,
   and the files Dot keeps in the workspace (a crawl's pages, an MCP answer kept whole, an attachment) are made with no
   link followed; an undo deletes or writes a file back that way too. A path is judged by the place it names (item 399):
   through a link, in another letter case, through the Data volume (`/System/Volumes/Data/Users/…`, which macOS joins to
