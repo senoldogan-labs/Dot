@@ -76,6 +76,8 @@ struct BotActionsPage: View {
                 localized: "No longer offered. All actions leaves it behind.",
                 comment: "Bot actions: a ticked action no longer offered, left behind by All actions")
         }
+        // The names the daemon keeps as they are: ACTION_GRANTS and RENAMED_TOOLS in
+        // src/dotagent/tools/registry.py. A name added there must be added here too.
         if ["memory_save", "memory_update", "memory_forget", "web_crawl", "web_extract"].contains(name) {
             return String(
                 localized: "No longer offered. Your Mac keeps it as it is.",
