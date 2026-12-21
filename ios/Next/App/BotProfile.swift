@@ -45,6 +45,7 @@ struct BotProfile: View {
                     // the chat's menu instead (issue 1861).
                     start: .startFresh(bot.canStartFresh && bot.opens != nil ? { startFresh(bot) } : nil),
                     botStatus: BotProfileStatus(connected: model.transport == .up, state: botState(bot)),
+                    gallery: (bot.opens ?? bot.latest).map { ProfileGallery(thread: $0.summary.id, open: open) },
                     face: {
                         if bot.isDot && showsMascot {
                             DotMascot(

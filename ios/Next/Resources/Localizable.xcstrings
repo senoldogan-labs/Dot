@@ -2528,17 +2528,6 @@
         }
       }
     },
-    "Actions are changed on your Mac.": {
-      "comment": "Agents: actions are edited on the Mac",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eylemler Mac'inde değiştirilir."
-          }
-        }
-      }
-    },
     "Active": {
       "comment": "Unscheduled: an objective that is being worked on",
       "localizations": {
@@ -9024,6 +9013,17 @@
         }
       }
     },
+    "Every action, and any added later": {
+      "comment": "Bot actions: All actions ticked",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her eylem ve sonradan eklenenler"
+          }
+        }
+      }
+    },
     "Every day": {
       "comment": "New schedule: runs every day",
       "localizations": {
@@ -14414,6 +14414,50 @@
         }
       }
     },
+    "No longer offered": {
+      "comment": "Bot actions: an action the Mac no longer offers",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artık sunulmuyor"
+          }
+        }
+      }
+    },
+    "No longer offered. All actions leaves it behind.": {
+      "comment": "Bot actions: a ticked action no longer offered, left behind by All actions",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artık sunulmuyor. Tüm eylemler açıkken kaydedilmez."
+          }
+        }
+      }
+    },
+    "No longer offered. Your Mac keeps it as it is.": {
+      "comment": "Bot actions: a ticked action the Mac no longer offers but keeps, a grant or a renamed tool",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artık sunulmuyor. Mac'in bunu olduğu gibi koruyor."
+          }
+        }
+      }
+    },
+    "No longer offered. Your Mac refuses it: it does not exist there. Untick it to save.": {
+      "comment": "Bot actions: a ticked action the Mac no longer offers, and the daemon's refusal",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artık sunulmuyor. Mac'in bunu reddediyor, çünkü orada yok. Kaydetmek için kapat."
+          }
+        }
+      }
+    },
     "No longer open": {
       "comment": "Choice card: a question that ended without an answer, its chat rewound or its time run out",
       "localizations": {
@@ -17224,6 +17268,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gün seç"
+          }
+        }
+      }
+    },
+    "Pick the actions it may use, or All actions for every one.": {
+      "comment": "Bot actions: what to pick, and what saving nothing says",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanabileceği eylemleri seç ya da hepsi için Tüm eylemler'i aç."
           }
         }
       }
