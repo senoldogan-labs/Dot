@@ -3,16 +3,21 @@ with a scripted model: the store still has the run at work, and a run started be
 and, once the late end was stored, move the chat's queue as if it had just ended."""
 
 import asyncio
+import json
+import secrets
 import sqlite3
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
 
+from dotagent.agent import manager as manager_module
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_default_config
 from dotagent.core.errors import RunConflict, StoreError
+from dotagent.core.paths import env_file_path
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
@@ -166,3 +171,51 @@ async def test_an_end_the_store_refuses_again_does_not_keep_the_ends_after_it_fr
         refusing.clear()
         assert await manager.store_left_ends() == 1
         assert (await store.get_run(first.id)).status == "done"
+
+
+def _write_unreadable(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0)
+
+
+async def test_an_end_recorded_while_the_secrets_file_cannot_be_read_is_kept_stored_later_and_masked(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3723: a secrets file that could not be read as the end was recorded left the run at work for good, its end
+    neither stored nor kept, and its chat's queue stuck behind it. With ``<home>/.env`` unreadable (mode 000) and the
+    store refusing the end once, the end is kept, stored by the next try with its answer withheld, and the chat takes
+    its next run."""
+    secret: str = f"sk-{secrets.token_hex(16)}"
+    async with _session(login_env) as (runtime, manager):
+        store: Store = runtime.store
+        env: Path = env_file_path()
+        await asyncio.to_thread(_write_unreadable, env, f"DOT_TEST_KEY={secret}\n")
+        end_run = store.end_run_as
+        refused: list[str] = []
+
+        async def refusing_once(run_id: str, *args: object, **kwargs: object) -> EventRecord | None:
+            if not refused:
+                refused.append(run_id)
+                raise StoreError("the disk is full", {})
+            return await end_run(run_id, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(store, "end_run_as", refusing_once)
+        try:
+            first: RunRecord = await _send(manager, None)
+            async with asyncio.timeout(WAIT_S):
+                await manager.wait(first.id)
+            assert refused == [first.id]
+            assert (await store.get_run(first.id)).status == "ending"
+            assert await manager.store_left_ends() == 1
+            stored: RunRecord = await store.get_run(first.id)
+            assert stored.status in ("done", "failed"), stored.status
+            assert stored.result == manager_module._WITHHELD
+            finished: EventRecord | None = await store.last_event(first.id, "run_finished")
+            assert finished is not None
+            assert secret not in json.dumps(finished.data)
+            second: RunRecord = await _send(manager, first.thread_id)
+            async with asyncio.timeout(WAIT_S):
+                await manager.wait(second.id)
+            assert (await store.get_run(second.id)).status in ("done", "failed")
+        finally:
+            await asyncio.to_thread(env.chmod, 0o600)

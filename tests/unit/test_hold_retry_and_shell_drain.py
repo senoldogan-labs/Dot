@@ -91,9 +91,9 @@ async def test_watch_drain_and_owner_retry_observe_the_original_child(monkeypatc
             reply.result()
         assert attempts == [0.0, 2.0, 12.0, 22.0]
     elif case == "eof":
-        assert attempts == [] and reply.result() == (7, False)
-    else:
-        assert attempts == [0.4] and reply.result() == (7, False)
+        assert attempts == [] and reply.result() == (7, owned_shell.Ending.EXITED)
+    else:  # The lingering group is stopped again, refused or not, until it is gone (item 3686).
+        assert attempts == [0.4, 12.0, 22.0] and reply.result() == (7, owned_shell.Ending.EXITED)
     assert receipts == [30.0]  # EOF alone is not group clearance.
     child.wait.assert_called_once_with(timeout=0)
 

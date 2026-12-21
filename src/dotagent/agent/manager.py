@@ -132,6 +132,7 @@ from dotagent.agent.reaction_words import ANSWER as ANSWER_MESSAGE
 from dotagent.agent.reaction_words import RELEASE_NOTE, follow_up_goal, queued_reaction_note
 from dotagent.agent.reported_back import ReportedBack, report_words
 from dotagent.agent.resume import (
+    CUT_OFF_ENDINGS,
     RESUME_SOURCE,
     RESUMED_EVENT,
     RESUMES_FOLLOWED,
@@ -195,12 +196,13 @@ from dotagent.core.errors import (
     RunConflict,
     RunHoldLapsed,
     StoreError,
+    UnreadableRowError,
     failure_kind,
 )
 from dotagent.core.first_word import bind_run
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path, playbooks_dir, run_owners_dir
-from dotagent.core.text import redact_json, redact_known, truncate_middle, truncate_tail
+from dotagent.core.text import redact_json, redact_json_by, redact_known, truncate_middle, truncate_tail
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.drafts.service import fail_unsettled_drafts
 from dotagent.evals import EVAL_SOURCE
@@ -234,7 +236,7 @@ from dotagent.secrets import known_secrets
 from dotagent.server import APP_MESSAGE_SOURCES, CLI_SOURCE, REVIEW_SOURCE, UI_SOURCE, VOICE_SOURCE
 from dotagent.skills.catalog import load_skills
 from dotagent.skills.types import Skill, SkillCatalog
-from dotagent.store.db import Store
+from dotagent.store.db import Store, undecodable_row
 from dotagent.store.endings import (
     PREFIX_EMERGENCY_STOP,
     PREFIX_INTERNAL_ERROR,
@@ -341,6 +343,9 @@ _EXPIRED_ON_START: str = "daemon restarted"
 _AFTER_RESET_S: float = 30.0
 _EXPIRED_COMMAND_DIED: str = "its dotx command died"
 _RESULT_CHARS: int = 20_000
+# What a run's end stores in place of its answer, its need and the words of its error when the secrets they are masked
+# of cannot be read (item 3723): unmasked, they could hold a value of the secrets file.
+_WITHHELD: str = "(withheld: Dot could not read its secrets file to mask this)"
 # How much of a run's result a refusal to resume it shows.
 _REFUSED_RESULT_CHARS: int = 200
 # The earlier runs of a thread whose goals count as the user's instructions to a reviewer.
@@ -681,6 +686,49 @@ def _log_dot_error(run_id: str, exc: DotError) -> None:
         log.error("run failed", run_id=run_id, error=exc.message, context=exc.context, kind=kind)
 
 
+@dataclass(frozen=True)
+class _EndWords:
+    """The words of a run's end as they are stored (:func:`_end_words`): its answer, what it needs and its error, and
+    the answer its ending is told by, which is never stored."""
+
+    result: str
+    needs: str
+    error: JsonValue
+    told: str
+
+
+def _withhold(text: str) -> str:
+    return _WITHHELD
+
+
+def _end_words(result: str, needs: str, error: JsonObject | None, held: tuple[str, ...] | None) -> _EndWords:
+    """The answer, the need and the error of a run's end masked of ``held``, the secrets Dot holds (item 690). With
+    ``held`` ``None`` (the secrets file could not be read, item 3723) each of their words is withheld
+    (:data:`_WITHHELD`), for a value of that file could stand in them, and the end is stored all the same: the error
+    keeps its ``kind`` and its numbers, which the queue and a retry read, and the ending is still told by the answer
+    masked as far as Dot can (:func:`~dotagent.core.text.redact_secrets`), which is not stored."""
+    told: str = truncate_tail(redact_known(result, () if held is None else held), _RESULT_CHARS)
+    if held is not None:
+        masked: JsonValue = None if error is None else redact_json(error, held)
+        return _EndWords(result=told, needs=redact_known(needs, held), error=masked, told=told)
+    withheld: JsonValue = None if error is None else redact_json_by(error, _withhold)
+    kind: JsonValue = None if error is None else error.get("kind")
+    if isinstance(withheld, dict) and isinstance(kind, str):
+        withheld = {**withheld, "kind": kind}
+    return _EndWords(result=_WITHHELD, needs=_WITHHELD if needs else "", error=withheld, told=told)
+
+
+async def _held_at_end(run_id: str) -> tuple[str, ...] | None:
+    """The secrets Dot holds (:func:`~dotagent.secrets.known_secrets`, filled values included), or ``None`` when the
+    secrets file cannot be read (permission, a read error, text that is not UTF-8): the end of ``run_id`` is then
+    stored with its words withheld (:func:`_end_words`, item 3723), and the log says why by the error's type alone."""
+    try:
+        return await asyncio.to_thread(known_secrets, filled=True)
+    except (OSError, UnicodeError) as exc:
+        log.warning("run_end_secrets_unreadable", run_id=run_id, error_type=type(exc).__name__)
+        return None
+
+
 async def _start_side_tasks(runtime: Runtime, run: RunRecord, started: list[asyncio.Task[None]]) -> None:
     """Start the background tasks that accompany ``run`` while it works, recording each in ``started`` as it starts."""
     if tells_first_words(run.source, run.parent_run_id, runtime.config.agent.first_words):
@@ -812,6 +860,16 @@ class _HelperNote:
     reported: ReportedBack | None = None
 
 
+@dataclass(frozen=True)
+class _CutRun:
+    """A run a stop cut off, as the daemon's start reads it to resume it (item 3682): the run, the calls of the step it
+    was in, and the newest run of its chat."""
+
+    run: RunRecord
+    calls: tuple[InterruptedCall, ...]
+    newest_run_id: str | None
+
+
 def handle_ended(handle: "RunHandle") -> bool:
     """Whether the run of ``handle`` has ended (its record's end was stored or refused, and its waiters released)."""
     return handle.finished.is_set()
@@ -937,6 +995,11 @@ class RunManager:
         # those that ended whose report no run has read yet, by chat (:meth:`_tell_helper_reports`).
         self._detached: dict[str, DetachedHelper] = {}
         self._untold: dict[str, list[DetachedHelper]] = {}
+        # Held while a helper's report is handed to the run at work in its chat (:meth:`_tell_helper_reports`,
+        # :meth:`_hand_reports_to_new_run`): the hand takes the reports out of :attr:`_untold` while their notes are
+        # built, and a telling that looked meanwhile would find none and never look again once a refused hand put
+        # them back (item 3777). Waking a chat is outside it, under :attr:`_draining` as before.
+        self._telling_helpers: asyncio.Lock = asyncio.Lock()
         # The wakes of chats whose helpers' reports wait for the Claude plan's window to reset (item 1669), by chat.
         self._timed_wakes: dict[str, asyncio.Task[None]] = {}
         # The process groups :meth:`recover` ended for each run, by run id, which the run that goes on from it is told
@@ -2370,7 +2433,8 @@ class RunManager:
         message, a resumed run): it reads them at its first step. What goes wrong is logged: the run is under way, and
         the reports stay for the next one."""
         try:
-            await self._hand_helper_reports(thread_id, run_id)
+            async with self._telling_helpers:
+                await self._hand_helper_reports(thread_id, run_id)
         except Exception:
             log.exception("helper_reports_not_handed", thread_id=thread_id, run_id=run_id)
 
@@ -2414,13 +2478,18 @@ class RunManager:
         """Tell a chat that helpers its run stopped waiting for ended (item 1351), as a command in the background that
         ended is told (:meth:`_tell_ended_commands`): the run at work in the chat reads each report at its next step,
         in a note of Dot's; a chat with no run at work gets a run started for it (:meth:`wake_for_helpers`); a chat
-        whose run is ending is told when that run's end moves its queue (:meth:`_follow_queue`)."""
-        if self._stopping or not self._untold.get(thread_id):
-            return
-        target: RunHandle | None = self._top_run_on(thread_id)
-        if target is not None:
-            await self._hand_helper_reports(thread_id, target.run_id)
-            return
+        whose run is ending is told when that run's end moves its queue (:meth:`_follow_queue`). The hand is under
+        :attr:`_telling_helpers`, so that end's telling waits for a hand under way instead of finding the reports
+        taken out of the waiting list and leaving the ones a refused hand puts back untold (item 3777); the wake is
+        after it, under :attr:`_draining`, so a hand a launch makes while it holds that lock is never waited on by a
+        telling that holds this one."""
+        async with self._telling_helpers:
+            if self._stopping or not self._untold.get(thread_id):
+                return
+            target: RunHandle | None = self._top_run_on(thread_id)
+            if target is not None:
+                await self._hand_helper_reports(thread_id, target.run_id)
+                return
         await self.wake_for_helpers(thread_id)
 
     async def wake_for_helpers(self, thread_id: str) -> RunRecord | None:
@@ -4512,19 +4581,72 @@ class RunManager:
     async def resume_safe(self) -> tuple[RunRecord, ...]:
         """Resume the runs that :func:`dotagent.agent.resume.resumes_on_start` allows among those that ended at most
         ``[agent] resume_within_s`` seconds ago; for the daemon, when it starts. A run that cannot be resumed is logged
-        and left for the owner, so it never keeps the daemon from starting."""
+        and left for the owner, and a cut-off run a row of whose record or history does not decode is marked failed
+        with the reason (item 3682): neither keeps the daemon from starting. A store that cannot list those runs,
+        cannot mark one failed, or fails a read for any other reason stops the start."""
         since: float = time.time() - self._runtime.config.agent.resume_within_s
+        try:
+            run_ids: list[str] = await self._runtime.store.run_ids_finished_since(since)
+        except sqlite3.DatabaseError as error:
+            raise StoreError(
+                "the store cannot list the runs to resume, so Dot cannot start: restore the database from a backup",
+                {"since": since, "error": str(error)},
+            ) from error
         resumed: list[RunRecord] = []
-        for old in await self._runtime.store.runs_finished_since(since):
-            if cut_off_by(old) is None:
-                continue
+        for run_id in run_ids:
             try:
-                calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
-                if resumes_on_start(old, await self._newest_run_id(old.thread_id), calls):
-                    resumed.append(await self._resume(old, calls, True))
+                run: RunRecord | None = await self._resume_on_start(run_id)
+            except UnreadableRowError as error:
+                await self._fail_unreadable(run_id, error)
+                continue
             except DotError as exc:
-                log.warning("resume_on_start_failed", run_id=old.id, error=exc.message, context=exc.context)
+                log.warning("resume_on_start_failed", run_id=run_id, error=exc.message, context=exc.context)
+                continue
+            if run is not None:
+                resumed.append(run)
         return tuple(resumed)
+
+    async def _resume_on_start(self, run_id: str) -> RunRecord | None:
+        """The run that goes on from the run ``run_id`` at the daemon's start, ``None`` when that run was not cut off
+        or :func:`dotagent.agent.resume.resumes_on_start` leaves it for the owner. ``UnreadableRowError`` comes only
+        from the reads before anything starts."""
+        cut: _CutRun | None = await self._read_cut_run(run_id)
+        if cut is None or not resumes_on_start(cut.run, cut.newest_run_id, cut.calls):
+            return None
+        return await self._resume(cut.run, cut.calls, True)
+
+    async def _read_cut_run(self, run_id: str) -> _CutRun | None:
+        """The run ``run_id`` with what a resume reads of its history, ``None`` when it was not cut off. A row of its
+        record or history that does not decode is an ``UnreadableRowError``; any other failure of the store goes on
+        as it is."""
+        try:
+            old: RunRecord = await self._runtime.store.get_run(run_id)
+            if cut_off_by(old) is None:
+                return None
+            calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
+            return _CutRun(old, calls, await self._newest_run_id(old.thread_id))
+        except sqlite3.OperationalError as error:
+            if not undecodable_row(error):
+                raise
+            raise UnreadableRowError(
+                "a row of the run's record or history does not decode", {"run_id": run_id, "error": str(error)}
+            ) from error
+
+    async def _fail_unreadable(self, run_id: str, error: UnreadableRowError) -> None:
+        """Mark failed, with the reason the pages show, the run ``run_id`` that a stop cut off and whose record or
+        history could not be read at the daemon's start (item 3682); any other run keeps its end, and is logged at
+        info, as one marked at an earlier start is. A write the store refuses is a ``StoreError`` that stops the
+        start."""
+        reason: str = str(error.context["error"])
+        marked: bool = await self._runtime.store.fail_unreadable_run(
+            run_id,
+            f"{PREFIX_INTERNAL_ERROR}Dot could not read this run when it started, so it did not resume it: {reason}",
+            CUT_OFF_ENDINGS,
+        )
+        if marked:
+            log.warning("resume_on_start_unreadable", run_id=run_id, error=reason)
+        else:
+            log.info("resume_on_start_unreadable_kept", run_id=run_id, error=reason)
 
     async def hold_queues_left_without_a_run(self) -> int:
         """Hold for the owner the queue of every chat that has queued messages and no run at work, once the daemon's
@@ -6678,12 +6800,13 @@ class RunManager:
         runtime: Runtime = self._runtime
         runtime.approvals.release_run(run.id)
         await self._expire_stopped_asks(run.id, status)
-        # The secrets Dot holds are masked in the answer, in what it needs and in the error as in each step (item 690).
-        held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
-        clean: str = truncate_tail(redact_known(result, held), _RESULT_CHARS)
-        needed: str = redact_known(needs, held)
+        # The secrets Dot holds are masked in the answer, in what it needs and in the error as in each step (item 690);
+        # a secrets file that cannot be read withholds them and still lets the end be stored (item 3723).
+        words: _EndWords = _end_words(result, needs, error, await _held_at_end(run.id))
+        clean: str = words.result
+        needed: str = words.needs
         # The reason the code that ended it gave (item 2581's ``partial``), else the one the status and result tell.
-        ending: Ending = classify_ending(status, clean) if given_reason is None else given_reason
+        ending: Ending = classify_ending(status, words.told) if given_reason is None else given_reason
         # Why it ended, in the store's own words (`store/endings.py`), so that a page says the reason without reading it
         # out of the answer (the owner's report of 2026-11-30: a failed run's line said its answer's first heading, and
         # a refusal of the goal check read as a fault of Dot's).
@@ -6698,8 +6821,8 @@ class RunManager:
             data["wait_noted"] = wait_noted
         if goal_blocked:
             data["goal_blocked"] = True
-        if error is not None:
-            data["error"] = redact_json(error, held)
+        if words.error is not None:
+            data["error"] = words.error
         if restated:
             # The steps of the replies the answer restates, which the run's page leaves out (item 620).
             data["restated"] = list(restated)

@@ -48,7 +48,8 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "server/routes_agents.py:_matched_templates": (True,),
     # The reply of a run's step, streamed masked (its start asks for the first list in ``start_reads``).
     "agent/loop.py:run_agent": (True,),
-    "agent/manager.py:RunManager._record_end": (True,),
+    # The answer, need and error a run's end stores; an unreadable secrets file withholds them (item 3723).
+    "agent/manager.py:_held_at_end": (True,),
     # A code review's findings, masked before they go to a GitHub issue (item 2761).
     "cli_run.py:_file_review": (True,),
     "agent/loop.py:_route_step": (True,),

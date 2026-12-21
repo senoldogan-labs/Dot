@@ -370,7 +370,13 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   says how to work and each kind of tool in a line or two; the rest is in the tools' own descriptions. With
   `tool_surface = "grouped"` as well, a run starts lean: the shortest prompt and the core tools. Eval reports keep the
   style, and `dotx eval report` shows it beside the tool surface. `prompt = "full"` stays the default because the evals of item 280
-  (in `ROADMAP.md`, with the numbers) did not show the lean start doing as well.
+  (in `ROADMAP.md`, with the numbers) did not show the lean start doing as well. Either style names only the general
+  abilities the run's tools give it (item 3655): a run with no tools, a bounded agent's run and a research run are
+  not told they act through shell, files, a browser, the desktop, the web, memory and scheduling, their tool-kind
+  sections cover only the kinds they have (a run that only reads pages or windows, such as research, keeps the browser
+  and desktop sections' reading tips and their `<web_content>` and `<screen_content>` fences but not the lines on
+  clicking, typing or typing in a password), and a bounded run is told that plain text that looks like a tool call
+  runs nothing and is no record that anything was done.
 - `mcp_purposes` in `[agent]` (on by default, item 659) decides whether the line of an MCP server's tool group says
   what the server is for: the `description` of its `[[mcp]]` table, Dot's words for the server that comes with it, or
   what the server says of itself, made one plain line of at most 160 characters and put in quotes as its claim, with a
@@ -637,7 +643,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   so that its page shows each of them ended (the attempts of its chat's work orders too, item 907: a Stop of the lead, or the emergency
   stop, stops them and cancels their orders, while a turn that ends on its own leaves them going); the page of a run stored the other way, before item 197, reads how they ended from the
   database. An end the database refused (a full disk, say) is tried again every half minute until it is stored, with the
-  event that tells of it and what follows it (the chat's next message). The row is marked
+  event that tells of it and what follows it (the chat's next message). An end recorded while the secrets file
+  (`<home>/.env`) cannot be read is stored all the same, its answer, what it needs and the words of its error withheld,
+  as they cannot be masked of that file's values; the kind of its error stays (item 3723). The row is marked
   `ending` before that write, so the page says the end is being saved rather than that the run is still working, and
   a Stop does not add a second end. If even that mark is refused, the page still shows `ending` from the end this
   process is holding, and a Stop says the end is on its way. A run that could not be started is stored as
@@ -703,6 +711,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   started in the app tells it how to answer such a message (item 2955): in one short line of text before it goes on
   ("Okay, I'll also check X") when the message changes the plan or asks something, and with no reply when it only adds
   detail.
+- The store can attach a private receipt to a steering event, pointing only to words identified at intake. It stores offsets and a digest, not a second copy of the words.
+  The public event is unchanged; the receipt does not redact it. A missing receipt, an ambiguous source, or a patterns receipt the current masking rules cannot reproduce leaves the source unknown; a malformed or otherwise mismatched receipt raises an error.
+  The digest detects a mismatch, not a writer who can alter the database. Deleting events with an older version can leave opaque references, not extra copies of the words.
 - A run belongs to the daemon, not to the page that started it: leave the chat and it goes on, its status stays live in
   the sidebar, and you can steer it when you come back.
 - `dotx run` hands its run to the daemon while one runs (item 1203, [The command line](command-line.md)): it is then the
@@ -787,6 +798,12 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   `chat_tasks` above 1 that is not a team's). To move it to a new task, choose **Start as a separate task** on the web
   or on the phone (items 2131 and 2674). After a restart of the daemon a queue held for a free task waits for the
   owner's **Resume**.
+- Once a new instruction reaches Dot's model loop, it takes precedence over a reply that becomes ready
+  at the same time. In a step already recorded, tools that have not started are marked **Not run: superseded**;
+  an action already under way keeps its real result. A tool waiting for your approval gives way at once: its
+  card is closed and nothing a yes would have recorded (its pace, spend, payment allowance or correspondent)
+  is recorded for it. A quiet reaction and a note of Dot's from another run (a helper's report) do not stop a step, and the final
+  step past the run's limit still ends at that limit (item 3632).
 - A follow-up sent while a run works is always a steer (item 2441, the owner's decision of 2026-11-28; item 2772, the
   owner's decision of 2026-12-07, which took the **Queue** choice from the composer, its menu of both ways, ⌘⇧Enter with
   words and the setting **While a task works** on the web): a message written while a run works goes through the same
@@ -1159,11 +1176,19 @@ the 1.8 GB that 397 MB of matches did (item 1956), and a wait or a count asked p
 bound is read as the bound (`terminal_send` and `terminal_read`'s `wait_s`, 60 s; `browser_wait_text`'s `timeout_s`,
 60 s; `memory`'s `limit` for a search, 20), never a bound that keeps an action safe. Any error of a tool fails that
 call, not the run: the model reads what went wrong (for an error no tool expects, its kind and its words, while the log
-keeps its traceback) and goes on. A read-only tool's call that fails is tried once more first, as a second read changes
-nothing; an acting one is never tried again. A browser or desktop step whose call answers with an error is followed by
-a read of the page or the window (`browser_snapshot`, `desktop_snapshot` of the app it named), whose result starts
-`[fallback] … The original action was not performed.`: a step of its own, checked against the other runs, decided by
-the gate and waiting while you hold the run (item 809).
+keeps its traceback) and goes on. A read-only tool's call that failed early on a timeout inside the tool or lost its
+connection on the way is tried once more, after a random pause of a quarter to three quarters of a second, with what is
+left of the call's one time limit (none when less than half a second is left, so a call cut at its limit is not tried
+again), as a second read changes nothing; any other failure (a bad argument, a refusal, a rate limit, a page that is not
+there, an error the tool answered with) is not, nor is an acting tool's call (item 3683). A browser or desktop step
+whose call fails, with an error it answered or one it raised (cut at its limit, a fault), is followed by a read of the
+page or the window (`browser_snapshot`, `desktop_snapshot` of the app it named): the result shows its first line, then
+what the step answered, then what the read answered, and the step stays a failed step in its record (item 3683). After
+an error the step answered, the result starts `[fallback] … The original action was not performed.`; after one it
+raised, which may have come once the step was done, `[fallback] … failed partway; … The original action may have been
+performed: check the page or the window before trying again.` The read is a step of its own, checked against the other
+runs, decided by the gate and waiting while you hold the run (item 809); a refused or steered step, or one you did
+yourself, is not followed by one.
 `edit_file` changes the text it is given and nothing else: a file that breaks its
 lines with CRLF keeps them, in the new text too, a file that is not UTF-8 text is refused, saying so, for the shell
 to change, and an empty text to replace is refused (item 556). A text found more than once is refused
@@ -1175,7 +1200,9 @@ text in bounded chunks and refuses an image, PDF or Office file over 64 MB befor
 2512). An image goes to the model as an image, an iPhone's HEIC photo too, which macOS draws first (item 556).
 A shell command runs with the `PATH` of your login shell, in its own process
 group (cancelling a run ends the whole group) and under a timeout (`[shell] default_timeout_s`, at most
-`max_timeout_s`). An AppleScript (`apple_script`) ends with its call as well: one whose run is stopped or whose call
+`max_timeout_s`). A command that times out is said to be killed only once its whole group is gone; a group still there
+five seconds after the stop is answered as not confirmed gone, and Dot goes on stopping it until it is, a refused
+signal included (item 3686). An AppleScript (`apple_script`) ends with its call as well: one whose run is stopped or whose call
 times out is killed with the commands it started (it runs as the leader of a process group of its own, which is what
 is killed, and a process that does not exit when killed is logged, never raised in place of the timeout's own error,
 item 1299), after `[desktop] osascript_timeout_s` or the `timeout_s` the run gives a script that starts an
@@ -1238,7 +1265,7 @@ is lowered to 10 and the result says so.
 
 **Crawling and extraction.** `web_fetch` is one tool with three modes (item 2773). A call that names no mode reads one
 page, as it always did; a call is held to the limits of its mode (a plain read runs beside other calls, is cut at 90 s and is
-tried once more when it fails; a crawl runs alone, is cut at 900 s and is never repeated; an extraction runs beside other
+tried once more, within those 90 s, after a timeout inside the tool or a lost connection; a crawl runs alone, is cut at 900 s and is never repeated; an extraction runs beside other
 calls, is cut at 600 s and is never repeated), and a field of another mode, or a mode there is not, is refused with the
 fields it accepts. An agent saved before with `web_crawl` or `web_extract` among its tools is read as having `web_fetch`, and an agent
 whose list names `web_fetch` has its three modes: a list that allowed reading pages now allows a crawl and typed fields
@@ -1729,7 +1756,7 @@ composer says "Waiting for N helpers" in place of Working only while the run has
 step that has no answer yet waits on a helper; while a command of the same step still runs, or the model thinks, it
 says Working and the helpers keep their own part), with no spinner, and the line over it says what the first helper
 does now; "N helpers keep working in the background" once it was released, and nothing when none work; on a phone
-(item 1383) the capsule's status says the same, and its **N helpers** segment opens a sheet whose first line it is, which also names what each helper does now and has
+(item 1383) the capsule shows only the people count, which VoiceOver reads with the wait (item 3780), and its **N helpers** segment opens a sheet whose first line it is, which also names what each helper does now and has
 **Details** and **Stop**. In a group chat the helpers are the team's members, and the owner's page says so (item 2896): the
 segment reads **N members at work** and stays after the lead's run ended, as long as a member it let go works on
 (the lead hands the parts out and ends; before, an idle-looking chat hid the members that still worked), the sheet's first line says

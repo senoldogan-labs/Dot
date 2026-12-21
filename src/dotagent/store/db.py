@@ -58,6 +58,7 @@ from dotagent.policy.types import ApprovalMode, PaceClass
 from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE
 from dotagent.restart_flag import FENCE_KEY, FENCE_LEASE_S, fence_active
 from dotagent.scheduler.cron_fields import reject_random_cron
+from dotagent.store import steer_sources
 from dotagent.store.backup import PARTIAL_DIR, Backup, list_backups, make_backup
 from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
 from dotagent.store.completion import CompletionReport, read_completion
@@ -205,7 +206,7 @@ from dotagent.store.stats import (
 from dotagent.tools.team import TEAM_SOURCE
 
 if TYPE_CHECKING:
-    from dotagent.agent.attachments import AttachedFile
+    from dotagent.agent.attachments import AttachedFile, UserInput
     from dotagent.memory.correction import ObservedFact, OwnerConfirmation
 
 # How many help texts one SELECT asks for by text (SQLite binds up to 32,766 values a statement).
@@ -2222,6 +2223,12 @@ def _copy_before_upgrade(path: Path, found: int) -> None:
         Path(older.path).unlink(missing_ok=True)
 
 
+def undecodable_row(error: sqlite3.OperationalError) -> bool:
+    """Whether ``error`` is a row's text that does not decode as UTF-8 (item 3682), which the ``sqlite3`` module
+    raises for that row alone, without an SQLite error code."""
+    return str(error).startswith("Could not decode to UTF-8 column")
+
+
 def disk_full(error: sqlite3.Error | OSError) -> bool:
     """Whether ``error`` is a full disk: SQLite's own (the online backup's write of the whole database, the copy's
     largest) or the system's (the compressed copy's)."""
@@ -3600,6 +3607,11 @@ class Store:
                 for row in unreasoned
             ],
         )
+        await self._db.execute(
+            f"{doomed} DELETE FROM kv WHERE key IN (SELECT ? || run_id || ':' || id FROM events"
+            " WHERE kind = 'steer' AND run_id IN (SELECT id FROM doomed))",
+            (*named, steer_sources.PREFIX),
+        )
         await self._db.execute(f"{doomed} DELETE FROM events WHERE run_id IN (SELECT id FROM doomed)", named)
         await self._db.execute(f"{doomed} DELETE FROM approvals WHERE run_id IN (SELECT id FROM doomed)", named)
         await self._db.execute(f"{doomed} DELETE FROM shown_pages WHERE run_id IN (SELECT id FROM doomed)", named)
@@ -3839,6 +3851,11 @@ class Store:
             " OR EXISTS (SELECT 1 FROM events AS e WHERE e.run_id = r.id"
             "  AND e.kind IN ('tool_result', 'run_queued', 'steer') AND json_extract(e.data, '$.tainted') = 1))",
             (*taint_kinds, before, *taint_kinds),
+        )
+        await self._db.execute(
+            "DELETE FROM kv WHERE key IN (SELECT ? || run_id || ':' || id FROM events"
+            f" WHERE kind = 'steer' AND run_id IN ({ended}))",
+            (steer_sources.PREFIX, before),
         )
         cursor = await self._db.execute(f"DELETE FROM events WHERE run_id IN ({ended})", (before,))
         await self._db.execute(f"DELETE FROM shown_pages WHERE run_id IN ({ended})", (before,))
@@ -5095,6 +5112,25 @@ class Store:
         rows = await self._all("SELECT * FROM runs WHERE finished_at >= ? ORDER BY created_at", (since,))
         return [_run(row) for row in rows]
 
+    async def run_ids_finished_since(self, since: float) -> list[str]:
+        """The ids of the runs that finished at or after ``since``, oldest first: read without the rest of their rows,
+        so that one row the store cannot read fails only the read of that run (item 3682)."""
+        rows = await self._all("SELECT id FROM runs WHERE finished_at >= ? ORDER BY created_at", (since,))
+        return [str(row["id"]) for row in rows]
+
+    @_writing
+    async def fail_unreadable_run(self, run_id: str, result: str, cut_endings: Collection[str]) -> bool:
+        """Mark failed with ``result`` the run ``run_id`` whose record or history could not be read (item 3682), if it
+        ended with one of ``cut_endings``, the endings of a run a stop cut off: any other run keeps its end. Whether
+        it was marked."""
+        cursor = await self._db.execute(
+            "UPDATE runs SET status = 'failed', result = ?, end_reason = ?"
+            f" WHERE id = ? AND end_reason IN ({','.join('?' * len(cut_endings))})",
+            (result, classify_ending("failed", result), run_id, *sorted(cut_endings)),
+        )
+        await self._db.commit()
+        return cursor.rowcount > 0
+
     async def tool_errors_of(self, run_ids: Sequence[str]) -> dict[str, int]:
         """How many of the tool calls of each of ``run_ids`` failed (a ``tool_result`` that is not ``ok``), a run with
         none left out."""
@@ -5195,6 +5231,44 @@ class Store:
         record: EventRecord = await self._insert_event(run_id, time.time(), kind, data)
         await self._db.commit()
         return record
+
+    async def add_steer_source(
+        self, run_id: str, sent: "UserInput", tainted: bool, known: Sequence[str]
+    ) -> EventRecord:
+        """Store the unchanged public event and its private source reference in the same commit."""
+        from dotagent.agent.attachments import steer_event
+
+        prepared = await asyncio.to_thread(steer_sources.prepare, sent, known)
+        data = steer_event(sent, tainted)
+
+        async def statements() -> EventRecord:
+            record = await self._insert_event(run_id, time.time(), "steer", data)
+            key = f"{steer_sources.PREFIX}{run_id}:{record.id}"
+            value = await asyncio.to_thread(steer_sources.checked_binding, run_id, record.id, sent.text, *prepared)
+            await self._db.execute("INSERT INTO kv(key, value) VALUES(?, ?)", (key, value))
+            return record
+
+        return await self._unit(statements)
+
+    async def steer_sources(
+        self, run_id: str, after_id: int, through_id: int, limit: int
+    ) -> list[steer_sources.SteerSource]:
+        """One page of a fixed run and event range, oldest first; no public event is inferred to vouch for its text."""
+        if not 1 <= limit <= 100:
+            raise ValueError("owner-word pages contain 1 to 100 events")
+        async with self._write_lock:
+            rows = await self._all(
+                "SELECT e.id, json_extract(e.data, '$.text') AS text, kv.value FROM events AS e LEFT JOIN kv"
+                " ON kv.key = ? || e.run_id || ':' || e.id"
+                " WHERE e.run_id = ? AND e.kind = 'steer' AND e.id > ? AND e.id <= ? ORDER BY e.id LIMIT ?",
+                (steer_sources.PREFIX, run_id, after_id, through_id, limit),
+            )
+        return [
+            steer_sources.SteerSource(
+                int(row["id"]), steer_sources.read_words(run_id, int(row["id"]), row["text"], row["value"])
+            )
+            for row in rows
+        ]
 
     async def _insert_event(self, run_id: str, now: float, kind: str, data: JsonObject) -> EventRecord:
         cursor: aiosqlite.Cursor = await self._db.execute(

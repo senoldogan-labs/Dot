@@ -5,11 +5,11 @@ import asyncio
 import re
 import secrets
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, NoReturn
 
 from dotagent.agent.approvals import TIMEOUT_DECIDER, ApprovalBroker, ApprovalOutcome, Kept
-from dotagent.agent.authorization import Answerer, Authorization, step_decision
+from dotagent.agent.authorization import Answerer, Authorization, StepSuperseded, step_decision
 from dotagent.agent.declined import (
     OWNER_DECIDERS,
     Declined,
@@ -262,6 +262,13 @@ class SiteLocks:
 
     def spend(self, host: str) -> asyncio.Lock:
         return self._spend.setdefault(host, asyncio.Lock())
+
+
+def _require_current(superseded: Callable[[], bool]) -> None:
+    """Raise :class:`StepSuperseded` when a newer instruction superseded the step (item 3632), before anything a
+    yes to it would record is recorded for a step that will not run."""
+    if superseded():
+        raise StepSuperseded
 
 
 class RunGate:
@@ -534,7 +541,11 @@ class RunGate:
         return (await self.authorize_recorded(info, None, weighed)).note
 
     async def authorize_recorded(
-        self, info: ActionInfo, arguments: JsonObject | None = None, weighed: ActionInfo | None = None
+        self,
+        info: ActionInfo,
+        arguments: JsonObject | None = None,
+        weighed: ActionInfo | None = None,
+        superseded: Callable[[], bool] = bool,
     ) -> Authorization:
         """Let the action through or raise, as :meth:`authorize`, with what decided it for the step's record (item
         468). A run marked untrusted first refuses a step that would send a secret out of the Mac, read in the call's
@@ -545,7 +556,10 @@ class RunGate:
         site's pace lock. ``weighed`` is the step as the run and the page wrote it, when ``info`` is the step with the
         values a login filled masked (the browser and web tools, item 621): the owner's rules are matched against it,
         so that what a rule decides never tells a run whether a word of its own is the password; everything the gate
-        records, shows or asks is of ``info``."""
+        records, shows or asks is of ``info``. ``superseded`` is the dispatch guard of a step not yet started
+        (item 3632): checked before its pace, spend, payment allowance or correspondent is recorded, so a step a
+        newer instruction superseded while it waited (for an approval, say) records none of them; the executor
+        ends that wait itself. A step a running tool asks about passes none: it already started."""
         await self._keep_seal(info)
         await self._refuse_carried_secret(info, {} if arguments is None else arguments)
         # Before the locks of a site's pace and spend: the main model may take a while, and the other runs' steps
@@ -561,7 +575,7 @@ class RunGate:
             await self._check_taint(info)
         paced: PacedAction | None = paced_action(info)
         if paced is None:
-            return await self._decide(info, weighed)
+            return await self._decide(info, weighed, superseded)
         # The pace is read before the step is decided, so that the owner is not asked about a step the pace refuses,
         # and decided outside the site's lock (item 922): a question may wait up to `approval_timeout_s`, and the other
         # runs' steps on the site must not wait for it. Under the lock the pace is read again, the step spaced and
@@ -569,18 +583,25 @@ class RunGate:
         # A paced step is one of a page, which a kept send's yes never lets through (:func:`kept_send_digest`), so no
         # such yes is spent on a step the pace then refuses.
         await self._keep_pace(info, paced, "")
-        authorized: Authorization = await self._decide(info, weighed)
+        authorized: Authorization = await self._decide(info, weighed, superseded)
         # A step the pace refuses here was recorded as let through by its decision; the refusal's policy event follows
         # that record, and the run is told it did not happen.
-        async with self._locks.pace(paced.host):
-            await self._keep_pace(
-                info,
-                paced,
-                "it was let through, but other runs filled the site's pace while it was decided, so it did "
-                "not happen: ",
-            )
-            await self._space(paced)
-            await self._store.record_paced_action(paced.host, paced.pace, time.time(), self._run_id)
+        try:
+            async with self._locks.pace(paced.host):
+                await self._keep_pace(
+                    info,
+                    paced,
+                    "it was let through, but other runs filled the site's pace while it was decided, so it did "
+                    "not happen: ",
+                )
+                await self._space(paced)
+                _require_current(superseded)
+                await self._store.record_paced_action(paced.host, paced.pace, time.time(), self._run_id)
+        except BaseException:
+            # The step will not run: an allowance a yes made for it is not left held for a click that never comes.
+            if authorized.allowance is not None:
+                self._approvals.take_allowance(authorized.allowance.id)
+            raise
         return authorized
 
     async def _keep_seal(self, info: ActionInfo) -> None:
@@ -632,16 +653,20 @@ class RunGate:
         which asks nothing, from the next step on."""
         return "yolo" if self._approvals.free else self._approval_mode
 
-    async def _decide(self, info: ActionInfo, weighed: ActionInfo | None) -> Authorization:
+    async def _decide(
+        self, info: ActionInfo, weighed: ActionInfo | None, superseded: Callable[[], bool]
+    ) -> Authorization:
         """What the policy says and who answers its question: the action goes through, or the call raises. A payment
         on a site with caps is decided under the site's spend lock, from what was spent there until then."""
         site: str | None = self._capped_site(info)
         if site is None:
-            return await self._decide_spent(info, None, weighed)
+            return await self._decide_spent(info, None, weighed, superseded)
         async with self._locks.spend(site):
-            return await self._decide_spent(info, site, weighed)
+            return await self._decide_spent(info, site, weighed, superseded)
 
-    async def _decide_spent(self, info: ActionInfo, site: str | None, weighed: ActionInfo | None) -> Authorization:
+    async def _decide_spent(
+        self, info: ActionInfo, site: str | None, weighed: ActionInfo | None, superseded: Callable[[], bool]
+    ) -> Authorization:
         rules: list[RuleRecord] = await self._store.list_rules()
         # The caps make a question of a payment Dot can check at the click alone (item 2965): any other is handed off.
         state: SpendState | None = (
@@ -698,21 +723,32 @@ class RunGate:
         # Whatever it became, such a step is the owner's: a hand-off of theirs too, which yolo would waive (the
         # independent review of item 850: a hand-off rule, or a step that also carried a credential, went through).
         note, answered_by = await self._authorize_decision(info, decision, rules, tainted, unkept, held is not None)
+        # A yes that came as a newer instruction did (item 3632): the step will not run, so none of what the yes
+        # would record below is recorded for it. Each record is checked again just before it, as the one before
+        # it took time in which the instruction could arrive.
+        _require_current(superseded)
         # Whatever yes let a payment through, Dot makes it only under the allowance that yes makes, checked right
         # before the click (item 2965).
         granted: PaymentAllowance | None = (
-            await self._bind_payment(info, decision) if "financial" in info.flags else None
+            await self._bind_payment(info, decision, superseded) if "financial" in info.flags else None
         )
-        if "message_send" in info.flags:
-            await self._note_correspondents(info)
-        if allowance is not None and state is not None:
-            # The payment goes ahead under its caps on the owner's yes (the guard asks first when the step also sends or
-            # posts, item 429): it counts against the site's day. A refusal or a hand-off raised; a payment over a cap
-            # is handed to the owner in every mode, yolo's too (item 2140), so Dot never makes it.
-            await self._store.record_spend(
-                state.host, state.amount.value, state.amount.currency, time.time(), self._run_id
-            )
-            log.info("spend_recorded", run_id=self._run_id, host=state.host, amount=state.amount.value)
+        try:
+            if "message_send" in info.flags:
+                await self._note_correspondents(info, superseded)
+            if allowance is not None and state is not None:
+                # The payment goes ahead under its caps on the owner's yes (the guard asks first when the step also
+                # sends or posts, item 429): it counts against the site's day. A refusal or a hand-off raised; a
+                # payment over a cap is handed to the owner in every mode, yolo's too (item 2140), so Dot never
+                # makes it.
+                _require_current(superseded)
+                await self._store.record_spend(
+                    state.host, state.amount.value, state.amount.currency, time.time(), self._run_id
+                )
+                log.info("spend_recorded", run_id=self._run_id, host=state.host, amount=state.amount.value)
+        except BaseException:
+            if granted is not None:
+                self._approvals.take_allowance(granted.id)
+            raise
         # The step's result keeps this, and its reason may quote the summary: masked before it is cut to its size, so
         # that the cut leaves no half of a secret (item 551).
         _, said = await _shown(info, decision)
@@ -734,7 +770,7 @@ class RunGate:
             rule_id=None,
         )
 
-    async def _note_correspondents(self, info: ActionInfo) -> None:
+    async def _note_correspondents(self, info: ActionInfo, superseded: Callable[[], bool]) -> None:
         """Keep the addresses a message this run sends goes to, by its chat (item 926), so that a reply from one of them
         that a schedule of the owner's finds is handed to that chat (:mod:`dotagent.tools.replies`). They are the mail
         addresses the step and the run's newest :data:`_CALLS_READ` calls named (the field "To", a command's
@@ -748,6 +784,7 @@ class RunGate:
             {address.lower() for text in texts for address in _MAIL_ADDRESS.findall(_SEARCHED_SENDER.sub(" ", text))}
         )
         if found:
+            _require_current(superseded)
             await self._store.note_correspondents(found[:_MOST_ADDRESSES], self.chat_id, self._run_id, time.time())
             log.info(
                 "correspondents_noted", run_id=self._run_id, chat=self.chat_id, count=min(len(found), _MOST_ADDRESSES)
@@ -1179,7 +1216,9 @@ class RunGate:
         self._handed_off[digest] = time.time()
         return {**_describe(shown), "allowable": True, "pays": shown_payment(shown)}
 
-    async def _bind_payment(self, info: ActionInfo, decision: Decision) -> PaymentAllowance:
+    async def _bind_payment(
+        self, info: ActionInfo, decision: Decision, superseded: Callable[[], bool]
+    ) -> PaymentAllowance:
         """The allowance of the owner's yes to the payment step ``info`` (item 2965), held by the broker for the one
         click it lets through: bound to this run, the step's fingerprint (tool, button, page, amount), the page's
         address, the amount and its currency, for :data:`dotagent.policy.payment_allow.ALLOW_TTL_S`. Every yes that
@@ -1197,6 +1236,7 @@ class RunGate:
                 "yourself",
                 {"action": _describe(shown)},
             )
+        _require_current(superseded)
         self._approvals.hold_allowance(made)
         log.info("payment_allowed", run_id=self._run_id, tool=info.tool, source=decision.source)
         return made

@@ -89,13 +89,15 @@ async def stream_model_reply[S](
     codec: StreamCodec[S],
     model: str,
     sink: DeltaSink,
+    *,
+    mask_error: Callable[[str], str] | None = None,
 ) -> ModelReply:
     """POST ``body`` and fold the SSE events into a reply, forwarding text and reasoning to ``sink`` as they arrive."""
     state: S = codec.initial(model)
     try:
         async with client.stream("POST", url, content=body, headers=headers) as response:
             await raise_for_provider_status(response, context, classify)
-            async with aclosing(reply_parts(iter_sse(response), context)) as events:
+            async with aclosing(reply_parts(iter_sse(response), context, mask_error=mask_error)) as events:
                 async for event in events:
                     state, deltas = codec.fold(state, event, context)
                     for delta in deltas:
@@ -104,7 +106,7 @@ async def stream_model_reply[S](
                         await _drain(events)
                         break
     except transport_error_types() as exc:
-        raise wrap_transport_error(exc, context) from exc
+        raise wrap_transport_error(exc, context, mask_error=mask_error) from exc
     if not (codec.is_final(state) or codec.accepts_eof(state)):
         raise ProviderIncompleteReplyError("stream ended before the reply was complete", context)
     return codec.to_reply(state)
@@ -192,7 +194,12 @@ async def _unless_out_of_reach[T](operation: Callable[[], Awaitable[T]]) -> T:
 
 
 async def retry_with_reset(
-    attempt_once: Callable[[], Awaitable[ModelReply]], sink: DeltaSink, policy: RetryPolicy, label: str
+    attempt_once: Callable[[], Awaitable[ModelReply]],
+    sink: DeltaSink,
+    policy: RetryPolicy,
+    label: str,
+    *,
+    mask_error: Callable[[str], str] | None = None,
 ) -> ModelReply:
     """Run a streaming call with retries; each retry first tells the sink to drop what the failed try streamed."""
     owner = _this_call()
@@ -206,16 +213,21 @@ async def retry_with_reset(
         started.append(True)
         return await _unless_out_of_reach(attempt_once)
 
-    return await retry_async(attempt, _worth_retrying, retry_after_hint, budgeted(policy), label)
+    return await retry_async(attempt, _worth_retrying, retry_after_hint, budgeted(policy), label, mask_error=mask_error)
 
 
 async def _json_attempt(
-    send: Callable[[], Awaitable[httpx.Response]], context: JsonObject, classify: StatusClassifier, label: str
+    send: Callable[[], Awaitable[httpx.Response]],
+    context: JsonObject,
+    classify: StatusClassifier,
+    label: str,
+    *,
+    mask_error: Callable[[str], str] | None = None,
 ) -> JsonObject:
     try:
         response: httpx.Response = await send()
     except transport_error_types() as exc:
-        raise wrap_transport_error(exc, context) from exc
+        raise wrap_transport_error(exc, context, mask_error=mask_error) from exc
     await raise_for_provider_status(response, context, classify)
     try:
         return parse_json_object(response.text, label)
@@ -258,6 +270,8 @@ async def get_json(
     classify: StatusClassifier,
     policy: RetryPolicy,
     label: str,
+    *,
+    mask_error: Callable[[str], str] | None = None,
 ) -> JsonObject:
     """GET a JSON object, retrying transient failures."""
     context: JsonObject = {"url": url}
@@ -266,9 +280,10 @@ async def get_json(
         return await client.get(url, headers=headers)
 
     return await retry_async(
-        lambda: _unless_out_of_reach(lambda: _json_attempt(send, context, classify, label)),
+        lambda: _unless_out_of_reach(lambda: _json_attempt(send, context, classify, label, mask_error=mask_error)),
         _worth_retrying,
         retry_after_hint,
         budgeted(policy),
         label,
+        mask_error=mask_error,
     )
