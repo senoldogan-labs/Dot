@@ -838,6 +838,10 @@ pictures stood only in those rows. The strip is the tool rows' own thumbnails (1
 they were made, each once, swiped sideways and drawn only as they come into it; a tap opens one full size. It stays
 hidden while the run works, shows in every way of showing the steps, and leaves out what the run only read and its
 screenshots.
+
+In the work log, the small mark beside Dot's own tools uses its saved shape and colour, or an ink circle if no
+look was set. Its two eyes scale with the mark. The tool name still identifies the row to VoiceOver (item 3627).
+
 The words always take their whole line, and the line under them holds the "+", the model, the context meter, the microphone
 and the send, each 36 px, from the start: nothing waits for a touch and no touch elsewhere puts the line away. The model's
 pill stands for every choice of the run (item 1121): after the name it says the mode when one is named and the
