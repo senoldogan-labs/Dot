@@ -1753,6 +1753,9 @@ _ADDED_AGENT_COLUMNS: tuple[tuple[str, str], ...] = (
     ("source", "TEXT NOT NULL DEFAULT ''"),
     # When the owner hid the agent from the lists (item 2465): NULL for one in sight, as every agent was before.
     ("hidden_at", "REAL"),
+    # Retired (item 3808): the mark of item 2892 is neither read nor written any more. The column stays, so that a new
+    # database and one that has it carry the same tables and no schema version is spent on dropping it.
+    ("made_with_team", "TEXT"),
 )
 # Columns of ``teams`` added later: NULL means the team is in sight, as every team was before.
 _ADDED_TEAM_COLUMNS: tuple[tuple[str, str], ...] = (
