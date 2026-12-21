@@ -13,7 +13,7 @@ from functools import partial
 from pathlib import Path
 from typing import Literal
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 from dotagent.agent.attachments import (
     ReactionAct,
@@ -4512,19 +4512,52 @@ class RunManager:
     async def resume_safe(self) -> tuple[RunRecord, ...]:
         """Resume the runs that :func:`dotagent.agent.resume.resumes_on_start` allows among those that ended at most
         ``[agent] resume_within_s`` seconds ago; for the daemon, when it starts. A run that cannot be resumed is logged
-        and left for the owner, so it never keeps the daemon from starting."""
+        and left for the owner, and one whose record or history the store cannot read is marked failed with the reason
+        (item 3682): neither keeps the daemon from starting. A store that cannot list those runs, or cannot mark one
+        failed, is unusable: that is a ``StoreError``, which stops the start."""
         since: float = time.time() - self._runtime.config.agent.resume_within_s
+        try:
+            run_ids: list[str] = await self._runtime.store.run_ids_finished_since(since)
+        except sqlite3.DatabaseError as error:
+            raise StoreError(
+                "the store cannot list the runs to resume, so Dot cannot start: restore the database from a backup",
+                {"since": since, "error": str(error)},
+            ) from error
         resumed: list[RunRecord] = []
-        for old in await self._runtime.store.runs_finished_since(since):
-            if cut_off_by(old) is None:
-                continue
+        for run_id in run_ids:
             try:
-                calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
-                if resumes_on_start(old, await self._newest_run_id(old.thread_id), calls):
-                    resumed.append(await self._resume(old, calls, True))
+                run: RunRecord | None = await self._resume_on_start(run_id)
+            except (sqlite3.DatabaseError, ValidationError) as error:
+                await self._fail_unreadable(run_id, error)
+                continue
             except DotError as exc:
-                log.warning("resume_on_start_failed", run_id=old.id, error=exc.message, context=exc.context)
+                log.warning("resume_on_start_failed", run_id=run_id, error=exc.message, context=exc.context)
+                continue
+            if run is not None:
+                resumed.append(run)
         return tuple(resumed)
+
+    async def _resume_on_start(self, run_id: str) -> RunRecord | None:
+        """The run that goes on from the run ``run_id`` at the daemon's start, ``None`` when that run was not cut off
+        or :func:`dotagent.agent.resume.resumes_on_start` leaves it for the owner."""
+        old: RunRecord = await self._runtime.store.get_run(run_id)
+        if cut_off_by(old) is None:
+            return None
+        calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
+        if not resumes_on_start(old, await self._newest_run_id(old.thread_id), calls):
+            return None
+        return await self._resume(old, calls, True)
+
+    async def _fail_unreadable(self, run_id: str, error: sqlite3.DatabaseError | ValidationError) -> None:
+        """Mark failed, with the reason the pages show, the run ``run_id`` whose record or history the store could not
+        read at the daemon's start (item 3682). A write the store refuses too is a ``StoreError`` that stops the
+        start."""
+        reason: str = f"{type(error).__name__}: {error}"
+        marked: bool = await self._runtime.store.fail_unreadable_run(
+            run_id,
+            f"{PREFIX_INTERNAL_ERROR}Dot could not read this run when it started, so it did not resume it: {reason}",
+        )
+        log.warning("resume_on_start_unreadable", run_id=run_id, error=reason, marked=marked)
 
     async def hold_queues_left_without_a_run(self) -> int:
         """Hold for the owner the queue of every chat that has queued messages and no run at work, once the daemon's

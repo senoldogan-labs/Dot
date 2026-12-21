@@ -5095,6 +5095,23 @@ class Store:
         rows = await self._all("SELECT * FROM runs WHERE finished_at >= ? ORDER BY created_at", (since,))
         return [_run(row) for row in rows]
 
+    async def run_ids_finished_since(self, since: float) -> list[str]:
+        """The ids of the runs that finished at or after ``since``, oldest first: read without the rest of their rows,
+        so that one row the store cannot read fails only the read of that run (item 3682)."""
+        rows = await self._all("SELECT id FROM runs WHERE finished_at >= ? ORDER BY created_at", (since,))
+        return [str(row["id"]) for row in rows]
+
+    @_writing
+    async def fail_unreadable_run(self, run_id: str, result: str) -> bool:
+        """Mark failed with ``result`` the ended run ``run_id`` whose record or history could not be read (item 3682),
+        unless it ended done: its end stays what it was. Whether it was marked."""
+        cursor = await self._db.execute(
+            "UPDATE runs SET status = 'failed', result = ?, end_reason = ? WHERE id = ? AND status <> 'done'",
+            (result, classify_ending("failed", result), run_id),
+        )
+        await self._db.commit()
+        return cursor.rowcount > 0
+
     async def tool_errors_of(self, run_ids: Sequence[str]) -> dict[str, int]:
         """How many of the tool calls of each of ``run_ids`` failed (a ``tool_result`` that is not ``ok``), a run with
         none left out."""
