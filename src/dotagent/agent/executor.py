@@ -83,10 +83,10 @@ _HOLD_FREE_APPROVALS: frozenset[str] = frozenset({"auto", "yolo"})
 # error and never says the action succeeded. A refusal, a steer or a stop is no failed act and is not followed by a read
 # (:data:`_NOT_FAILED_ACTS`). The reader takes its own arguments (:func:`_failover_arguments`).
 _TOOL_FAILOVERS: dict[str, str] = {"browser_act": "browser_snapshot", "desktop_act": "desktop_snapshot"}
-# What a read-only call is tried again for (item 3683): its attempt ran out of time or the network dropped it on the
-# way. A refused handshake is the site's own setup and fails again (:class:`WebHandshakeRefused`). Every other failure
-# (a bad argument, a refusal, a throttle, a page that is not there, a result the tool answered with) is the same the
-# second time, so it is not tried again.
+# What a read-only call is tried again for (item 3683): a timeout inside the tool or the network dropping it on the way
+# (a try cut at the call's limit leaves no time for another). A refused handshake is the site's own setup and fails
+# again (:class:`WebHandshakeRefused`). Every other failure (a bad argument, a refusal, a throttle, a page that is not
+# there, a result the tool answered with) is the same the second time, so it is not tried again.
 _TRANSIENT_FAILURES: tuple[type[Exception], ...] = (TimeoutError, ConnectionError, WebTransportError)
 # The pause before a read is tried again, drawn between half of it and one and a half times it, and the seconds a call
 # must have left of its limit after that pause for a second try: every try of a call shares the one limit.
@@ -450,6 +450,27 @@ class _CallState:
     decision: StepDecision | None
     held_s: float
     fallback: str = ""
+    # Whether the act failed with an error it raised (a cut, a fault), not one it answered with (:class:`_Tried`).
+    raised: bool = False
+
+
+@dataclass(frozen=True)
+class _Tried:
+    """What the tries of a call came to: ``result``, and ``raised`` when an act's failure is one its run raised (the
+    limit's cut, a fault partway) and :func:`_attempted` made its result: such an act may have done its work."""
+
+    result: ToolResult
+    raised: bool
+
+
+# The first line of a failed act's result when its reader read after it (item 809): an error the act answered with
+# says it did nothing, while one it raised may have come after the act was done (a click sent, a form submitted), so
+# the model is told to look before it does the step again, never that the step was not done (item 3683).
+_FALLBACK_ANSWERED: str = "[fallback] {act} failed; {reader} answered instead. The original action was not performed."
+_FALLBACK_RAISED: str = (
+    "[fallback] {act} failed partway; {reader} answered instead. The original action may have been performed: check "
+    "the page or the window before trying again."
+)
 
 
 def _waits_for_hold(tool_name: str, approvals: ApprovalMode) -> bool:
@@ -597,17 +618,18 @@ async def _attempted(
     limit_s: float,
     at_gate: _GateTime,
     in_tool: _ToolTime,
-) -> ToolResult:
+) -> _Tried:
     """What the tries of a call came to. For a tool with a diagnostic reader (:data:`_TOOL_FAILOVERS`), a failure its
     run raises is its failed result, so that the failover follows it as it follows one the tool answered with (item
-    3683); a refusal, a steer or a stop (:data:`_NOT_FAILED_ACTS`) and every failure of another tool are raised."""
+    3683), marked ``raised``; a refusal, a steer or a stop (:data:`_NOT_FAILED_ACTS`) and every failure of another
+    tool are raised."""
     attempts: Coroutine[object, object, ToolResult] = _run_attempts(
         prepared, tool, run_ctx, max_attempts, limit_s, at_gate, in_tool
     )
     if _failover_reader(tool.spec.name, run_ctx.runtime.registry.tools) is None:
-        return await attempts
+        return _Tried(await attempts, False)
     try:
-        return await attempts
+        return _Tried(await attempts, False)
     except _NOT_FAILED_ACTS:
         raise
     except Exception as exc:
@@ -616,7 +638,7 @@ async def _attempted(
             log.exception("tool_crashed", run_id=run_ctx.run_id, tool=tool.spec.name)
         if _taints_on_error(prepared.action, exc):
             gate.taint()
-        return _failure_result(exc, tool, limit_s, "")
+        return _Tried(_failure_result(exc, tool, limit_s, ""), True)
 
 
 async def _maybe_failover(
@@ -652,9 +674,7 @@ async def _maybe_failover(
         if not alt_result.is_error:
             gate.observe(alt_action)
             ctx.runtime.peers.saw(ctx.run_id, alt_name, alt_action)
-        banner: str = (
-            f"[fallback] {tool_name} failed; {alt_name} answered instead. The original action was not performed."
-        )
+        banner: str = (_FALLBACK_RAISED if state.raised else _FALLBACK_ANSWERED).format(act=tool_name, reader=alt_name)
         # The act stays the call's record (item 3683): its action, its decision and its failure, with the read after it.
         read: ToolResult = _with_approval_note(alt_result, alt_authorized.note)
         return replace(state, result=_kept_act(state.result, tool_name, alt_name, read), held_s=held_s, fallback=banner)
@@ -728,8 +748,8 @@ async def _run_checked(
             allowance=authorized.allowance,
         )
         max_attempts: int = 2 if call_retries(tool, call.arguments) else 1
-        result: ToolResult = await _attempted(prepared, tool, run_ctx, gate, max_attempts, limit_s, at_gate, in_tool)
-        state: _CallState = _CallState(result, action, note, decision, held_s)
+        tried: _Tried = await _attempted(prepared, tool, run_ctx, gate, max_attempts, limit_s, at_gate, in_tool)
+        state: _CallState = _CallState(tried.result, action, note, decision, held_s, raised=tried.raised)
         state = await _maybe_failover(tool.spec.name, call, ctx, gate, state)
     except (RunCancelled, FailSafeTriggered):
         raise

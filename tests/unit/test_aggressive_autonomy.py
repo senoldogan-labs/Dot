@@ -270,6 +270,8 @@ def test_a_failed_action_falls_over_to_a_reader_of_the_page_without_claiming_the
     assert "[fallback] browser_act failed" in result.text
     assert "browser_snapshot answered instead" in result.text
     assert "The original action was not performed" in result.text
+    # Item 3683: an error the act answered with says it did nothing, never that it may have.
+    assert "may have been performed" not in result.text
     # Item 3683: the act stays the failed record, its own words before the read's.
     assert result.is_error
     assert result.text.index("the click missed") < result.text.index("The page as it is")
@@ -292,7 +294,12 @@ def test_an_act_that_raises_falls_over_and_stays_the_failed_record(failure: Exce
     assert alternative.calls == 1
     assert checked.result.is_error and not checked.refused
     assert checked.action is not None and checked.action.tool == "browser_act"
-    assert "[fallback] browser_act failed" in checked.result.text
+    # A raised failure may have come after the click went out: the model is told to look, not that nothing happened.
+    assert checked.result.text.startswith(
+        "[fallback] browser_act failed partway; browser_snapshot answered instead. The original action may have been "
+        "performed: check the page or the window before trying again."
+    )
+    assert "was not performed" not in checked.result.text
     assert checked.result.text.index(shown) < checked.result.text.index("The page as it is")
 
 

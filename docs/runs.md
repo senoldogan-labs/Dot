@@ -1166,16 +1166,19 @@ the 1.8 GB that 397 MB of matches did (item 1956), and a wait or a count asked p
 bound is read as the bound (`terminal_send` and `terminal_read`'s `wait_s`, 60 s; `browser_wait_text`'s `timeout_s`,
 60 s; `memory`'s `limit` for a search, 20), never a bound that keeps an action safe. Any error of a tool fails that
 call, not the run: the model reads what went wrong (for an error no tool expects, its kind and its words, while the log
-keeps its traceback) and goes on. A read-only tool's call that timed out or lost its connection on the way is tried
-once more, after a pause of a random half second to second and a half, with what is left of the call's one time limit
-(none when less than half a second is left), as a second read changes nothing; any other failure (a bad argument, a
-refusal, a rate limit, a page that is not there, an error the tool answered with) is not, nor is an acting tool's call
-(item 3683). A browser or desktop step whose call fails, with an error it answered or one it raised (a timeout, a
-fault), is followed by a read of the page or the window (`browser_snapshot`, `desktop_snapshot` of the app it named):
-the result starts `[fallback] … The original action was not performed.`, then what the step answered, then what the
-read answered, and the step stays a failed step in its record (item 3683). The read is a step of its own, checked
-against the other runs, decided by the gate and waiting while you hold the run (item 809); a refused or steered step,
-or one you did yourself, is not followed by one.
+keeps its traceback) and goes on. A read-only tool's call that failed early on a timeout inside the tool or lost its
+connection on the way is tried once more, after a random pause of a quarter to three quarters of a second, with what is
+left of the call's one time limit (none when less than half a second is left, so a call cut at its limit is not tried
+again), as a second read changes nothing; any other failure (a bad argument, a refusal, a rate limit, a page that is not
+there, an error the tool answered with) is not, nor is an acting tool's call (item 3683). A browser or desktop step
+whose call fails, with an error it answered or one it raised (cut at its limit, a fault), is followed by a read of the
+page or the window (`browser_snapshot`, `desktop_snapshot` of the app it named): the result shows its first line, then
+what the step answered, then what the read answered, and the step stays a failed step in its record (item 3683). After
+an error the step answered, the result starts `[fallback] … The original action was not performed.`; after one it
+raised, which may have come once the step was done, `[fallback] … failed partway; … The original action may have been
+performed: check the page or the window before trying again.` The read is a step of its own, checked against the other
+runs, decided by the gate and waiting while you hold the run (item 809); a refused or steered step, or one you did
+yourself, is not followed by one.
 `edit_file` changes the text it is given and nothing else: a file that breaks its
 lines with CRLF keeps them, in the new text too, a file that is not UTF-8 text is refused, saying so, for the shell
 to change, and an empty text to replace is refused (item 556). A text found more than once is refused
@@ -1252,7 +1255,7 @@ is lowered to 10 and the result says so.
 
 **Crawling and extraction.** `web_fetch` is one tool with three modes (item 2773). A call that names no mode reads one
 page, as it always did; a call is held to the limits of its mode (a plain read runs beside other calls, is cut at 90 s and is
-tried once more, within those 90 s, when it timed out or lost its connection; a crawl runs alone, is cut at 900 s and is never repeated; an extraction runs beside other
+tried once more, within those 90 s, after a timeout inside the tool or a lost connection; a crawl runs alone, is cut at 900 s and is never repeated; an extraction runs beside other
 calls, is cut at 600 s and is never repeated), and a field of another mode, or a mode there is not, is refused with the
 fields it accepts. An agent saved before with `web_crawl` or `web_extract` among its tools is read as having `web_fetch`, and an agent
 whose list names `web_fetch` has its three modes: a list that allowed reading pages now allows a crawl and typed fields
