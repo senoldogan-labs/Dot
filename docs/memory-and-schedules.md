@@ -324,7 +324,9 @@ and restart the daemon (`dotx service restart`): until then it still embeds with
 and saves notes by their words alone, and a run's start says so. `dotx doctor` shows whether the key and the model work. The lower `min_similarity` is needed: the scores of
 `text-embedding-3-small` sit lower than those of `bge-m3` (a note's own question scores 0.38-0.79, other notes mostly
 below 0.3), so the shipped `0.50` lets only part of the right notes through, and skills are matched by meaning against the same
-lower scores, which is why `[skills] min_similarity` comes down with it. Measured against the real OpenAI API on the
+lower scores, which is why `[skills] min_similarity` comes down with it. Skills used to follow
+`[memory] min_similarity`: an install that lowered only that one now matches skills at the shipped `0.50` until it
+sets `[skills] min_similarity` as well. Measured against the real OpenAI API on the
 same small hand-written set (17 Turkish and 10 English questions over 37 notes; indicative, not a benchmark claim): at
 `0.50` the right note came first for 9 of 17 Turkish questions, at `0.40` for 14 of 17 (16 of 17 within the first three,
 English 10 of 10), where `bge-m3` gives 15 of 17. `inject_min_similarity = 0.55` and `similar_threshold = 0.85` held on

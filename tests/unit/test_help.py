@@ -17,6 +17,7 @@ from dotagent.help.apps import scriptable_apps
 from dotagent.help.listed import skill_text
 from dotagent.help.meaning import _BATCH, _COLD_TEXTS, _KEPT_TEXTS, HelpVectors, HelpVectorsCold
 from dotagent.help.rank import fitting, rank, words
+from dotagent.help.turkish import stemmed
 from dotagent.help.types import HelpItem
 from dotagent.memory.ranking import Vector
 from dotagent.skills.types import Skill
@@ -75,6 +76,30 @@ def test_words_are_compared_in_lower_case_without_common_words_plurals_or_unders
     # Turkish function words say nothing of what a thing is for; a Turkish verb does, and stays (item 3650).
     assert words("ve bir bu şu için ile de da ki") == []
     assert words("Şunu hesapla ve kapat") == ["hesapla", "kapat"]
+    # "hem" is an English word as well as a Turkish one, and stays (item 3650, review of the second slice).
+    assert words("Hem the curtain.") == ["hem", "curtain"]
+
+
+def test_a_turkish_index_noun_with_its_endings_is_the_noun_and_nothing_else_is() -> None:
+    """Item 3650, review of the second slice: plural, possessive and case endings fold to the index noun (folded, as
+    words are); a verb made of one, a word that only starts like one and an English word stay as they are."""
+    assert [stemmed(word) for word in words("tabloları belgeleri ayarların sütunları formülleri hücreleri")] == [
+        "tablo",
+        "belge",
+        "ayar",
+        "sutun",
+        "formul",
+        "hucre",
+    ]
+    assert [stemmed(word) for word in words("başlığı metni tablodaki ayarla toplantı yazılım table")] == [
+        "baslig",
+        "metn",
+        "tablo",
+        "ayarla",
+        "toplanti",
+        "yazilim",
+        "table",
+    ]
 
 
 def test_a_text_and_a_need_are_counted_once_for_ranking_while_their_words_stay_the_same(

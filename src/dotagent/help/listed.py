@@ -9,15 +9,15 @@ than one kind of work. A skill that shares none is not listed, however well it f
 off or have not been made yet; its name is still said. A tool group's line names at most
 :data:`dotagent.tools.groups.LISTED_TOOLS` of its tools: in a bigger group, those that share the most words with the
 goal come first. A spreadsheet, document or Mac-settings skill is also ranked by Turkish words for that work
-(:data:`_TURKISH_INDEX`, item 3650), in its index text alone: the description a run is shown does not change, and a
-Turkish goal shares words with the skill even when the embeddings are off. Everything here is pure."""
+(:mod:`dotagent.help.turkish`, item 3650), a field of its own beside its name and description: the description a run
+is shown does not change, an English goal is measured against the English text alone, and a Turkish goal shares words
+with the skill even when the embeddings are off. Everything here is pure."""
 
-import re
 from collections.abc import Sequence
 
-from dotagent.core.text import fold_search
 from dotagent.core.types import FrozenModel
-from dotagent.help.rank import fitting, fused, named, ranked_text
+from dotagent.help.rank import fitting, fitting_indexed, fused, meant_text, named, ranked_text
+from dotagent.help.turkish import turkish_index
 from dotagent.llm.types import ToolSpec
 from dotagent.skills.types import Skill
 from dotagent.tools.groups import LISTED_TOOLS, group_of
@@ -37,51 +37,21 @@ class SkillListing(FrozenModel):
         return len(self.left_names)
 
 
-# Turkish words for the work of a spreadsheet, a document and Mac settings (item 3650, second slice), keyed by the
-# words a skill's name or description says that work with. Each holds the words of that work as a goal phrases it
-# ("ses seviyesini düşür") and the suffixed forms Turkish puts on its nouns and verbs (tablodaki, belgeye, ayarları,
-# hesaplayıp): the word ranking compares whole folded words, so "tablo" alone shares nothing with a goal that says
-# "tablodaki". A verb that fits any skill (aç, ekle, kaydet, düzenle), the function word ve and words that say other
-# work as often (açık, hesap, sayfa, veri: an open pull request, a bank account, a web page, any data) are left out:
-# they matched too much, listing these skills for a goal that shared only "ve" with them. The phrases also give the
-# embedding of the index text Turkish to be close to. Index only: nothing here reaches a description shown.
-_TURKISH_INDEX: tuple[tuple[tuple[str, ...], str], ...] = (
-    (
-        ("excel", "spreadsheet", "workbook", "xlsx", "xlsm"),
-        "Excel tablosu hücreler satır sütun formüller toplamları hesapla çalışma kitabı. tablo tablodaki "
-        "tabloya tabloyu tablonun hücre hücreye hücreyi hücreler hücrelerde satır satıra satırı satırlar sütun "
-        "sütuna sütunu formül formülü formüller toplam toplamı toplamları hesaplayıp çalışma kitabı kitabını "
-        "kitabındaki sayfadaki",
-    ),
-    (
-        ("microsoft word", "word document", "word documents", "docx"),
-        "Word belgesi metin başlık paragraf biçimlendirme. belge belgeye belgeyi belgenin belgedeki belgeler metin "
-        "metni metne metindeki başlık başlığı başlıklar paragraf paragrafı paragraflar biçimlendirme "
-        "biçimlendirmeyi yazı yazıyı yazının içindekiler tablo tabloyu",
-    ),
-    (
-        ("deep os", "mac setting", "mac settings", "system setting", "system settings", "system action"),
-        "Mac ayarları wifi kapat ses seviyesini düşür ses seviyesini yükselt ekran görüntüsü koyu mod bilgisayarı "
-        "uyut. ayar ayarları ayarlarda ayarlara ayarlardan ayarı wifiyi ses sesi sesin seviyesini ekran ekranı "
-        "görüntüsü görüntüsünü koyu modu modunu parlaklık parlaklığı kapatıp düşürüp yükseltip uyutup "
-        "kilitleyip yeniden başlatıp süreçleri uygulamayı",
-    ),
-)
-_NON_WORD: re.Pattern[str] = re.compile(r"[^\w]+")
+def skill_words(skill: Skill) -> str:
+    """What a skill is ranked by in words, its index words apart (:func:`skill_index`): its name and description."""
+    return ranked_text(skill.name, skill.description)
 
 
-def _turkish_index(skill: Skill) -> str:
-    """The Turkish index words of ``skill``'s kind of work, or nothing when its name and description name none of
-    the kinds in :data:`_TURKISH_INDEX`; the signals are whole folded words or phrases of them."""
-    said: str = f" {_NON_WORD.sub(' ', fold_search(f'{skill.name} {skill.description}'))} "
-    return " ".join(words for signals, words in _TURKISH_INDEX if any(f" {signal} " in said for signal in signals))
+def skill_index(skill: Skill) -> str:
+    """The Turkish words a spreadsheet, document or Mac-settings skill is also ranked by, a field of their own
+    (:func:`dotagent.help.turkish.turkish_index`); nothing for any other skill."""
+    return turkish_index(skill.name, skill.description)
 
 
 def skill_text(skill: Skill) -> str:
-    """What a skill is ranked by, for a run's instructions and for find_help: its name, its description and, for a
-    spreadsheet, document or Mac-settings skill, the Turkish words of that work (:data:`_TURKISH_INDEX`)."""
-    turkish: str = _turkish_index(skill)
-    return ranked_text(skill.name, f"{skill.description} {turkish}" if turkish else skill.description)
+    """What a skill is embedded by, for a run's instructions and for find_help: its name, its description and its
+    Turkish index words (:func:`skill_index`), so a Turkish goal is close to it in meaning too."""
+    return meant_text(skill_words(skill), skill_index(skill))
 
 
 def listed_skills(skills: Sequence[Skill], query: str, close: Sequence[int], limit: int) -> SkillListing:
@@ -94,7 +64,10 @@ def listed_skills(skills: Sequence[Skill], query: str, close: Sequence[int], lim
         order: list[int] = [*explicit, *(index for index in range(len(skills)) if index not in explicit)]
         return SkillListing(skills=tuple(skills[index] for index in order), left_names=())
     picked: list[int] = explicit[:limit]
-    rest: list[int] = fused(fitting([skill_text(skill) for skill in skills], query), close, limit)
+    by_words: list[int] = fitting_indexed(
+        [skill_words(skill) for skill in skills], [skill_index(skill) for skill in skills], query
+    )
+    rest: list[int] = fused(by_words, close, limit)
     picked += [index for index in rest if index not in picked][: limit - len(picked)]
     listed: set[int] = set(picked)
     return SkillListing(
