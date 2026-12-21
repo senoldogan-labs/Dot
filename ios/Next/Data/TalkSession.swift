@@ -250,8 +250,8 @@ final class TalkSession {
         }
     }
 
-    /// The socket's hello comes *before* provider setup. Only the provider's listening state opens the mic sender,
-    /// the clock and the audio watchdog. This first confirmation is consumed once, not on every listening turn.
+    /// The socket's hello comes *before* provider setup. Only a confirmed provider state opens the mic sender,
+    /// the clock and the audio watchdog. This first confirmation is consumed once, not on every change of turn.
     private func providerAccepted() {
         guard phase == .starting, let socket, let audio else { return }
         awaitingProvider?.cancel()
@@ -328,10 +328,10 @@ final class TalkSession {
             // The Mac ended the session and said why in its last caption (a refusal of Google's, a long silence).
             endedByMac = true
             if phase == .starting { closedByMac() }
-        case .state("listening"):
-            state = "listening"
-            providerAccepted()
-        case .state(let name): state = name
+        case .state(let name):
+            state = name
+            // A greeting can start with Dot thinking or speaking before the owner has a turn.
+            if name == "listening" || name == "thinking" || name == "speaking" { providerAccepted() }
         case .caption(.user, let text, _): heard = text
         case .caption(.agent, let text, _): said = text
         case .speech(true, let id): speechId = id
