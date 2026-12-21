@@ -1207,7 +1207,12 @@ that the engine no longer holds (used, out of tries, or replaced) is replaced at
 name, shows for a few seconds after a phone pairs. The grants only the Mac can give (Accessibility, Screen Recording;
 `GET` and `POST /api/desktop/permissions`) are shown with **Allow** while one is missing. The paired phones are listed
 with **Remove** (`DELETE /api/phone/phones/<id>`). The window reads the installation's token from `api-token` for every
-call and never shows it. It speaks Turkish or English, following the Mac's language.
+call and never shows it. Before each call that carries the token, and before it shows the engine as running, it asks
+what answers at the engine's address to prove it holds that token (`GET /api/proof` with a fresh challenge, item 3656),
+and sends the token only when the proof matches. No proof is kept between calls; a redirect, or a malformed,
+mismatched, refused or oversized proof, stops the call, and a health check that answers without a matching proof shows
+as failing. The proof shows who held the token when it was asked; it does not bind the later request's connection.
+It speaks Turkish or English, following the Mac's language.
 
 ## Attachments on Dot Next and the web
 

@@ -2,7 +2,7 @@
 
 import json
 import ssl
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 
 import httpx
 from pydantic import JsonValue
@@ -90,10 +90,14 @@ def retry_after_hint(exc: Exception) -> float | None:
     return None
 
 
-def wrap_transport_error(exc: Exception, context: JsonObject) -> ProviderTransportError:
+def wrap_transport_error(
+    exc: Exception, context: JsonObject, *, mask_error: Callable[[str], str] | None = None
+) -> ProviderTransportError:
     """The error of a connection that broke: its message says what broke it (the kind and the words of ``exc``), which
-    the context keeps too, beside the request's."""
+    the context keeps too, beside the request's. A caller that masks diagnostics passes ``mask_error``."""
     words: str = str(exc)
+    if mask_error is not None:
+        words = mask_error(words)
     reason: str = type(exc).__name__ if words == "" else f"{type(exc).__name__}: {words}"
     return ProviderTransportError(
         f"transport failure while talking to the provider ({reason})",

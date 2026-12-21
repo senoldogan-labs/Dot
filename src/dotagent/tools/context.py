@@ -234,6 +234,8 @@ class ToolContext:
     # The owner's proven yes to this one payment click (item 2965), handed to the tool by the executor: ``browser_act``
     # clicks only the one button, on the page and at the amount it was asked at, before it lapses.
     allowance: PaymentAllowance | None = None
+    # One model step's inbox checkpoint; uninterruptible final steps and other callers have none.
+    superseded: Callable[[], bool] = bool
 
 
 def run_sandbox(ctx: ToolContext) -> Sandbox:

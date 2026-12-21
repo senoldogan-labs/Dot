@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import queue
+import stat
 import sys
 import threading
 import time
@@ -36,6 +37,8 @@ _UNENCODABLE: str = "backslashreplace"
 # How long :meth:`QueuedLog.close` waits at a time to put its last item on a full queue, while the thread still reads.
 _CLOSE_WAIT_S: float = 0.5
 _OLDER_SUFFIX: str = ".1"
+_LOG_DIR_MODE: int = 0o700
+_LOG_FILE_MODE: int = 0o600
 
 _LEVELS: dict[str, int] = {
     "debug": logging.DEBUG,
@@ -45,16 +48,44 @@ _LEVELS: dict[str, int] = {
 }
 
 
+def _tighten(path: Path) -> None:
+    """Make an existing regular file owner-only; a folder that is gone or cannot be changed does not stop logging."""
+    with contextlib.suppress(OSError):
+        if stat.S_ISREG(path.stat().st_mode) and stat.S_IMODE(path.stat().st_mode) != _LOG_FILE_MODE:
+            os.chmod(path, _LOG_FILE_MODE)
+
+
+def _tighten_directory(directory: Path) -> None:
+    """Make an existing log folder owner-only; a missing or unchangeable folder is left to the open below."""
+    with contextlib.suppress(OSError):
+        if stat.S_ISDIR(directory.stat().st_mode) and stat.S_IMODE(directory.stat().st_mode) != _LOG_DIR_MODE:
+            os.chmod(directory, _LOG_DIR_MODE)
+
+
+def _open_private(path: Path) -> TextIO:
+    """Open ``path`` for appending, creating or tightening it to mode 0600; its folder is kept owner-only."""
+    _tighten_directory(path.parent)
+    descriptor: int = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, _LOG_FILE_MODE)
+    try:
+        os.fchmod(descriptor, _LOG_FILE_MODE)
+    except OSError:
+        os.close(descriptor)
+        raise
+    return os.fdopen(descriptor, "a", encoding="utf-8", errors=_UNENCODABLE)
+
+
 class RotatingLog:
     """The log file of this process as a structlog logger: each line is appended whole and flushed, to the file that is
-    at ``path`` now, and a file that reaches ``limit_bytes`` is moved to ``<name>.1``."""
+    at ``path`` now, and a file that reaches ``limit_bytes`` is moved to ``<name>.1``. Its folder and files are
+    owner-only."""
 
     def __init__(self, path: Path, limit_bytes: int) -> None:
         self._path: Path = path
         self._limit_bytes: int = limit_bytes
         # Threads of the process log at once (the workers of asyncio.to_thread).
         self._lock: threading.Lock = threading.Lock()
-        self._handle: TextIO = path.open("a", encoding="utf-8", errors=_UNENCODABLE)
+        self._handle: TextIO = _open_private(path)
+        _tighten(path.with_name(path.name + _OLDER_SUFFIX))
         # The lines the disk would not take since the last one it took (a full disk, a folder that is gone).
         self._dropped: int = 0
 
@@ -111,8 +142,8 @@ class RotatingLog:
     def _reopen(self) -> None:
         """Write to the file at the path from now on. The new one is opened first: a folder that cannot be written
         leaves the handle it had, which is open still."""
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        opened: TextIO = self._path.open("a", encoding="utf-8", errors=_UNENCODABLE)
+        self._path.parent.mkdir(mode=_LOG_DIR_MODE, parents=True, exist_ok=True)
+        opened: TextIO = _open_private(self._path)
         self._handle.close()
         self._handle = opened
 

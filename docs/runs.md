@@ -787,6 +787,10 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   `chat_tasks` above 1 that is not a team's). To move it to a new task, choose **Start as a separate task** on the web
   or on the phone (items 2131 and 2674). After a restart of the daemon a queue held for a free task waits for the
   owner's **Resume**.
+- Once a new instruction reaches Dot's model loop, it takes precedence over a reply that becomes ready
+  at the same time. In a step already recorded, tools that have not started are marked **Not run: superseded**;
+  an action already under way keeps its real result. A quiet reaction and a note of Dot's from another run (a helper's report) do not stop a step, and the final
+  step past the run's limit still ends at that limit (item 3632).
 - A follow-up sent while a run works is always a steer (item 2441, the owner's decision of 2026-11-28; item 2772, the
   owner's decision of 2026-12-07, which took the **Queue** choice from the composer, its menu of both ways, ⌘⇧Enter with
   words and the setting **While a task works** on the web): a message written while a run works goes through the same
