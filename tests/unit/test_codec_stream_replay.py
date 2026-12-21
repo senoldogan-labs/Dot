@@ -1,0 +1,199 @@
+"""Streamed words and tool input survive into the next request (item 3653): a Responses terminal list omitting words
+or a finished call loses neither, and Messages opening/streamed input agree or the call is not started."""
+
+from collections.abc import Sequence
+
+import pytest
+from pydantic import JsonValue
+
+from dotagent.core.errors import ProviderProtocolError
+from dotagent.core.jsonutil import dumps_compact
+from dotagent.core.types import JsonObject
+from dotagent.llm.codec_messages import messages_codec
+from dotagent.llm.codec_responses import ResponsesOptions, encode_input, responses_codec
+from dotagent.llm.connector import StreamCodec
+from dotagent.llm.http import SseEvent
+from dotagent.llm.provider_errors import classify_anthropic, classify_openai
+from dotagent.llm.types import Message, ModelReply, assistant_from_reply, tool_message
+
+_MESSAGE: JsonObject = {
+    "type": "message",
+    "id": "msg_1",
+    "role": "assistant",
+    "status": "completed",
+    "content": [{"type": "output_text", "text": "Checking the file.", "annotations": []}],
+}
+_CALL: JsonObject = {
+    "type": "function_call",
+    "id": "fc_1",
+    "call_id": "call_1",
+    "name": "read_file",
+    "arguments": '{"path": "demo"}',
+    "status": "completed",
+}
+_EMPTY_MESSAGE: JsonObject = {"type": "message", "id": "msg_0", "role": "assistant", "content": []}
+
+
+def _sse(data: JsonObject) -> SseEvent:
+    return SseEvent(event=str(data.get("type") or "") or None, data=dumps_compact(data))
+
+
+def _reply[S](codec: StreamCodec[S], events: list[SseEvent]) -> ModelReply:
+    state: S = codec.initial("m")
+    for event in events:
+        state, _ = codec.fold(state, event, {})
+    assert codec.is_final(state) or codec.accepts_eof(state)
+    return codec.to_reply(state)
+
+
+def _responses_reply(final: list[JsonObject], done: list[JsonObject]) -> ModelReply:
+    events: list[SseEvent] = [_sse({"type": "response.output_text.delta", "delta": "Checking the file."})]
+    events.extend(
+        _sse({"type": "response.output_item.done", "output_index": index, "item": item})
+        for index, item in enumerate(done)
+    )
+    events.append(_sse({"type": "response.completed", "response": {"status": "completed", "output": list(final)}}))
+    return _reply(responses_codec(classify_openai), events)
+
+
+def _raw_texts(reply: ModelReply) -> list[str]:
+    texts: list[str] = []
+    for item in reply.raw:
+        content: JsonValue = item.get("content")
+        if item.get("type") == "message" and isinstance(content, list):
+            texts.extend(str(part.get("text") or "") for part in content if isinstance(part, dict))
+    return texts
+
+
+def _assert_replay_holds_words_and_call_once(reply: ModelReply) -> None:
+    assert reply.text == "Checking the file."
+    assert _raw_texts(reply) == ["Checking the file."]
+    assert [(call.id, call.name, call.arguments) for call in reply.tool_calls] == [
+        ("call_1", "read_file", {"path": "demo"})
+    ]
+    assert [item.get("type") for item in reply.raw] == ["message", "function_call"]
+    messages: list[Message] = [assistant_from_reply(reply, "origin"), tool_message(reply.tool_calls[0], "demo", ())]
+    options: ResponsesOptions = ResponsesOptions(image_detail="auto", tool_output_images=False)
+    sent: Sequence[JsonObject] = encode_input(messages, "origin", options)
+    assert dumps_compact(list(sent)).count("Checking the file.") == 1
+    assert [item.get("type") for item in sent] == ["message", "function_call", "function_call_output"]
+    # A message item made here carries no made-up id back to the server (store is off).
+    assert all(item.get("id") in (None, _MESSAGE["id"]) for item in sent if item.get("type") == "message")
+
+
+def test_a_full_responses_stream_holds_its_words_and_call_once() -> None:
+    reply: ModelReply = _responses_reply([_MESSAGE, _CALL], [_MESSAGE, _CALL])
+    assert reply.raw == (_MESSAGE, _CALL)
+    _assert_replay_holds_words_and_call_once(reply)
+
+
+@pytest.mark.parametrize(
+    ("final", "done"),
+    [
+        ([_CALL], [_MESSAGE, _CALL]),  # the terminal list omits the streamed message
+        ([_CALL], [_CALL]),  # ... and no finished message item holds the words either
+        ([_CALL], []),
+        ([], [_CALL]),  # no terminal list at all
+        ([_MESSAGE], [_MESSAGE, _CALL]),  # the terminal list omits the finished call
+        ([_EMPTY_MESSAGE, _CALL], [_CALL]),  # ... or holds only an empty message shell
+    ],
+)
+def test_a_responses_terminal_list_that_omits_words_or_a_call_loses_neither(
+    final: list[JsonObject], done: list[JsonObject]
+) -> None:
+    _assert_replay_holds_words_and_call_once(_responses_reply(final, done))
+
+
+def test_only_the_streamed_words_a_held_message_lacks_are_added() -> None:
+    first: JsonObject = {**_MESSAGE, "content": [{"type": "output_text", "text": "First.", "annotations": []}]}
+    events: list[SseEvent] = [
+        _sse({"type": "response.output_text.delta", "delta": "First."}),
+        _sse({"type": "response.output_item.added", "output_index": 1, "item": {"type": "message"}}),
+        _sse({"type": "response.output_text.delta", "delta": "Second."}),
+        _sse({"type": "response.output_item.done", "output_index": 0, "item": first}),
+        _sse({"type": "response.output_item.done", "output_index": 2, "item": _CALL}),
+        _sse({"type": "response.completed", "response": {"status": "completed", "output": [first, _CALL]}}),
+    ]
+    reply: ModelReply = _reply(responses_codec(classify_openai), events)
+    assert reply.text == "First.\n\nSecond."
+    assert _raw_texts(reply) == ["First.", "Second."]
+    assert [call.arguments for call in reply.tool_calls] == [{"path": "demo"}]
+
+
+def _messages_events(
+    starting: JsonValue, pieces: list[str], *, block_stop: bool = True, message_stop: bool = True
+) -> list[SseEvent]:
+    block: JsonObject = {"type": "tool_use", "id": "tu_1", "name": "read_file", "input": starting}
+    events: list[SseEvent] = [_sse({"type": "content_block_start", "index": 0, "content_block": block})]
+    events.extend(
+        _sse({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": piece}})
+        for piece in pieces
+    )
+    if block_stop:
+        events.append(_sse({"type": "content_block_stop", "index": 0}))
+    events.append(_sse({"type": "message_delta", "delta": {"stop_reason": "tool_use"}}))
+    if message_stop:
+        events.append(_sse({"type": "message_stop"}))
+    return events
+
+
+def _messages_reply(
+    starting: JsonValue, pieces: list[str], *, block_stop: bool = True, message_stop: bool = True
+) -> ModelReply:
+    return _reply(
+        messages_codec(classify_anthropic),
+        _messages_events(starting, pieces, block_stop=block_stop, message_stop=message_stop),
+    )
+
+
+@pytest.mark.parametrize(
+    ("starting", "pieces"),
+    [
+        ({"path": "demo"}, []),  # the opening input is the whole input; nothing streams
+        ({}, ['{"path":', '"demo"}']),  # the usual partial JSON pieces
+        ({"path": "demo"}, ['{"path":', '"demo"}']),  # both, agreeing
+        ({"path": "demo"}, ['{"path": "demo"}']),
+    ],
+)
+def test_a_messages_call_uses_its_opening_or_streamed_input(starting: JsonValue, pieces: list[str]) -> None:
+    reply: ModelReply = _messages_reply(starting, pieces)
+    assert [(call.id, call.name, call.arguments) for call in reply.tool_calls] == [
+        ("tu_1", "read_file", {"path": "demo"})
+    ]
+    assert reply.raw == ({"type": "tool_use", "id": "tu_1", "name": "read_file", "input": {"path": "demo"}},)
+
+
+def test_a_finished_messages_call_with_no_input_still_starts_with_empty_arguments() -> None:
+    assert _messages_reply({}, []).tool_calls[0].arguments == {}
+    # message_stop alone finishes the block too (some servers skip block-stops), even with no opening input.
+    assert _messages_reply({}, [], block_stop=False).tool_calls[0].arguments == {}
+    assert _messages_reply(None, [], block_stop=False).tool_calls[0].arguments == {}
+    # Malformed JSON in a finished block is reported back to the model, not a protocol error.
+    broken: JsonObject = {"__invalid_arguments__": '{"path":'}
+    assert _messages_reply({}, ['{"path":']).tool_calls[0].arguments == broken
+    assert _messages_reply({}, ['{"path":'], block_stop=False).tool_calls[0].arguments == broken
+
+
+@pytest.mark.parametrize(
+    ("pieces", "said"),
+    [
+        (['{"path": "other"}'], "conflicts with its streamed input; the call was not started"),
+        (["{}"], "conflicts with its streamed input; the call was not started"),
+        (['{"path":'], "incomplete and cannot be checked against the input it opened with"),
+    ],
+)
+def test_a_messages_call_whose_inputs_conflict_is_not_started(pieces: list[str], said: str) -> None:
+    with pytest.raises(ProviderProtocolError, match=said):
+        _messages_reply({"path": "demo"}, pieces)
+
+
+@pytest.mark.parametrize(
+    ("starting", "pieces", "said"),
+    [
+        ({}, [], "not started with empty arguments"),  # the stream just ends after the stop reason
+        ({}, ['{"path":'], "finished sending its input; the call was not started"),
+    ],
+)
+def test_an_unfinished_messages_stream_starts_no_call(starting: JsonValue, pieces: list[str], said: str) -> None:
+    with pytest.raises(ProviderProtocolError, match=said):
+        _messages_reply(starting, pieces, block_stop=False, message_stop=False)
