@@ -6,8 +6,8 @@ import SwiftUI
 /// - failed: the cause, Continue where the daemon says it can go on, and Retry (rewind to before the message and send
 ///   it again, item 1185), which asks first whether the files the run changed go back too;
 /// - stopped by the Claude plan's usage limit: when the plan resets, and Resume now (the same `/resume`);
-/// - waiting on the owner (item 2070): "Waiting for you" and what it needs, no red, nothing offered (item 2130): its
-///   question card stays answerable, and its answer carries the work on;
+/// - waiting on the owner (item 2070): "Waiting for you" and what it needs as a centred plain notice (item 3783),
+///   nothing offered (item 2130): its question card stays answerable, and its answer carries the work on;
 /// - stopped by the owner: the line alone.
 /// Nothing is offered while a run of the chat works, and a card of an older run offers no Continue.
 struct RunEndCard: View {
@@ -56,7 +56,7 @@ struct RunEndCard: View {
     var body: some View {
         let offer: EndOffer = offer
         Group {
-            if attention(offer) { attentionBlock(offer) } else { plainRow(offer) }
+            if centredNotice(offer) { waitingNotice(offer) } else if attention(offer) { attentionBlock(offer) } else { plainRow(offer) }
         }
         .accessibilityElement(children: .contain)
         .confirmationDialog(
@@ -72,8 +72,17 @@ struct RunEndCard: View {
         }
     }
 
-    /// A run that waits on the owner, ended partly done or ended not verified says so in the attention block (item 2777),
-    /// the one place its ask stands; every other end is the plain line.
+    /// A run that waits on the owner says so in the centred notice (item 3783); one ended partly done or not verified
+    /// says so in the attention block (item 2777); every other end is the plain line.
+    private func centredNotice(_ offer: EndOffer) -> Bool {
+        guard case .ended(let status, _) = ending else { return false }
+        return endStandsAsCentredNotice(status: status, cutOff: offer.cutOff != nil)
+    }
+
+    private func waitingNotice(_ offer: EndOffer) -> some View {
+        CentredNotice(title: title(offer), words: line(offer), titleIdentifier: "end.line", titleTraits: .isHeader)
+    }
+
     private func attention(_ offer: EndOffer) -> Bool {
         guard case .ended(let status, _) = ending else { return false }
         return endStandsAsAttention(status: status, partial: partial, unverified: unverified, cutOff: offer.cutOff != nil)
@@ -216,7 +225,6 @@ struct RunEndCard: View {
         switch ending {
         case .limit: return "info.circle"
         case .ended(let status, _):
-            if status == waitingEnd { return "hand.raised" }
             if partial { return "circle.lefthalf.filled" }
             if unverified { return "questionmark.circle" }
             return status == "failed" ? "exclamationmark.triangle" : "info.circle"
