@@ -196,16 +196,17 @@ export function snapshotOf(source, now) {
 
 /**
  * The `history` a chat's page draws from a record (`loadHistory`'s shape: a map of what the runs did, none of it an error).
- * The pill above the turns reads from when the oldest run kept began (a copy of a page of helpers' runs alone keeps none:
- * it reads that page again, then the one before).
+ * The pill above the turns reads from the oldest run kept: when it began and the opaque token the daemon gave it
+ * (item 3636; a copy of a page of helpers' runs alone keeps none: it reads that page again, then the one before).
  * @param {{ earlier: any[], read: Record<string, any[]>, cut: boolean, ended?: any[], detail: any, threadId: string }} record
  */
 export function historyOf(record) {
+  const oldest = record.earlier[0] ?? record.detail.run;
   return {
     earlier: record.earlier,
     read: new Map(Object.entries(record.read).map(([id, events]) => [id, { events }])),
     cut: record.cut,
-    from: record.earlier[0]?.created_at ?? record.detail.run.created_at,
+    from: { before: oldest.created_at, cursor: typeof oldest.cursor === "string" ? oldest.cursor : null },
     threadId: record.threadId,
     ended: record.ended ?? [],
   };
