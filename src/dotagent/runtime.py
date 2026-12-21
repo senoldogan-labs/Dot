@@ -930,7 +930,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
             memory=memory,
             snapshots=SnapshotService(config.snapshots, bus),
             help_vectors=(
-                None if memory.embedder is None else HelpVectors(memory.embedder, config.memory.min_similarity, store)
+                None if memory.embedder is None else HelpVectors(memory.embedder, config.skills.min_similarity, store)
             ),
             registry=registry,
             plugins=PluginShelf(plugins),

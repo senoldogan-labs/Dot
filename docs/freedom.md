@@ -127,11 +127,11 @@ task's grounds, and a model that still declines says so in one line and does the
 
 A refusal is an answer of the step (item 2245): the model reads the tool's or the policy's no and the way forward it
 names, and the step list says the call was refused rather than that it failed. The same call refused a second time ends
-the run, twice in one step included (item 3785), whatever the run got done in between — a refused call is neither
-retried nor gone round, and a run that goes round a gate does so with calls that succeed. One try is bought by the
-tool the refusal itself named: a scan refused for having
-no scope runs once more after a `scope_add`, and a second refusal after it ends the run. A refusal that names an argument
-the call did not have (the page's `source_url`) needs none of this, for the call that takes it is another call. The
+the run, twice in one step included (item 3785) and a finish in that same reply included (item 3790), whatever the run
+got done in between — a refused call is neither retried nor gone round, and a run that goes round a gate does so
+with calls that succeed. One try is bought by the tool the refusal itself named: a scan refused for having no scope
+runs once more after a `scope_add`, and a second refusal after it ends the run. A refusal that names an argument the
+call did not have (the page's `source_url`) needs none of this, for the call that takes it is another call. The
 owner's no to one approval is not a refusal: the run is told so and goes on without the step, as above.
 
 A refusal is not a question, and it stands in yolo and in free mode. This is today's whole list; a change that makes a yolo
