@@ -37,12 +37,14 @@ _SECTIONS: tuple[str, ...] = ("# Web", "# Browser", "# Desktop", "# Memory", "# 
 _PLAIN_TEXT_CALL: str = "is not a record that anything was done"
 
 
-def _prompt(tools: list[str], style: PromptStyle = "full", mode: RunMode = "task") -> str:
+def _prompt(
+    tools: list[str], style: PromptStyle = "full", mode: RunMode = "task", approvals: ApprovalMode = "ask"
+) -> str:
     inputs = collect_prompt_inputs(
         mode,
         "ui",
         "aggressive",
-        "ask",
+        approvals,
         "wait",
         False,
         False,
@@ -209,3 +211,35 @@ async def test_a_toolless_runs_written_out_call_executes_nothing_and_is_no_recor
     assert asked and asked[0].tools == ()
     assert "# No tools in this run" in str(asked[0].messages[0].content)
     assert _PLAIN_TEXT_CALL in str(asked[0].messages[0].content)
+
+
+@pytest.mark.parametrize("style", ["full", "lean"])
+@pytest.mark.parametrize("approvals", ["ask", "yolo"])
+def test_a_browser_run_without_asking_tools_is_told_to_stop_and_report_a_sign_in(
+    style: PromptStyle, approvals: ApprovalMode
+) -> None:
+    # Item 3792: browser_act alone brought the secrets rule naming ask_user and ask_secret, tools a delegated
+    # helper or a bounded bot does not have, against the bounded section's own rule.
+    told: str = _prompt(["browser_act", "finish"], style, approvals=approvals)
+    assert "ask_user" not in told and "ask_secret" not in told
+    assert "stop and report that a sign-in is needed" in told
+
+
+@pytest.mark.parametrize("approvals", ["ask", "yolo"])
+def test_the_secrets_rule_names_only_the_asking_tools_offered(approvals: ApprovalMode) -> None:
+    both: str = _prompt(["browser_act", "finish", "ask_user", "ask_secret"], approvals=approvals)
+    if approvals == "yolo":
+        assert "is asked for with ask_secret, and you type it in" in both
+    else:
+        assert "use ask_user with wait" in both
+        assert "is asked for with ask_secret, never with ask_user, and you type it in" in both
+    only_secret: str = _prompt(["browser_act", "finish", "ask_secret"], approvals=approvals)
+    assert "ask_user" not in only_secret and "ask_secret" in only_secret
+    only_user: str = _prompt(["browser_act", "finish", "ask_user"], approvals=approvals)
+    assert "ask_secret" not in only_user
+    if approvals == "yolo":
+        assert "you cannot ask for: stop and report that a sign-in is needed" in only_user
+    else:
+        assert "stop and report that the user must do that step" in only_secret
+        assert "use ask_user with wait, or let the user do that step" in only_user
+        assert "is never asked for in words: use ask_user with wait" in only_user
