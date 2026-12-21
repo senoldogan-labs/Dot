@@ -29,14 +29,14 @@ struct ActivityTab: View {
 struct ActivityScreen: View {
     let scope: ActivityScope
     @Environment(AppModel.self) private var model: AppModel
-    @State private var openedChat: String?
+    @State private var openedChat: BotRoute?
     @State private var toast: ToastMessage?
     /// The run whose chat could not be reached, for the toast's Retry.
     @State private var retrying: (run: String, rootThread: String?)?
 
     var body: some View {
         ActivityHome(scope: scope, actions: actions)
-            .navigationDestination(item: $openedChat) { thread in ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil) }
+            .navigationDestination(item: $openedChat) { route in PushedBotChat(route: route) { openedChat = nil } }
             // A failure's Diagnose opens This Mac here too (`FailureBanner`).
             .navigationDestination(for: SettingsPage.self) { page in
                 if case .mac = page { MacPage() }
@@ -49,13 +49,13 @@ struct ActivityScreen: View {
     private var actions: ActivityActions {
         ActivityActions(
             openRun: { run, root in Task { await openRun(run, rootThread: root) } },
-            openChat: { thread in openedChat = thread },
+            openChat: { thread in openedChat = model.route(for: thread, knownOwner: nil) },
             say: { words, symbol in toast = ToastMessage(id: UUID(), text: words, systemImage: symbol, actionTitle: nil) })
     }
 
     private func openRun(_ run: String, rootThread: String?) async {
         switch await model.resolveRun(run, rootThread: rootThread) {
-        case .success(let target): openedChat = target.thread
+        case .success(let target): openedChat = model.route(for: target.thread, knownOwner: target.agent)
         case .failure(let box):
             // The Mac out of reach says so, with a Retry that opens the run again (item 2845).
             retrying = (run, rootThread)

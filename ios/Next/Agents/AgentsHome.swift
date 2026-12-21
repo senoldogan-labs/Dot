@@ -14,8 +14,8 @@ struct AgentsHome: View {
     @Environment(\.clearNestedPushes) private var clearPushes: Bool
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<[AgentSummary]> = .loading
-    /// A chat a team's page opened.
-    @State private var chat: String?
+    /// A chat a team's page opened, under its team's header (item 3647).
+    @State private var chat: BotRoute?
     /// The bot a ready-made one was made as, whose page opens over the templates.
     @State private var madeBot: String?
     /// Work orders that wait for the owner (item 3047), with the answer being written for each.
@@ -52,7 +52,7 @@ struct AgentsHome: View {
                             }
                         case .group(let group):
                             NavigationLink {
-                                TeamProfile(id: group.id, open: { thread in chat = thread }, startedFresh: {}, clearPushes: clearPushes)
+                                TeamProfile(id: group.id, open: { thread in chat = model.route(for: thread, knownOwner: group.id) }, startedFresh: {}, clearPushes: clearPushes)
                             } label: {
                                 FaceRow(title: group.team.record.name, description: teamLine(group.team), chevron: true) {
                                     TeamFaces(members: group.team.members ?? [], size: agentFaceSize * 0.8, most: 2)
@@ -118,7 +118,7 @@ struct AgentsHome: View {
                 }
             }
         }
-        .navigationDestination(item: $chat) { thread in ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil) }
+        .navigationDestination(item: $chat) { route in PushedBotChat(route: route) { chat = nil } }
         .navigationDestination(item: $madeBot) { id in AgentProfilePage(id: id).pushedPageChrome(clearPushes) }
         .task { await load() }
         .refreshable { await load() }
@@ -216,7 +216,7 @@ struct AgentProfilePage: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
     @State private var state: Loadable<AgentDetailView> = .loading
-    @State private var chat: String?
+    @State private var chat: BotRoute?
     @State private var opening: Bool = false
     @State private var saving: Bool = false
     @State private var problem: SettingsFailure?
@@ -250,7 +250,7 @@ struct AgentProfilePage: View {
                 }
             }
         }
-        .navigationDestination(item: $chat) { thread in ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil) }
+        .navigationDestination(item: $chat) { route in PushedBotChat(route: route) { chat = nil } }
         .task { await load() }
         .refreshable { await load() }
     }
@@ -279,7 +279,7 @@ struct AgentProfilePage: View {
     /// Opens the agent's own chat, or has the agent greet the owner in its first one and opens that.
     private func openChat(_ detail: AgentDetailView) async {
         if let home = detail.home {
-            chat = home.id
+            chat = model.route(for: home.id, knownOwner: id)
             return
         }
         opening = true
@@ -288,7 +288,7 @@ struct AgentProfilePage: View {
         switch await model.write({ api throws(DaemonRequestError) in try await api.welcomeAgent(id, welcome: welcome) }) {
         case .success(let run):
             problem = nil
-            chat = run.threadId
+            chat = model.route(for: run.threadId, knownOwner: id)
         case .failure(let box): problem = box.failure
         }
         opening = false

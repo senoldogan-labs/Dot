@@ -114,6 +114,25 @@ final class SettingsDesignUITests: XCTestCase {
         }
     }
 
+    /// Item 3647: a chat opened from an agent's page in Settings › Agents stands under the bot's own header, its pill
+    /// and its menu, not the plain chat header; the pill opens the profile, and back is the agent's page.
+    func testAChatOpenedFromAnAgentsPageShowsItsBotHeader() {
+        let app: XCUIApplication = launchAgents("settings-agents")
+        let scout: XCUIElement = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Scout, ")).firstMatch
+        XCTAssertTrue(scout.waitForExistence(timeout: 10))
+        scout.tap()
+        let chat: XCUIElement = app.buttons["Chat with Scout"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 10))
+        chat.tap()
+        let pill: XCUIElement = app.buttons["botChat.pill"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 10), "the bot's pill over its chat")
+        XCTAssertTrue(pill.label.contains("Scout"), pill.label)
+        XCTAssertTrue(app.buttons["botChat.menu"].exists, "the bot's menu")
+        shot(app, "agent-chat-header")
+        pill.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["profile.notifications"].waitForExistence(timeout: 10), "the pill opens the bot's profile")
+    }
+
     /// Item 2650: a group chat has one chat, as a bot has (item 2609): its profile's Chats begin with Start fresh, not New
     /// chat, there while it has a main chat to leave; once pressed the Mac's team has none, so the row waits for the next.
     func testAGroupChatsProfileStartsFreshAndHasNoNewChat() throws {

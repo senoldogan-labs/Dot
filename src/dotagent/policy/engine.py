@@ -3,11 +3,13 @@ escalation; Supervised's question before a change; and the route a question take
 
 import asyncio
 import fnmatch
+import re
 from collections.abc import Sequence
 
 import regex
 
 from dotagent.core.errors import ConfigError
+from dotagent.policy.drafting import LETTING, with_commands_captured
 from dotagent.policy.types import (
     RESEARCH_KINDS,
     TAINT_ESCALATION_FLAGS,
@@ -250,10 +252,14 @@ def rule_fits(rule: RuleRecord, tool: str, haystack: str) -> bool:
     expression that cannot be read, or takes longer than :data:`RULE_MATCH_TIMEOUT_S`, is a :class:`ConfigError`."""
     if not rule.enabled or not fnmatch.fnmatchcase(tool, rule.tool_glob):
         return False
-    if rule.match_regex == "":
-        return True
+    return rule.match_regex == "" or _searched(rule, rule.match_regex, haystack) is not None
+
+
+def _searched(rule: RuleRecord, pattern: str, haystack: str) -> regex.Match[str] | None:
+    """Where ``pattern``, the expression of ``rule``, is found in ``haystack``; a :class:`ConfigError` when it cannot be
+    read or takes longer than :data:`RULE_MATCH_TIMEOUT_S`."""
     try:
-        return regex.search(rule.match_regex, haystack, regex.IGNORECASE, timeout=RULE_MATCH_TIMEOUT_S) is not None
+        return regex.search(pattern, haystack, regex.IGNORECASE, timeout=RULE_MATCH_TIMEOUT_S)
     except regex.error as exc:
         raise ConfigError(
             "stored rule has an invalid regular expression",
@@ -287,8 +293,27 @@ def ruling_rule(tool: str, haystack: str, rules: Sequence[RuleRecord]) -> RuleRe
 
 
 def match_rule(info: ActionInfo, rules: Sequence[RuleRecord]) -> RuleRecord | None:
-    """The rule of the owner's that decides the action (:func:`ruling_rule`), None when none fits it."""
-    return ruling_rule(info.tool, haystack_of(info), rules)
+    """The rule of the owner's that decides the action (:func:`ruling_rule`), None when none fits it. A rule that lets
+    Dot run a command does not decide a line in which that command is handed something it does not name (item 3775)."""
+    haystack: str = haystack_of(info)
+    if not info.carried:
+        return ruling_rule(info.tool, haystack, rules)
+    return ruling_rule(info.tool, haystack, [rule for rule in rules if not _names_too_little(rule, info, haystack)])
+
+
+def _names_too_little(rule: RuleRecord, info: ActionInfo, haystack: str) -> bool:
+    """Whether ``rule`` lets Dot run a command by its name, with whatever arguments follow, and one of what the command
+    is handed that deletes, writes or runs something (``info.carried``) is among those arguments, not among the rule's
+    words: "let Dot run find" says nothing of ``find ~/Documents -exec rm -rf {} +``, while "let Dot run find . -delete"
+    does. Only the pattern Dot writes from the owner's words is held to this (:func:`with_commands_captured`)."""
+    if rule.behavior not in LETTING or not rule.enabled or not fnmatch.fnmatchcase(info.tool, rule.tool_glob):
+        return False
+    pattern: str | None = with_commands_captured(rule.match_regex)
+    found: regex.Match[str] | None = None if pattern is None else _searched(rule, pattern, haystack)
+    if found is None:
+        return False
+    named: str = found.group(1)
+    return any(re.search(rf"(?<![\w-]){re.escape(given)}(?![\w-])", named) is None for given in info.carried)
 
 
 def _handed_off(rule: RuleRecord) -> Decision:

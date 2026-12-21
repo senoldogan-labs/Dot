@@ -226,6 +226,7 @@ def classify_shell(
         target=args.command,
         flags=flags,
         changes=assessment.changes,
+        carried=assessment.carried,
     )
 
 
