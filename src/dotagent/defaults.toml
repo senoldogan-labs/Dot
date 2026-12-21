@@ -1172,6 +1172,10 @@ listed = 20
 # The skills that come with Dot: excel, word and onedrive, how to do that work on this Mac. A skill of yours with the
 # same name is used instead of one of them; false leaves them all out.
 builtin = true
+# How close in meaning a skill must be to a goal to be listed for it (and the other help find_help ranks), as a cosine
+# similarity of the memory's embeddings. This is the skills' own threshold, apart from [memory] min_similarity for
+# notes, so tuning one does not move the other; it starts at the same value, the one calibrated for bge-m3.
+min_similarity = 0.50
 
 [plugins]
 # Plugins in the Claude Code layout: <plugin>/.claude-plugin/plugin.json (name), skills/<name>/SKILL.md and .mcp.json

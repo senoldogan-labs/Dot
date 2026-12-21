@@ -4,8 +4,9 @@ start with a note that the part is on hold until the owner answers, and are read
 of the owner's (or a week) ends the wait. A run at the top of any chat that waits on the owner so, or that left them a
 card still open, ends the same way, as "waiting for the owner" (item 2070)."""
 
+import asyncio
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -66,6 +67,7 @@ class _Firing:
 
     run: RunRecord
     runtime: _Runtime
+    cancel: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 async def _firing(store: Store, thread: ThreadRecord, source: str, parent: str | None = None) -> _Firing:

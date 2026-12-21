@@ -193,14 +193,16 @@ func pairingWords(_ problem: PairingProblem) -> String {
     case .address(.hasPort), .address(.hasPath), .address(.hasCredentials), .address(.malformed), .address(.empty), .address(.notBuildHost):
         String(localized: "Type your Mac's address on your Tailscale network, like mac.your-tailnet.ts.net.", comment: "Pairing error: the address is not a tailnet address")
     case .pairing(.malformedCode): String(localized: "The code is 8 letters and digits.", comment: "Pairing error: the code has the wrong length")
+    case .pairing(.codeWrong):
+        String(localized: "Wrong code, or the code is used or out of date. Check Dot Pair on your Mac.", comment: "Pairing error: the daemon gives the same refusal for a wrong, used or out-of-date code")
     case .pairing(.codeRefused(let triesLeft)):
-        String(localized: "Wrong code. Check Dot Pair on your Mac. Tries left: \(triesLeft).", comment: "Pairing error: the code was wrong and tries are left; the argument is how many")
+        String(localized: "Wrong code. Check Dot Pair on your Mac. Tries left: \(triesLeft).", comment: "Pairing error: an older daemon said the code was wrong and tries are left; the argument is how many")
     case .pairing(.codeGone):
-        String(localized: "That code no longer works. Use the new code in Dot Pair on your Mac.", comment: "Pairing error: the code is used, used up or out of date")
+        String(localized: "That code no longer works. Use the new code in Dot Pair on your Mac.", comment: "Pairing error: an older daemon said the code is used, used up or out of date")
     case .pairing(.pairingPaused):
         String(localized: "Pairing is paused while Dot is using the iPhone. Take it back, then try again.", comment: "Pairing is paused because a run holds the iPhone; the pairing code was not checked")
     case .pairing(.tooManyTries):
-        String(localized: "Too many tries. Wait a bit, then choose New code in Dot Pair on your Mac.", comment: "Pairing error: too many tries for now")
+        String(localized: "Too many tries. Wait a minute, then try again.", comment: "Pairing error: wrong tries backed off the source or the daemon for a short while")
     case .pairing(.networkFailed):
         String(localized: "This iPhone has no network connection. Check Wi-Fi or mobile data and Tailscale, then try again.", comment: "Pairing error: this phone has no network")
     case .pairing(.daemonFault):

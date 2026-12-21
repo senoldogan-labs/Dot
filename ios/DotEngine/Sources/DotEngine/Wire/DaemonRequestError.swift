@@ -64,9 +64,9 @@ public enum DaemonRequestError: Error, CustomStringConvertible, Equatable {
         return answer.context?.phone == true
     }
 
-    /// Tries left on the pairing code a refusal spent (`context.tries_left` of `POST /api/phone/pair`); `nil` when
-    /// the answer carries none. Zero means the code is gone: used up, used or out of date, which the daemon does
-    /// not tell apart.
+    /// Tries left on the pairing code from an older daemon (`context.tries_left` of `POST /api/phone/pair`); `nil`
+    /// when the answer carries none, as today's uniform refusal does. Zero from an older daemon means the code was
+    /// used up, used or out of date.
     public var pairingTriesLeft: Int? {
         guard case .status(_, _, let body) = self, let data: Data = body.data(using: .utf8),
             let answer: ErrorBody = try? JSONDecoder().decode(ErrorBody.self, from: data)
