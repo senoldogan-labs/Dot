@@ -27,6 +27,7 @@ from dotagent.llm.types import (
     ToolSpec,
     Usage,
     empty_usage,
+    invalid_arguments_text,
     own_call_id,
 )
 from dotagent.llm.wire import (
@@ -242,7 +243,8 @@ def build_messages_body(request: ChatRequest, traits: ModelTraits, origin: str, 
 
 
 class BlockState(FrozenModel):
-    """One content block being assembled. ``json_text`` is a tool call's input as streamed."""
+    """One content block being assembled. ``json_text`` is a tool call's input as streamed in pieces;
+    ``starting_input`` is the input its opening event held (item 3653), ``stopped`` that its closing event came."""
 
     kind: str
     text: str
@@ -251,6 +253,8 @@ class BlockState(FrozenModel):
     call_id: str
     name: str
     json_text: str
+    starting_input: JsonValue = None
+    stopped: bool = False
 
 
 class MessagesState(FrozenModel):
@@ -290,6 +294,7 @@ def _started(block: JsonObject) -> BlockState:
         call_id=get_str(block, "id"),
         name=get_str(block, "name"),
         json_text="",
+        starting_input=block.get("input") if kind == "tool_use" else None,
     )
 
 
@@ -305,14 +310,47 @@ def _block_delta(block: BlockState, delta: JsonObject) -> tuple[BlockState, tupl
     if kind == "signature_delta":
         return block.model_copy(update={"signature": block.signature + get_str(delta, "signature")}), ()
     if kind == "input_json_delta":
-        return block.model_copy(update={"json_text": block.json_text + get_str(delta, "partial_json")}), ()
+        # Input after a block-stop means the block had not finished after all; a later stop finishes it.
+        return block.model_copy(
+            update={"json_text": block.json_text + get_str(delta, "partial_json"), "stopped": False}
+        ), ()
     return block, ()
+
+
+def _block_started(state: MessagesState, data: JsonObject) -> tuple[MessagesState, tuple[StreamDelta, ...]]:
+    block: BlockState = _started(get_obj(data, "content_block"))
+    blocks: dict[int, BlockState] = {**state.blocks, get_int(data, "index"): block}
+    opening: tuple[StreamDelta, ...] = (
+        (StreamDelta(kind="thinking" if block.kind == "thinking" else "text", text=block.text),)
+        if block.text and block.kind in ("text", "thinking")
+        # A call's start is the reply's first word when it has no words before it (item 2303).
+        else (StreamDelta(kind="call", text=""),)
+        if block.kind == "tool_use"
+        else ()
+    )
+    return state.model_copy(update={"blocks": blocks}), opening
+
+
+def _block_stopped(state: MessagesState, index: int) -> MessagesState:
+    """The state with the block at ``index`` finished; a stop for a block never started changes nothing."""
+    current: BlockState | None = state.blocks.get(index)
+    if current is None:
+        return state
+    return state.model_copy(update={"blocks": {**state.blocks, index: current.model_copy(update={"stopped": True})}})
+
+
+def _message_stopped(state: MessagesState) -> MessagesState:
+    """The state at ``message_stop``: it finishes every open block too, as some servers skip block-stops (item 3653)."""
+    blocks: dict[int, BlockState] = {
+        index: block.model_copy(update={"stopped": True}) for index, block in state.blocks.items()
+    }
+    return state.model_copy(update={"stopped": True, "blocks": blocks})
 
 
 def fold_messages_event(
     state: MessagesState, event: SseEvent, context: JsonObject, classify: StatusClassifier
 ) -> tuple[MessagesState, tuple[StreamDelta, ...]]:
-    """Fold one SSE event into the state; ``ping`` and block-stop events carry nothing we need."""
+    """Fold one SSE event into the state; ``ping`` events carry nothing, a block-stop finishes its input."""
     data: JsonObject = parse_event_object(event, context)
     kind: str = get_str(data, "type") or (event.event or "")
     if kind == "error":
@@ -324,17 +362,7 @@ def fold_messages_event(
         usage: JsonObject = get_obj(get_obj(data, "message"), "usage")
         return state.model_copy(update={"usage": _merge_usage(state.usage, usage)}), ()
     if kind == "content_block_start":
-        block: BlockState = _started(get_obj(data, "content_block"))
-        blocks: dict[int, BlockState] = {**state.blocks, get_int(data, "index"): block}
-        opening: tuple[StreamDelta, ...] = (
-            (StreamDelta(kind="thinking" if block.kind == "thinking" else "text", text=block.text),)
-            if block.text and block.kind in ("text", "thinking")
-            # A call's start is the reply's first word when it has no words before it (item 2303).
-            else (StreamDelta(kind="call", text=""),)
-            if block.kind == "tool_use"
-            else ()
-        )
-        return state.model_copy(update={"blocks": blocks}), opening
+        return _block_started(state, data)
     if kind == "content_block_delta":
         index: int = get_int(data, "index")
         current: BlockState | None = state.blocks.get(index)
@@ -342,6 +370,8 @@ def fold_messages_event(
             raise ProviderProtocolError("delta for a content block that was never started", {**context, "index": index})
         changed, deltas = _block_delta(current, get_obj(data, "delta"))
         return state.model_copy(update={"blocks": {**state.blocks, index: changed}}), deltas
+    if kind == "content_block_stop":
+        return _block_stopped(state, get_int(data, "index")), ()
     if kind == "message_delta":
         return state.model_copy(
             update={
@@ -350,16 +380,55 @@ def fold_messages_event(
             }
         ), ()
     if kind == "message_stop":
-        return state.model_copy(update={"stopped": True}), ()
+        return _message_stopped(state), ()
     return state, ()
+
+
+def _tool_arguments(block: BlockState) -> JsonObject:
+    """A tool call's arguments, from its opening input, its streamed input, or both when they agree (item 3653).
+    A conflict, or a stream that ended before the input was finished, is a clear error and the call is not started;
+    malformed JSON in a finished block keeps the stand-in arguments reported back to the model."""
+    context: JsonObject = {"tool_name": block.name, "call_id": block.call_id}
+    starting: JsonValue = block.starting_input
+    if starting is not None and not isinstance(starting, dict):
+        raise ProviderProtocolError(f"tool call {block.name} opened with an input that is not an object", context)
+    if block.json_text.strip():
+        parsed: JsonObject = parse_tool_arguments(block.json_text)
+        broken: bool = invalid_arguments_text(parsed) is not None
+        if starting:
+            if broken:
+                raise ProviderProtocolError(
+                    f"streamed input for tool call {block.name} is incomplete and cannot be checked against the "
+                    "input it opened with; the call was not started",
+                    context,
+                )
+            if parsed != starting:
+                raise ProviderProtocolError(
+                    f"input for tool call {block.name} at the start of its block conflicts with its streamed "
+                    "input; the call was not started",
+                    context,
+                )
+            return parsed
+        if broken and not block.stopped:
+            raise ProviderProtocolError(
+                f"stream ended before tool call {block.name} finished sending its input; the call was not started",
+                context,
+            )
+        return parsed
+    if starting:
+        return dict(starting)
+    if not block.stopped:
+        raise ProviderProtocolError(
+            f"stream ended before tool call {block.name} sent its input; the call was not started with empty arguments",
+            context,
+        )
+    return {}
 
 
 def _tool_call_of(block: BlockState, used: set[str]) -> ToolCall:
     # A repeated or missing id is minted anew before anything runs (item 3652); the raw block below is built from
     # this call, so the replayed turn and the result carry the minted id too.
-    return ToolCall(
-        id=own_call_id(block.call_id, used), name=block.name, arguments=parse_tool_arguments(block.json_text)
-    )
+    return ToolCall(id=own_call_id(block.call_id, used), name=block.name, arguments=_tool_arguments(block))
 
 
 def _raw_block(block: BlockState, call: ToolCall | None) -> JsonObject | None:
