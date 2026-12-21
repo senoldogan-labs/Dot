@@ -1250,9 +1250,10 @@ async def _fit_context(
             before: int = estimated
             current = [compaction.note, *tail]
             estimated = round(estimate_tokens([system, *current], specs) * ratio)
-            if estimated >= before or estimated > summarise_at:
-                # The note and the kept messages stand no lower than the prompt did, or still above the point of
-                # summary: a compaction at every step would follow, each leaving the prompt as large.
+            if estimated > context_tokens:
+                # Only a prompt still over the window stops the run (item 3788). One that stands above the point
+                # of summary but inside the window keeps its compaction: the summary is already paid for, and
+                # throwing it away would end a run whose next step fits.
                 raise _too_small(context_tokens, estimated)
             if compaction.check is not None and not compaction.check.ok:
                 log.warning(

@@ -239,9 +239,9 @@ is the answer (a small model that is offered both writes the call out as text).
   which it starts (340 000 tokens), and
   never less than the model's last reply with its results, so the steps after it have room: when that reply's results
   are too large for the window, Dot shortens the largest of them to fit, and when they still cannot, or a summary
-  would leave the prompt no smaller, the run ends with an error that names `num_ctx` rather than summarising again
-  (item 2823). Its writer may write the
-  words of a summary at its limit and slack and 4 000 tokens of thinking at most (7 000 tokens for 1 500 words, item
+  would leave the prompt still over the window, the run ends with an error that names `num_ctx` rather than
+  summarising again (items 2823 and 3788); a summary that leaves the prompt above 85 % but inside the window is
+  kept. Its writer may write the words of a summary at its limit and slack and 4 000 tokens of thinking at most (7 000 tokens for 1 500 words, item
   1191: a writer that ran on wrote 35 060 tokens in 400 s while its run waited; a writer on the Claude plan,
   `claude_code`, is not held to it, as the `claude` command takes no such limit). It is tried three times: a summary
   cut off at that cap is asked again once, whole and shorter and without reasoning, a summary far over the limit is
