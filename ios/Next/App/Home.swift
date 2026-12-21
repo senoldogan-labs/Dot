@@ -46,7 +46,6 @@ struct HomeShell: View {
     /// The colour scheme ⇧⌥⌘A cycles, kept where Appearance keeps it (item 3556).
     @AppStorage(PrefKey.colorScheme) private var schemeRaw: String = ColorSchemeChoice.system.rawValue
     @State private var showsNewBot: Bool = false
-    @State private var showsApps: Bool = false
     /// The write picker a long press on Home's write button opens (item 3573).
     @State private var showsWritePicker: Bool = false
     @State private var showsNewTeam: Bool = false
@@ -105,7 +104,6 @@ struct HomeShell: View {
                     selection = BotRoute(bot: record.id, thread: nil, find: nil)
                 }, close: { showsNewBot = false })
         }
-        .sheet(isPresented: $showsApps) { ConnectAppsSheet(opensDetail: nil) }
         .sheet(isPresented: $showsWritePicker) {
             WritePickerSheet(
                 openMain: { bot in openWrite(bot, newChat: false) }, openNew: { bot in openWrite(bot, newChat: true) },
@@ -138,7 +136,6 @@ struct HomeShell: View {
                 // A notification, a push or a link opens its chat from any root (item 3615), Chats behind it.
                 tab = homeTabAfterChatOpens(tab)
                 showsNewBot = false
-                showsApps = false
                 showsWritePicker = false
                 // A run of a group chat opens under its team's header (the screen finds the team by the chat).
                 selection = BotRoute(bot: target.agent ?? dotAgentId, thread: target.thread, find: nil)
@@ -232,9 +229,8 @@ struct HomeShell: View {
         AdaptiveSplit(selection: $selection) {
             HomeList(
                 selection: $selection, tab: $tab, searchFocusRequest: searchFocusRequest,
-                slashFocusesSearch: selection == nil && !showsNewBot && !showsApps && !showsNewTeam && !showsWritePicker,
+                slashFocusesSearch: selection == nil && !showsNewBot && !showsNewTeam && !showsWritePicker,
                 openSettings: openSettings, settingsReturns: settingsReturns,
-                openApps: { showsApps = true },
                 startsSearch: startsSearch)
                 .textArea(.list)
                 .floatingHomeBar(visible: homeTabBarShows(chatPushed: sizeClass != .regular && selection != nil, keyboardUp: keyboardUp)) {
@@ -319,11 +315,10 @@ struct HomeShell: View {
     // MARK: The hardware keyboard (item 3556)
 
     /// Whether a sheet of the shell stands open, which a key first closes.
-    private var sheetOpen: Bool { showsNewBot || showsApps || showsNewTeam || showsWritePicker }
+    private var sheetOpen: Bool { showsNewBot || showsNewTeam || showsWritePicker }
 
     private func closeSheets() {
         showsNewBot = false
-        showsApps = false
         showsNewTeam = false
         showsWritePicker = false
     }
@@ -697,7 +692,6 @@ struct HomeList: View {
     let openSettings: (SettingsStart) -> Void
     /// Returns from the Settings root, counted, for the first steps card's fresh read (items 3595 and 3615).
     let settingsReturns: Int
-    let openApps: () -> Void
     /// The search a debug scene opens with (item 3577), nil in the app.
     var startsSearch: String? = nil
     @Environment(AppModel.self) private var model: AppModel
@@ -748,6 +742,8 @@ struct HomeList: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: searchFocusRequest) { _, _ in focusSearch() }
+        // The Tasks root shows its tasks, never the finds a search left open on Chats (item 3804).
+        .onChange(of: tab) { _, root in if root == .tasks { closeSearch() } }
         // "/" on Home while its search field is unfocused (item 3556); elsewhere it types, or is the composer's.
         .background {
             if slashFocusesSearch, !searchFocused, profileOf == nil, !showsHidden {
@@ -773,7 +769,7 @@ struct HomeList: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Space.s) {
                 if !searching, model.homeFilter == .all, tab != .tasks { unreadPill }
-                bottomBar
+                if searching { searchBar }
             }
         }
         .clearHomeBarAtScrollEnd()
@@ -961,7 +957,7 @@ struct HomeList: View {
     }
 
     /// The Chats root's title row (item 3616): the large title at the left and one round glass search button at
-    /// the right, which opens and focuses the search capsule at the foot (`focusSearch`, as ⌘K does). The
+    /// the right, which opens the search field at the foot and focuses it (`focusSearch`, as ⌘K does). The
     /// inline navigation title stays hidden as it stands; Tasks keeps its own head and no title row.
     private var chatsHeader: some View {
         HStack(alignment: .center, spacing: Space.s) {
@@ -1270,47 +1266,35 @@ struct HomeList: View {
         }
     }
 
-    /// The apps button and the search capsule; the write button stands beside the floating bar (item 3615).
-    private var bottomBar: some View {
-        HStack(spacing: Space.s) {
-            if !searching {
-                Button(action: openApps) {
-                    Image(systemName: "square.grid.2x2")
-                        .font(.system(.body, weight: .medium))
-                        .foregroundStyle(Tone.text)
-                        .frame(width: 48, height: 48)
-                        .interactiveGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Connect apps", comment: "Home: opens the sheet that connects apps"))
-                .accessibilityIdentifier("home.apps")
-            }
-            HStack(spacing: Space.xs) {
-                Image(systemName: "magnifyingglass").font(.system(.body, weight: .medium)).foregroundStyle(Tone.secondary)
-                TextField(String(localized: "Search", comment: "Home: the search of bots, chats and messages"), text: $query)
-                    .textRole(.body)
-                    .focused($searchFocused)
-                    .submitLabel(.search)
-                    .accessibilityIdentifier("home.search")
-                if searching {
-                    Button {
-                        query = ""
-                        searchFocused = false
-                        searching = false
-                        scope = .all
-                    } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark.circle.fill", textStyle: .body) }
-                    .labelStyle(.iconOnly)
-                    .foregroundStyle(Tone.tertiary)
-                }
-            }
-            .padding(.horizontal, Space.m)
-            .frame(height: 48)
-            .interactiveGlass(in: Capsule())
-            .onChange(of: searchFocused) { _, focused in if focused { searching = true } }
+    /// The search's field, under the thumb while the search is open (item 3804, the owner's shake report): at rest no
+    /// field stands at the foot, and the round button beside the title opens it (`focusSearch`). The field takes the
+    /// focus as it appears, since a field that is not on the screen yet cannot be focused.
+    private var searchBar: some View {
+        HStack(spacing: Space.xs) {
+            Image(systemName: "magnifyingglass").font(.system(.body, weight: .medium)).foregroundStyle(Tone.secondary)
+            TextField(String(localized: "Search", comment: "Home: the search of bots, chats and messages"), text: $query)
+                .textRole(.body)
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .accessibilityIdentifier("home.search")
+            Button(action: closeSearch) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark.circle.fill", textStyle: .body) }
+            .labelStyle(.iconOnly)
+            .foregroundStyle(Tone.tertiary)
         }
-        .floatingControlGroup(spacing: Space.s)
+        .padding(.horizontal, Space.m)
+        .frame(height: 48)
+        .interactiveGlass(in: Capsule())
         .padding(.horizontal, Space.gutter)
         .padding(.bottom, Space.xs)
+        // A debug scene that opens on finds shows them without the keyboard over them.
+        .onAppear { if startsSearch == nil { searchFocused = true } }
+    }
+
+    private func closeSearch() {
+        query = ""
+        searchFocused = false
+        searching = false
+        scope = .all
     }
 
     private func open(_ route: BotRoute) {

@@ -171,12 +171,21 @@ struct BrowserSignInSheet: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Button { control.move(.back) } label: { Image(systemName: "chevron.left") }
-                    .accessibilityLabel(String(localized: "Back", comment: "Sign-in: the page before"))
-                Button { control.move(.reload) } label: { Image(systemName: "arrow.clockwise") }
-                    .accessibilityLabel(String(localized: "Reload", comment: "Sign-in: load the page again"))
+            HStack(spacing: Space.xs) {
+                Button { control.move(.back) } label: {
+                    Symbol(name: "chevron.left", context: .toolbar).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
+                }
+                .accessibilityLabel(String(localized: "Back", comment: "Sign-in: the page before"))
+                .accessibilityIdentifier("signIn.back")
+                Button { control.move(.reload) } label: {
+                    Symbol(name: "arrow.clockwise", context: .toolbar).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
+                }
+                .accessibilityLabel(String(localized: "Reload", comment: "Sign-in: load the page again"))
+                .accessibilityIdentifier("signIn.reload")
                 TextField(control.host.isEmpty ? String(localized: "Address", comment: "Sign-in: where to go") : control.host, text: $address)
+                    .textRole(.body)
+                    .foregroundStyle(Tone.text)
+                    .frame(minHeight: Metric.hit)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -186,35 +195,65 @@ struct BrowserSignInSheet: View {
                         address = ""
                         if !typed.isEmpty { control.move(.address(typed)) }
                     }
+                    .accessibilityIdentifier("signIn.address")
                 Button(String(localized: "Done", comment: "Sign-in: close the window, keeping the sign-in")) {
                     Task { if await control.finish() { finished(); dismiss() } }
                 }
+                .textRole(.body)
                 .fontWeight(.semibold)
+                .foregroundStyle(Tone.text)
+                .frame(minWidth: Metric.hit, minHeight: Metric.hit)
+                .contentShape(Rectangle())
+                .accessibilityIdentifier("signIn.done")
             }
-            .padding(12)
+            .padding(.horizontal, Space.s)
+            .padding(.vertical, Space.xxs)
             if control.closed {
-                VStack(spacing: 12) {
+                VStack(spacing: Space.s) {
                     Text(String(localized: "The sign-in window closed.", comment: "Sign-in: the window is gone"))
+                        .textRole(.body).foregroundStyle(Tone.text).multilineTextAlignment(.center)
                     Button(String(localized: "Open it again", comment: "Sign-in: open the window again")) {
                         if let api: DaemonAPI = model.settingsAPI { Task { await control.reopen(api: api) } }
                     }
+                    .textRole(.body).foregroundStyle(Tone.text)
+                    .frame(minWidth: Metric.hit, minHeight: Metric.hit).contentShape(Rectangle())
                     Button(String(localized: "Close", comment: "Sign-in: leave the sheet")) { finished(); dismiss() }
+                        .textRole(.body).foregroundStyle(Tone.text)
+                        .frame(minWidth: Metric.hit, minHeight: Metric.hit).contentShape(Rectangle())
                 }
+                .padding(Space.gutter)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 LiveCanvasView(picture: control.picture, pictureSize: control.pictureSize, control: control, onWatchTap: {}, fitToken: 0)
                     .overlay(alignment: .bottomTrailing) {
-                        Button { typing.toggle() } label: { Image(systemName: "keyboard") }
-                            .padding(12)
-                            .accessibilityLabel(String(localized: "Type on the page", comment: "Sign-in: show the keyboard for the page"))
+                        Button { typing.toggle() } label: {
+                            Symbol(name: "keyboard", context: .toolbar)
+                                .foregroundStyle(Tone.text)
+                                .frame(width: Metric.hit, height: Metric.hit)
+                                .background(Tone.overMedia, in: Circle())
+                                .contentShape(Circle())
+                        }
+                        .padding(Space.s)
+                        .accessibilityLabel(String(localized: "Type on the page", comment: "Sign-in: show the keyboard for the page"))
+                        .accessibilityIdentifier("signIn.keyboard")
                     }
                     .background { SignInKeyCatcher(active: $typing, control: control) }
             }
             if let problem: String = control.problem {
-                Text(problem).font(.footnote).padding(12)
+                Text(problem).textRole(.footnote).foregroundStyle(Tone.failure)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Space.gutter).padding(.vertical, Space.s)
+                    .accessibilityIdentifier("signIn.problem")
             }
         }
-        .background(Color.black)
+        // The cast stands on black in either appearance (item 3646), so the sheet draws in the dark look over it;
+        // in the light look its words and controls were the root's near-black tint on black. The preferred scheme
+        // flips the whole presentation, status bar and keyboard with it, and the tint is set here too, as the
+        // root's was resolved for the appearance outside.
+        .foregroundStyle(Tone.text)
+        .tint(Tone.text)
+        .background(Color.black.ignoresSafeArea())
+        .preferredColorScheme(.dark)
         .task { if let api: DaemonAPI = model.settingsAPI { control.start(api: api) } }
         .onDisappear { control.stop() }
     }

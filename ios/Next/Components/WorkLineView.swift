@@ -205,7 +205,7 @@ struct WorkLineView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                // A button alone on its line: the 44 pt tap target (the design bar), not a tool row's 28 pt pitch.
+                // A button alone on its line: the 44 pt tap target (the design bar), as a tool row's is since item 3646.
                 .frame(minHeight: Metric.hit)
                 .contentShape(Rectangle())
             }
