@@ -70,10 +70,12 @@ import os
 import sys
 import threading
 import time
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import SplitResult, parse_qs, urlsplit
 
+from fastapi import FastAPI, HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from dotagent.agent.manager import RunManager
@@ -104,6 +106,7 @@ from dotagent.store.models import (
     ScheduleRecord,
     ThreadRecord,
 )
+from dotagent.voice.talk_choice import TalkChoice
 from dotagent.voice.talk_session import Conversation, ConversationFactory, SendBytes, SendText, Work
 from dotagent.voice.talk_words import TalkWords
 
@@ -749,12 +752,53 @@ async def seed_activity(runtime: Runtime) -> None:
     )
 
 
+class TalkSetupGate:
+    """Only for the throwaway simulator daemon: the test, not a timer, releases each pending provider setup."""
+
+    def __init__(self) -> None:
+        self.waiting = asyncio.Event()
+        self.mic = asyncio.Event()
+        self.pending: asyncio.Future[bool] | None = None
+
+    async def wait(self) -> None:
+        self.pending = asyncio.get_running_loop().create_future()
+        self.mic.clear()
+        self.waiting.set()
+        try:
+            if not await asyncio.wait_for(self.pending, 45):
+                raise RuntimeError("Gemini Live refused the setup (fixture denied setup)")
+        finally:
+            self.waiting.clear()
+            self.pending = None
+
+    def decide(self, accept: bool) -> None:
+        if self.pending is None or self.pending.done():
+            raise HTTPException(409, "no pending voice setup")
+        self.pending.set_result(accept)
+
+    def mount(self, app: FastAPI) -> None:
+        @app.get("/api/fixture/talk/waiting", status_code=204)
+        async def waiting() -> None:
+            await asyncio.wait_for(self.waiting.wait(), 10)
+
+        @app.get("/api/fixture/talk/microphone", status_code=204)
+        async def microphone() -> None:
+            await asyncio.wait_for(self.mic.wait(), 8)
+
+        @app.post("/api/fixture/talk/{answer}", status_code=204)
+        async def release(answer: str) -> None:
+            if answer not in ("accept", "refuse"):
+                raise HTTPException(400, "unknown voice fixture action")
+            self.decide(answer == "accept")
+
+
 class ListeningConversation:
     """Gemini Live's stand-in for ``--talk`` (item 2743): it logs, each second, the microphone frames it got, their
     bytes and the loudest frame's level (``talk_stand_in_heard``), and at the start says a caption and plays half a
     second of a 440 Hz tone at the voice's 24 kHz, so the phone's player runs too."""
 
-    def __init__(self, send_bytes: SendBytes, send_text: SendText, work: Work) -> None:
+    def __init__(self, send_bytes: SendBytes, send_text: SendText, work: Work, gate: TalkSetupGate | None) -> None:
+        self.gate = gate
         self.send_bytes: SendBytes = send_bytes
         self.send_text: SendText = send_text
         self.second: int = int(time.monotonic())
@@ -764,6 +808,8 @@ class ListeningConversation:
         self.total: int = 0
 
     async def start(self) -> None:
+        if self.gate is not None:
+            await self.gate.wait()
         await self.send_text(json.dumps({"type": "state", "state": "listening"}))
         caption: dict[str, str | bool] = {"type": "caption", "who": "agent", "text": "stand-in hears", "final": True}
         await self.send_text(json.dumps(caption))
@@ -775,6 +821,8 @@ class ListeningConversation:
             await self.send_bytes(tone[start : start + 4800])
 
     async def feed_mic(self, pcm: bytes) -> None:
+        if self.gate is not None and pcm:
+            self.gate.mic.set()
         now: int = int(time.monotonic())
         if now != self.second:
             self.flush()
@@ -806,9 +854,11 @@ class ListeningConversation:
         self.flush()
 
 
-async def listening_factory(voice: VoiceConfig, words: TalkWords, key: str) -> ConversationFactory:
+async def listening_factory(
+    voice: VoiceConfig, words: TalkWords, key: str, choice: TalkChoice, *, gate: TalkSetupGate | None = None
+) -> ConversationFactory:
     def make(send_bytes: SendBytes, send_text: SendText, work: Work) -> Conversation:
-        return ListeningConversation(send_bytes, send_text, work)
+        return ListeningConversation(send_bytes, send_text, work, gate)
 
     return make
 
@@ -875,6 +925,7 @@ async def serve(
     manager: RunManager = RunManager(runtime)
     stopping: asyncio.Event = asyncio.Event()
     listener = bind_listener("127.0.0.1", port)
+    gate = TalkSetupGate() if talk and "--hold-talk" in sys.argv[2:] else None
     context: ServerContext = ServerContext(
         runtime=runtime,
         manager=manager,
@@ -884,9 +935,12 @@ async def serve(
         port=port,
         started_at=time.time(),
         stopping=stopping,
-        talk=listening_factory if talk else None,
+        talk=partial(listening_factory, gate=gate) if talk else None,
     )
-    server: DotServer = DotServer(serving_config(HoldAccepts(create_app(context), slow_deletes)), stopping)
+    app = create_app(context)
+    if gate is not None:
+        gate.mount(app)
+    server: DotServer = DotServer(serving_config(HoldAccepts(app, slow_deletes)), stopping)
     serving: asyncio.Task[None] = asyncio.create_task(server.serve(sockets=[listener]))
     watching: asyncio.Task[None] = asyncio.create_task(watch_revisions(runtime.store, runtime.bus))
     # As the smoke tests wait for it: the server says it started by a flag, not an event.

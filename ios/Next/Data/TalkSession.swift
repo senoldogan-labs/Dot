@@ -62,6 +62,7 @@ final class TalkSession {
     @ObservationIgnored private var reporting: Task<Void, Never>?
     @ObservationIgnored private var holding: Task<Void, Never>?
     @ObservationIgnored private var hearing: Task<Void, Never>?
+    @ObservationIgnored private var awaitingProvider: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     /// Counts starts and ends: an await that comes back to an older go lets go of what it got.
     @ObservationIgnored private var go: Int = 0
@@ -218,6 +219,10 @@ final class TalkSession {
             refused(error, mine: mine)
             return
         }
+        guard go == mine else {
+            opened?.cancel(with: .normalClosure, reason: nil)
+            return
+        }
         guard let socket = opened else {
             fail(Self.failed("no address for the voice"), mine: mine)
             return
@@ -236,9 +241,24 @@ final class TalkSession {
         socketTurn += 1
         let turn: Int = socketTurn
         receiving = Task { await receive(socket, mine: mine, turn: turn) }
+        observe()
+        awaitingProvider = Task {
+            // A cold Mac may first fetch its turn detector (60 s) and then await provider setup.
+            try? await Task.sleep(for: .seconds(90))
+            guard !Task.isCancelled, go == mine, phase == .starting else { return }
+            fail(Self.unconfirmedWords, mine: mine)
+        }
+    }
+
+    /// The socket's hello comes *before* provider setup. Only the provider's listening state opens the mic sender,
+    /// the clock and the audio watchdog. This first confirmation is consumed once, not on every listening turn.
+    private func providerAccepted() {
+        guard phase == .starting, let socket, let audio else { return }
+        awaitingProvider?.cancel()
+        awaitingProvider = nil
+        let mine = go
         audio.mute(muted)
         audio.capture { @Sendable data in socket.send(.data(data)) { _ in } }
-        observe()
         reporting = Task { await reportPlayback(mine: mine) }
         hearing = Task { await checkHearing(mine: mine) }
         phase = .live
@@ -295,7 +315,7 @@ final class TalkSession {
             }
             guard go == mine, socketTurn == turn else { return }
             switch message {
-            case .data(let pcm): audio?.play(pcm)
+            case .data(let pcm): if phase == .live { audio?.play(pcm) }
             case .string(let text): if let read = readTalkMessage(text) { take(read) }
             @unknown default: break
             }
@@ -307,6 +327,10 @@ final class TalkSession {
         case .state("ended"):
             // The Mac ended the session and said why in its last caption (a refusal of Google's, a long silence).
             endedByMac = true
+            if phase == .starting { closedByMac() }
+        case .state("listening"):
+            state = "listening"
+            providerAccepted()
         case .state(let name): state = name
         case .caption(.user, let text, _): heard = text
         case .caption(.agent, let text, _): said = text
@@ -423,6 +447,8 @@ final class TalkSession {
         let why: String = said
         if endedByMac {
             end(why: .ended, notice: why.isEmpty ? Self.closedWords : why)
+        } else if phase == .starting {
+            end(why: .failed, notice: Self.unconfirmedWords)
         } else {
             end(why: .closed, notice: Self.closedWords)
         }
@@ -488,6 +514,8 @@ final class TalkSession {
         let wasLive: Bool = phase == .live
         if wasLive { report(.ended, why: why) }
         go += 1
+        awaitingProvider?.cancel()
+        awaitingProvider = nil
         receiving?.cancel()
         reporting?.cancel()
         holding?.cancel()
@@ -567,6 +595,10 @@ final class TalkSession {
 
     static func lostWords(_ problem: String) -> String {
         String(localized: "Talk ended: \(problem). A task at work goes on; its answer will be in the chat.", comment: "Talk: the audio could not start again after a headset or route change; the argument is why")
+    }
+
+    private static var unconfirmedWords: String {
+        String(localized: "The voice service did not confirm the call. Check Voice on your Mac and try again.", comment: "Talk: provider setup timed out")
     }
 
     static var closedWords: String {
