@@ -8,16 +8,16 @@ final class PairingTests: XCTestCase {
         .status(path: "/api/phone/pair", code: code, body: body)
     }
 
-    func testAWrongCodeSaysHowManyTriesAreLeft() {
+    func testAnOlderDaemonSaysHowManyTriesAreLeftOrThatTheCodeIsGone() {
         let refused: DaemonRequestError = status(403, #"{"message":"wrong","context":{"tries_left":3}}"#)
         XCTAssertEqual(pairingFailure(refused), .codeRefused(triesLeft: 3))
         XCTAssertEqual(refused.pairingTriesLeft, 3)
+        XCTAssertEqual(pairingFailure(status(403, #"{"message":"wrong","context":{"tries_left":0}}"#)), .codeGone)
     }
 
-    func testACodeWithNoTriesLeftIsGoneHoweverItEnded() {
-        XCTAssertEqual(pairingFailure(status(403, #"{"message":"wrong","context":{"tries_left":0}}"#)), .codeGone)
-        XCTAssertEqual(pairingFailure(status(403, #"{"message":"wrong","context":{}}"#)), .codeGone)
-        XCTAssertEqual(pairingFailure(status(403, "not json")), .codeGone)
+    func testAUniformRefusalDoesNotClaimTheCodeIsGone() {
+        XCTAssertEqual(pairingFailure(status(403, #"{"message":"wrong","context":{}}"#)), .codeWrong)
+        XCTAssertEqual(pairingFailure(status(403, "not json")), .codeWrong)
     }
 
     func testTheMacsOwnRefusalsKeepTheirSentences() {

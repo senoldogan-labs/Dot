@@ -23225,7 +23225,7 @@
       }
     },
     "That code no longer works. Use the new code in Dot Pair on your Mac.": {
-      "comment": "Pairing error: the code is used, used up or out of date",
+      "comment": "Pairing error: an older daemon said the code is used, used up or out of date",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -25133,13 +25133,13 @@
         }
       }
     },
-    "Too many tries. Wait a bit, then choose New code in Dot Pair on your Mac.": {
-      "comment": "Pairing error: too many tries for now",
+    "Too many tries. Wait a minute, then try again.": {
+      "comment": "Pairing error: wrong tries backed off the source or the daemon for a short while",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Çok fazla deneme yaptın. Biraz bekle, sonra Mac’indeki Dot Pair’da Yeni kod’u seç."
+            "value": "Çok fazla deneme yaptın. Bir dakika bekle, sonra tekrar dene."
           }
         }
       }
@@ -27549,8 +27549,19 @@
         }
       }
     },
+    "Wrong code, or the code is used or out of date. Check Dot Pair on your Mac.": {
+      "comment": "Pairing error: the daemon gives the same refusal for a wrong, used or out-of-date code",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kod yanlış ya da kullanılmış veya süresi geçmiş. Mac’indeki Dot Pair’dan kontrol et."
+          }
+        }
+      }
+    },
     "Wrong code. Check Dot Pair on your Mac. Tries left: %lld.": {
-      "comment": "Pairing error: the code was wrong and tries are left; the argument is how many",
+      "comment": "Pairing error: an older daemon said the code was wrong and tries are left; the argument is how many",
       "localizations": {
         "tr": {
           "stringUnit": {

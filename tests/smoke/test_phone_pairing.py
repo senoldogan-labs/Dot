@@ -1,11 +1,11 @@
 """Pairing a phone (item 267), on a served daemon: Settings › Devices gives a code, and an app on a phone's home screen,
 whose storage is its own, trades it for a key of the phone's own (item 670), which Settings › Devices lists and
 removes. Through the API a code needs the token to be given and none to be traded, is traded once, in the case and
-the dashes a person types it, and five wrong tries or a newer code use it up; the guard still turns away another
-site's page, and the phone's address comes from ``[server] reach``. In Chrome, a page signed in on the Mac gets a
-code from Settings › Devices, and a phone with no token types it on the sign-in screen and is let in; a wrong code is
-told, and a token typed where the code goes is not sent. Wide and on a phone, light and dark. Before, the sign-in
-screen took the token only. A phone's key cannot make a code nor see or remove the phones; once removed, it is
+the dashes a person types it, a newer code takes its place and wrong tries leave it good; the guard still turns away
+another site's page, and the phone's address comes from ``[server] reach``. In Chrome, a page signed in on the Mac
+gets a code from Settings › Devices, and a phone with no token types it on the sign-in screen and is let in; a wrong
+code is told, and a token typed where the code goes is not sent. Wide and on a phone, light and dark. Before, the
+sign-in screen took the token only. A phone's key cannot make a code nor see or remove the phones; once removed, it is
 refused and its open stream ends; the daemon keeps the key's hash, never the key. Before item 670 the phone got the
 installation's one token.
 
@@ -117,12 +117,11 @@ async def test_a_code_is_traded_once_for_the_token(own_home: Path) -> None:
         again: httpx.Response = await client.post("/phone/pair", json={"code": code}, headers=phone)
         assert again.status_code == 403 and "ask for a new one in Settings › Devices" in again.json()["message"]
 
-        # Five wrong tries use a code up; the right one after them is refused.
+        # A wrong try gets one uniform refusal and leaves the code good.
         code = (await client.post("/phone/pairing", headers=signed)).json()["code"]
-        for left in range(4, -1, -1):
-            wrong: httpx.Response = await client.post("/phone/pair", json={"code": "0000-0000"}, headers=phone)
-            assert (wrong.status_code, wrong.json()["context"]["tries_left"]) == (403, left)
-        assert (await client.post("/phone/pair", json={"code": code}, headers=phone)).status_code == 403
+        wrong: httpx.Response = await client.post("/phone/pair", json={"code": "0000-0000"}, headers=phone)
+        assert wrong.status_code == 403 and "tries_left" not in wrong.text
+        assert (await client.post("/phone/pair", json={"code": code}, headers=phone)).status_code == 200
 
         # A newer code takes the place of the one before; another site's page is turned away by the guard.
         older: str = (await client.post("/phone/pairing", headers=signed)).json()["code"]

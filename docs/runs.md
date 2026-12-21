@@ -256,9 +256,12 @@ is the answer (a small model that is offered both writes the call out as text).
   condensed". The sizes ("Older part of the chat summed up: 401k → 17k", item 312) stay in the page and show when **Show
   internal events** is pressed (item 1271), which stands in a chat that holds a compaction, of this turn or an earlier one;
   the facts under the side panel's More count them and say how many checks flagged something (item 260), and the Cost panel
-  keeps the summaries' share. Next to the summary a continuity note keeps the
-  goal, the plan with the state of each step and its targets, and your messages, and of the work already done and the
-  paths touched the newest that fit in another tenth of the context (it says how many earlier ones it leaves out), the
+  keeps the summaries' share. Next to the summary a continuity note keeps the goal, the plan with the state of each
+  step and its targets, and your newest 20 steering messages, oldest first. It marks goals over 4,000 characters and
+  messages over 600 as excerpts. If older messages fell out, it says how many; after restoring a full window, the
+  number is unknown. Later corrections and cancellations take precedence; the summary cannot replace missing words.
+  The note also keeps the newest completed work and paths that fit in another tenth of the context (it says how many
+  earlier ones it leaves out), and the
   ids of Dot's own records the run's calls and their results named (a run, a chat, a thing on Dot's list, a work order,
   a schedule, an approval; the newest 60, item 924), each of which `recall` reads back with the ids next
   to it (the chat of a run, the runs of a chat, the run of a thing to do), so that a run that comes back to old work
