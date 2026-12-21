@@ -47,6 +47,38 @@ async def _start(runtime: Runtime, manager: RunManager, turns: list[ScriptedTurn
     )
 
 
+@pytest.mark.parametrize(
+    ("arrival", "supersedes"),
+    [
+        ("owner", True),
+        ("reaction", True),
+        ("quiet", False),
+        ("peer", False),
+        ("helper_note", False),
+        ("task_result", False),
+    ],
+)
+async def test_only_the_owners_words_and_held_reactions_supersede_a_recorded_step(
+    arrival: str, supersedes: bool
+) -> None:
+    """A note of Dot's from another run (a helper's report, a task's result) is read at the next step and does not
+    stop calls of a step already recorded (item 1685 pins that a wait goes on); the owner's own message and a reaction
+    that asks something do."""
+    inbox = RunInbox()
+    guard = inbox.step_guard()
+    base = UserInput(text=OWNER, files=(), question_id=None, vouches=False, said="")
+    changes: dict[str, dict[str, object]] = {
+        "owner": {"vouches": True, "said": OWNER},
+        "reaction": {"reaction": "note"},
+        "quiet": {"reaction": "quiet"},
+        "peer": {"reaction": "quiet", "of_dot": True, "of_peer": True},
+        "helper_note": {"reaction": "note", "of_dot": True},
+        "task_result": {"reaction": "note", "of_dot": True},
+    }
+    inbox.put_nowait(base.model_copy(update=changes[arrival]))
+    assert guard() == supersedes
+
+
 @pytest.mark.parametrize("order", ["model", "owner", "tie", "quiet", "peer", "reaction"])
 async def test_reply_and_inbox_ready_together(order: str) -> None:
     inbox = RunInbox()
