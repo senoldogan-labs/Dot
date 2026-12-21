@@ -370,7 +370,11 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   says how to work and each kind of tool in a line or two; the rest is in the tools' own descriptions. With
   `tool_surface = "grouped"` as well, a run starts lean: the shortest prompt and the core tools. Eval reports keep the
   style, and `dotx eval report` shows it beside the tool surface. `prompt = "full"` stays the default because the evals of item 280
-  (in `ROADMAP.md`, with the numbers) did not show the lean start doing as well.
+  (in `ROADMAP.md`, with the numbers) did not show the lean start doing as well. Either style names only the general
+  abilities the run's tools give it (item 3655): a run with no tools, a bounded agent's run and a research run are
+  not told they act through shell, files, a browser, the desktop, the web, memory and scheduling, their tool-kind
+  sections cover only the kinds they have, and a bounded run is told that plain text that looks like a tool call
+  runs nothing and is no record that anything was done.
 - `mcp_purposes` in `[agent]` (on by default, item 659) decides whether the line of an MCP server's tool group says
   what the server is for: the `description` of its `[[mcp]]` table, Dot's words for the server that comes with it, or
   what the server says of itself, made one plain line of at most 160 characters and put in quotes as its claim, with a

@@ -32,7 +32,13 @@ from dotagent.skills.types import SKILL_TOOL, Skill
 from dotagent.tools.meta import USE_TOOLS_TOOL
 from dotagent.tools.team import MESSAGE_AGENT_TOOL
 
-_TOOLS: list[str] = ["shell", USE_TOOLS_TOOL, SKILL_TOOL, MESSAGE_AGENT_TOOL, "browser_open", "calendar_events"]
+# Every general ability (item 3655), so a listed tool coming or going changes what the instructions list, not
+# the rules that name the run's abilities.
+_TOOLS: list[str] = [
+    "shell", USE_TOOLS_TOOL, SKILL_TOOL, MESSAGE_AGENT_TOOL, "browser_open", "calendar_events",
+    "read_file", "browser_act", "desktop_act", "web_search", "memory", "schedule_create", "finish",
+    "update_plan",
+]  # fmt: skip
 
 
 def _skill(name: str) -> Skill:
@@ -280,5 +286,6 @@ def test_blank_owner_preferences_keep_the_prior_prompt_and_pin() -> None:
         digest.update((build_system_prompt(inputs) + "\0" + rules_digest(rules_text(inputs), "")).encode())
     # Captured on 03d553e before these four optional preferences were rendered, and recaptured when item 3241 removed
     # the two Safari lines from the prompt (the safari group line and the safari_read, safari_act mention), and again
-    # when item 3579 added "greet" to the Communication line and the goal checker's rule.
-    assert digest.hexdigest() == "8ce1809c7d52855cfe4415926ceea07265033782d6fa4982eb8461ab92120693"
+    # when item 3579 added "greet" to the Communication line and the goal checker's rule, and again when item
+    # 3655 built the opening and the tool-kind sections from the tools offered (this list is a bounded run's).
+    assert digest.hexdigest() == "76d101dc4ed3147444150e0f77e45849b49df6c2d37b622efee9c87e10a08236"
