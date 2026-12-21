@@ -101,7 +101,7 @@ async def test_busy_then_inert_lease_does_not_unpause_the_agent(tmp_path, monkey
     os.close(w.writer)
     if background:
         w.publish.set()
-        assert await work == (0, False) and w.out == b"fixture" and w.hold.ticket() == 0
+        assert await work == (0, owned_shell.Ending.EXITED) and w.out == b"fixture" and w.hold.ticket() == 0
     with pytest.raises(HoldRefused, match="finishing"):
         w.take()
     w.publish.set()

@@ -2,12 +2,14 @@
 
 import asyncio
 import contextlib
+import enum
 import json
 import os
 import signal
 import sys
 import threading
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from subprocess import PIPE, STDOUT, Popen, TimeoutExpired
@@ -21,7 +23,31 @@ from dotagent.tools import shell_journal as journal
 
 log = get_logger(__name__)
 _tasks: set[asyncio.Task[None]] = set()
-type Reply = asyncio.Future[tuple[int | None, bool]]
+_STOP_GRACE_S = 5.0  # How long a stopped call waits for its group to be gone before it says the stop is unconfirmed.
+_STOP_RETRY_S = 2.0  # The pause before the second SIGKILL of a group that is still there.
+_STOP_BACKOFF_S = 10.0  # The pause between every later SIGKILL, for as long as the group lives.
+
+
+class Ending(enum.Enum):
+    """How a managed command ended, as its call answers it."""
+
+    EXITED = "exited"  # It ended on its own; the code is its exit status.
+    KILLED = "killed"  # Its time ran out, and its whole process group is confirmed gone.
+    STOP_UNCONFIRMED = "stop_unconfirmed"  # Its time ran out; the group outlived the grace, and Dot keeps stopping it.
+
+
+type Reply = asyncio.Future[tuple[int | None, Ending]]
+type Outcome = tuple[int | None, Ending] | DesktopInputPaused
+
+
+@dataclass(frozen=True)
+class _Stopping:
+    """A stop Dot sent the pinned group: when it first did, and what the call answers once the group is gone, or once
+    the grace has passed with the group still there."""
+
+    since: float
+    gone: Outcome
+    stuck: Outcome
 
 
 def exit_status(pid: int) -> int | None:
@@ -65,26 +91,58 @@ def _fail(reply: Reply, exc: Exception) -> None:
         reply.set_exception(exc)
 
 
-def _signal_pinned(pid: int) -> None:
+def _signal_pinned(pid: int, reply: Reply) -> None:
+    """Send SIGKILL to the pinned group. Whether it is gone is read by the watcher's liveness check (the pinned
+    leader's status and the group's members), never assumed from the signal being accepted or refused."""
     try:
         os.killpg(pid, signal.SIGKILL)  # The setsid child is still anchored by waitid(WNOWAIT).
     except ProcessLookupError:
         pass
+    except PermissionError:
+        # macOS refuses the whole group when one member may not be signalled, though the others may be gone: the
+        # liveness check decides, and the stop is sent again while the group lives.
+        log.warning("managed_shell_stop_denied", pid=pid)
     except OSError as exc:
-        raise ToolExecutionError("managed shell stop could not be confirmed", {"pid": pid, "errno": exc.errno}) from exc
+        _fail(reply, ToolExecutionError("managed shell stop could not be sent", {"pid": pid, "errno": exc.errno}))
 
 
-def _request_stop(pid: int, reply: Reply, expired: bool) -> None:
-    try:
-        _signal_pinned(pid)
-    except ToolExecutionError as exc:
-        _fail(reply, exc)
+def _stopping(since: float, expired: bool) -> _Stopping:
+    if expired:
+        return _Stopping(since, (None, Ending.KILLED), (None, Ending.STOP_UNCONFIRMED))
+    return _Stopping(
+        since,
+        DesktopInputPaused("after interrupting a started shell command"),
+        DesktopInputPaused("after interrupting a started shell command whose stop is not confirmed yet"),
+    )
+
+
+def _answer(reply: Reply, outcome: Outcome) -> None:
+    if reply.done():
         return
-    if not reply.done():
-        if expired:
-            reply.set_result((None, True))
-        else:
-            reply.set_exception(DesktopInputPaused("after interrupting a started shell command"))
+    if isinstance(outcome, DesktopInputPaused):
+        reply.set_exception(outcome)
+    else:
+        reply.set_result(outcome)
+
+
+def _settle(reply: Reply, pending: _Stopping | None, clear: bool, now: float) -> None:
+    """Answer a stopped call once its group is gone, or as unconfirmed once the grace has passed without that."""
+    if pending is None or reply.done():
+        return
+    if clear:
+        _answer(reply, pending.gone)
+    elif now >= pending.since + _STOP_GRACE_S:
+        log.warning("managed_shell_stop_unconfirmed", seconds=_STOP_GRACE_S)
+        _answer(reply, pending.stuck)
+
+
+def _finish_drain(code: int, reply: Reply, linger: bool, forget: Callable[[], None]) -> bool:
+    """Answer the command's own result, not a timeout or interruption. A leader that exited while its group still
+    holds the output open lingers: the watcher stops the group and keeps its receipt until clearance."""
+    if not linger:
+        forget()
+    reply.set_result((code, Ending.EXITED))
+    return linger
 
 
 async def _after_pin_lost(child: Popen[bytes]) -> None:
@@ -104,19 +162,6 @@ async def _after_pin_lost(child: Popen[bytes]) -> None:
         await asyncio.sleep(1.0)
 
 
-def _finish_drain(pid: int, code: int, reply: Reply, needs_stop: bool, forget: Callable[[], None]) -> None:
-    if needs_stop:
-        # The leader already exited but output did not close. The watcher still owns the
-        # unreaped leader. Keep the receipt until clearance, even when the signal was accepted.
-        try:
-            _signal_pinned(pid)
-        except ToolExecutionError:
-            log.warning("managed_shell_pipe_cleanup_unconfirmed")
-    else:
-        forget()
-    reply.set_result((code, False))  # This is the command's natural result, not a timeout or owner interruption.
-
-
 async def _watch(
     child: Popen[bytes],
     stop: threading.Event,
@@ -128,7 +173,8 @@ async def _watch(
     receipt: journal.Receipt,
 ) -> None:
     now = asyncio.get_running_loop().time
-    deadline, drain, lane, tries, retry = now() + limit, None, 0, 0, 0.0
+    deadline, drain, lane, tries, retry, linger = now() + limit, None, 0, 0, 0.0, False
+    pending: _Stopping | None = None
 
     @cache
     def forget() -> None:
@@ -141,6 +187,7 @@ async def _watch(
         try:
             t, code = now(), exit_status(child.pid)
             clear = code is not None and leader_only(child.pid)
+            _settle(reply, pending, clear, t)
             if clear and reply.done():
                 forget()
                 receipt.retire()
@@ -152,17 +199,17 @@ async def _watch(
             _fail(reply, exc)
             await asyncio.sleep(0.25)
             continue
-        owner, expired = stop.is_set(), code is None and t >= deadline
-        ordinary = expired or cancelled.is_set() or tries > 0
-        due = owner > lane or (ordinary and (tries < 2 or owner) and t >= retry)
-        if not clear and due:
-            tries, lane = (tries + 1 if owner == lane else 1), int(owner)
-            retry = t + (10.0 if owner and (quarantine.is_set() or tries >= 2) else 2.0)
-            _request_stop(child.pid, reply, expired and not owner)
-        if isinstance(code, int) and not reply.done():
+        if isinstance(code, int) and not reply.done() and pending is None:
             drain = t + 0.4 if drain is None else drain
             if eof.is_set() or t >= drain:
-                _finish_drain(child.pid, code, reply, not (eof.is_set() or clear), forget)
+                linger = _finish_drain(code, reply, not (eof.is_set() or clear), forget)
+        owner, expired = stop.is_set(), code is None and t >= deadline
+        ordinary = expired or cancelled.is_set() or linger or tries > 0
+        if not clear and (owner > lane or (ordinary and t >= retry)):  # No cap: stopping goes on while the group lives.
+            tries, lane = (tries + 1 if owner == lane else 1), int(owner)
+            retry = t + (_STOP_BACKOFF_S if quarantine.is_set() or tries >= 2 else _STOP_RETRY_S)
+            pending = pending or _stopping(t, expired and not owner)
+            _signal_pinned(child.pid, reply)
         await asyncio.sleep(0.25 if reply.done() else 0.05)
 
 
@@ -221,7 +268,10 @@ async def managed_command(
     limit: float,
     feed: Callable[[bytes], None],
     hold: RemoteHold,
-) -> tuple[int | None, bool]:
+) -> tuple[int | None, Ending]:
+    """Run ``argv`` in a pinned process group of its own and answer its exit code and how it ended. A timeout or an
+    owner's interruption answers only once the whole group is gone, or, after a bounded grace, as unconfirmed while
+    the watcher goes on stopping it."""
     epoch, caller = hold.ticket(), asyncio.current_task()
     stop, quarantine, cancelled = threading.Event(), threading.Event(), threading.Event()
     reply: Reply = asyncio.get_running_loop().create_future()
