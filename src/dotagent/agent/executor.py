@@ -623,16 +623,14 @@ async def _attempted(
     run raises is its failed result, so that the failover follows it as it follows one the tool answered with (item
     3683), marked ``raised``; a refusal, a steer or a stop (:data:`_NOT_FAILED_ACTS`) and every failure of another
     tool are raised."""
-    attempts: Coroutine[object, object, ToolResult] = _run_attempts(
-        prepared, tool, run_ctx, max_attempts, limit_s, at_gate, in_tool
-    )
-    if _failover_reader(tool.spec.name, run_ctx.runtime.registry.tools) is None:
-        return _Tried(await attempts, False)
     try:
-        return _Tried(await attempts, False)
+        return _Tried(await _run_attempts(prepared, tool, run_ctx, max_attempts, limit_s, at_gate, in_tool), False)
     except _NOT_FAILED_ACTS:
         raise
     except Exception as exc:
+        # The registry is looked up only for a failure, as :func:`_maybe_failover` does for an error result.
+        if _failover_reader(tool.spec.name, run_ctx.runtime.registry.tools) is None:
+            raise
         # As the outer handler of :func:`_run_checked` does: a fault no tool expects is logged with its traceback.
         if not isinstance(exc, DotError | TimeoutError | OSError):
             log.exception("tool_crashed", run_id=run_ctx.run_id, tool=tool.spec.name)
