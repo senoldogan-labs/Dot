@@ -309,7 +309,7 @@ check from the simulator with no Google key. The same by hand:
    when open it reads **Show less**. Each section keeps its own choice on the phone, across launches.
    A bot that exists only as a member of a team (made with the team, no chat of its own with the owner; the Mac's `team_only`, item
    2892) has no row of its own on Home: it is reached inside the team, and Settings › Agents still lists it.
-   At the end of a root list the last row clears the visible floating bar; a hidden bar reserves no gap. On pages pushed from Settings and on a bot's profile, the back button keeps its glass without shading the full width of the page (item 3630).
+   At the end of a root list the last row clears the visible floating bar; a hidden bar reserves no gap. The bar and the write button hide over any chat pushed from a root, a chat opened from Settings' own pages (Agents, a group profile, a schedule's history) included, and come back when the last chat goes (item 3669). On pages pushed from Settings and on a bot's profile, the back button keeps its glass without shading the full width of the page (item 3630).
    At the foot of Chats and Tasks stand Connect apps and the search, over the floating bar; beside the bar the
    round write button writes to Dot (item 3573): a tap opens Dot as
    its row does, and a long press opens a picker of the bots — Dot first, then the others, each with how many of its
@@ -1391,7 +1391,7 @@ paired`) and nothing is kept for it.
 | `GET /api/threads/stream` | any token | 1686 | the list's event stream |
 | `GET /api/threads/{id}/view?tail=&before=` | any token | 1686 | 200, the chat at its revision |
 | `GET /api/threads/{id}/stream?cursors=` | any token | 1686 | the chat's event stream |
-| `GET /api/screen/live?quality=hd\|light` | any token | 1264, 1837 | the Mac's screen, H.264 frames |
+| `GET /api/screen/live?quality=hd\|light&notices=1` | any token | 1264, 1837, 3779 | the Mac's screen, H.264 frames and black notices |
 | `GET /api/runs/{id}/screencast` | any token | 1838 | the run's browser tab, JPEG frames |
 | `POST /api/runs/{id}/takeover/screen` | any token | 470, 1840 | 202, the run held for this screen |
 | `POST /api/runs/{id}/input` | any token | 470, 1840 | 200, what the page took |
@@ -1880,8 +1880,14 @@ daemon tells a moved revision within half a second of the write (it reads the mo
 Dot Next shows the Mac's screen and a run's browser live, and lets the owner take a run's page over, with the routes the
 web uses:
 
-- **Watch the Mac** (Activity, and the Computer row of a bot's profile, which opens a run's live picture with Take over when one of its chats follows one): `GET /api/screen/live?quality=` read as long as the viewer is open, in the format of
-  `dotagent/desktop/live.py`, decoded by the phone's own H.264 decoder. `hd` is the page's (1920 pixels on the longest
+- **Watch the Mac** (Activity, and the Computer row of a bot's profile, which opens a run's live picture with Take over when one of its chats follows one): `GET /api/screen/live?quality=&notices=1` read as long as the viewer is open, in the format of
+  `dotagent/desktop/live.py`, decoded by the phone's own H.264 decoder. `notices=1` (item 3779) adds frames of kind 3
+  on the same 13-byte header, never decoded or metered: a black notice whose payload names why the picture is black
+  (`locked`, `display_asleep`, `screensaver`, `permission`, `hidden`, `black_unknown`), which the viewer shows instead
+  of "Live", or `clear` once a real frame came back. A stream that breaks drops the notice it told: the next one hears
+  it again at once if the picture is still black, and no stale reason stands over a picture that came back. A phone with
+  this build needs the daemon deployed first: an older daemon answers the unknown `notices` query with 422. `hd` is the
+  page's (1920 pixels on the longest
   side, 60 frames a second, a key frame every 4 s); `light` (item 1837) is a capture of its own at 1280 pixels, 30
   frames a second, a fifth of the bit rate and a key frame every 2 s, for a weak link. The viewer's Automatic
   reads `light` on a link iOS calls expensive or constrained (cellular, Low Data Mode) and after twelve frames in a row

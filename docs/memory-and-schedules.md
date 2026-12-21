@@ -202,8 +202,10 @@ dotx memory reindex      # embed every note again, for example after changing [m
   time a call of the service fails after it answered, or since Dot started, Dot tells you once ("Memory is on word
   search", on your phone and desktop, opening Memory) and logs `memory_degraded`; it tells again only after the service
   answered and failed anew (`memory_embeddings_back` in the log).
-  The daemon's scheduler embeds the rest in the background, each note stored before the next batch, so a process that
-  dies mid-way leaves what it wrote and the next pass takes the rest; a pass that finds nothing to embed makes no call.
+  The daemon's scheduler embeds the rest in the background, one batch at a time through the same shared batch, so a
+  search that comes meanwhile waits for one batch at most and no note is embedded twice (item 3796); each note is
+  stored before the next batch, so a process that dies mid-way leaves what it wrote and the next pass takes the rest;
+  a pass that finds nothing to embed makes no call.
   `dotx memory reindex` embeds every note at once. The word search does not mind case, accents or
   the Turkish dotted and dotless i (`toplanti` finds `Toplantı`), and a word of five letters or more also finds the
   words that start with its first five letters, so Turkish endings meet the root (`toplantıda`, `toplantılar`). The
@@ -296,8 +298,9 @@ dotx memory reindex      # embed every note again, for example after changing [m
   write yourself are not refused.
 - The default embedding model, `bge-m3`, is multilingual: English and Turkish notes are found by meaning (on a small
   hand-written set, the right note came first for 15 of 17 Turkish questions, against 10 with the English-centric
-  `mxbai-embed-large`). `min_similarity` and `inject_min_similarity` are set for its scores. For another Ollama model
-  set `[memory] embed_model`, run `dotx memory reindex`, restart the daemon and adjust the thresholds to the scores of
+  `mxbai-embed-large`). `min_similarity` and `inject_min_similarity` are set for its scores, and so is
+  `[skills] min_similarity`, the bar a skill's index must reach to be offered for a goal. For another Ollama model
+  set `[memory] embed_model`, run `dotx memory reindex`, restart the daemon and adjust both thresholds to the scores of
   that model.
 - To embed the notes with the OpenAI API instead, for example when the local model gives you trouble, add the key once
   and choose the provider. It is a choice, never a fallback to the other provider: a failing provider is not answered
@@ -313,13 +316,19 @@ dotx memory reindex      # embed every note again, for example after changing [m
   embed_provider = "openai"
   embed_model = "text-embedding-3-small"
   min_similarity = 0.40
+
+  [skills]
+  min_similarity = 0.40
   ```
 
 Then run `dotx memory reindex` (vectors of two models cannot be compared, so Dot also drops the old ones by itself)
 and restart the daemon (`dotx service restart`): until then it still embeds with the model it started with, so it finds
 and saves notes by their words alone, and a run's start says so. `dotx doctor` shows whether the key and the model work. The lower `min_similarity` is needed: the scores of
 `text-embedding-3-small` sit lower than those of `bge-m3` (a note's own question scores 0.38-0.79, other notes mostly
-below 0.3), so the shipped `0.50` lets only part of the right notes through. Measured against the real OpenAI API on the
+below 0.3), so the shipped `0.50` lets only part of the right notes through, and skills are matched by meaning against the same
+lower scores, which is why `[skills] min_similarity` comes down with it. Skills used to follow
+`[memory] min_similarity`: an install that lowered only that one now matches skills at the shipped `0.50` until it
+sets `[skills] min_similarity` as well. Measured against the real OpenAI API on the
 same small hand-written set (17 Turkish and 10 English questions over 37 notes; indicative, not a benchmark claim): at
 `0.50` the right note came first for 9 of 17 Turkish questions, at `0.40` for 14 of 17 (16 of 17 within the first three,
 English 10 of 10), where `bge-m3` gives 15 of 17. `inject_min_similarity = 0.55` and `similar_threshold = 0.85` held on

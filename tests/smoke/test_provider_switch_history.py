@@ -57,7 +57,7 @@ LEGACY_MARKER: str = "thinking-marker-of-unknown-origin"
 VISIBLE: str = "Looking at the plan first."
 CALL_ID: str = "call-plan-1"
 LEGACY_CALL_ID: str = "call-legacy-1"
-OMITTED: str = "[screenshot omitted: it is out of date]"
+OMITTED: str = "[1 screenshot omitted: only the newest screenshots are sent]"
 # The chat wire format of a route that asks a turn's thinking back beside its tool calls.
 _OPTIONS: ChatOptions = ChatOptions(
     max_tokens_field="max_tokens",

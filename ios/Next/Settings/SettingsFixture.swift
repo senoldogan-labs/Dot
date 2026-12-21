@@ -487,7 +487,8 @@
             case ("GET", "/api/runs/run_lead"):
                 return (200, #"{"run":{"id":"run_lead","thread_id":"thr_desk1","parent_run_id":null,"goal":"Check leads","mode":"task","model":"fixture","status":"done","created_at":1,"result":"Three checked.","source":"ui"}}"#)
             case ("GET", _) where path.hasPrefix("/api/agents/"):
-                return (200, #"{"record":\#(agent("ag_scout", "Scout", "Finds leads and checks them", now: now, effort: Self.scoutEffort, approvals: Self.scoutApprovals)),"runs":[],"messages":[],"learned":{"skills":[]},"usage":null,"work":null,"home":null}"#)
+                // Scout has a chat of its own, so Chat with Scout pushes it (item 3669's bar test).
+                return (200, #"{"record":\#(agent("ag_scout", "Scout", "Finds leads and checks them", now: now, effort: Self.scoutEffort, approvals: Self.scoutApprovals)),"runs":[],"messages":[],"learned":{"skills":[]},"usage":null,"work":null,"home":{"id":"thr_scout","title":"Leads","source":"phone","created_at":\#(now - 7200),"updated_at":\#(now - 3600),"pinned_at":null,"run_count":1,"latest_run_id":"run_thr_scout","latest_status":"done","latest_created_at":\#(now - 4200),"unread":false,"actor_id":"ag_scout","last_message":"Three checked.","last_role":"assistant"}}"#)
             case ("PUT", _) where path.hasPrefix("/api/agents/"):
                 // A bot page pick kept (item 3613): the record back with the fields the page sent.
                 let fields: [String: Any] = (sentBody().flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]

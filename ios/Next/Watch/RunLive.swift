@@ -29,6 +29,7 @@ final class LiveFollow {
     var picture: UIView { cast?.picture ?? screen?.picture ?? UIView() }
     var pictureSize: CGSize { cast?.pictureSize ?? screen?.pictureSize ?? CGSize(width: 16, height: 10) }
     var fps: Double { cast?.fps ?? screen?.fps ?? 0 }
+    var blackReason: BlackReason? { screen?.blackReason }
     var running: Bool { cast?.running ?? screen?.running ?? false }
 
     func start(api: DaemonAPI) {
@@ -433,6 +434,7 @@ struct RunLiveScreen: View {
     private var state: FeedState { facts?.active == false ? .ended : follow.state }
 
     private var status: String {
+        if let reason = follow.blackReason { return blackWords(reason) }
         let line: String = feedLine(state, connecting: connecting, fps: follow.fps, quality: follow.screen?.quality)
         guard state == .live, let host = follow.cast.flatMap({ URL(string: $0.address)?.host() }) else { return line }
         return "\(line) · \(host)"
@@ -442,7 +444,8 @@ struct RunLiveScreen: View {
         LiveViewer(
             title: title, state: state, status: status, connecting: connecting, retry: retry, picture: follow.picture,
             pictureSize: follow.pictureSize, control: follow.control.controlling ? follow.control : nil, fitToken: fitToken, menu: menu,
-            menuLabel: String(localized: "Choose run", comment: "Live viewer: the menu of the runs of the chat to follow"), close: close
+            menuLabel: String(localized: "Choose run", comment: "Live viewer: the menu of the runs of the chat to follow"),
+            notice: follow.blackReason.map(blackWords), close: close
         ) {
             foot
         }
