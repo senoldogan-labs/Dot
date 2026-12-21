@@ -303,7 +303,7 @@ public struct AgentRequest: Codable, Sendable, Hashable {
     }
 
     /// The agent as its edit page leaves it (item 3515): name, role, instructions and look as written, trimmed and cut
-    /// to the daemon's limits; effort, approvals, tools and what it never does as saved, read-only on the phone.
+    /// to the daemon's limits; effort, approvals, tools and what it never does as saved; the actions are picked on the bot page (item 3628).
     public static func edited(_ record: AgentRecord, name: String, role: String, instructions: String, look: AgentLook?) -> AgentRequest {
         let roleLine: String = role.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
         return AgentRequest(
