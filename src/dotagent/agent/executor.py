@@ -1,6 +1,7 @@
 """Tool execution: validate, authorise, run under a timeout, and turn every failure into a readable result."""
 
 import asyncio
+import random
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -28,6 +29,7 @@ from dotagent.core.errors import (
     ToolInputError,
     ToolSteer,
     WebError,
+    WebHandshakeRefused,
     WebTransportError,
 )
 from dotagent.core.logs import get_logger
@@ -52,8 +54,9 @@ _BROKEN_ARGUMENTS_CHARS: int = 600
 # How far past its own limit a tool may run before the call says so in the log (item 1406): a page that closes or a
 # process that is killed as the call is cut takes a few seconds, and more means the tool held the cut call.
 _OVERRUN_GRACE_S: float = 5.0
-# Read-only tools: a failed one may be tried once more, as a second call changes nothing. A tool that acts on a page or
-# a window is never in this set: a second call could repeat the action.
+# Read-only tools: one whose call failed for a passing cause (:data:`_TRANSIENT_FAILURES`) may be tried once more, as a
+# second call changes nothing. A tool that acts on a page or a window is never in this set: a second call could repeat
+# the action.
 _READ_ONLY_TOOLS: frozenset[str] = frozenset(
     {
         "web_search",
@@ -75,10 +78,30 @@ _READ_ONLY_TOOLS: frozenset[str] = frozenset(
 # request, the browser at the foot of the ladder of search engines).
 _HOLD_FREE_TOOLS: frozenset[str] = frozenset({"read_file", "list_dir", "search_files", "find_files"})
 _HOLD_FREE_APPROVALS: frozenset[str] = frozenset({"auto", "yolo"})
-# When an acting tool's call answers with an error, the page or the window is read instead (item 809): the reader's
-# result says the action was not performed, never that it succeeded. The reader takes its own arguments
-# (:func:`_failover_arguments`).
+# When an acting tool's call fails, whether it answers with an error or raises one (a timeout, a fault), the page or the
+# window is read as well (item 809, item 3683): the act's own failure stays first in the result, which is still an
+# error and never says the action succeeded. A refusal, a steer or a stop is no failed act and is not followed by a read
+# (:data:`_NOT_FAILED_ACTS`). The reader takes its own arguments (:func:`_failover_arguments`).
 _TOOL_FAILOVERS: dict[str, str] = {"browser_act": "browser_snapshot", "desktop_act": "desktop_snapshot"}
+# What a read-only call is tried again for (item 3683): its attempt ran out of time or the network dropped it on the
+# way. A refused handshake is the site's own setup and fails again (:class:`WebHandshakeRefused`). Every other failure
+# (a bad argument, a refusal, a throttle, a page that is not there, a result the tool answered with) is the same the
+# second time, so it is not tried again.
+_TRANSIENT_FAILURES: tuple[type[Exception], ...] = (TimeoutError, ConnectionError, WebTransportError)
+# The pause before a read is tried again, drawn between half of it and one and a half times it, and the seconds a call
+# must have left of its limit after that pause for a second try: every try of a call shares the one limit.
+_RETRY_PAUSE_S: float = 0.5
+_RETRY_FLOOR_S: float = 0.5
+# What a call's tool raises that is not its act failing: a stop of the run, a refusal by the policy or the owner, a step
+# the owner did themselves, Dot's rule turning the call another way.
+_NOT_FAILED_ACTS: tuple[type[Exception], ...] = (
+    RunCancelled,
+    FailSafeTriggered,
+    PolicyDenied,
+    ApprovalRejected,
+    HandedOff,
+    ToolSteer,
+)
 # The kinds of action whose target does not show what the call acts on: an MCP call's is the name of its server.
 _BY_ARGUMENTS: frozenset[str] = frozenset({"mcp", "mcp_read"})
 
@@ -434,9 +457,38 @@ def _waits_for_hold(tool_name: str, approvals: ApprovalMode) -> bool:
     return not (tool_name in _HOLD_FREE_TOOLS and approvals in _HOLD_FREE_APPROVALS)
 
 
-def _retry_error_text(exc: TimeoutError | DotError, tool: RegisteredTool, limit_s: float) -> str:
+def _retry_error_text(exc: Exception, tool: RegisteredTool, limit_s: float) -> str:
     """What the retry log records when a read-only attempt raises ``exc``."""
     return _describe_failure(exc, tool, limit_s) if isinstance(exc, McpError) else str(exc)
+
+
+def is_transient(exc: Exception) -> bool:
+    """Whether a read-only call that raised ``exc`` may be tried once more (:data:`_TRANSIENT_FAILURES`)."""
+    return isinstance(exc, _TRANSIENT_FAILURES) and not isinstance(exc, WebHandshakeRefused)
+
+
+def retry_pause_s(draw: float) -> float:
+    """The pause before a second try for a ``draw`` in [0, 1): between half and one and a half :data:`_RETRY_PAUSE_S`,
+    so that calls that failed together do not try again together."""
+    return _RETRY_PAUSE_S * (0.5 + draw)
+
+
+def _falls_over(result: ToolResult) -> bool:
+    """Whether ``result`` is a failed act its reader follows: an error, not a refusal nor a steer."""
+    return result.is_error and not result.refused and not result.steered
+
+
+def _kept_act(failed: ToolResult, act: str, reader: str, read: ToolResult) -> ToolResult:
+    """The failed act's result with its reader's read after it (item 3683): still an error, with the act's own words and
+    tally first, and the read's pictures and untrusted mark, so that the model and the owner see both."""
+    return failed.model_copy(
+        update={
+            "text": f"{act} answered: {failed.text}\n\n{reader} answered: {read.text}",
+            "images": read.images,
+            "shown_images": read.shown_images,
+            "untrusted": failed.untrusted or read.untrusted,
+        }
+    )
 
 
 def _failover_reader(tool_name: str, tools: Mapping[str, RegisteredTool]) -> tuple[str, RegisteredTool] | None:
@@ -508,28 +560,71 @@ async def _run_attempts(
     at_gate: _GateTime,
     in_tool: _ToolTime,
 ) -> ToolResult:
-    """Run ``prepared`` up to ``max_attempts`` times, retrying read-only failures once."""
+    """Run ``prepared`` up to ``max_attempts`` times within ``limit_s`` in all (item 3683): a later try follows only a
+    transient failure (:func:`is_transient`), after a jittered pause (:func:`retry_pause_s`), with the seconds the call
+    has left, and only when at least :data:`_RETRY_FLOOR_S` are left. Any other failure, a result the tool answered
+    with, and a call superseded meanwhile end the call at once."""
+    paused_s: float = 0.0
     for attempt in range(1, max_attempts):
         try:
-            result: ToolResult = await _run_once(prepared, run_ctx, limit_s, at_gate, in_tool)
-        except (RunCancelled, FailSafeTriggered):
-            raise
-        except (TimeoutError, DotError) as exc:
+            return await _run_once(prepared, run_ctx, limit_s - in_tool.seconds - paused_s, at_gate, in_tool)
+        except _TRANSIENT_FAILURES as exc:
+            pause_s: float = retry_pause_s(random.random())
+            left_s: float = limit_s - in_tool.seconds - paused_s - pause_s
+            if not is_transient(exc) or left_s < _RETRY_FLOOR_S or run_ctx.superseded():
+                raise
+            log.warning(
+                "tool_retry",
+                tool=tool.spec.name,
+                attempt=attempt,
+                pause_s=round(pause_s, 2),
+                left_s=round(left_s, 2),
+                error=_retry_error_text(exc, tool, limit_s),
+            )
+            await asyncio.sleep(pause_s)
+            paused_s += pause_s
             if run_ctx.superseded():
                 raise
-            log.info("tool_retry", tool=tool.spec.name, attempt=attempt, error=_retry_error_text(exc, tool, limit_s))
-            continue
-        if not result.is_error or run_ctx.superseded():
-            return result
-        log.info("tool_retry_result", tool=tool.spec.name, attempt=attempt, text=result.text)
-    return await _run_once(prepared, run_ctx, limit_s, at_gate, in_tool)
+    return await _run_once(prepared, run_ctx, limit_s - in_tool.seconds - paused_s, at_gate, in_tool)
+
+
+async def _attempted(
+    prepared: PreparedCall,
+    tool: RegisteredTool,
+    run_ctx: ToolContext,
+    gate: RunGate,
+    max_attempts: int,
+    limit_s: float,
+    at_gate: _GateTime,
+    in_tool: _ToolTime,
+) -> ToolResult:
+    """What the tries of a call came to. For a tool with a diagnostic reader (:data:`_TOOL_FAILOVERS`), a failure its
+    run raises is its failed result, so that the failover follows it as it follows one the tool answered with (item
+    3683); a refusal, a steer or a stop (:data:`_NOT_FAILED_ACTS`) and every failure of another tool are raised."""
+    attempts: Coroutine[object, object, ToolResult] = _run_attempts(
+        prepared, tool, run_ctx, max_attempts, limit_s, at_gate, in_tool
+    )
+    if _failover_reader(tool.spec.name, run_ctx.runtime.registry.tools) is None:
+        return await attempts
+    try:
+        return await attempts
+    except _NOT_FAILED_ACTS:
+        raise
+    except Exception as exc:
+        # As the outer handler of :func:`_run_checked` does: a fault no tool expects is logged with its traceback.
+        if not isinstance(exc, DotError | TimeoutError | OSError):
+            log.exception("tool_crashed", run_id=run_ctx.run_id, tool=tool.spec.name)
+        if _taints_on_error(prepared.action, exc):
+            gate.taint()
+        return _failure_result(exc, tool, limit_s, "")
 
 
 async def _maybe_failover(
     tool_name: str, call: ToolCall, ctx: ToolContext, gate: RunGate, state: _CallState
 ) -> _CallState:
-    """Fall over to a diagnostic reader when an acting tool's final result is an error (item 809)."""
-    if not state.result.is_error or ctx.superseded():
+    """Follow a failed act (:func:`_falls_over`) with a read by its diagnostic reader (item 809), keeping the act's
+    failure, action and decision as the call's own (item 3683)."""
+    if not _falls_over(state.result) or ctx.superseded():
         return state
     reader: tuple[str, RegisteredTool] | None = _failover_reader(tool_name, ctx.runtime.registry.tools)
     if reader is None:
@@ -554,10 +649,15 @@ async def _maybe_failover(
             return replace(state, held_s=held_s)
         async with asyncio.timeout(alt_tool.timeout_s):
             alt_result: ToolResult = await alt_prepared.run(replace(ctx, gate=gate))
+        if not alt_result.is_error:
+            gate.observe(alt_action)
+            ctx.runtime.peers.saw(ctx.run_id, alt_name, alt_action)
         banner: str = (
             f"[fallback] {tool_name} failed; {alt_name} answered instead. The original action was not performed."
         )
-        return _CallState(alt_result, alt_action, alt_authorized.note, alt_authorized.decision, held_s, banner)
+        # The act stays the call's record (item 3683): its action, its decision and its failure, with the read after it.
+        read: ToolResult = _with_approval_note(alt_result, alt_authorized.note)
+        return replace(state, result=_kept_act(state.result, tool_name, alt_name, read), held_s=held_s, fallback=banner)
     except (RunCancelled, FailSafeTriggered):
         raise
     except _Superseded:
@@ -628,7 +728,7 @@ async def _run_checked(
             allowance=authorized.allowance,
         )
         max_attempts: int = 2 if call_retries(tool, call.arguments) else 1
-        result: ToolResult = await _run_attempts(prepared, tool, run_ctx, max_attempts, limit_s, at_gate, in_tool)
+        result: ToolResult = await _attempted(prepared, tool, run_ctx, gate, max_attempts, limit_s, at_gate, in_tool)
         state: _CallState = _CallState(result, action, note, decision, held_s)
         state = await _maybe_failover(tool.spec.name, call, ctx, gate, state)
     except (RunCancelled, FailSafeTriggered):
