@@ -261,7 +261,13 @@ async def test_a_helpers_pull_request_watch_wakes_the_parent_chat_once(tmp_path:
         assert runtime.terminals.sessions(helper.thread_id) == []
         assert len(model.asked) == 4
         await session.read(0)
-        assert (await session.read(2)).splitlines().count("poll") >= 3
+        # A read returns after a quiet spell, not after its whole wait: under background priority the polls can
+        # come further apart than that spell, so one read may hold a single poll however long it waits. Gather
+        # them across reads until three have come, as the wake below is waited for.
+        polls: int = 0
+        async with asyncio.timeout(WAIT_S):
+            while polls < 3:
+                polls += (await session.read(2)).splitlines().count("poll")
         assert len(model.asked) == 4
         assert len(await runtime.store.list_runs(10, parent.thread_id)) == 1
         await asyncio.to_thread(checks_done.touch)
