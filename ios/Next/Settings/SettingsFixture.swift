@@ -43,6 +43,8 @@
         case key = "settings-key"
         case channels = "settings-channels"
         case webSearch = "settings-web-search"
+        /// The browser page, whose Sign in row opens the sign-in sheet on the fixture's session (item 3646).
+        case browser = "settings-browser"
         case plugins = "settings-plugins"
         /// The gallery on the Installed filter (item 3614): the installed plugins and the others Dot reads.
         case pluginsInstalled = "settings-plugins-installed"
@@ -113,6 +115,7 @@
             case .key: .key("OPENROUTER_API_KEY")
             case .channels: .channels
             case .webSearch: .webSearch
+            case .browser: .browser
             case .plugins, .pluginsInstalled, .pluginsPage: .plugins
             case .skillsElsewhere, .skillsElsewhereOpen: .skillsElsewhere
             case .snapshots: .snapshots
@@ -570,6 +573,10 @@
                 return (200, #"{"name":"dotx.log","lines":["Dot is ready","A routine finished"]}"#)
             case ("GET", "/api/browser"):
                 return (200, #"{"mode":"own","enabled":true,"connected":true,"signing_in":false,"raise_window":false,"remote_input":false,"debug_port":0,"profile":"default","profiles":[{"name":"default","kind":"default"},{"name":"work","kind":"added"}],"look":{"fit_window":true,"viewport_width":1280,"viewport_height":720,"appearance":"system","zoom":100}}"#)
+            // Opening the sign-in window (item 3646): the sheet casts the session; no picture follows in the
+            // fixture, so the sheet stands on its toolbar, its keyboard button and its problem line.
+            case ("POST", "/api/browser/sign-in"):
+                return (200, #"{"mode":"own","enabled":true,"connected":true,"signing_in":true,"sign_in_session_id":"fixture","raise_window":false,"remote_input":false,"debug_port":0,"profile":"default","profiles":[{"name":"default","kind":"default"},{"name":"work","kind":"added"}],"look":{"fit_window":true,"viewport_width":1280,"viewport_height":720,"appearance":"system","zoom":100}}"#)
             case ("POST", "/api/doctor/full"), ("GET", "/api/doctor/full"):
                 return Self.fullDoctorFinished.withLock { finished in
                     if method == "POST" { finished = true }

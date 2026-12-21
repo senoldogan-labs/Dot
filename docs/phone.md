@@ -172,7 +172,7 @@ removed plugin, or the version a revert replaced, to the Mac's Trash.
 **Maintenance › Diagnostics** leads with a rolling 24-hour health summary (`GET /api/diagnostics/health`, item 3395) — tasks, tool and log errors, when it was read, and one concrete next step for the worst finding — above Dot's processes, disk use,
 pauses and the last 300 lines of a selected log with secrets masked on the Mac. Filter or copy the shown lines.
 **Access › Browser** chooses the Chrome and profile Dot uses, the window and page settings, and whether tasks can
-use the browser. Sign in opens the sign-in window cast to the phone, where taps, scrolls and typing finish it; Done closes it. Clear and Delete ask before removing a profile's sign-ins and site data. A phone's key is not held back from these settings, as it is not from yolo (item 678).
+use the browser. Sign in opens the sign-in window cast to the phone, where taps, scrolls and typing finish it; Done closes it. The cast stands on black in either appearance, so the sheet's bar, address field and keyboard button draw in the dark look over it, each a 44 pt target (item 3646). Clear and Delete ask before removing a profile's sign-ins and site data. A phone's key is not held back from these settings, as it is not from yolo (item 678).
 In **Agents**, Dot stays first and your bots and group chats share one list, in the same order as Home. Bots keep their
 faces and roles; group chats keep their bots' faces, the group's name and purpose. A row opens its profile.
 **Ready-made bots** are below the list. The daily handoff list is on the web, not in the phone’s Agents list.
@@ -846,6 +846,8 @@ screenshots.
 
 In the work log, the small mark beside Dot's own tools uses its saved shape and colour, or an ink circle if no
 look was set. Its two eyes scale with the mark. The tool name still identifies the row to VoiceOver (item 3627).
+Every work-log row that answers a tap — a step, its group, a thought — is a 44 pt target, and a file or reaction
+chip keeps its small pill inside one (item 3646).
 
 The words always take their whole line, and the line under them holds the "+", the model, the context meter, the microphone
 and the send, each 36 px, from the start: nothing waits for a touch and no touch elsewhere puts the line away. The model's

@@ -5,11 +5,46 @@ import XCTest
 /// otherwise.
 final class SettingsUITests: XCTestCase {
     private func launch(_ scene: String) -> XCUIApplication {
+        launch(scene, defaults: [])
+    }
+
+    private func launch(_ scene: String, defaults: [String]) -> XCUIApplication {
         let app: XCUIApplication = XCUIApplication()
-        app.launchArguments = ["-developerMode", "YES", "-DotNextScene", scene, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-developerMode", "YES", "-DotNextScene", scene, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + defaults
         app.launchArguments.append("-DotFastUITests")
         app.launch()
         return app
+    }
+
+    /// Item 3646: the sign-in sheet stands on black in either appearance, so its toolbar, address field and
+    /// keyboard button draw in the dark look over it (in the light look they were near-black on black), and each
+    /// control is a 44 pt target. The fixture casts no picture, so the problem line stands too; the shots are kept.
+    func testTheSignInSheetReadsOnBlackInEitherAppearance() {
+        for scheme in ["light", "dark"] {
+            let app: XCUIApplication = launch("settings-browser", defaults: ["-colorScheme", scheme])
+            let signIn: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sign in")).firstMatch
+            XCTAssertTrue(signIn.waitForExistence(timeout: 10), "\(scheme): the browser page stands")
+            for _ in 0..<6 where !signIn.isHittable { app.swipeUp() }
+            XCTAssertTrue(signIn.exists && signIn.isHittable, "\(scheme): the Sign in row stands")
+            signIn.tap()
+            let done: XCUIElement = app.buttons["signIn.done"]
+            XCTAssertTrue(done.waitForExistence(timeout: 10), "\(scheme): the sign-in sheet opens")
+            for id in ["signIn.back", "signIn.reload", "signIn.done", "signIn.keyboard"] {
+                let control: XCUIElement = app.buttons[id]
+                XCTAssertTrue(control.exists, "\(scheme): \(id) stands")
+                XCTAssertGreaterThanOrEqual(control.frame.width, 44 - 0.01, "\(scheme): \(id) is 44 pt wide")
+                XCTAssertGreaterThanOrEqual(control.frame.height, 44 - 0.01, "\(scheme): \(id) is 44 pt tall")
+            }
+            XCTAssertGreaterThanOrEqual(app.textFields["signIn.address"].frame.height, 44 - 0.01, "\(scheme): the address field is 44 pt tall")
+            // The words draw light on the black cast in either look: ink stands inside Done's frame.
+            let pixels: RowMeasure.Pixels = RowMeasure.Pixels(app.screenshot().image, pointsWide: app.windows.firstMatch.frame.width)
+            XCTAssertNotNil(pixels.ink(in: done.frame, ground: (0, 0, 0)), "\(scheme): Done reads on black")
+            let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "sign-in-\(scheme)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            app.terminate()
+        }
     }
 
     /// Item 3566: each reaction's choice is a menu row (the emoji and name, the chosen value on the right), opened

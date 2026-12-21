@@ -922,6 +922,13 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(step.exists, "the steps are hidden")
         line.tap()
         XCTAssertTrue(step.waitForExistence(timeout: 3), "a tap shows the steps")
+        // Item 3646: a work-log disclosure row is a 44 pt target, the group and each step it opens alike.
+        XCTAssertGreaterThanOrEqual(step.frame.height, 44 - 0.01, "the group row is a 44 pt target")
+        for _ in 0..<3 where !step.isHittable { app.swipeUp() }
+        step.tap()
+        let row: XCUIElement = app.buttons["tools.row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 3), "the group opens its steps")
+        XCTAssertGreaterThanOrEqual(row.frame.height, 44 - 0.01, "a step row is a 44 pt target")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "work-line-steps"
         shot.lifetime = .keepAlways
@@ -1204,6 +1211,7 @@ final class ChatUITests: XCTestCase {
         let thought: XCUIElement = app.buttons["thought.row"]
         XCTAssertTrue(thought.waitForExistence(timeout: 5))
         XCTAssertEqual(thought.label, "Thought")
+        XCTAssertGreaterThanOrEqual(thought.frame.height, 44 - 0.01, "the thought row is a 44 pt target (item 3646)")
         let words: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Compare the calendar")).firstMatch
         XCTAssertFalse(words.exists, "no sentence of the thinking while folded")
         thought.tap()
