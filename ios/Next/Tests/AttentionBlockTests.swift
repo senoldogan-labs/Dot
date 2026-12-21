@@ -46,14 +46,31 @@ final class AttentionBlockTests: XCTestCase {
         XCTAssertEqual(black.mixed(with: white, share: 0.25).red, 0.25, accuracy: 1e-9)
     }
 
-    /// A run that waits on the owner, ended partly done or ended not verified stands as the block; a failure, a stop and
-    /// a run a restart cut off stay the one plain line.
-    func testOnlyAWaitingAPartialAndANotVerifiedEndStandAsTheBlock() {
-        XCTAssertTrue(endStandsAsAttention(status: waitingEnd, partial: false, unverified: false, cutOff: false))
+    /// A run ended partly done or not verified stands as the block; a wait on the owner is the centred notice
+    /// (item 3783), and a failure, a stop and a run a restart cut off stay the one plain line.
+    func testOnlyAPartialAndANotVerifiedEndStandAsTheBlock() {
+        XCTAssertFalse(endStandsAsAttention(status: waitingEnd, partial: false, unverified: false, cutOff: false))
         XCTAssertTrue(endStandsAsAttention(status: "failed", partial: true, unverified: false, cutOff: false))
         XCTAssertTrue(endStandsAsAttention(status: "failed", partial: false, unverified: true, cutOff: false))
         XCTAssertFalse(endStandsAsAttention(status: "failed", partial: false, unverified: false, cutOff: false))
         XCTAssertFalse(endStandsAsAttention(status: "cancelled", partial: false, unverified: false, cutOff: false))
         XCTAssertFalse(endStandsAsAttention(status: waitingEnd, partial: false, unverified: false, cutOff: true))
+    }
+
+    /// Item 3783: only a wait on the owner is the centred notice at a run's end, and only a refused anchor is one
+    /// in the transcript; a cut-off wait keeps its plain line, and allowed or pending anchors keep their row.
+    func testOnlyAWaitingEndAndARefusedAnchorStandAsTheCentredNotice() {
+        XCTAssertTrue(endStandsAsCentredNotice(status: waitingEnd, cutOff: false))
+        XCTAssertFalse(endStandsAsCentredNotice(status: waitingEnd, cutOff: true))
+        XCTAssertFalse(endStandsAsCentredNotice(status: "failed", cutOff: false))
+        XCTAssertFalse(endStandsAsCentredNotice(status: "cancelled", cutOff: false))
+        XCTAssertTrue(anchorStandsAsCentredNotice(status: "denied", severity: "secret"))
+        XCTAssertTrue(anchorStandsAsCentredNotice(status: "denied", severity: "high"))
+        XCTAssertFalse(anchorStandsAsCentredNotice(status: "denied", severity: "question"))
+        XCTAssertFalse(anchorStandsAsCentredNotice(status: "denied", severity: "handoff"))
+        XCTAssertFalse(anchorStandsAsCentredNotice(status: "approved", severity: "secret"))
+        XCTAssertFalse(anchorStandsAsCentredNotice(status: "pending", severity: "secret"))
+        XCTAssertFalse(anchorStandsAsCentredNotice(status: "left", severity: "question"))
+        XCTAssertFalse(anchorStandsAsCentredNotice(status: "expired", severity: "question"))
     }
 }

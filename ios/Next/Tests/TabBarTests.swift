@@ -33,6 +33,31 @@ final class TabBarTests: XCTestCase {
         XCTAssertFalse(homeTabBarShows(chatPushed: true, keyboardUp: true))
     }
 
+    /// A chat pushed inside Settings notes itself in and out (item 3669): nested chats keep the bar hidden until the
+    /// last one goes, and an appearance or disappearance SwiftUI repeats (a cancelled swipe back) never leaves the bar
+    /// hidden over no chat nor shown over one that stands.
+    @MainActor func testSettingsChatsNoteThemselvesInAndOut() {
+        let push: SettingsChatPush = SettingsChatPush()
+        let chat: UUID = UUID()
+        let helper: UUID = UUID()
+        XCTAssertFalse(push.chatPushed)
+        push.chatAppeared(chat)
+        XCTAssertTrue(push.chatPushed)
+        push.chatAppeared(helper)
+        push.chatDisappeared(helper)
+        XCTAssertTrue(push.chatPushed, "the chat under the helper's still stands")
+        push.chatAppeared(chat)
+        push.chatDisappeared(chat)
+        XCTAssertFalse(push.chatPushed, "a repeated appearance leaves no chat standing once it goes")
+        push.chatDisappeared(chat)
+        XCTAssertFalse(push.chatPushed)
+        push.chatAppeared(chat)
+        push.chatDisappeared(helper)
+        XCTAssertTrue(push.chatPushed, "a stray disappearance of another chat keeps this one standing")
+        push.reset()
+        XCTAssertFalse(push.chatPushed, "a torn-down Settings root starts again")
+    }
+
     /// A page a first step or ⌥⌘A named is forgotten once the owner leaves Settings, so the bar's Settings tab opens
     /// on Settings' own page next time; staying on Settings or moving between Chats and Tasks keeps the start.
     func testLeavingSettingsForgetsTheNamedPage() {

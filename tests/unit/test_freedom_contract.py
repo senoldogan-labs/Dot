@@ -1546,11 +1546,13 @@ async def _events(loop: Loop, run: RunRecord) -> list[EventRecord]:
 
 
 async def _pending(loop: Loop) -> ApprovalRecord:
+    """The approval the run waits on, once the owner was told of it too: its record is written first and its
+    ``approval_requested`` event right after, so a read between the two finds the record alone."""
     async with asyncio.timeout(WAIT_S):
         while True:
-            waiting: list[ApprovalRecord] = await loop.runtime.store.list_approvals("pending", 10)
-            if waiting:
-                return waiting[0]
+            for waiting in await loop.runtime.store.list_approvals("pending", 10):
+                if await loop.runtime.store.events_of_kind(waiting.run_id, "approval_requested", 1):
+                    return waiting
             await asyncio.sleep(0.02)
 
 
