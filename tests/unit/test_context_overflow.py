@@ -2,20 +2,29 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from types import SimpleNamespace
+from typing import Any, cast
+
 import pytest
 
+from dotagent.agent import loop
+from dotagent.agent.continuity import RunLedger, new_ledger
 from dotagent.agent.loop import (
+    Compaction,
     ContextTooSmallError,
     _context_overflow,
     _effective_context_tokens,
+    _fit_context,
     _overflow_targets,
     _reported_context_limit,
     _shrunk_for_overflow,
 )
 from dotagent.config import CONTEXT_TOKENS, load_default_config
 from dotagent.core.errors import ProviderHttpError
+from dotagent.core.text import CHARS_PER_TOKEN
 from dotagent.llm.router import ModelRef
-from dotagent.llm.types import ToolSpec
+from dotagent.llm.types import Message, ToolSpec, assistant_message, system_message, user_message
 
 
 @pytest.mark.parametrize(
@@ -129,3 +138,116 @@ def test_effective_context_tokens_uses_learned_ceiling_for_cloud_model() -> None
     ref = ModelRef(provider="anthropic", model="claude-sonnet-4-5")
     assert _effective_context_tokens(config, ref, {}) == CONTEXT_TOKENS
     assert _effective_context_tokens(config, ref, {ref.label: 128_000}) == 128_000
+
+
+# A window of 10,000 tokens summarises past 8,500 (the default share). The history below stands at about
+# 12,500 before its compaction, so a note of the given size decides where the compacted prompt lands.
+_FIT_WINDOW: int = 10_000
+
+
+def _fit_agent(note_tokens: int, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[str], list[list[Message]]]:
+    """A stand-in run whose compaction writes a note of about ``note_tokens`` tokens, with the events it
+    emits and the histories it writes recorded."""
+    events: list[str] = []
+    written: list[list[Message]] = []
+
+    async def emit(_run_id: str, kind: str, _data: object, _durable: bool) -> None:
+        events.append(kind)
+
+    async def rewrite(_thread_id: str, _before: Sequence[Message], after: Sequence[Message]) -> None:
+        written.append(list(after))
+
+    async def compact(_agent: object, _head: Sequence[Message], _ledger: RunLedger, _part_chars: int) -> Compaction:
+        return Compaction(
+            note=user_message("n" * round(note_tokens * CHARS_PER_TOKEN), ()),
+            method="model",
+            model="test:test",
+            attempts=1,
+            problem=None,
+            main_problem=None,
+            check=None,
+        )
+
+    monkeypatch.setattr(loop, "_compact", compact)
+    agent = SimpleNamespace(
+        runtime=SimpleNamespace(
+            config=load_default_config(),
+            bus=SimpleNamespace(emit=emit),
+            store=SimpleNamespace(rewrite_messages=rewrite),
+        ),
+        run=SimpleNamespace(id="run-1", thread_id="thread-1"),
+        gate=SimpleNamespace(rewrite_from_outside=lambda: None),
+    )
+    return cast(Any, agent), events, written
+
+
+def _fit_history() -> list[Message]:
+    return [
+        user_message("o" * round(12_500 * CHARS_PER_TOKEN), ()),
+        assistant_message("Read.", None, ()),
+        user_message("Go on.", ()),
+    ]
+
+
+async def test_a_compaction_above_the_summary_point_but_inside_the_window_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Item 3788: the compacted prompt stands at about 9,000 tokens, above the point of summary (8,500) and
+    # inside the window (10,000). The summary is already paid for, so the run keeps it and goes on.
+    agent, events, written = _fit_agent(9_000, monkeypatch)
+    current, estimated, ledger = await _fit_context(
+        agent, _fit_history(), system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW
+    )
+    assert 8_500 < estimated <= _FIT_WINDOW
+    assert current[0].content.startswith("nnn")
+    assert ledger.compactions == 1
+    assert events == ["compacted"]
+    assert written == [current]
+
+
+async def test_a_compaction_still_over_the_window_stops_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    agent, events, written = _fit_agent(11_000, monkeypatch)
+    with pytest.raises(ContextTooSmallError, match="does not fit"):
+        await _fit_context(agent, _fit_history(), system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW)
+    assert events == []
+    assert written == []
+
+
+async def test_a_compaction_kept_above_the_summary_point_is_not_followed_by_another_at_every_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Item 3788: a compaction kept at about 9,000 tokens, above the point of summary (8,500), must not make the next
+    # step of about the same size summarise the summary again; a step whose prompt has grown past the window does.
+    agent, events, written = _fit_agent(9_000, monkeypatch)
+    system: Message = system_message("System.")
+    current, estimated, ledger = await _fit_context(
+        agent, _fit_history(), system, (), 1.0, new_ledger("Go on."), _FIT_WINDOW
+    )
+    assert 8_500 < estimated <= _FIT_WINDOW
+    assert ledger.compactions == 1
+    assert ledger.compacted_at == estimated
+
+    same: list[Message] = [
+        *current,
+        assistant_message("Next.", None, ()),
+        user_message("s" * round(100 * CHARS_PER_TOKEN), ()),
+    ]
+    kept, again, ledger = await _fit_context(agent, same, system, (), 1.0, ledger, _FIT_WINDOW)
+    assert 8_500 < again <= _FIT_WINDOW
+    assert kept == same
+    assert ledger.compactions == 1
+    assert events == ["compacted"]
+    assert len(written) == 1
+
+    agent, events, written = _fit_agent(4_000, monkeypatch)
+    grown: list[Message] = [
+        *kept,
+        assistant_message("More.", None, ()),
+        user_message("g" * round(1_500 * CHARS_PER_TOKEN), ()),
+    ]
+    after, smaller, ledger = await _fit_context(agent, grown, system, (), 1.0, ledger, _FIT_WINDOW)
+    assert smaller < 8_500
+    assert after[0].content.startswith("nnn")
+    assert ledger.compactions == 2
+    assert ledger.compacted_at == smaller
+    assert events == ["compacted"]

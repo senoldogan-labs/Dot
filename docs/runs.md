@@ -239,9 +239,10 @@ is the answer (a small model that is offered both writes the call out as text).
   which it starts (340 000 tokens), and
   never less than the model's last reply with its results, so the steps after it have room: when that reply's results
   are too large for the window, Dot shortens the largest of them to fit, and when they still cannot, or a summary
-  would leave the prompt no smaller, the run ends with an error that names `num_ctx` rather than summarising again
-  (item 2823). Its writer may write the
-  words of a summary at its limit and slack and 4 000 tokens of thinking at most (7 000 tokens for 1 500 words, item
+  would leave the prompt still over the window, the run ends with an error that names `num_ctx` rather than
+  summarising again (items 2823 and 3788); a summary that leaves the prompt above 85 % but inside the window is
+  kept, and the run summarises again only once its prompt has grown past that size by the 15 % of the starting size a
+  compaction leaves free, or past the window, not at its next step. Its writer may write the words of a summary at its limit and slack and 4 000 tokens of thinking at most (7 000 tokens for 1 500 words, item
   1191: a writer that ran on wrote 35 060 tokens in 400 s while its run waited; a writer on the Claude plan,
   `claude_code`, is not held to it, as the `claude` command takes no such limit). It is tried three times: a summary
   cut off at that cap is asked again once, whole and shorter and without reasoning, a summary far over the limit is
@@ -1700,9 +1701,10 @@ Several calls in one turn run side by side (up to `parallel_tools`; a group chat
 at once, as many as the team has, up to eight, when its reply's calls all send parts, item 831, and its `message_agent`
 calls return at once whatever the step, item 2893), which is how a plan's
 independent steps run at the same time; `step` names the plan step the part is, and the report closes it (see the plan
-above). A delegated run cannot delegate again (the depth is one), nor start once the run that delegated it has ended
-(item 941: it would take none of that run's taint and guards), ask you a question (its approvals still come to you)
-or consult a helper, does not take one of the `max_concurrent_runs` slots, starts as untrusted as its parent, and ends
+above). Two calls of one turn that name the same step close nothing: their closings conflict, so the step stays as it
+was and a note tells the run to read the reports and mark it itself (item 3788). A delegated run cannot delegate again
+(the depth is one), nor start once the run that delegated it has ended (item 941: it would take none of that run's
+taint and guards), ask you a question (its approvals still come to you) or consult a helper, does not take one of the `max_concurrent_runs` slots, starts as untrusted as its parent, and ends
 when the parent is cancelled. The parent's result names the model the delegated run ended on. The model cannot choose
 the delegated run's mode: a research run's helper does research and only reads, and any other run's helper, a chat's
 too, is a task run.

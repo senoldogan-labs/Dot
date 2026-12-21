@@ -9,6 +9,7 @@ questions a run that ends still waits for (:func:`let_go`)."""
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -37,7 +38,7 @@ from dotagent.agent.verify import RunFacts, new_facts
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.llm.router import ModelRef
-from dotagent.llm.types import ToolCall
+from dotagent.llm.types import Message, ToolCall, user_message
 from dotagent.memory.service import Remembered
 from dotagent.runtime import Runtime
 from dotagent.secrets import known_secrets
@@ -258,25 +259,44 @@ async def prompt_facts(agent: AgentRun, ref: ModelRef, offered: frozenset[str]) 
     )
 
 
-async def handed_notes(agent: AgentRun, carried: str, inputs: PromptInputs, skills: list[Skill]) -> str:
+async def handed_notes(
+    agent: AgentRun, carried: str, inputs: PromptInputs, skills: list[Skill]
+) -> tuple[str, Callable[[], Awaitable[None]]]:
     """What the run's message is handed under it (item 1055), as Dot's own loop hands it (``turn_note``,
     :func:`notes_to_hand`): the time of day, the notes of Dot's memory recalled for the goal and the goals before it in
     the chat, within the notes' budget, but those ``carried`` holds with the same text (the user messages the program's
-    session took in whole: a note changed since comes again), and the notes it quotes that were forgotten since. Every
-    note recalled counts as used, as in Dot's own loop. Before them, how the run was started (``inputs``, item 1219),
-    and after them the ``skills`` that fit the goal that the prompt does not list (item 1691)."""
+    session took in whole: a note changed since comes again), and the notes it quotes that were forgotten since. Before
+    them, how the run was started (``inputs``, item 1219), and after them the ``skills`` that fit the goal that the
+    prompt does not list (item 1691). With the text, the counting of the notes it hands as used, which the caller runs
+    only once the note is stored with the chat (item 3788), as Dot's own loop does: a start that fails before then
+    counts none."""
     runtime: Runtime = agent.runtime
     run: RunRecord = agent.run
     seen_at: float = time.time()
     recalled: Remembered = await start_notes(
         runtime, run, await goal_query(runtime, run), runtime.config.memory.inject_tokens
     )
-    await count_start_notes(runtime, run, recalled, seen_at)
-    handed: HandedNotes = await notes_to_hand(runtime, run, recalled.records, carried, seen_at)
+    handed: HandedNotes = await notes_to_hand(runtime, run, recalled.records, carried)
     noted: str = turn_note(
         datetime.now().astimezone(), list(handed.fresh), recalled.tainted_left_out, skills, list(handed.forgotten)
     )
     # The program is sent the instructions of the moment, never a chat's kept ones (item 2268): a note of what a kept
     # prompt listed otherwise, which a run of Dot's own loop left in the chat, is said to hold no more.
     listed: str = note_to_tell("", [carried])
-    return "\n\n".join(part for part in (started_note(inputs), listed, noted) if part != "")
+
+    async def count() -> None:
+        await count_start_notes(runtime, run, recalled, handed, seen_at)
+
+    return "\n\n".join(part for part in (started_note(inputs), listed, noted) if part != ""), count
+
+
+async def store_start(
+    agent: AgentRun, goal: Message, carried: str, inputs: PromptInputs, skills: list[Skill]
+) -> Message:
+    """The run's goal and the notes handed under it (:func:`handed_notes`), stored with the chat in one append; the
+    notes count as used only once that append is done (item 3788). Returns the message that holds the notes."""
+    note_text, count_notes = await handed_notes(agent, carried, inputs, skills)
+    noted: Message = user_message(note_text, ())
+    await agent.runtime.store.append_messages(agent.run.thread_id, [goal, noted])
+    await count_notes()
+    return noted

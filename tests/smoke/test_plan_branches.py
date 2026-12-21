@@ -1,5 +1,7 @@
 """A plan with dependencies in the real loop: the independent steps go to delegate in one turn, the delegated runs work
-side by side and their reports close the steps with evidence, and the dependent step waits for them.
+side by side and their reports close the steps with evidence, and the dependent step waits for them. Two delegate
+calls that name the same step close nothing: the step stays open and a note tells the run to mark it itself
+(item 3788).
 
 The runs are scripted: the parent on the stand-in of the ``ollama`` connector, each delegated run on a helper model of
 its own provider, so that every run gets its own script whatever order the runs ask in.
@@ -110,13 +112,13 @@ def _call(tool: str, arguments: JsonObject) -> ScriptedCall:
     return ScriptedCall(tool=tool, arguments=arguments)
 
 
-def _finish(answer: str) -> ScriptedTurn:
-    return _turn(_call(FINISH_TOOL, {"answer": answer, "success": True}))
+def _finish(answer: str, success: bool = True) -> ScriptedTurn:
+    return _turn(_call(FINISH_TOOL, {"answer": answer, "success": success}))
 
 
-def _worker(name: str, report: str) -> ScriptedProvider:
+def _worker(name: str, report: str, success: bool = True) -> ScriptedProvider:
     """A delegated run's model: it works for a moment, then reports."""
-    return ScriptedProvider(name, [_turn(_call("shell", {"command": f"sleep {_WORK_S}"})), _finish(report)])
+    return ScriptedProvider(name, [_turn(_call("shell", {"command": f"sleep {_WORK_S}"})), _finish(report, success)])
 
 
 def _plan(steps: Sequence[JsonObject]) -> ScriptedCall:
@@ -219,3 +221,47 @@ async def test_a_delegation_for_a_step_the_plan_does_not_have_runs_and_closes_no
     assert [step["status"] for step in played.data(PLAN_EVENT)[0]["steps"]] == ["pending"]  # type: ignore[index]
     assert [step["status"] for step in played.data(PLAN_EVENT)[-1]["steps"]] == ["skipped"]  # type: ignore[index]
     assert not any("could not be closed" in str(event.data.get("text", "")) for event in played.events)
+
+
+async def test_two_delegations_naming_one_step_leave_it_open_with_a_note(login_env: dict[str, str]) -> None:
+    parent: ScriptedProvider = ScriptedProvider(
+        "ollama",
+        [
+            _turn(
+                _plan(_PLAN[:1]),
+                _call(DELEGATE_TOOL, {"goal": "Fetch the prices and report them.", "model": PRICES_HELPER, "step": 1}),
+                _call(
+                    DELEGATE_TOOL, {"goal": "Fetch the reviews and report them.", "model": REVIEWS_HELPER, "step": 1}
+                ),
+            ),
+            # The note leaves the step to the run: it reads both reports and marks the step itself.
+            _turn(
+                _call(
+                    MARK_PLAN_STEP_TOOL,
+                    {"step": 1, "status": "done", "evidence": "prices 12 and 14 read back; the reviews part failed"},
+                ),
+                _call(FINISH_TOOL, {"answer": "Prices: 12 and 14. The reviews could not be fetched.", "success": True}),
+            ),
+        ],
+    )
+    providers: dict[str, ChatProvider] = {
+        "ollama": parent,
+        "anthropic": _worker("anthropic", "Prices: 12 and 14."),
+        "openai": _worker("openai", "The reviews page refused the request.", success=False),
+    }
+    async with _session(login_env, providers) as (runtime, manager):
+        played: Played = await _play(runtime, manager)
+        notes: list[str] = [
+            message.content
+            for message in await runtime.store.load_messages(played.record.thread_id, 0)
+            if message.role == "user" and "delegate calls named it" in message.content
+        ]
+    assert played.record.status == "done", played.record
+    assert sorted(bool(result["ok"]) for result in played.results(DELEGATE_TOOL)) == [False, True]
+    # Neither closing was applied: the only plan events are the plan as recorded and the run's own mark, so the
+    # step stood open between them, and the note said why and what to do.
+    plans: tuple[JsonObject, ...] = played.data(PLAN_EVENT)
+    assert [[step["status"] for step in plan["steps"]] for plan in plans] == [["pending"], ["done"]]  # type: ignore[index]
+    assert len(notes) == 1
+    assert "their plan steps could not be closed, so mark them yourself" in notes[0]
+    assert "step 1: 2 delegate calls named it, so their closings conflict and none of them closed it" in notes[0]
