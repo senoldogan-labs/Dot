@@ -388,6 +388,66 @@ async def test_the_end_of_a_run_masks_the_secrets_dot_holds_in_its_answer_its_ne
             await manager.shutdown()
 
 
+async def test_an_end_whose_secrets_file_cannot_be_read_is_stored_with_its_words_withheld(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3723: the secrets file could not be read as the end was recorded, and the end was never stored: the run
+    stayed at work and its chat's queue with it. It is stored now, its answer, its need and the words of its error
+    withheld, as they cannot be masked of that file's values; the kind of its error and its numbers stay."""
+    held: str = f"vault-{secrets.token_hex(8)}"
+    hold_filled(held)
+
+    def unreadable(*, filled: bool) -> tuple[str, ...]:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(manager_module, "known_secrets", unreadable)
+    async with _runtime(login_env) as runtime:
+        manager: RunManager = RunManager(runtime)
+        try:
+            thread: ThreadRecord = await runtime.store.create_thread("Ends", UI_SOURCE)
+            run: RunRecord = await runtime.store.create_run(
+                thread.id, GOAL, "task", SCRIPTED_MODEL, None, UI_SOURCE, "medium", "standard", None, "ask", False,
+                None, None,
+            )  # fmt: skip
+            error: JsonObject = {
+                "message": f"refused {held}",
+                "context": {"url": f"https://x.test/{held}", "resets_at": 1700000000.5},
+                "kind": "passing",
+            }
+            recorded: bool = await manager._record_end(
+                run,
+                "failed",
+                f"The password is {held}.",
+                f"Ask for {held}",
+                error,
+                RunInbox(),
+                restated=(),
+                goal_blocked=False,
+                pending_questions=0,
+                pending_approvals=0,
+                wait_noted=False,
+                given_reason=None,
+                assessment=None,
+            )
+            assert recorded
+            stored: RunRecord = await runtime.store.get_run(run.id)
+            finished = await runtime.store.last_event(run.id, "run_finished")
+            assert finished is not None
+            assert stored.status == "failed"
+            assert held not in stored.result
+            assert held not in json.dumps(finished.data)
+            withheld: str = manager_module._WITHHELD
+            assert stored.result == withheld
+            assert finished.data["needs"] == withheld
+            assert finished.data["error"] == {
+                "message": withheld,
+                "context": {"url": withheld, "resets_at": 1700000000.5},
+                "kind": "passing",
+            }
+        finally:
+            await manager.shutdown()
+
+
 async def test_the_refusal_to_delete_a_chat_names_its_runs(login_env: dict[str, str]) -> None:
     """Item 183: the run manager's refusal names the runs, as the store's does (item 179); before, it named the chats
     alone."""
