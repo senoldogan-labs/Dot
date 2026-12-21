@@ -1705,25 +1705,48 @@ def _delegated_closings(outcomes: Sequence[ToolOutcome]) -> list[tuple[int, Tool
     return closings
 
 
-async def close_delegated_steps(agent: AgentRun, outcomes: Sequence[ToolOutcome]) -> str | None:
-    """Close the plan steps the delegate calls of this step named: done with the report as evidence when the delegated
-    run ended done, failed otherwise. The loop does this, not the tool, because delegate calls run side by side and the
-    plan is rewritten whole. Returns the note for the model when a step of a run that ended done could not be closed
-    (the plan was rewritten under it), else ``None``; a call that was refused closes nothing and its result already
-    says why."""
-    closings: list[tuple[int, ToolOutcome]] = _delegated_closings(outcomes)
-    if not closings:
-        return None
-    plan: PlanPayload = await current_plan(agent)
-    steps: tuple[PlanItem, ...] = plan.steps
+def _with_delegated_closings(
+    steps: tuple[PlanItem, ...], closings: Sequence[tuple[int, ToolOutcome]]
+) -> tuple[tuple[PlanItem, ...], list[str]]:
+    """``steps`` with each delegated closing applied, and what could not be closed, in the closings' order. Two
+    closings that name the same step conflict, whatever their reports say: each result claims the step closes with
+    its own report as the evidence, so applying them in order let the last one silently win (or, done then failed,
+    dropped the failure without a word). None of them is applied: the step stays as it was, open when it was open,
+    and the problem names it for the model to mark itself once it has read the reports (item 3788)."""
+    named: dict[int, int] = {}
+    for number, _outcome in closings:
+        named[number] = named.get(number, 0) + 1
     problems: list[str] = []
+    reported: set[int] = set()
     for number, outcome in closings:
+        if named[number] > 1 and 1 <= number <= len(steps):
+            if number not in reported:
+                reported.add(number)
+                problems.append(
+                    f"step {number}: {named[number]} delegate calls named it, so their closings conflict and none "
+                    "of them closed it; it stays as it was"
+                )
+            continue
         failed: bool = outcome.result.is_error
         try:
             steps = with_step_status(steps, number, "failed" if failed else "done", delegated_evidence(outcome.result))
         except ToolInputError as error:
             if not failed:
                 problems.append(f"step {number}: {error.message}")
+    return steps, problems
+
+
+async def close_delegated_steps(agent: AgentRun, outcomes: Sequence[ToolOutcome]) -> str | None:
+    """Close the plan steps the delegate calls of this step named: done with the report as evidence when the delegated
+    run ended done, failed otherwise. The loop does this, not the tool, because delegate calls run side by side and the
+    plan is rewritten whole. Returns the note for the model when a step could not be closed (the plan was rewritten
+    under a run that ended done, or several delegate calls named the same step, whose closings then conflict and
+    leave it as it was), else ``None``; a call that was refused closes nothing and its result already says why."""
+    closings: list[tuple[int, ToolOutcome]] = _delegated_closings(outcomes)
+    if not closings:
+        return None
+    plan: PlanPayload = await current_plan(agent)
+    steps, problems = _with_delegated_closings(plan.steps, closings)
     if steps != plan.steps:
         await agent.runtime.bus.emit(
             agent.run.id, PLAN_EVENT, plan_event_data(plan.model_copy(update={"steps": steps})), True
