@@ -522,6 +522,7 @@ class AgentConfig(FrozenModel):
     context_summarise_share: float = Field(gt=0, le=1, allow_inf_nan=False)
     plan_each_turn: bool
     keep_recent_tool_results: int = Field(ge=0)
+    # How many screenshots, counted as images across the whole history, stay sent (item 3651); 0: none.
     keep_recent_screenshots: int = Field(ge=0)
     # The progress watchdog's limits (dotagent.agent.progress): one repeat or one revisit is every step, so 2 at least.
     stall_limit: int = Field(ge=2)
