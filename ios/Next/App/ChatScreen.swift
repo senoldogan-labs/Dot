@@ -766,7 +766,9 @@ struct ChatScreen: View {
         .scrollEdgeEffectStyle(.hard, for: .top)
         .scrollEdgeEffectHidden(showsMascot && withDot, for: .top)
         .overlay {
-            if items.isEmpty, chat?.freshness != .deleted {
+            // "Syncing…" only while the chat has not loaded (item 3645): a loaded, truly empty chat
+            // shows its hero and the composer, with no spinner over them.
+            if chatShowsSyncing(loaded: view != nil, hasItems: !items.isEmpty, deleted: chat?.freshness == .deleted) {
                 LoadingState(message: String(localized: "Syncing…", comment: "Chat subtitle: the chat is being brought up to date"))
             }
         }

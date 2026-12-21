@@ -201,6 +201,15 @@ final class ChatRulesTests: XCTestCase {
         XCTAssertFalse(composerShowsTalk(hasContent: false, editing: false, canTalk: false), "no Talk in this chat yet: the microphone stays")
     }
 
+    /// Item 3645: "Syncing…" stands over an empty transcript only until the chat loads; a loaded empty
+    /// chat shows its hero alone, and a deleted chat keeps its notice.
+    func testSyncingShowsOnlyWhileTheChatHasNotLoaded() {
+        XCTAssertTrue(chatShowsSyncing(loaded: false, hasItems: false, deleted: false), "not loaded yet: the spinner stands")
+        XCTAssertFalse(chatShowsSyncing(loaded: true, hasItems: false, deleted: false), "loaded and truly empty: the hero, no spinner")
+        XCTAssertFalse(chatShowsSyncing(loaded: false, hasItems: true, deleted: false), "rows on screen: no spinner over them")
+        XCTAssertFalse(chatShowsSyncing(loaded: false, hasItems: false, deleted: true), "deleted: its own notice, no spinner")
+    }
+
     func testTheSendSteersTheRunAtWorkAndOnlyThen() {
         XCTAssertTrue(composerSteers(.send, runActive: true), "a message sent while a run works is a steer")
         XCTAssertFalse(composerSteers(.send, runActive: false), "with no run at work it is a message of its own")
