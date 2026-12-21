@@ -10,14 +10,18 @@ final class KeyboardShortcutsUITests: XCTestCase {
         let app: XCUIApplication = XCUIApplication()
         app.launchArguments = ["-DotNextScene", "n2-home-filters", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        XCTAssertTrue(app.textFields["home.search"].waitForExistence(timeout: 15), "the home's search field")
+        XCTAssertTrue(app.buttons["home.searchButton"].waitForExistence(timeout: 15), "the search button beside the title")
+        XCTAssertFalse(app.textFields["home.search"].exists, "no search field at rest (item 3804)")
+        XCTAssertFalse(app.buttons["home.apps"].exists, "Connect apps is in Settings alone")
 
         // ⌘K focuses the search: its chips stand.
         app.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(app.buttons["search.chip.all"].waitForExistence(timeout: 5), "⌘K opened the search")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5) || app.textFields["home.search"].value(forKey: "hasKeyboardFocus") as? Bool == true, "its field takes the keys")
         // Closed again, "/" on Home focuses it too.
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(app.buttons["search.chip.all"].waitForNonExistence(timeout: 5), "the search closed")
+        XCTAssertFalse(app.textFields["home.search"].exists, "and took its field with it")
         app.typeKey("/", modifierFlags: [])
         XCTAssertTrue(app.buttons["search.chip.all"].waitForExistence(timeout: 5), "/ opened the search")
         // ⇧⌥⌘A cycles System → Light → Dark, said in a toast; three more presses leave the scheme as it was found.
