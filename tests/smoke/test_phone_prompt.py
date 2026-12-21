@@ -2,6 +2,7 @@
 
 import asyncio
 import threading
+from collections.abc import Callable
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -207,11 +208,15 @@ async def test_emptied_safety_text_does_not_answer_for_the_owner(
         authorize = RunGate.authorize_recorded
 
         async def observe(
-            self: RunGate, info: ActionInfo, arguments: JsonObject | None = None, weighed: ActionInfo | None = None
+            self: RunGate,
+            info: ActionInfo,
+            arguments: JsonObject | None = None,
+            weighed: ActionInfo | None = None,
+            superseded: Callable[[], bool] = bool,
         ) -> Authorization:
             if info.tool == "write_file":
                 heard.append(self.instructions)
-            return await authorize(self, info, arguments, weighed)
+            return await authorize(self, info, arguments, weighed, superseded)
 
         monkeypatch.setattr(RunGate, "authorize_recorded", observe)
         async with runtime.bus.subscribe_kinds(frozenset({"approval_requested"})) as pending, asyncio.timeout(10):
