@@ -10,7 +10,7 @@ import re
 import subprocess
 import tempfile
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
@@ -19,7 +19,8 @@ from dotagent.core.errors import ConfigError, MissingSecretError
 from dotagent.core.files import link_target
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import env_file_path
-from dotagent.core.text import KNOWN_SECRET_MIN_CHARS, mask_known
+from dotagent.core.secret_forms import mask_values
+from dotagent.core.text import KNOWN_SECRET_MIN_CHARS, mask_known, redact_secrets
 from dotagent.core.types import FrozenModel
 
 KEYCHAIN_SERVICE: str = "dot-agent"
@@ -306,6 +307,18 @@ def known_secrets(*, filled: bool) -> tuple[str, ...]:
     held: frozenset[str] = _filled if filled else frozenset()
     values: set[str] = {value for value in (*_resolved, *held, *saved.values()) if len(value) >= KNOWN_SECRET_MIN_CHARS}
     return tuple(sorted(values, key=len, reverse=True))
+
+
+def diagnostic_mask(typed: str | None = None) -> Callable[[str], str]:
+    """Take a snapshot for diagnostic output, not a policy decision. A key being tested need not be saved yet.
+    In errors even short saved keys must not be repeated. Blocking; an unreadable store never means no keys."""
+    saved = _read_env_file_cached(env_file_path())
+    values = frozenset(value for value in (*saved.values(), *_resolved, *_filled, typed) if value)
+
+    def mask(text: str) -> str:
+        return redact_secrets(mask_values(text, values, "***", 1))
+
+    return mask
 
 
 def mask_filled(text: str) -> str:

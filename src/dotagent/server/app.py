@@ -4,6 +4,7 @@ import asyncio
 import functools
 import mimetypes
 import os
+import traceback
 from functools import partial
 from pathlib import Path, PurePath
 
@@ -52,12 +53,13 @@ from dotagent.core.errors import (
 from dotagent.core.first_word import begin_request
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import looks_dir, phone_access_path, phones_path
-from dotagent.core.text import redact_json, redact_secrets, truncate_middle
+from dotagent.core.text import redact_json, truncate_middle
 from dotagent.core.types import JsonObject
 from dotagent.mcp.masking import masked_context
 from dotagent.phone.access import AccessReports
 from dotagent.phone.desk import PhoneDesk
 from dotagent.previews.quicklook import QuickLook, open_quick_look
+from dotagent.secrets import diagnostic_mask
 from dotagent.server.bodylimit import MOST as BODY_MOST
 from dotagent.server.bodylimit import PUBLIC_MOST as PUBLIC_BODY_MOST
 from dotagent.server.bodylimit import BodyLimit
@@ -207,13 +209,22 @@ def _masked_error_context(context: JsonObject) -> JsonObject:
     return masked if isinstance(masked, dict) else {}
 
 
-def _fault_response(exc: Exception) -> JSONResponse:
-    """The answer to an error that is not one of Dot's own: in the shape of every other error, with its kind and its
-    words, so a page can say what failed."""
-    words: str = truncate_middle(redact_secrets(str(exc)), _FAULT_CHARS)
-    return _error_response(
-        _SERVER_FAULT, "Dot failed on an error it did not expect", {"error": f"{type(exc).__name__}: {words}"}
-    )
+def _fault_response(exc: Exception, method: str, path: str) -> JSONResponse:
+    """Format and mask once off the event loop: no raw exception reaches a logger or the phone."""
+    try:
+        mask = diagnostic_mask()
+    except (OSError, UnicodeError):
+        error = "diagnostic details withheld: stored keys could not be read for masking"
+        log.error("request_crashed", error=error)
+    else:
+        error = truncate_middle(mask(f"{type(exc).__name__}: {exc}"), _FAULT_CHARS)
+        log.error(
+            "request_crashed",
+            method=mask(method),
+            path=mask(path),
+            exception=mask("".join(traceback.format_exception(exc))),
+        )
+    return _error_response(_SERVER_FAULT, "Dot failed on an error it did not expect", {"error": error})
 
 
 class _AnswerFaults:
@@ -244,8 +255,8 @@ class _AnswerFaults:
         except Exception as exc:
             if started:
                 raise
-            log.error("request_crashed", method=scope["method"], path=scope["path"], exc_info=exc)
-            await _fault_response(exc)(scope, receive, send)
+            response = await asyncio.to_thread(_fault_response, exc, scope["method"], scope["path"])
+            await response(scope, receive, send)
 
 
 # The files of Cadence's static folder a call with Dot loads (items 2652 and 2744): its page client and its audio

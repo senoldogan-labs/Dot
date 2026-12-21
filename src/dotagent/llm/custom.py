@@ -8,12 +8,13 @@ The key goes to the provider's ``base_url`` alone: the client follows no redirec
 address but https or this Mac's own http (``config._custom_base_url``)."""
 
 import asyncio
+from collections.abc import Callable
 
 import httpx
 
 from dotagent import __version__
 from dotagent.config import CustomModel, CustomProtocol, CustomProviderConfig
-from dotagent.core.errors import ConfigError, DotError
+from dotagent.core.errors import ConfigError, DotError, ProviderHttpError
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import FrozenModel, JsonObject
@@ -22,7 +23,7 @@ from dotagent.llm.codec_messages import MessagesOptions, build_messages_body, me
 from dotagent.llm.codec_responses import ResponsesOptions, build_responses_body, responses_codec
 from dotagent.llm.connector import StreamCodec, get_json, retry_with_reset, stream_model_reply
 from dotagent.llm.http import build_client, request_context
-from dotagent.llm.provider_errors import StatusClassifier, classify_anthropic, classify_openai
+from dotagent.llm.provider_errors import StatusClassifier, WireError, classify_anthropic, classify_openai
 from dotagent.llm.traits import ModelTraits, info_from_traits
 from dotagent.llm.types import (
     ChatRequest,
@@ -34,6 +35,7 @@ from dotagent.llm.types import (
     user_message,
 )
 from dotagent.llm.wire import get_objects, get_str
+from dotagent.secrets import diagnostic_mask
 
 _ANTHROPIC_VERSION: str = "2023-06-01"
 # The output limit of a model the provider lists and the configuration does not describe.
@@ -160,10 +162,26 @@ async def _discard(delta: StreamDelta) -> None:
     return None
 
 
+def _check_classifier(protocol: CustomProtocol, mask: Callable[[str], str]) -> StatusClassifier:
+    classify = classifier(protocol)
+
+    def checked(status: int, wire: WireError | None, retry: float | None, detail: JsonObject) -> ProviderHttpError:
+        # The classifier bounds diagnostic text. Mask first, or that bound can leave part of a key. This
+        # check's error needs no raw request or response body in its retry log.
+        clean = wire.model_copy(update={"message": mask(wire.message)}) if wire is not None else None
+        return classify(status, clean, retry, {})
+
+    return checked
+
+
 async def check_call(name: str, config: CustomProviderConfig, key: str | None, model: str) -> CallCheck:
     """One small real call to the provider ``name`` as ``config`` holds it, with ``key``: its list of models for
     ``model`` ``""``, else a word asked of ``model``. A failure is said, not raised: it is the answer asked for."""
-    provider: CustomProvider = CustomProvider(name, config, key)
+    try:
+        mask = await asyncio.to_thread(diagnostic_mask, key)
+    except (OSError, UnicodeError):
+        return CallCheck(ok=False, detail="cannot check the provider while the stored keys cannot be read for masking")
+    provider = CustomProvider(name, config, key, classify=_check_classifier(config.protocol, mask))
     try:
         async with asyncio.timeout(CHECK_TIMEOUT_S):
             if model == "":
@@ -173,24 +191,24 @@ async def check_call(name: str, config: CustomProviderConfig, key: str | None, m
     except TimeoutError:
         return CallCheck(ok=False, detail=f"no answer within {CHECK_TIMEOUT_S:g}s")
     except DotError as error:
-        return CallCheck(ok=False, detail=error.message)
+        return CallCheck(ok=False, detail=mask(error.message))
     finally:
         await provider.aclose()
-    said: str = " ".join(reply.text.split())[:_SAID_CHARS]
-    return CallCheck(
-        ok=True,
-        detail=f'{model} answered "{said}" ({reply.usage.input_tokens} tokens in, {reply.usage.output_tokens} out)',
-    )
+    said: str = " ".join(mask(reply.text).split())[:_SAID_CHARS]
+    tokens = f"{reply.usage.input_tokens} tokens in, {reply.usage.output_tokens} out"
+    return CallCheck(ok=True, detail=f'{mask(model)} answered "{said}" ({tokens})')
 
 
 class CustomProvider:
     """Connector to one custom provider, named ``name`` in model references."""
 
-    def __init__(self, name: str, config: CustomProviderConfig, api_key: str | None) -> None:
+    def __init__(
+        self, name: str, config: CustomProviderConfig, api_key: str | None, *, classify: StatusClassifier | None = None
+    ) -> None:
         self._name: str = name
         self._config: CustomProviderConfig = config
         self._headers: dict[str, str] = protocol_headers(config, api_key)
-        self._classify: StatusClassifier = classifier(config.protocol)
+        self._classify: StatusClassifier = classify or classifier(config.protocol)
         self._client: httpx.AsyncClient = build_client(config.connect_timeout_s, config.read_timeout_s)
         self._slots: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
