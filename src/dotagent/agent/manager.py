@@ -200,7 +200,7 @@ from dotagent.core.errors import (
 from dotagent.core.first_word import bind_run
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path, playbooks_dir, run_owners_dir
-from dotagent.core.text import redact_json, redact_known, truncate_middle, truncate_tail
+from dotagent.core.text import redact_json, redact_json_by, redact_known, truncate_middle, truncate_tail
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.drafts.service import fail_unsettled_drafts
 from dotagent.evals import EVAL_SOURCE
@@ -341,6 +341,9 @@ _EXPIRED_ON_START: str = "daemon restarted"
 _AFTER_RESET_S: float = 30.0
 _EXPIRED_COMMAND_DIED: str = "its dotx command died"
 _RESULT_CHARS: int = 20_000
+# What a run's end stores in place of its answer, its need and the words of its error when the secrets they are masked
+# of cannot be read (item 3723): unmasked, they could hold a value of the secrets file.
+_WITHHELD: str = "(withheld: Dot could not read its secrets file to mask this)"
 # How much of a run's result a refusal to resume it shows.
 _REFUSED_RESULT_CHARS: int = 200
 # The earlier runs of a thread whose goals count as the user's instructions to a reviewer.
@@ -679,6 +682,49 @@ def _log_dot_error(run_id: str, exc: DotError) -> None:
         log.warning("run failed", run_id=run_id, error=exc.message, context=exc.context, kind=kind)
     else:
         log.error("run failed", run_id=run_id, error=exc.message, context=exc.context, kind=kind)
+
+
+@dataclass(frozen=True)
+class _EndWords:
+    """The words of a run's end as they are stored (:func:`_end_words`): its answer, what it needs and its error, and
+    the answer its ending is told by, which is never stored."""
+
+    result: str
+    needs: str
+    error: JsonValue
+    told: str
+
+
+def _withhold(text: str) -> str:
+    return _WITHHELD
+
+
+def _end_words(result: str, needs: str, error: JsonObject | None, held: tuple[str, ...] | None) -> _EndWords:
+    """The answer, the need and the error of a run's end masked of ``held``, the secrets Dot holds (item 690). With
+    ``held`` ``None`` (the secrets file could not be read, item 3723) each of their words is withheld
+    (:data:`_WITHHELD`), for a value of that file could stand in them, and the end is stored all the same: the error
+    keeps its ``kind`` and its numbers, which the queue and a retry read, and the ending is still told by the answer
+    masked as far as Dot can (:func:`~dotagent.core.text.redact_secrets`), which is not stored."""
+    told: str = truncate_tail(redact_known(result, () if held is None else held), _RESULT_CHARS)
+    if held is not None:
+        masked: JsonValue = None if error is None else redact_json(error, held)
+        return _EndWords(result=told, needs=redact_known(needs, held), error=masked, told=told)
+    withheld: JsonValue = None if error is None else redact_json_by(error, _withhold)
+    kind: JsonValue = None if error is None else error.get("kind")
+    if isinstance(withheld, dict) and isinstance(kind, str):
+        withheld = {**withheld, "kind": kind}
+    return _EndWords(result=_WITHHELD, needs=_WITHHELD if needs else "", error=withheld, told=told)
+
+
+async def _held_at_end(run_id: str) -> tuple[str, ...] | None:
+    """The secrets Dot holds (:func:`~dotagent.secrets.known_secrets`, filled values included), or ``None`` when the
+    secrets file cannot be read (permission, a read error, text that is not UTF-8): the end of ``run_id`` is then
+    stored with its words withheld (:func:`_end_words`, item 3723), and the log says why by the error's type alone."""
+    try:
+        return await asyncio.to_thread(known_secrets, filled=True)
+    except (OSError, UnicodeError) as exc:
+        log.warning("run_end_secrets_unreadable", run_id=run_id, error_type=type(exc).__name__)
+        return None
 
 
 async def _start_side_tasks(runtime: Runtime, run: RunRecord, started: list[asyncio.Task[None]]) -> None:
@@ -6678,12 +6724,13 @@ class RunManager:
         runtime: Runtime = self._runtime
         runtime.approvals.release_run(run.id)
         await self._expire_stopped_asks(run.id, status)
-        # The secrets Dot holds are masked in the answer, in what it needs and in the error as in each step (item 690).
-        held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
-        clean: str = truncate_tail(redact_known(result, held), _RESULT_CHARS)
-        needed: str = redact_known(needs, held)
+        # The secrets Dot holds are masked in the answer, in what it needs and in the error as in each step (item 690);
+        # a secrets file that cannot be read withholds them and still lets the end be stored (item 3723).
+        words: _EndWords = _end_words(result, needs, error, await _held_at_end(run.id))
+        clean: str = words.result
+        needed: str = words.needs
         # The reason the code that ended it gave (item 2581's ``partial``), else the one the status and result tell.
-        ending: Ending = classify_ending(status, clean) if given_reason is None else given_reason
+        ending: Ending = classify_ending(status, words.told) if given_reason is None else given_reason
         # Why it ended, in the store's own words (`store/endings.py`), so that a page says the reason without reading it
         # out of the answer (the owner's report of 2026-11-30: a failed run's line said its answer's first heading, and
         # a refusal of the goal check read as a fault of Dot's).
@@ -6698,8 +6745,8 @@ class RunManager:
             data["wait_noted"] = wait_noted
         if goal_blocked:
             data["goal_blocked"] = True
-        if error is not None:
-            data["error"] = redact_json(error, held)
+        if words.error is not None:
+            data["error"] = words.error
         if restated:
             # The steps of the replies the answer restates, which the run's page leaves out (item 620).
             data["restated"] = list(restated)
