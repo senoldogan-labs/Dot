@@ -329,7 +329,10 @@ check from the simulator with no Google key. The same by hand:
    A group keeps its bots' faces and is read again when you return to Home or pull to refresh. A chat a team leads is the team's, not Dot's, item 2277: the team's row says where it stands as a
    bot's does (Needs you, Working…, else the last line of its latest chat, else who is in it), with the time, always shown, and the unread dot, and opens its main chat (item 2650) under the team's own header, the pill its bots' faces and its
    name; Dot's row and Dot's chats no longer carry it. The pill opens the group chat's profile, the one a bot has (below; its chats open
-   in place); the Chats button on its composer lists the team's chats (item 2722, below). A group chat opens on the team's main chat
+   in place); the Chats button on its composer lists the team's chats (item 2722, below). A chat opened from
+   Settings › Agents, from Activity, from a team's Bots, from a schedule's history or from the new chat's day
+   strip opens under the same header of its bot or team, pill and ⋯ menu included (item 3647); a chat no bot's
+   or team's list holds (a task's, a deleted bot's) opens as Dot's, as it does from the home. A group chat opens on the team's main chat
    and has no New chat, as a bot (item 2650): **Start fresh** in its ⋯ menu and its profile's Chats
    (`POST /api/teams/{id}/fresh`) leaves the main chat for the team's empty chat in place, whose first message starts
    the team's new main chat; a Mac from before item 2650, which names no main chat, opens the team's latest chat, and
