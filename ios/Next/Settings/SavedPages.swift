@@ -91,34 +91,34 @@ struct SavedPage: View {
     private var macPlace: String { String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat; also where on the Mac") }
 
     var body: some View {
-        List {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil).listRowBackground(Tone.card) }
+        VStack(spacing: 0) {
+            if let problem {
+                FailureBanner(failure: problem, macPlace: macPlace, retry: nil)
+                    .padding(Space.groupedGutter)
+            }
             switch state {
             case .loading:
-                LoadingState(message: String(localized: "Reading your Mac…", comment: "Settings: a page waits for its first read")).fillsScrollPage().listRowBackground(Tone.ground)
+                feedback {
+                    LoadingState(message: String(localized: "Reading your Mac…", comment: "Settings: a page waits for its first read"))
+                }
             case .failed(let failure):
-                FailureBanner(failure: failure, macPlace: macPlace, retry: { Task { await load() } }).listRowBackground(Tone.card)
+                feedback {
+                    FailureBanner(failure: failure, macPlace: macPlace, retry: { Task { await load() } })
+                }
             case .loaded(let outputs):
-                if outputs.isEmpty && savedQuery(search).isEmpty {
-                    EmptyState(
-                        title: String(localized: "No saved items yet", comment: "Saved: empty"), systemImage: "bookmark",
-                        detail: String(localized: "Save photos, files and pages from chats to find them here.", comment: "Saved: empty"), actionTitle: nil, action: {}
-                    ).fillsScrollPage().listRowBackground(Tone.ground)
-                } else if outputs.isEmpty {
-                    SearchEmptyState(query: savedQuery(search)).fillsScrollPage().listRowBackground(Tone.ground)
-                } else {
-                    Section {
-                        ForEach(outputs) { output in row(output) }
-                    } footer: {
-                        Text(String(localized: "When a saved page reappears in its chat, Dot saves a new revision. Open the page to view or restore earlier revisions.", comment: "Saved: what the list is"))
+                if !outputs.isEmpty {
+                    outputList(outputs)
+                } else if savedQuery(search).isEmpty {
+                    feedback {
+                        EmptyState(
+                            title: String(localized: "No saved items yet", comment: "Saved: empty"), systemImage: "bookmark",
+                            detail: String(localized: "Save photos, files and pages from chats to find them here.", comment: "Saved: empty"), actionTitle: nil, action: {})
                     }
-                    .listRowInsets(EdgeInsets(top: 0, leading: Space.groupedGutter, bottom: 0, trailing: Space.s))
-                    .listRowBackground(Tone.card)
+                } else {
+                    feedback { SearchEmptyState(query: savedQuery(search)) }
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .scrollEdgeEffectStyle(.hard, for: .top)
         .background(Tone.ground)
         .navigationTitle(macPlace)
@@ -144,10 +144,36 @@ struct SavedPage: View {
                 guard write.claim(output.id) else { return }
                 Task { await remove(output) }
             }
+            .accessibilityIdentifier("saved.remove.confirm")
             Button(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), role: .cancel) {}
         } message: { _ in
             Text(String(localized: "Its revisions are removed. The chat it came from stays.", comment: "Saved: what removing a saved page does"))
         }
+    }
+
+    // A native list sizes its cells from their contents. Page feedback belongs in its own scroll view,
+    // where short content can be centred and larger content still scrolls without resizing a cell.
+    private func feedback<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ScrollView {
+            content()
+                .frame(maxWidth: .infinity)
+                .padding(Space.groupedGutter)
+        }
+        .defaultScrollAnchor(.center, for: .alignment)
+    }
+
+    private func outputList(_ outputs: [SavedOutput]) -> some View {
+        List {
+            Section {
+                ForEach(outputs) { output in row(output) }
+            } footer: {
+                Text(String(localized: "When a saved page reappears in its chat, Dot saves a new revision. Open the page to view or restore earlier revisions.", comment: "Saved: what the list is"))
+            }
+            .listRowInsets(EdgeInsets(top: 0, leading: Space.groupedGutter, bottom: 0, trailing: Space.s))
+            .listRowBackground(Tone.card)
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
     }
 
     private func row(_ output: SavedOutput) -> some View {
@@ -170,6 +196,7 @@ struct SavedPage: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             // The action opens a dialog; only its confirmed button is destructive.
             Button { removing = output } label: { removeLabel }
+                .accessibilityIdentifier("saved.remove.swipe.\(output.id)")
                 .tint(Tone.failure).disabled(write.id != nil)
         }
         .contextMenu {
@@ -179,6 +206,7 @@ struct SavedPage: View {
             } label: { AppMenuLabel(output.pinned ? String(localized: "Unpin from the top", comment: "Saved: context action that takes the pin off a saved page") : String(localized: "Pin to the top", comment: "Saved: context action that keeps a saved page at the top"), systemImage: output.pinned ? "pin.slash" : "pin") }
                 .disabled(write.id != nil)
             Button(role: .destructive) { removing = output } label: { removeLabel }
+                .accessibilityIdentifier("saved.remove.menu.\(output.id)")
                 .disabled(write.id != nil)
         }
     }
