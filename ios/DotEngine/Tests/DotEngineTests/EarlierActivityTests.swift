@@ -77,6 +77,34 @@ final class EarlierActivityTests: XCTestCase {
         XCTAssertEqual(chat.oldestHeld, 4)
     }
 
+    func testRunsBegunAtTheSameInstantKeepTheOrderTheyWereMadeIn() {
+        // Item 3636: the page comes newest first; runs begun at one instant must not come back turned round, and the
+        // next page is read from the oldest of them, by the opaque token the daemon gave it, sent back as given.
+        var oldest: RunRecord = record("r1", at: 5)
+        oldest.cursor = "c1.daemons-token"
+        var chat: ChatProjection = loaded(
+            view(revision: 1, runs: [record("r4", at: 5)], older: true), into: ChatProjection(threadId: "thr_1"))
+        chat = ChatReducer.earlierLoaded(chat, runs: [record("r3", at: 5), record("r2", at: 5), oldest], left: false)
+        XCTAssertEqual(chat.heldRuns.map(\.id), ["r1", "r2", "r3", "r4"])
+        XCTAssertEqual(chat.oldestHeldRun?.id, "r1")
+        XCTAssertEqual(chat.oldestHeldRun?.cursor, "c1.daemons-token")
+        XCTAssertEqual(chat.oldestHeld, 5)
+    }
+
+    func testARunCarriesTheDaemonsCursorAndAnOlderDaemonGivesNone() throws {
+        // Item 3636: the token is read off the run as the daemon sent it; a run from before it has none, and the
+        // page before it is then read by the time alone.
+        let sent: String = """
+            {"id":"r1","thread_id":"thr_1","goal":"g","mode":"task","model":"m","status":"done","created_at":5,
+             "finished_at":6,"result":"","parent_run_id":null,"source":"ui","effort":null,"cursor":"c1.daemons-token"}
+            """
+        let run: RunRecord = try JSONDecoder().decode(RunRecord.self, from: Data(sent.utf8))
+        XCTAssertEqual(run.cursor, "c1.daemons-token")
+        let older: RunRecord = try JSONDecoder().decode(
+            RunRecord.self, from: Data(sent.replacingOccurrences(of: ",\"cursor\":\"c1.daemons-token\"", with: "").utf8))
+        XCTAssertNil(older.cursor)
+    }
+
     func testThePagesAreNeverCached() throws {
         var chat: ChatProjection = loaded(
             view(revision: 1, runs: [record("r3", at: 3)], older: true), into: ChatProjection(threadId: "thr_1"))
