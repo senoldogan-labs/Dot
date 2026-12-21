@@ -3047,7 +3047,9 @@ async def _lost_while_silent(
 async def _complete_unless_steered(inbox: RunInbox, call: Awaitable[ModelReply]) -> ModelReply | None:
     """Await the model's reply to a step, unless a message to the run (a steer, the answer to a question) arrives
     first: the call is then cancelled and ``None`` returned, and the loop reads the message, which stays in the inbox,
-    before it asks again (item 509). An error of the call is raised as it was."""
+    before it asks again (item 509). When the reply and a waiting message are both ready, the reply is superseded
+    too: ``None`` is returned and the reply, failed or not, is dropped with its token usage (item 3632). Otherwise an
+    error of the call is raised as it was."""
     reply_task: asyncio.Future[ModelReply] = asyncio.ensure_future(call)
     heard: asyncio.Task[None] = asyncio.ensure_future(inbox.arrival())
     racing: set[asyncio.Future[ModelReply] | asyncio.Future[None]] = {reply_task, heard}
