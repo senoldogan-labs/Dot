@@ -15,13 +15,16 @@ struct SetupScreen: View {
         case .vault: words.vault
         case .messages: words.messages
         case .talk: words.talk
+        case .apps: setup.words.apps.title
+        case .addApp: setup.words.apps.addAnother
+        case .app(let name): setup.apps.flatMap { service(named: name, in: $0)?.name } ?? name
         }
     }
 
     /// The state of the thing the view is about; the list says each on its row.
     private var state: SetupState? {
         switch place {
-        case .list: nil
+        case .list, .apps, .addApp, .app: nil
         case .mail: setup.mail.map(mailState)
         case .vault: setup.vault.map(vaultState)
         case .messages: setup.messages.map(messagesState)
@@ -33,7 +36,7 @@ struct SetupScreen: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Button {
-                    setup.show(place == .list ? nil : .list)
+                    setup.show(place.parent)
                 } label: {
                     Image(systemName: "chevron.left").font(.body.weight(.semibold)).frame(width: 26, height: 26)
                 }
@@ -52,6 +55,9 @@ struct SetupScreen: View {
             case .vault: VaultSetup(setup: setup)
             case .messages: MessagesSetup(setup: setup)
             case .talk: TalkSetup(setup: setup)
+            case .apps: AppsSetup(setup: setup)
+            case .addApp: AddAppSetup(setup: setup)
+            case .app(let name): AppSetup(setup: setup, name: name).id(name)
             }
             if let problem: String = setup.problem ?? setup.readProblem {
                 Text(problem)
@@ -79,6 +85,7 @@ struct SetupScreen: View {
             row(.vault, symbol: "key", name: words.vault, state: setup.vault.map(vaultState))
             row(.messages, symbol: "message", name: words.messages, state: setup.messages.map(messagesState))
             row(.talk, symbol: "waveform", name: words.talk, state: setup.talk.map(talkState))
+            row(.apps, symbol: "puzzlepiece.extension", name: setup.words.apps.title, state: setup.apps.map(appsState))
         }
     }
 
@@ -126,7 +133,7 @@ struct StateLabel: View {
 
 extension View {
     /// The panel's soft card around one thing of a setup view.
-    fileprivate func setupCard() -> some View {
+    func setupCard() -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
             .glassEffect(.regular, in: .rect(cornerRadius: 18))

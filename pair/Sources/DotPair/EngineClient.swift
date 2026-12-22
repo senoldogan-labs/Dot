@@ -33,6 +33,9 @@ struct EngineClient: Sendable {
         return URL(string: "http://127.0.0.1:\(enginePort(configText: config))")!
     }
 
+    /// The engine's address on this Mac: where a sign-in started here comes back to.
+    var origin: String { base.absoluteString }
+
     private func token() throws -> String {
         let url: URL = home.appendingPathComponent("api-token")
         do {
