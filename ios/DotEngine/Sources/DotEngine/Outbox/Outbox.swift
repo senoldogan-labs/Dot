@@ -4,14 +4,18 @@ import os
 /// The owner's doings that the daemon has not yet heard, sent when the link allows, with messages kept in order, each
 /// exactly once.
 ///
+/// - Two lanes send (item 3889): a Stop and an answer to a card have one of their own and leave at once, however long a
+///   message or its files take; everything else goes in the order it was made. Nothing made after a Stop or an answer
+///   goes before it, so a Stop never stops what the owner said after pressing it. A message of the same chat that was
+///   made before a Stop and has not left the phone does not run after it: it stays with the owner, not sent.
 /// - It lives on disk (`outbox.json` under the engine's `v2/` folder, written atomically at every change, the photos of a
 ///   message beside it), so a message typed in a lift and an app killed before the link came back lose nothing. A file
 ///   that cannot be opened (before the phone's first unlock) is never written over: it is read again at the next start
 ///   or write, its doings first (item 2371).
 /// - A message goes with the key it was made with, under the kind of its first attempt (plan §11), so a send whose
 ///   answer was lost is still the daemon's one message (`send_once` keeps a key a day; older ones wait for the owner).
-/// - 409 "being sent already" starts a bounded wait for a read-only receipt. Stops and card answers can pass that
-///   wait, but other messages cannot. Any other 409 (`RunConflict`) is a refusal, told apart by the body.
+/// - 409 "being sent already" starts a bounded wait for a read-only receipt, which other messages wait behind. Any
+///   other 409 (`RunConflict`) is a refusal, told apart by the body.
 /// - Photos are uploaded once: each id the daemon gives is written into the item before the next step.
 /// - The other doings say the same twice (no key): a stop, a removal, an order, an answer; "already decided" is an
 ///   outcome, not a failure.
@@ -43,7 +47,14 @@ public actor Outbox {
     /// How long a doing held for the address's proof waits before it is tried again (item 2957), unless woken sooner.
     private static let heldWait: Double = 30
     private var receiptCheck: (id: String, at: Double)?
-    private var draining: Task<Void, Never>?
+    private enum Lane: CaseIterable {
+        /// Messages with their files, and the changes of a chat.
+        case ordered
+        /// Stops and answers to cards.
+        case urgent
+    }
+    /// The sending under way, lane by lane.
+    private var draining: [Lane: Task<Void, Never>] = [:]
     /// Not private: the tests read it, to see that a start refused during ``quiesce()`` left it set.
     private(set) var suspended: Bool = false
     /// How many ``quiesce()`` calls wait for the sending to stop. While any does, a request cancelled is not a failure of
@@ -239,7 +250,10 @@ public actor Outbox {
             }
         let now = clock.now()
         var item = OutboxItem(id: id, action: kept, createdAt: firstAttemptAt ?? now)
-        if firstAttemptAt != nil { item.attempts = 1 }
+        if firstAttemptAt != nil {
+            item.attempts = 1
+            item.keyLeft = true
+        }
         if let failure {
             item.phase = .failed
             item.failure = failure
@@ -250,7 +264,25 @@ public actor Outbox {
         try persist(next)
         items = next
         publishChanges()
+        holdBehindStop(item)
         start()
+    }
+
+    /// The Mac holds what waits in a chat when it is stopped; a message still on the phone would arrive after the Stop
+    /// and start work the owner just ended, and so would a word to the queue made before it (send now, go on). One whose
+    /// key may be at the Mac already is the Mac's to hold.
+    private func holdBehindStop(_ stop: OutboxItem) {
+        switch stop.action {
+        case .stop, .stopChat: break
+        default: return
+        }
+        let unsent: [OutboxItem] = items.filter {
+            $0.thread == stop.thread && ($0.isStillHere ? $0.phase != .failed : $0.startsQueued && $0.phase == .waiting)
+        }
+        for item in unsent {
+            if activeUpload?.item == item.id { activeUpload?.task.cancel() }
+            refuse(item, failure: .heldByStop)
+        }
     }
 
     /// Protected storage may have become readable since launch; deduplicate against the durable item first.
@@ -432,11 +464,10 @@ public actor Outbox {
             logger.warning("the outbox file still cannot be read error=\(String(describing: error), privacy: .public)")
             return
         }
-        guard draining == nil else {
-            Task { await waker.wake() }
-            return
+        if !draining.isEmpty { Task { await waker.wake() } }
+        for lane in Lane.allCases where draining[lane] == nil {
+            draining[lane] = Task { [weak self] in await self?.drain(lane) }
         }
-        draining = Task { [weak self] in await self?.drain() }
     }
 
     /// Wakes a wait for the link or the backoff (the supervisor: the link came back, the list went live).
@@ -465,42 +496,40 @@ public actor Outbox {
         activeUpload?.task.cancel()
         // The actor is open at every wait, so look again after each: `start()` is refused while `quieting` is above zero,
         // and the loop leaves only when no sending is left, never on the strength of the one first seen.
-        while let running: Task<Void, Never> = draining {
-            running.cancel()
+        while !draining.isEmpty {
+            let running: [Task<Void, Never>] = Array(draining.values)
+            for lane in running { lane.cancel() }
             await waker.wake()
-            await running.value
+            for lane in running { await lane.value }
         }
     }
 
-    public var isBusy: Bool { draining != nil }
+    public var isBusy: Bool { !draining.isEmpty }
 
     // MARK: Sending
 
-    private func drain() async {
-        defer { draining = nil }
+    private func drain(_ lane: Lane) async {
+        defer { draining[lane] = nil }
         while !suspended, !Task.isCancelled {
             let seen: Int = await waker.current
-            guard !suspended, let head: Int = items.firstIndex(where: { $0.phase != .failed }) else { return }
-            let at: Int = items[head].receiptDeadline == nil
-                ? head
-                : items[(head + 1)...].firstIndex(where: { $0.phase == .waiting && Self.isUrgent($0.action) }) ?? head
+            guard !suspended, let at: Int = Self.head(of: lane, in: items) else { return }
+            if Self.lane(of: items[at].action) != lane {
+                // A Stop or an answer stands first: what was made after it waits until it has gone.
+                await waker.wait(seconds: Self.heldWait, clock: clock, seen: seen)
+                continue
+            }
             if items[at].holdIfExpired(at: clock.now()) {
                 save()
                 continue
             }
-            var candidate: OutboxItem = items[at]
+            let candidate: OutboxItem = items[at]
             if !link.state.online {
                 items[at].phase = .waiting
                 save()
                 await waker.wait(seconds: 30, clock: clock, seen: seen)
                 continue
             }
-            var allowed: Bool = await maySend(candidate.action)
-            if !allowed, let urgent: OutboxItem = items.first(where: { $0.phase == .waiting && Self.isUrgent($0.action) }) {
-                // A new chat held until the list is live holds the messages behind it, never a stop or an answer (item 3639).
-                candidate = urgent
-                allowed = await maySend(urgent.action)
-            }
+            let allowed: Bool = await maySend(candidate.action)
             guard !suspended else { return }
             if !allowed {
                 await waker.wait(seconds: 5, clock: clock, seen: seen)
@@ -537,9 +566,8 @@ public actor Outbox {
                 else { finish(item.id, outcome) }
             } catch {
                 let failure: DaemonRequestError = error
-                if case .transport(_, let error) = failure, error.code == .cancelled,
-                    !items.contains(where: { $0.id == item.id && $0.phase == .sending })
-                { continue }
+                // Held by a Stop or taken back while it was sent: how that try ended changes nothing.
+                guard items.contains(where: { $0.id == item.id && $0.phase == .sending }) else { continue }
                 if quieting > 0 {
                     // The wait for a quiet outbox cancelled the request: the doing waits again, uncounted, for whoever
                     // owns the file next, and nothing is written after this.
@@ -569,6 +597,7 @@ public actor Outbox {
                         items[held].phase = .waiting
                         items[held].attachmentUpload = nil
                         items[held].attempts -= 1
+                        items[held].keyLeft = item.keyLeft
                         save()
                     }
                     logger.warning("outbox held until the address proves itself id=\(item.id, privacy: .public) error=\(failure.description, privacy: .public)")
@@ -593,11 +622,29 @@ public actor Outbox {
         }
     }
 
-    private static func isUrgent(_ action: OutboxItem.Action) -> Bool {
+    private static func lane(of action: OutboxItem.Action) -> Lane {
         switch action {
-        case .decision, .stop, .stopChat, .stopHelper: true
-        default: false
+        case .decision, .stop, .stopChat, .stopHelper: .urgent
+        default: .ordered
         }
+    }
+
+    /// Where a lane stands (pure): the urgent lane at its first doing still to go; the ordered lane, while it has one of
+    /// its own, at the first still to go of either lane. `nil` when the lane has nothing to send.
+    private static func head(of lane: Lane, in items: [OutboxItem]) -> Int? {
+        let waits: (OutboxItem) -> Bool = { $0.phase != .failed }
+        let isOwn: (OutboxItem) -> Bool = { waits($0) && Self.lane(of: $0.action) == lane }
+        switch lane {
+        case .urgent: return items.firstIndex(where: isOwn)
+        case .ordered: return items.contains(where: isOwn) ? items.firstIndex(where: waits) : nil
+        }
+    }
+
+    /// The ordered lane waits while a Stop or an answer stands first: when such a one goes, it is woken. Not for one
+    /// further back, which would cut short a wait of the message before it.
+    private func wakeBehind(_ gone: OutboxItem, at: Int) {
+        guard Self.lane(of: gone.action) == .urgent, items[..<at].allSatisfy({ $0.phase == .failed }) else { return }
+        Task { await waker.wake() }
     }
 
     /// What the Mac made of the message `item`, by the receipt of its key; `nil` when it has none.
@@ -683,6 +730,7 @@ public actor Outbox {
         let done: OutboxItem = items.remove(at: at)
         removePhotos(of: done)
         save()
+        wakeBehind(done, at: at)
         for watcher in outcomeWatchers.values { watcher.yield(outcome) }
     }
 
@@ -698,6 +746,7 @@ public actor Outbox {
             items.remove(at: at)
         }
         save()
+        wakeBehind(item, at: at)
         for watcher in outcomeWatchers.values { watcher.yield(.refused(item, failure: failure)) }
     }
 
@@ -705,6 +754,10 @@ public actor Outbox {
     /// moot (a card closed, a message already gone, a run already over) are outcomes, not failures.
     private func perform(_ item: OutboxItem) async throws(DaemonRequestError) -> OutboxOutcome {
         let ids: [String] = item.isMessage ? try await upload(item) : []
+        if let at: Int = items.firstIndex(where: { $0.id == item.id }), items[at].isStillHere {
+            items[at].keyLeft = true
+            save()
+        }
         // Preparing attachments may span the cutoff. The in-flight attempt is included in attempts here.
         if item.attempts > 1, item.isExpired(at: clock.now()) { return .refused(item, failure: .tooOld) }
         switch item.action {
@@ -838,6 +891,9 @@ public actor Outbox {
                 id = try await upload(attachment, item: item, number: number + 1)
             } else {
                 id = try await api.uploadAttachment(name: name, jpeg: data)
+            }
+            guard items.contains(where: { $0.id == item.id && $0.phase == .sending }) else {
+                throw .transport(path: "/api/attachments", underlying: URLError(.cancelled))
             }
             uploaded.append(id)
             if let at: Int = items.firstIndex(where: { $0.id == item.id }) {

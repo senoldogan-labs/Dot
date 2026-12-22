@@ -577,7 +577,11 @@ the bot's header.
    one that could not be read or an error, its receipt is asked before it is called not sent; with none to be had, the
    phone says that it could not confirm it. A message sent again that the Mac has taken is answered as taken, though its
    files are gone since (item 3708). Stops and answers to cards
-   can pass that message, and a new chat that waits for the chat list; other messages stay in order. What the Mac refuses
+   do not wait behind any of this (item 3889): they are sent beside the messages, at once, also while a file is still
+   going up, and nothing made after one of them reaches the Mac before it. A message of the same chat that
+   has not left the phone when **Stop** is pressed is not sent after it: it stays under its words as not sent, with
+   **Try again**. A press on **Send now**, **Send into the task** or **Resume queue** that still waited on the phone is
+   dropped by the **Stop**, and the chat says so. Other messages stay in order. What the Mac refuses
    of a stop, a reaction or a queue change is said once in the chat, and a message it did not remove shows again in the
    queue (item 3639). If there is still no receipt after two minutes, the phone
    makes a final check when connected and offers **Try again** if it cannot confirm delivery. See

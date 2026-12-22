@@ -299,14 +299,14 @@ final class OutboxTests: XCTestCase {
         try await outbox.enqueue(message("head"), id: key, images: [])
         try await clock.waitForSleep(of: 5, count: 1, since: 0)
         try await outbox.enqueue(message("second"), id: newMessageKey(), images: [])
-        try await outbox.enqueue(.stop(run: "run_1", thread: "thr_1"), id: newMessageKey(), images: [])
+        try await outbox.enqueue(.stop(run: "run_2", thread: "thr_2"), id: newMessageKey(), images: [])
         try await outbox.enqueue(
             .decision(approval: "apr_ok", run: "run_1", thread: "thr_1", approve: true, note: "", remember: false),
             id: newMessageKey(), images: [])
         try await items(outbox, "the Stop and answer left while both messages wait") {
             $0.count == 2 && $0.allSatisfy { $0.isMessage && $0.phase == .waiting }
         }
-        XCTAssertEqual(daemon.count("POST", "/api/runs/run_1/cancel"), 1)
+        XCTAssertEqual(daemon.count("POST", "/api/runs/run_2/cancel"), 1)
         XCTAssertEqual(daemon.count("POST", "/api/approvals/apr_ok/decision"), 1)
         XCTAssertEqual(daemon.count("POST", path), 1, "the second message did not pass the head")
 
@@ -1111,9 +1111,9 @@ final class OutboxTests: XCTestCase {
         let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { live.value })
         try await outbox.enqueue(.newChat(text: "A new chat", images: [], uploaded: [], start: nil, agent: nil), id: newMessageKey(), images: [])
         try await outbox.enqueue(message("after it"), id: newMessageKey(), images: [])
-        try await outbox.enqueue(.stop(run: "run_1", thread: "thr_1"), id: newMessageKey(), images: [])
+        try await outbox.enqueue(.stop(run: "run_2", thread: "thr_2"), id: newMessageKey(), images: [])
         try await items(outbox, "the stop went") { items in !items.contains { if case .stop = $0.action { true } else { false } } }
-        XCTAssertEqual(daemon.count("POST", "/api/runs/run_1/cancel"), 1)
+        XCTAssertEqual(daemon.count("POST", "/api/runs/run_2/cancel"), 1)
         XCTAssertEqual(daemon.count("POST", "/queue"), 0, "the message stays behind the new chat")
         let kinds: [SendingKind?] = await outbox.current.map(\.kind)
         XCTAssertEqual(kinds, [.run, .queue], "in the order they were made")
@@ -1121,7 +1121,143 @@ final class OutboxTests: XCTestCase {
         await outbox.nudge()
         try await items(outbox, "all sent") { $0.isEmpty }
         let sent: [String] = daemon.requests.filter { $0.method == "POST" }.map(\.path)
-        XCTAssertEqual(sent, ["/api/runs/run_1/cancel", "/api/runs", "/api/threads/thr_1/queue"])
+        XCTAssertEqual(sent, ["/api/runs/run_2/cancel", "/api/runs", "/api/threads/thr_1/queue"])
+    }
+
+    // MARK: The lane of a Stop and an answer (item 3889)
+
+    private func answer(_ approval: String) -> OutboxItem.Action {
+        .decision(approval: approval, run: "run_1", thread: "thr_1", approve: true, note: "", remember: false)
+    }
+
+    private func parked(_ count: Int) async throws {
+        for _ in 0..<500 where daemon.parkedCount < count { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(daemon.parkedCount, count)
+    }
+
+    func testAStopAndAnAnswerLeaveAtOnceWhileAFileUploadHangsAndTheMessagesKeepTheirOrder() async throws {
+        daemon.parkRequests(endingIn: ["/api/attachments"])
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        try await outbox.enqueue(message("with a photo"), id: newMessageKey(), images: [Data([0xFF, 0xD8])])
+        try await outbox.enqueue(message("after it"), id: newMessageKey(), images: [])
+        try await parked(1)
+        let pressed: ContinuousClock.Instant = ContinuousClock.now
+        try await outbox.enqueue(.stop(run: "run_2", thread: "thr_2"), id: newMessageKey(), images: [])
+        try await outbox.enqueue(answer("apr_1"), id: newMessageKey(), images: [])
+        for _ in 0..<500 where daemon.count("POST", "/cancel") == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertLessThan(ContinuousClock.now - pressed, .seconds(1))
+        try await items(outbox, "both left while the upload hangs") { $0.count == 2 && $0.allSatisfy(\.isMessage) }
+        XCTAssertEqual(daemon.count("POST", "/api/approvals/apr_1/decision"), 1)
+        XCTAssertEqual(daemon.count("POST", "/queue"), 0)
+        daemon.releaseParked()
+        try await items(outbox, "the messages went") { $0.isEmpty }
+        XCTAssertEqual(daemon.acceptedTexts, ["with a photo", "after it"])
+        XCTAssertEqual(daemon.count("POST", "/cancel"), 1)
+    }
+
+    func testWhatHadNotLeftThePhoneWhenItsChatWasStoppedStaysNotSentUntilTheOwnerTriesAgain() async throws {
+        daemon.parkRequests(endingIn: ["/api/attachments"])
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let photo: String = newMessageKey()
+        let words: String = newMessageKey()
+        try await outbox.enqueue(message("with a photo"), id: photo, images: [Data([0xFF, 0xD8])])
+        try await outbox.enqueue(message("after it"), id: words, images: [])
+        try await parked(1)
+        try await outbox.enqueue(.stop(run: "run_1", thread: "thr_1"), id: newMessageKey(), images: [])
+        try await items(outbox, "the Stop left and both messages stay") { $0.map(\.id) == [photo, words] && $0.allSatisfy { $0.failure == .heldByStop } }
+        XCTAssertEqual(daemon.count("POST", "/cancel"), 1)
+        daemon.releaseParked()
+        for _ in 0..<200 where await outbox.isBusy { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(daemon.count("POST", "/queue"), 0, "nothing starts work after the Stop")
+        await outbox.retry(photo)
+        try await items(outbox, "the photo's message went") { $0.map(\.id) == [words] }
+        await outbox.retry(words)
+        try await items(outbox, "both went") { $0.isEmpty }
+        XCTAssertEqual(daemon.acceptedTexts, ["with a photo", "after it"])
+    }
+
+    func testAQueuedMessageSentNowBeforeTheStopDoesNotStartAfterIt() async throws {
+        daemon.parkRequests(endingIn: ["/api/attachments"])
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let other: String = newMessageKey()
+        try await outbox.enqueue(message("with a photo"), id: newMessageKey(), images: [Data([0xFF, 0xD8])])
+        try await parked(1)
+        try await outbox.enqueue(.sendQueuedNow(thread: "thr_1", message: "q_1"), id: newMessageKey(), images: [])
+        try await outbox.enqueue(.steerQueued(thread: "thr_1", message: "q_2"), id: newMessageKey(), images: [])
+        try await outbox.enqueue(.resumeQueue(thread: "thr_1"), id: newMessageKey(), images: [])
+        try await outbox.enqueue(.resumeQueue(thread: "thr_2"), id: other, images: [])
+        try await outbox.enqueue(.stop(run: "run_1", thread: "thr_1"), id: newMessageKey(), images: [])
+        try await items(outbox, "the Stop left; only another chat's word still waits") {
+            $0.filter { $0.phase == .waiting }.map(\.id) == [other]
+        }
+        daemon.releaseParked()
+        try await items(outbox, "the other chat's went") { $0.count == 1 && $0[0].isMessage }
+        XCTAssertEqual(daemon.count("POST", "/now") + daemon.count("POST", "/steer"), 0)
+        XCTAssertEqual(daemon.count("POST", "/api/threads/thr_1/queue/resume"), 0)
+        XCTAssertEqual(daemon.count("POST", "/api/threads/thr_2/queue/resume"), 1)
+    }
+
+    func testAMessageWhoseUploadFailedBeforeTheStopIsHeldTooAlsoAfterTheAppWasGone() async throws {
+        daemon.failNext("/api/attachments", status: 503, body: "{}")
+        let first: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let photo: String = newMessageKey()
+        try await first.enqueue(message("with a photo"), id: photo, images: [Data([0xFF, 0xD8])])
+        try await items(first, "the upload failed once") { $0.first?.phase == .waiting && $0.first?.attempts == 1 }
+        await first.quiesce()
+        let outbox: Outbox = box(LinkWatcher(initial: .down), mayStartChat: { true })
+        try await outbox.enqueue(.stop(run: "run_1", thread: "thr_1"), id: newMessageKey(), images: [])
+        try await items(outbox, "the message is held") { $0.first(where: { $0.id == photo })?.failure == .heldByStop }
+        XCTAssertEqual(daemon.count("POST", "/queue"), 0)
+    }
+
+    func testAMessageThatWasOnItsWayOnceIsLeftToTheMacByAStop() async throws {
+        daemon.failNext("/api/threads/thr_1/queue", status: 503, body: "{}")
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let words: String = newMessageKey()
+        try await outbox.enqueue(message("maybe there"), id: words, images: [])
+        try await items(outbox, "the try failed") { $0.first?.phase == .waiting && $0.first?.attempts == 1 }
+        try await outbox.enqueue(.stop(run: "run_1", thread: "thr_1"), id: newMessageKey(), images: [])
+        try await items(outbox, "both went") { $0.isEmpty }
+        XCTAssertEqual(daemon.acceptedTexts, ["maybe there"])
+    }
+
+    func testAMessageMadeAfterAStopDoesNotReachTheMacBeforeIt() async throws {
+        daemon.parkRequests(endingIn: ["/cancel"])
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        try await outbox.enqueue(.stop(run: "run_1", thread: "thr_1"), id: newMessageKey(), images: [])
+        try await outbox.enqueue(message("instead"), id: newMessageKey(), images: [])
+        try await parked(1)
+        try await clock.waitForSleep(of: 30, count: 1, since: 0)
+        XCTAssertEqual(daemon.count("POST", "/queue"), 0, "the Mac would stop what was said after the Stop")
+        daemon.releaseParked()
+        try await items(outbox, "both went") { $0.isEmpty }
+        XCTAssertEqual(daemon.requests.filter { $0.method == "POST" }.map(\.path), ["/api/runs/run_1/cancel", "/api/threads/thr_1/queue"])
+    }
+
+    func testBothLanesComeBackFromDiskAfterTheLinkAndTheAppWereGoneAndSendOnce() async throws {
+        let link: LinkWatcher = LinkWatcher(initial: .down)
+        let first: Outbox = box(link, mayStartChat: { true })
+        try await first.enqueue(message("typed offline"), id: newMessageKey(), images: [Data([0xFF, 0xD8])])
+        try await first.enqueue(.stop(run: "run_2", thread: "thr_2"), id: newMessageKey(), images: [])
+        try await first.enqueue(answer("apr_1"), id: newMessageKey(), images: [])
+        try await first.enqueue(answer("apr_1"), id: newMessageKey(), images: [])
+        await first.quiesce()
+        XCTAssertEqual(try onDisk().count, 4)
+        daemon.parkRequests(endingIn: ["/api/attachments"])
+        link.report(.up)
+        let second: Outbox = box(link, mayStartChat: { true })
+        let outcomes: Collected = await collect(second)
+        await second.start()
+        try await outcomes.wait { $0.count == 3 }
+        guard case .done = outcomes.all[0], case .answered = outcomes.all[1], case .expired(_, let status) = outcomes.all[2]
+        else { return XCTFail("the stop, the answer, then the second answer as already decided: \(outcomes.all)") }
+        XCTAssertEqual(status, "approved")
+        try await parked(1)
+        daemon.releaseParked()
+        try await items(second, "the message went") { $0.isEmpty }
+        XCTAssertEqual(daemon.acceptedTexts, ["typed offline"])
+        XCTAssertEqual(daemon.count("POST", "/cancel"), 1)
+        XCTAssertEqual(daemon.count("POST", "/queue"), 1)
     }
 }
 

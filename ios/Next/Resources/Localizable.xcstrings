@@ -15124,6 +15124,17 @@
         }
       }
     },
+    "Not sent: you pressed Stop first": {
+      "comment": "Under a message that was still on the phone when the owner stopped its chat's work",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderilmedi: önce Durdur'a bastın"
+          }
+        }
+      }
+    },
     "Not sent: your Mac did not answer": {
       "comment": "Under an owner's message that got no answer after several tries while online (item 2108)",
       "localizations": {
@@ -30123,6 +30134,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "· sormadan"
+          }
+        }
+      }
+    },
+    "you pressed Stop first": {
+      "comment": "Why something the owner did was not taken; ends a sentence",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "önce Durdur'a bastın"
           }
         }
       }
