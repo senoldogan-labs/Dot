@@ -619,7 +619,7 @@ input[type="radio"] {
 
 /* Dot's wordmark (item 114): "dot" with the mark as its o, between a d and a t drawn in one line with round ends, in
    ink. The mark is a dark ball with the character's light eyes and a faint light hairline round it (item 1081, flat;
-   its gradients are the page's .mark-defs, as desktop/icons/render.py draws them).
+   its gradients are the page's .mark-defs).
    index.html holds its one drawing, in the opening; the sign-in card shows a copy (icons.js wordmark). */
 .wordmark {
   display: block;

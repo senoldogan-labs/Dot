@@ -2,7 +2,7 @@
 // as Settings › Appearance › App icon chooses; kept per browser, as the other looks are. It is the tab's icon (with a
 // spot of colour in its corner while Dot works or waits for you), the icon of the notifications this page and the
 // service worker show (sw.js reads the choice from its address), and the icon a phone takes when Dot is next added to
-// its home screen. The iPhone app offers the same two (Settings › Appearance › App icon); desktop/icons/render.py draws
+// its home screen. The iPhone app offers the same two (Settings › Appearance › App icon); scripts/render_icons.py draws
 // every size of both from their masters.
 
 import { DOT_LOOK, lookHex } from "./dotlook.js";

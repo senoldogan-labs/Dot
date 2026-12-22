@@ -11,4 +11,4 @@ screen. -->
 
 **How to revert**
 
-<!-- Revert the commit, or what else undoing it needs: a config key, data a migration changed, the desktop app rebuilt. -->
+<!-- Revert the commit, or what else undoing it needs: a config key, data a migration changed. -->

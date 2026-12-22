@@ -118,7 +118,6 @@ def _files(selection: object) -> list[str]:
         "changes/3040.md",
         "CHANGELOG.md",
         "ios/App/Chat.swift",
-        "desktop/src-tauri/src/main.rs",
         ".github/workflows/gate.yml",
         "scripts/merge_pr.py",
         "tests/unit/test_models.py",

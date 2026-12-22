@@ -104,8 +104,8 @@ that it found none, and what it tried.
 
 ## Skip
 
-- `uv.lock`, `desktop/src-tauri/Cargo.lock`, `desktop/package-lock.json`
-- `docs/images/`, `desktop/icons/`, `desktop/src-tauri/icons/`
+- `uv.lock`
+- `docs/images/`
 - `ROADMAP.md`, `roadmap/`, `CHANGELOG.md`, `changes/` (check only that the entry matches the change)
 
 ## Always needs a human
@@ -116,13 +116,7 @@ that it found none, and what it tried.
 - `src/dotagent/secrets.py`, `src/dotagent/server/guard.py`, `src/dotagent/server/pairing.py`,
   `src/dotagent/server/routes_keys.py`
 - `src/dotagent/undo/`
-- `desktop/src-tauri/capabilities/`, `desktop/src-tauri/tauri.conf.json`
-- `desktop/src-tauri/build.rs` (the commands the app manifest names, each behind a permission of its own)
-- `desktop/src-tauri/src/installer.rs`, `desktop/src-tauri/src/installer/` (what the installer runs and with what
-  environment, never over another Dot)
-- `desktop/tools.lock` (the programs the app carries, pinned by hash)
-- `desktop/fetch-tools.sh` (how those programs are fetched, checked and signed)
-- `desktop/release.sh` (what a release builds, signs and publishes, and in what order), `scripts/fold_changes.py`
+- `scripts/fold_changes.py` (the changelog a release folds)
 - `.github/`, but for its issue and pull request templates (what the checks run, the actions they share, with what
   rights, the scanners' and the dependency bot's settings, who must approve what, and the cloud agents' instructions)
 - `scripts/merge_pr.py`, `scripts/main_macos_green.py`, `scripts/fast_lane.py`, `scripts/quarantine.py`, `tests/quarantine.toml`,

@@ -98,8 +98,8 @@
   --bubble: var(--accent-weak);
   --on-bubble: var(--text);
   /* Dot's yellow: its face's (the character's amber) and its accents', the same in every look and scheme (it was the
-     disc of the mark until item 642). The faint hairline round the mark (white since item 1081), as render.py draws
-     it, and the ball's own black, which a copy of the mark without its gradients would still be drawn in. */
+     disc of the mark until item 642). The faint hairline round the mark (white since item 1081),
+     and the ball's own black, which a copy of the mark without its gradients would still be drawn in. */
   --brand: #ffcd3c;
   /* The ink that reads on --brand and on the warm backdrop made of it (--computer-backdrop), the same in every look and
      scheme: the page's own ink turns light in dark and would be 1.4:1 on the amber (tests/unit/test_css_tokens.py

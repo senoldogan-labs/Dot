@@ -49,8 +49,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   the job red, and it leaves after 20 passes in a row; fixing it at its root stays a top item. A small
   `Fixes-main-red:` pull request with a `Local-checks:` line merges without its own full CI (`scripts/fast_lane.py`
   says when). After a merge, look at main's run of the gate before the next one, and never cancel it: a pull request
-  runs Linux jobs (the checks, the portable offline smoke tests of item 2703, and the desktop checks and zizmor when
-  their files change) and one macOS job, the iPhone engine's `swift test` when it changes what the engine reads (the
+  runs Linux jobs (the checks, the portable offline smoke tests of item 2703, and zizmor when its
+  files change) and one macOS job, the iPhone engine's `swift test` when it changes what the engine reads (the
   gate's `engine` job, item 2971), and no browser or iPhone UI test (the browser tests run on the owner's Mac, the iPhone and macOS smoke
   runs are the two UI workflows' own, above, outside the gate). It runs only the unit and smoke test files its
   change can reach (item 2740, `scripts/test_impact.py`): those whose tests ran code of, or read, a changed file in
@@ -116,10 +116,6 @@ A guard that fails says what to do; its message is the rule. What no check holds
 - A browser test makes what it needs, as the browser suite runs on several workers and a file runs alone on one; one that saves a note sets
   `[memory] embed_enabled = false`, as no Ollama server runs there. One that waits on an async function of the page
   polls it with `page.evaluate`: `wait_for_function` takes the promise it returns for true at once (item 359).
-- On your Mac, rustup's `cargo` goes first in `PATH`: Homebrew's ignores `desktop/src-tauri/rust-toolchain.toml`. Any
-  build of `desktop/src-tauri` (`desktop/package.json`'s `build` and `dev` scripts, `cargo test`, `cargo clippy`)
-  also compiles the native window (`desktop/Package.swift`), which needs Xcode 26 and Swift tools 6.2, though the
-  app it makes still runs on macOS 13.
 
 ## Browser tests on the Mac
 

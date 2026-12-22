@@ -2,14 +2,9 @@
 
 ## What leaves this Mac
 
-Dot sends nothing to the people who make it: there is no telemetry and no crash report. The desktop app looks for a
-newer version of itself as it starts and from its menu, a request for `latest.json` of the latest GitHub release that
-carries nothing of yours, and on your yes downloads that version from there ([the desktop
-shell](daemon.md#the-desktop-shell)). When it installs Dot on a Mac, and again when an update of the app brings a newer
-package, the `uv` it carries downloads Python (from GitHub) and Dot's package with its dependencies (from PyPI): requests
-that name them and carry nothing of yours. The API key you give its installer goes into Dot's `.env` (mode 0600) and to
-the provider you chose, which `dotx setup` asks for its list of models, and nowhere else. What leaves the Mac is what a
-run needs, sent where the configuration points:
+Dot sends nothing to the people who make it: there is no telemetry and no crash report. The API key you give
+`dotx setup` goes into Dot's `.env` (mode 0600) and to the provider you chose, which is asked for its list of models,
+and nowhere else. What leaves the Mac is what a run needs, sent where the configuration points:
 
 - **To the models: the run's conversation.** Each call sends the goal, the messages, what the tools returned (the text
   of the files and pages the run read, what commands printed, never the value of a secret field of a page outside
@@ -123,24 +118,19 @@ run needs, sent where the configuration points:
   918), the names of files it read or wrote, the host of pages it read, a tool's name and the first sentence of its
   newest thought, masked of the secrets Dot holds, never what a tool answered. What you send there is read from Messages' database on
   this Mac (see [Channels](channels.md), item 572).
-- **To the browser's makers, if you use the microphone where the Mac cannot write down: your voice, from your browser
-  or Dot.app (Apple's); and, when the Mac has no voice of the language, the text read aloud.** Where the Mac can write
+- **To the browser's makers, if you use the microphone where the Mac cannot write down: your voice, from your
+  browser; and, when the Mac has no voice of the language, the text read aloud.** Where the Mac can write
   down what you say, the microphone records and your voice goes to your own Mac alone (items 626, 969, the next entry).
   Where it cannot (older than macOS 26, or without Apple's developer tools), the composer's microphone is the browser's
   own speech recognition: Safari and Chrome may send what you say to Apple's or Google's servers to recognize it (the
-  browser's own settings say whether they do). In the desktop app that recognition is WebKit's, macOS's own, which may
-  send what you say to Apple as Safari's does, once macOS lets the app hear (item 594: the app asks macOS for the
-  microphone and speech recognition; a Dot.app built before it is given neither, whatever System Settings shows). When
-  macOS refuses the microphone, Dot shows System Settings at the pane where you switch Dot on (item 636): the daemon
-  reads the desktop app's own `Info.plist` and signature on this Mac to tell, sends nothing anywhere and changes no
-  setting. The reading of answers aloud (item 574) is the browser's own speech synthesis: an answer is read with a voice
+  browser's own settings say whether they do). The reading of answers aloud (item 574) is the browser's own speech synthesis: an answer is read with a voice
   the browser keeps on this Mac when it has one for the language (`localService`: Dot picks it, and macOS's own voices
   send nothing). A network voice, such as Chrome's "Google …" voices, sends the text it reads to its servers; the
   browser speaks with one only when the Mac has no voice of that language, and Settings › General › Voice says so. Dot
   sends nothing itself: it only gets the words the browser hands back, into the box, and sends nothing until you press
   send.
 - **To your own Mac, from the page, if you use the microphone where the Mac can write down: your voice as you speak,
-  which stays on your devices.** On every device whose Mac can write down (a Mac's browser, the desktop app, an iPhone,
+  which stays on your devices.** On every device whose Mac can write down (a Mac's browser, an iPhone,
   an iPad, a browser with no speech recognition; items 626, 969), and in the iPhone app Dot Next when its Settings ›
   Voice says to write down on the Mac (item 1802; else Dot Next writes down on the iPhone and the sound leaves nothing),
   the page (or the app) records the microphone itself
@@ -1031,8 +1021,8 @@ checks hold for such a run, and neither asks you:
   read, or a password you gave it, is its own. In the same way `terminal_send` types nothing, outside `yolo`, while
   the program's last line asks for a password, a passphrase or a PIN: there that step is yours, in a terminal of your
   own. The desktop tools never control a
-  password manager or Keychain Access, in any mode, nor a window of Dot's outside `yolo`: the desktop app's, or one of
-  another application (a browser, an installed web app) that shows the web UI, known at each step by the title the UI
+  password manager or Keychain Access, in any mode, nor a window of Dot's outside `yolo`: one of an
+  application (a browser, an installed web app) that shows the web UI, known at each step by the title the UI
   gives its page (its approvals, rules and settings decide what a run may do; a page of another site that takes such a
   title is refused as well). An `apple_script` that names a password manager (its name, its bundle id, a process of
   System Events, in one string, its escapes read as JavaScript reads them, or in strings it joins: `"1Pass" & "word"`,
@@ -1240,7 +1230,7 @@ checks hold for such a run, and neither asks you:
     and have the filled tab fetch an address built from it would let a script of the run in another tab of that site
     steer the filled tab's requests and read back what came of them; it needs the site to do both, and was not seen.
   - **The eye and the screen.** A saved secret the eye shows is hidden again by the page after twenty seconds. Each time
-    the eye shows one it asks Dot, which for the thirty seconds after leaves Dot's own windows (the desktop app's, and a
+    the eye shows one it asks Dot, which for the thirty seconds after leaves Dot's own windows (a
     window of any application that shows the web UI, known by the title the UI gives its page) out of a screenshot of
     the Mac that a run takes (`desktop_screenshot`), as a password manager's windows always are, and refuses to read
     them: `desktop_snapshot`, `desktop_read` and the view that follows a step or an opening are refused for an
@@ -1248,7 +1238,7 @@ checks hold for such a run, and neither asks you:
     the accessibility tree of an application lists its windows and gives the text of what they show. The twenty seconds
     are the page's own timer and the thirty are the daemon's: a window that the system throttles (hidden, behind others,
     in the background) may run the page's timer late, which the ten seconds of slack cover, and a page the system
-    freezes can keep the secret in its text past them (not tested: the desktop app's webview is outside the tests). A
+    freezes can keep the secret in its text past them (not tested). A
     number or a password you are typing into a new item is on the screen as you type it, which this does not see. A
     hidden secret is not in the page's text either: when the eye hides a secret (or the twenty seconds do) the text
     leaves the box, and the next show asks again, because the accessibility tree of the page gives the text a box holds
@@ -1398,7 +1388,7 @@ checks hold for such a run, and neither asks you:
   `~/Library/Keychains`, `~/.aws`, `~/.config/gcloud`, the tokens and passwords that command lines keep (`~/.netrc`,
   `~/.git-credentials`, `~/.config/gh`, `~/.npmrc`, `~/.pypirc`, the credentials of Cargo and RubyGems,
   `~/.docker/config.json`, `~/.kube`, `~/.azure`, `~/.config/op`, `~/.password-store`), what 1Password, Bitwarden and
-  Dashlane keep on this Mac, the keys that sign a Tauri app's updates (`~/.tauri`, the desktop app's among them) and the
+  Dashlane keep on this Mac, the keys that sign a Tauri app's updates (`~/.tauri`) and the
   shell's history (`[policy] protected_paths`; a list of your own replaces this one), the data and caches of your
   browsers (Chrome and its Beta, Dev and Canary, Chromium, Safari, Firefox, Brave, Edge, Arc, Vivaldi and Opera), their
   cookies, Messages and Mail, and the folder of Dot's APNs key (`~/Library/Application Support/Dot-keys`, item 997)

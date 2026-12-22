@@ -1,10 +1,8 @@
 """Dot's mark (item 114) is one drawing in every place: the page's opening (``static/index.html``), the page kept for a
-Mac out of reach (``static/offline.html``), the page a sign-in comes back to (``callback_page.WORDMARK``) and the
-desktop shell's page for a daemon that is down (``desktop/ui/down.html``) set the same ball and eyes as the o of the
-wordmark between the same d and t; and every copy wears the same gradients (item 642's names; flat black and white
-since item 1081), the ball the "obsidian" and the eyes the "gold". The page's copy is the one the others are held to;
-``desktop/icons/render.py`` draws the menu bar's icons with the same numbers. The app icon is a picture since item 2970
-(``test_manifest.py`` holds its files)."""
+Mac out of reach (``static/offline.html``) and the page a sign-in comes back to (``callback_page.WORDMARK``) set the
+same ball and eyes as the o of the wordmark; and every copy wears the same gradients (item 642's names; flat black and
+white since item 1081), the ball the "obsidian" and the eyes the "gold". The page's copy is the one the others are held
+to. The app icon is a picture since item 2970 (``test_manifest.py`` holds its files)."""
 
 import re
 from pathlib import Path
@@ -16,10 +14,7 @@ _SRC: Path = _REPO / "src"
 _STATIC: Path = _SRC / "dotagent" / "server" / "static"
 _PAGE: Path = _STATIC / "index.html"
 _OFFLINE: Path = _STATIC / "offline.html"
-_DOWN: Path = _REPO / "desktop" / "ui" / "down.html"
-_RENDER: Path = _REPO / "desktop" / "icons" / "render.py"
 _EYE: re.Pattern[str] = re.compile(r'<path[^>]*\sd="(M-10\.5[^"]+)"[^>]*\stransform="(matrix\([^"]+\))"')
-_LETTER: re.Pattern[str] = re.compile(r'<path class="[^"]*\bletter\b[^"]*" d="([^"]+)"')
 _GRADIENT: re.Pattern[str] = re.compile(r'<(radialGradient|linearGradient) id="(mark-[a-z]+)"([^>]*)>(.*?)</\1>', re.S)
 
 
@@ -35,26 +30,8 @@ def _served() -> dict[str, str]:
 def test_the_eyes_of_the_mark_are_one_drawing_in_every_place() -> None:
     eyes: list[tuple[str, str]] = _EYE.findall(_read(_PAGE))
     assert len(eyes) == 2
-    for where, text in {**_served(), "down.html": _read(_DOWN)}.items():
+    for where, text in _served().items():
         assert _EYE.findall(text) == eyes, where
-
-
-def test_the_menu_bar_draws_the_eyes_of_the_page() -> None:
-    """``render.py`` draws the menu bar's icons from its own numbers: the eye and the attentive pose are the page's."""
-    source: str = _read(_RENDER)
-    eye: re.Match[str] | None = re.search(r'^EYE: str = "([^"]+)"', source, re.M)
-    pose: re.Match[str] | None = re.search(
-        r"^ATTENTIVE: tuple\[str, str\] = \(\n((?:    \"[^\"]+\",\n)+)\)", source, re.M
-    )
-    assert eye is not None and pose is not None, "render.py no longer names EYE and ATTENTIVE"
-    matrices: list[str] = re.findall(r'"([^"]+)"', pose[1])
-    assert [(eye[1], matrix) for matrix in matrices] == _EYE.findall(_read(_PAGE))
-
-
-def test_the_wordmark_is_one_drawing_in_the_page_and_in_the_desktop_shell() -> None:
-    letters: list[str] = _LETTER.findall(_read(_PAGE))
-    assert len(letters) == 2
-    assert _LETTER.findall(_read(_DOWN)) == letters
 
 
 def _gradients(text: str) -> dict[str, tuple[str, str]]:
@@ -65,10 +42,9 @@ def _gradients(text: str) -> dict[str, tuple[str, str]]:
 def test_every_copy_of_the_mark_wears_the_same_obsidian_and_gold() -> None:
     gradients: dict[str, tuple[str, str]] = _gradients(_read(_PAGE))
     assert set(gradients) == {"mark-obsidian", "mark-gold", "mark-shine"}
-    for where, text in {**_served(), "down.html": _read(_DOWN)}.items():
-        assert _gradients(text) == gradients, where
-    # The light and the hairline lie on the ball of every copy the daemon serves.
     for where, text in _served().items():
+        assert _gradients(text) == gradients, where
+        # The light and the hairline lie on the ball of every copy.
         assert '<ellipse class="mark-shine"' in text, where
         assert '<circle class="mark-rim" r="99"/>' in text, where
     # The ball takes the obsidian and the two eyes the gold, in each copy; a copy without the gradients would still
@@ -76,9 +52,6 @@ def test_every_copy_of_the_mark_wears_the_same_obsidian_and_gold() -> None:
     page: str = _read(_STATIC / "css" / "app.css")
     assert ".mark-disc {\n  fill: url(#mark-obsidian) var(--mark-ball);\n}" in page
     assert ".mark-eye {\n  fill: url(#mark-gold) var(--mark-rim);\n}" in page
-    down: str = _read(_DOWN.with_suffix(".css"))
-    assert ".disc { fill: url(#mark-obsidian); }" in down
-    assert ".eye { fill: url(#mark-gold); }" in down
 
 
 def test_no_file_draws_the_mark_but_the_copies_held_here() -> None:

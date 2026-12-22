@@ -17,17 +17,7 @@
 /src/dotagent/server/routes_keys.py @senoldogann
 # What taking a run's changes back writes.
 /src/dotagent/undo/ @senoldogann
-# The desktop app's permissions and the commands its manifest names.
-/desktop/src-tauri/capabilities/ @senoldogann
-/desktop/src-tauri/tauri.conf.json @senoldogann
-/desktop/src-tauri/build.rs @senoldogann
-# The installer and the programs the app carries.
-/desktop/src-tauri/src/installer.rs @senoldogann
-/desktop/src-tauri/src/installer/ @senoldogann
-/desktop/fetch-tools.sh @senoldogann
-/desktop/tools.lock @senoldogann
-# The release: what it builds, signs and publishes, and the changelog it folds.
-/desktop/release.sh @senoldogann
+# The changelog a release folds.
 /scripts/fold_changes.py @senoldogann
 # Everything under .github/: the checks, the actions they share, the scanners' and the dependency bot's settings, who
 # must approve what, and the cloud agents' instructions. The issue and pull request templates alone need no owner.

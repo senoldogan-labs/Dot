@@ -27,7 +27,7 @@ LOCAL_HOST: str = f"127.0.0.1:{PORT}"
 LOCAL_ORIGIN: str = f"http://127.0.0.1:{PORT}"
 GOOD_AUTH: str = f"Bearer {TOKEN}"
 NONCE: str = "0123456789abcdef" * 4
-# daemon_proof(TOKEN, NONCE); the desktop shell's tests (desktop/src-tauri/src/lib.rs) hold the same pair.
+# daemon_proof(TOKEN, NONCE); Dot Pair's tests (EngineProofTests.swift) hold the same pair.
 PROOF: str = "4aea8baff569980b8b9dceb16e4d02f89d6563a252c47dcf94912b82ae440020"
 
 

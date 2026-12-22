@@ -15,5 +15,5 @@
     "strictBindCallApply": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/dotagent/server/static/js/**/*.js", "desktop/ui/**/*.js", "types/interface.d.ts"]
+  "include": ["src/dotagent/server/static/js/**/*.js", "types/interface.d.ts"]
 }

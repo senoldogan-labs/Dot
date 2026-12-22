@@ -74,7 +74,6 @@ def test_nothing_is_published_unless_the_tag_and_the_gate_passed() -> None:
         "tests",
         "gate",
         "smoke",
-        "desktop",
         "zizmor",
         "engine",
     }
@@ -137,20 +136,20 @@ def test_the_gate_can_be_called_and_runs_as_before_on_changes_and_on_main() -> N
     assert set(browser) == {"workflow_dispatch", "schedule"}
 
 
-def test_ci_waits_for_the_desktop_checks_and_zizmor_of_a_pull_request() -> None:
-    # Item 1189: a pull request runs them from the gate, never from a path filter of their own, so that `ci`, which
-    # main's protection requires and Dependabot's merges wait for (dependabot-merge.yml), is red when one of them is.
+def test_ci_waits_for_zizmor_of_a_pull_request() -> None:
+    # Item 1189: a pull request runs it from the gate, never from a path filter of its own, so that `ci`, which main's
+    # protection requires and Dependabot's merges wait for (dependabot-merge.yml), is red when it is.
     gate_jobs = _workflow("gate.yml")["jobs"]
     assert isinstance(gate_jobs, dict)
-    for job, output in (("desktop", "desktop"), ("zizmor", "workflows")):
-        assert gate_jobs[job]["uses"] == f"$/.github/workflows/{job}.yml"
-        condition = str(gate_jobs[job]["if"])
-        assert "github.event_name == 'pull_request'" in condition
-        assert "needs.changes.result != 'success'" in condition
-        assert f"needs.changes.outputs.{output} == 'true'" in condition
-        triggers = _workflow(f"{job}.yml")[True]
-        assert isinstance(triggers, dict)
-        assert "workflow_call" in triggers and "pull_request" not in triggers
+    zizmor = gate_jobs["zizmor"]
+    assert zizmor["uses"] == "$/.github/workflows/zizmor.yml"
+    condition = str(zizmor["if"])
+    assert "github.event_name == 'pull_request'" in condition
+    assert "needs.changes.result != 'success'" in condition
+    assert "needs.changes.outputs.workflows == 'true'" in condition
+    triggers = _workflow("zizmor.yml")[True]
+    assert isinstance(triggers, dict)
+    assert "workflow_call" in triggers and "pull_request" not in triggers
 
 
 def test_only_dependabots_patch_and_minor_pull_requests_merge_by_themselves() -> None:
@@ -189,14 +188,12 @@ def test_only_dependabots_patch_and_minor_pull_requests_merge_by_themselves() ->
     assert "python3 scripts/dependabot_merge.py" in script
     assert script.index("scripts/dependabot_merge.py") < script.index("gh pr merge")
     assert "allowed=" not in script
-    assert script.index("gh run list --workflow desktop.yml --branch main") < script.index("gh pr merge")
     assert script.index("gh pr merge") < script.rindex("gh workflow run gate.yml --ref main")
     # A warning of a retried call goes to stderr, out of the answer a caller reads into a variable.
     assert 'echo "::warning::gh failed (try $try): $*" >&2' in script
-    for started in ("gate.yml", "desktop.yml"):
-        triggers = _workflow(started)[True]
-        assert isinstance(triggers, dict)
-        assert "workflow_dispatch" in triggers
+    triggers = _workflow("gate.yml")[True]
+    assert isinstance(triggers, dict)
+    assert "workflow_dispatch" in triggers
 
 
 def test_the_linux_tests_run_in_the_plans_shards_on_non_prose_pull_requests_and_main() -> None:

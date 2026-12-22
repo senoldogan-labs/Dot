@@ -3,7 +3,7 @@ import UIKit
 
 /// The app icons this iPhone can wear (item 2970), the two the web's Settings › Appearance › App icon offers: the
 /// default, a cream hexagon face on graphite (`AppIcon`), and the plush face on brown (`AppIcon-Plush`, an alternate
-/// icon of the asset catalogue). `desktop/icons/render.py` draws the web's sizes and the pictures shown here from the
+/// icon of the asset catalogue). `scripts/render_icons.py` draws the web's sizes and the pictures shown here from the
 /// same two masters.
 enum AppIconChoice: String, CaseIterable {
     case minimal

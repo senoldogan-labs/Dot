@@ -34,8 +34,6 @@ def test_the_package_its_tests_its_locks_and_the_gate_run_the_macos_jobs() -> No
         "scripts/python_ci.py",
         ".github/workflows/gate.yml",
         ".github/actions/prepare/action.yml",
-        "desktop/ui/installer.html",
-        "desktop/src-tauri/src/main.rs",
         "docs/freedom.md",
         "evals/cases.json",
         "something/new.txt",
@@ -54,7 +52,6 @@ def test_the_iphone_app_the_item_records_and_prose_do_not() -> None:
         "README.md",
         "CHANGELOG.md",
         ".github/workflows/ios.yml",
-        ".github/workflows/desktop.yml",
         ".github/ISSUE_TEMPLATE/bug.md",
         ".github/pull_request_template.md",
     ):

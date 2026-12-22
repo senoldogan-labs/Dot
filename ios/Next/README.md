@@ -388,5 +388,5 @@ waits for that file before each capture. To look at one scene, the screen a chan
 1024 px picture that iOS draws in every look. `AppIcon-Plush.appiconset` holds the second, a plush face on brown,
 compiled as an alternate icon (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` in `project.yml`); Settings › Appearance
 › App icon switches between them with `setAlternateIconName`, as the web's Appearance does for a browser. The two
-1024 px pictures are the masters of every size of the icon: `uv run python desktop/icons/render.py` draws the web's, the
-desktop app's and the `AppIconPreview-*` pictures the Settings cards show.
+1024 px pictures are the masters of every size of the icon: `uv run python scripts/render_icons.py` draws the web's
+and the `AppIconPreview-*` pictures the Settings cards show.

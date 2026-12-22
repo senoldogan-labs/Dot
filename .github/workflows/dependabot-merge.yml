@@ -9,14 +9,14 @@
 # a time: it merges at most one marked pull request whose `ci` passed, and only when main's gate passed on main's head,
 # then starts main's gate on what it merged. The next run sees that gate waiting or running and does nothing until it
 # passed, so a second merge never lands before the first one's run: no two pull requests that pass alone can break main
-# together unseen. `ci` covers every part such a pull request can touch: the whole gate, the desktop checks and zizmor
-# (gate.yml, item 1189); the full browser, iPhone and macOS suites run at night (browser.yml, ios.yml, item 2723), and a
-# pull request that touches ios/ also gets one iPhone compile on one macOS runner (ios.yml, item 3013), which `merge`
-# does not wait for.
+# together unseen. `ci` covers every part such a pull request can touch: the whole gate and zizmor (gate.yml,
+# item 1189); the full browser, iPhone and macOS suites run at night (browser.yml, ios.yml, item 2723), and a pull
+# request that touches ios/ also gets one iPhone compile on one macOS runner (ios.yml, item 3013), which `merge` does
+# not wait for.
 #
 # A merge made with the token GitHub hands a workflow starts no workflow, not even main's push run of the gate, so
-# `merge` starts it itself, and the desktop checks and zizmor when the pull request changed what they read, as the push
-# would have: a workflow_dispatch is the one event that token may start.
+# `merge` starts it itself, and zizmor when the pull request changed what it reads, as the push would have: a
+# workflow_dispatch is the one event that token may start.
 name: dependabot-merge
 
 on:
@@ -95,7 +95,7 @@ jobs:
       pull-requests: write # the merge closes the pull request; one handed over is relabelled and told why
       checks: read # `ci` of a pull request and main's gate are check runs
       statuses: read # and part of the status rollup that is read
-      actions: write # main's gate, desktop checks and zizmor are started
+      actions: write # main's gate and zizmor are started
     steps:
       # The eligibility check is main's own copy (scripts/dependabot_merge.py, item 2554), so a branch cannot loosen the
       # check that decides whether its pull request merges.
@@ -196,16 +196,8 @@ jobs:
               exit 0
               ;;
           esac
-          # And main's desktop checks, which run only for what changes desktop/ (item 1189): their last run that waits
-          # or runs is let finish, and a red one keeps everything waiting as a red gate does. zizmor is not waited for:
-          # an advisory against an action turns it red, and Dependabot's pull request raising that action is the fix.
-          desktop=$(ask gh run list --workflow desktop.yml --branch main --limit 10 --json status,conclusion,event \
-            --jq '[.[] | select(.event != "pull_request" and .conclusion != "cancelled")][0]
-              | if . == null then "success" elif .status != "completed" then "running" else .conclusion end')
-          if [[ "$desktop" != "success" ]]; then
-            echo "main's desktop checks are $desktop; #$number waits for them"
-            exit 0
-          fi
+          # zizmor is not waited for: an advisory against an action turns it red, and Dependabot's pull request raising
+          # that action is the fix.
           # --match-head-commit: the head whose ci passed, and whose files were read above, is the one that merges. Not
           # asked again: a merge whose answer was lost fails on a second try, so the pull request's state says whether
           # it went through.
@@ -225,9 +217,6 @@ jobs:
           fi
           echo "merged #$number at ${sha:0:7}; starting main's checks on it"
           ask gh workflow run gate.yml --ref main
-          if grep -qE '^(desktop/|\.github/workflows/desktop\.yml$)' <<< "$files"; then
-            ask gh workflow run desktop.yml --ref main
-          fi
           if grep -q '^\.github/' <<< "$files"; then
             ask gh workflow run zizmor.yml --ref main
           fi
