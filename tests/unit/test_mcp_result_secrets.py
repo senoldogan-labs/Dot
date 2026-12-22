@@ -223,6 +223,17 @@ PRETTY: str = json.dumps(json.dumps({"password": FIELD, "count": 2}, indent=2))
         # Python writes a string that holds an apostrophe in the other quotes.
         f"{{'signing_key': \"it's {FIELD}\"}}",
         f"{{'passwords': [\"it's a ]\", '{FIELD}'], 'count': 2}}",
+        # It writes bytes with a letter before the quote, and a tuple in round brackets (item 3899).
+        f"{{'signing_key': b'{FIELD}', 'count': 2}}",
+        f"{{'password': b'{FIELD}'}}",
+        f"{{'recovery_codes': ('a)', '{FIELD}'), 'count': 2}}",
+        f"{{'recovery_codes': (('a', 1), (b'{FIELD}', 2)), 'count': 2}}",
+        f"{{'password': (None, '{FIELD}'), 'count': 2}}",
+        f"{{'password': (True, '{FIELD}'), 'count': 2}}",
+        f"{{'password': (-1, '{FIELD}'), 'count': 2}}",
+        f"{{'password': (nan, '{FIELD}'), 'count': 2}}",
+        f"{{'password': (SecretStr('{FIELD}'),), 'count': 2}}",
+        f"{{'password': (<Kind.KEY: 1>, '{FIELD}'), 'count': 2}}",
     ],
 )
 async def test_a_record_in_an_escaped_or_a_broken_json_text_is_masked(
@@ -245,6 +256,7 @@ async def test_a_record_in_an_escaped_or_a_broken_json_text_is_masked(
         '"names":["passwords' * 30_000,
         '{"passwords":[],' * 30_000,
         '"passwords":[\'\\' * 30_000,
+        '"passwords":(1' * 40_000,
     ],
 )
 def test_a_text_made_to_be_read_again_is_read_once(text: str) -> None:
@@ -272,6 +284,7 @@ async def test_a_record_in_a_string_of_structured_data_is_masked(
         '"password": "" and "pin": "top"',
         '{"passwords": [], "names": ["a", {"b": "c"}], "size": ',
         'const labels = { \\"title\\": \\"Password\\" };',
+        "{'passwords': (), 'names': ('a', b'b')}",
     ],
 )
 async def test_an_escaped_or_a_broken_text_with_no_secret_is_shown_as_it_was(

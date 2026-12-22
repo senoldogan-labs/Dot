@@ -1,6 +1,7 @@
 """A phone's own performance record (item 1926): what iOS's MetricKit measured of the Dot app each day (CPU time, hangs,
-launch, memory, disk writes, network, the crash and hang reports) and the app's own counters of each time it was open
-(the bytes it read and sent, its requests, the streams it opened and those that broke, how often it redrew a chat).
+launch, memory, disk writes, network, the crash and hang reports), the app's own counters of each time it was open
+(the bytes it read and sent, its requests, the streams it opened and those that broke, how often it redrew a chat) and,
+in a report of their own, how long its messages waited for Dot's first words (item 3890).
 The phone sends them with its own key; the daemon keeps the newest of each phone in its store and answers a short
 summary of the last days, which the app shows in Settings › Maintenance. Nothing leaves the Mac: no third party hears
 any of it.
@@ -8,8 +9,10 @@ any of it.
 Only numbers are kept: no chat's words, no path, no stack trace of a crash (the app sends a report's count, not its
 contents)."""
 
+import math
+import statistics
 import time
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, StrictFloat, StrictInt, ValidationError
 
@@ -22,12 +25,17 @@ log = get_logger(__name__)
 # The kv row of a phone's reports, by its id.
 _KEY_PREFIX: str = "phone.metrics."
 # The most reports a phone keeps, the newest; and how old one may be.
-MOST_REPORTS: int = 300
+MOST_REPORTS: int = 600
 KEPT_DAYS: int = 30
 # The days the summary covers.
 SUMMARY_DAYS: int = 7
 # The most reports one request carries.
 MOST_PER_REQUEST: int = 50
+# The most messages' times one report carries, the newest: single values, so that a percentile over days can be taken.
+MOST_TIMES: int = 100
+
+# A time from a tap on Send, in milliseconds.
+_Ms = Annotated[StrictInt, Field(ge=0)]
 
 _DAY_S: float = 24 * 3600
 _MB: float = 1024 * 1024
@@ -66,6 +74,11 @@ class PhoneReport(FrozenModel):
     stream_opens: StrictInt | None = Field(default=None, ge=0)
     stream_breaks: StrictInt | None = Field(default=None, ge=0)
     redraws: StrictInt | None = Field(default=None, ge=0)
+    # The owner's messages (item 3890): from the tap on Send to the first words of the answer drawn, and to Dot's line
+    # said before them; and those whose answer was not on screen, which have no time.
+    answer_ms: list[_Ms] | None = Field(default=None, max_length=MOST_TIMES)
+    early_line_ms: list[_Ms] | None = Field(default=None, max_length=MOST_TIMES)
+    untimed_messages: StrictInt | None = Field(default=None, ge=0)
 
 
 class PhoneReports(FrozenModel):
@@ -102,6 +115,13 @@ class PhoneMetricsSummary(FrozenModel):
     requests: int
     reconnects: int
     redraws_per_min: float | None
+    # The owner's messages (item 3890).
+    messages_timed: int
+    messages_untimed: int
+    answer_p50_ms: float | None
+    answer_p95_ms: float | None
+    early_line_p50_ms: float | None
+    early_line_p95_ms: float | None
 
 
 def _key(phone_id: str) -> str:
@@ -153,6 +173,15 @@ def _count(values: list[int | None]) -> int:
     return sum(value for value in values if value is not None)
 
 
+def _median(values: list[int]) -> float | None:
+    return statistics.median(values) if values else None
+
+
+def _slow_end(values: list[int]) -> float | None:
+    """The 95th percentile: the smallest value that 95 % of ``values`` are at or below (nearest rank)."""
+    return sorted(values)[math.ceil(0.95 * len(values)) - 1] if values else None
+
+
 def summary_of(reports: list[PhoneReport], now: float) -> PhoneMetricsSummary:
     """The summary of the reports that ended in the last :data:`SUMMARY_DAYS` days. Pure."""
     recent: list[PhoneReport] = [report for report in reports if report.ends_at >= now - SUMMARY_DAYS * _DAY_S]
@@ -166,6 +195,8 @@ def summary_of(reports: list[PhoneReport], now: float) -> PhoneMetricsSummary:
     open_s: float = _total([report.open_s for report in opens])
     redrawn: list[PhoneReport] = [report for report in opens if report.redraws is not None and report.open_s]
     redraw_s: float = _total([report.open_s for report in redrawn])
+    answered: list[int] = [ms for report in opens for ms in report.answer_ms or []]
+    early: list[int] = [ms for report in opens for ms in report.early_line_ms or []]
     return PhoneMetricsSummary(
         days=SUMMARY_DAYS,
         reports=len(recent),
@@ -189,4 +220,10 @@ def summary_of(reports: list[PhoneReport], now: float) -> PhoneMetricsSummary:
         requests=_count([report.requests for report in opens]),
         reconnects=_count([report.stream_breaks for report in opens]),
         redraws_per_min=_count([report.redraws for report in redrawn]) / (redraw_s / 60) if redraw_s > 0 else None,
+        messages_timed=len(answered),
+        messages_untimed=_count([report.untimed_messages for report in opens]),
+        answer_p50_ms=_median(answered),
+        answer_p95_ms=_slow_end(answered),
+        early_line_p50_ms=_median(early),
+        early_line_p95_ms=_slow_end(early),
     )

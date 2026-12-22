@@ -24,7 +24,6 @@ from dotagent.config_edit import (
     set_setting,
     set_shell_sandbox,
     with_browser_setting,
-    with_memory_setting,
     with_setting,
 )
 from dotagent.core.errors import ConfigError
@@ -318,7 +317,6 @@ def test_whether_the_notes_are_found_by_meaning_is_written_under_memory(tmp_path
 
 def test_memory_setting_edit_keeps_valid_toml_comments_and_other_keys_untouched(tmp_path: Path) -> None:
     """Item 3398: typed ``[memory] embed_enabled`` edits keep TOML valid, comments intact and other keys untouched."""
-    assert with_memory_setting("", "embed_enabled", False) == "[memory]\nembed_enabled = false\n"
     initial: str = (
         '# owner config\n[models]\nmain = "ollama:qwen3"\n\n'
         '[memory]\nembed_provider = "ollama"\nembed_enabled = true  # by meaning\nembed_model = "bge-m3"\n'

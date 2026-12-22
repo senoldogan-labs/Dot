@@ -33,6 +33,22 @@ def test_camera_photo_turns_clockwise_for_the_gallery_and_model(tmp_path: Path) 
             assert r > b + 100
 
 
+def test_a_photo_is_turned_though_its_camera_data_cannot_be_written_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exif = Image.Exif()
+    exif[274] = 6
+    path = tmp_path / "portrait.jpg"
+    Image.new("RGB", (160, 80), "blue").save(path, exif=exif)
+
+    def cannot_be_written(*_: object, **__: object) -> bytes:
+        raise ValueError("a tag of the camera has no such value")
+
+    monkeypatch.setattr(Image.Exif, "tobytes", cannot_be_written)
+    with path.open("rb") as file, Image.open(io.BytesIO(delivery._draw_thumbnail(file))) as preview:
+        assert preview.size == (80, 160)
+
+
 def test_gallery_serves_jpeg_without_model_base64(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "preview.png"
     Image.new("RGBA", (30, 20), (240, 0, 10, 0)).save(path)

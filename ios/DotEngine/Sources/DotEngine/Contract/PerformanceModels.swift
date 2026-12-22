@@ -37,6 +37,18 @@ public struct PhoneReport: Codable, Sendable, Equatable {
     public var streamOpens: Int?
     public var streamBreaks: Int?
     public var redraws: Int?
+    /// The owner's messages (item 3890): from the tap on Send to the first words of the answer drawn, and to Dot's line
+    /// said before them, in milliseconds; and those whose answer was not on screen, which have no time.
+    public var answerMs: [Int]?
+    public var earlyLineMs: [Int]?
+    public var untimedMessages: Int?
+
+    /// The most messages' times a report carries, as the daemon takes them.
+    public static let mostTimes: Int = 100
+
+    /// Whether the report is one of messages' times: sent apart, as a daemon from before item 3890 refuses it, and with
+    /// it the whole request.
+    var carriesTimings: Bool { answerMs != nil || earlyLineMs != nil || untimedMessages != nil }
 
     /// A report with no measure yet: the caller sets those it has.
     public init(source: Source, beginsAt: Double, endsAt: Double, appVersion: String, osVersion: String) {
@@ -75,6 +87,9 @@ public struct PhoneReport: Codable, Sendable, Equatable {
         case streamOpens = "stream_opens"
         case streamBreaks = "stream_breaks"
         case redraws
+        case answerMs = "answer_ms"
+        case earlyLineMs = "early_line_ms"
+        case untimedMessages = "untimed_messages"
     }
 }
 
@@ -111,6 +126,13 @@ public struct PhoneMetricsSummary: Codable, Sendable, Equatable {
     public let requests: Int
     public let reconnects: Int
     public let redrawsPerMin: Double?
+    /// The owner's messages (item 3890); all `nil` from a daemon before it.
+    public let messagesTimed: Int?
+    public let messagesUntimed: Int?
+    public let answerP50Ms: Double?
+    public let answerP95Ms: Double?
+    public let earlyLineP50Ms: Double?
+    public let earlyLineP95Ms: Double?
 
     enum CodingKeys: String, CodingKey {
         case days
@@ -135,13 +157,21 @@ public struct PhoneMetricsSummary: Codable, Sendable, Equatable {
         case requests
         case reconnects
         case redrawsPerMin = "redraws_per_min"
+        case messagesTimed = "messages_timed"
+        case messagesUntimed = "messages_untimed"
+        case answerP50Ms = "answer_p50_ms"
+        case answerP95Ms = "answer_p95_ms"
+        case earlyLineP50Ms = "early_line_p50_ms"
+        case earlyLineP95Ms = "early_line_p95_ms"
     }
 }
 
-/// The reports to send next: those held, oldest first, at most `PhoneReports.most`; the rest wait for the next send.
-/// Pure.
+/// The reports to send next: those held, oldest first, at most `PhoneReports.most`, and only of the first's kind (the
+/// messages' times or the measures, item 3890); the rest wait for the next send. Pure.
 public func reportsToSend(_ held: [PhoneReport]) -> (send: [PhoneReport], keep: [PhoneReport]) {
-    (Array(held.prefix(PhoneReports.most)), Array(held.dropFirst(PhoneReports.most)))
+    let timings: Bool = held.first?.carriesTimings ?? false
+    let send: [PhoneReport] = Array(held.prefix { $0.carriesTimings == timings }.prefix(PhoneReports.most))
+    return (send, Array(held.dropFirst(send.count)))
 }
 
 /// The reports held after `new` joined them: the newest `limit`, oldest first (a phone that cannot reach its Mac for

@@ -24,9 +24,7 @@ from typing import Literal, Protocol
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.server import CLI_SOURCE, UI_SOURCE
-from dotagent.store.models import ApprovalRecord, ApprovalStatus, QueuedMessage, RunRecord
-
-type CardState = Literal["open", "answered", "skipped", "replaced", "closed", "expired"]
+from dotagent.store.models import ApprovalRecord, QueuedMessage, RunRecord
 
 # The tool whose cards are questions to the owner: the run's own (``ask_user``, a ``finish``'s questions), and cards the
 # daemon leaves under its name, such as the hop limit's (item 1741), which are no question of the run's.
@@ -63,23 +61,6 @@ class CardEnd(FrozenModel):
     status: Literal["approved", "expired"]
     decided_by: str
     note: str
-
-
-def card_state(status: ApprovalStatus, decided_by: str | None) -> CardState:
-    """The state of a card whose record has ``status``, decided by ``decided_by`` (None while open)."""
-    match status:
-        case "pending" | "left":
-            return "open"
-        case "approved":
-            return "answered"
-        case "denied":
-            return "skipped"
-        case "expired":
-            if decided_by == REPLACED_DECIDER:
-                return "replaced"
-            if decided_by == AGENT_DECIDER:
-                return "closed"
-            return "expired"
 
 
 def is_open(card: ApprovalRecord) -> bool:

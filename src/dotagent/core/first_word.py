@@ -17,6 +17,8 @@ RUN_STARTED: str = "run_started"
 PROMPT_BUILT: str = "prompt_built"
 PROVIDER_FIRST_TOKEN: str = "provider_first_token"
 FIRST_DELTA_SENT: str = "first_delta_sent"
+# A message that went into a run already at work: it has no marks of a run's start, so it says only when it got there.
+STEERED: str = "steered"
 MARKS: tuple[str, ...] = (
     REQUEST_RECEIVED,
     RUN_STARTED,
@@ -79,6 +81,16 @@ def bind_run(run_id: str, thread_id: str, source: str, mode: str) -> None:
     for old_id, old in list(_TRACES.items()):
         if now - old.received_at > KEEP_S:
             _TRACES.pop(old_id, None)
+
+
+def mark_steered(run_id: str, thread_id: str) -> None:
+    """Mark that the request's message reached the run at work ``run_id`` (item 3890). The trace is not registered for
+    the run's later marks: the run was started by another request, whose own trace may still be open."""
+    trace: FirstWordTrace | None = _CURRENT.get()
+    if trace is None or trace.run_id is not None:
+        return
+    trace.run_id, trace.thread_id = run_id, thread_id
+    trace.mark(STEERED)
 
 
 def mark_run(run_id: str | None, mark: str, **fields: object) -> None:

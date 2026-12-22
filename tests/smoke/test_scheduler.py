@@ -183,6 +183,10 @@ async def runtime(home: Path) -> AsyncIterator[Runtime]:
 async def no_schedules(runtime: Runtime) -> None:
     for record in await runtime.store.list_schedules():
         await runtime.store.delete_schedule(record.id)
+    # The module reuses one store but drives independent clocks (some go backwards). Each test starts
+    # without another test's claimed maintenance slots, just as it starts without its schedules.
+    for job in ("plugin_scout", "repair_look", "program_update", "health_report"):
+        await runtime.store.kv_delete(f"scheduler.daily.{job}")
 
 
 @pytest_asyncio.fixture(loop_scope="module")
@@ -2121,7 +2125,6 @@ async def test_the_programs_are_checked_at_their_time_and_installed_only_while_d
     monkeypatch.setattr(scheduler_runner, "check_and_install", check)
     monkeypatch.setattr(scheduler_runner, "install_programs", install)
     plain: Scheduler = Scheduler(runtime, _Starts(runtime))
-    plain._updates_from = 0.0
     await plain._update_programs_if_due(time.time() + 86_400)
     assert plain._updating is None and checks == []
     scheduler: Scheduler = Scheduler(runtime, _Starts(runtime), scout=True)
@@ -2184,7 +2187,6 @@ async def test_a_state_of_the_updates_that_cannot_be_read_starts_nothing_and_is_
     """Item 2488's review: a ``state.json`` that cannot be read starts no check over it (``dotx doctor`` says so), and
     the scheduler logs it once, not at every tick."""
     scheduler: Scheduler = Scheduler(runtime, _Starts(runtime), scout=True)
-    scheduler._updates_from = 0.0
     await asyncio.to_thread(state_path().parent.mkdir, parents=True, exist_ok=True)
     await asyncio.to_thread(state_path().write_text, "{not json", "utf-8")
     try:
@@ -2246,7 +2248,6 @@ async def test_an_update_whose_kept_copy_fails_is_recorded_told_and_not_started_
     kept: Path = updates_dir() / "kept"
     await asyncio.to_thread(kept.write_text, "not a folder", "utf-8")
     scheduler: Scheduler = Scheduler(mac, _Starts(mac), scout=True)
-    scheduler._updates_from = after
     try:
         async with runtime.bus.subscribe_kinds(frozenset({OWNER_TOLD_EVENT})) as feed:
             await scheduler._update_programs_if_due(after + 60)

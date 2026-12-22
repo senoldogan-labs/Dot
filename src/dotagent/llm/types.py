@@ -152,6 +152,8 @@ class Usage(FrozenModel):
     output_tokens: int
     cached_tokens: int
     cache_write_tokens: int = 0
+    # None means the provider reported no split by duration; zero means it reported no hour writes.
+    cache_write_1h_tokens: int | None = None
 
 
 class ChatRequest(FrozenModel):
