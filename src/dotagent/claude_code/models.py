@@ -17,7 +17,7 @@ import os
 import signal
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from pydantic import ConfigDict, ValidationError
@@ -207,32 +207,37 @@ def model_labels() -> dict[str, str]:
     return named | aliases
 
 
-async def _read_answer(process: asyncio.subprocess.Process) -> tuple[PlanModel, ...]:
+async def _read_answer[T](process: asyncio.subprocess.Process, request: str, read: Callable[[str], T | None]) -> T:
     if process.stdin is None or process.stdout is None:
         raise ClaudeCodeError("Claude Code was started without its pipes", {"pid": process.pid})
-    process.stdin.write(_REQUEST.encode("utf-8") + b"\n")
+    process.stdin.write(request.encode("utf-8"))
     await process.stdin.drain()
     while True:
         line: bytes = await process.stdout.readline()
         if not line:
-            raise ClaudeCodeError("Claude Code ended before it listed its models", {"exit_code": await process.wait()})
-        models: tuple[PlanModel, ...] | None = models_of_line(line.decode("utf-8", "replace"))
-        if models is not None:
-            return models
+            raise ClaudeCodeError("Claude Code ended before it answered", {"exit_code": await process.wait()})
+        answer: T | None = read(line.decode("utf-8", "replace"))
+        if answer is not None:
+            return answer
 
 
-async def list_plan_models(program: Path, login_env: Mapping[str, str]) -> tuple[PlanModel, ...]:
-    """The plan's models as ``program`` lists them now (see the module's docstring). Raises :class:`ClaudeCodeError`
-    when it does not answer within :data:`ANSWER_S` or answers in a shape Dot does not read."""
+async def first_answer[T](
+    argv: Sequence[str],
+    env_in: Callable[[Path], dict[str, str]],
+    request: str,
+    read: Callable[[str], T | None],
+) -> T:
+    """Start the program with ``argv`` in a folder of its own, for which ``env_in`` makes the environment, write the
+    line ``request`` to it, return what ``read`` makes of the first line it knows, and end the program. Raises
+    :class:`ClaudeCodeError` when none comes within :data:`ANSWER_S`."""
     parent: Path = claude_code_dir()
     await asyncio.to_thread(parent.mkdir, mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="models-", dir=parent) as scratch:
-        env: dict[str, str] = listing_env(claude_env(login_env, Path(scratch)))
         try:
             process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
-                *catalog_argv(str(program)),
+                *argv,
                 cwd=scratch,
-                env=env,
+                env=env_in(Path(scratch)),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
@@ -240,19 +245,29 @@ async def list_plan_models(program: Path, login_env: Mapping[str, str]) -> tuple
             )
         except OSError as error:
             raise ClaudeCodeError(
-                "Claude Code could not be started", {"program": str(program), "error": str(error)}
+                "Claude Code could not be started", {"program": argv[0], "error": str(error)}
             ) from error
         try:
-            return await asyncio.wait_for(_read_answer(process), ANSWER_S)
+            return await asyncio.wait_for(_read_answer(process, request, read), ANSWER_S)
         except TimeoutError as error:
             raise ClaudeCodeError(
-                "Claude Code did not list its models in time", {"program": str(program), "timeout_s": ANSWER_S}
+                "Claude Code did not answer in time", {"program": argv[0], "timeout_s": ANSWER_S}
             ) from error
         finally:
             if process.returncode is None:
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(process.pid, signal.SIGKILL)
             await process.wait()
+
+
+async def list_plan_models(program: Path, login_env: Mapping[str, str]) -> tuple[PlanModel, ...]:
+    """The plan's models as ``program`` lists them now (see the module's docstring). Raises :class:`ClaudeCodeError`
+    when it does not answer within :data:`ANSWER_S` or answers in a shape Dot does not read."""
+
+    def env_in(scratch: Path) -> dict[str, str]:
+        return listing_env(claude_env(login_env, scratch))
+
+    return await first_answer(catalog_argv(str(program)), env_in, f"{_REQUEST}\n", models_of_line)
 
 
 async def plan_models(program: Path, login_env: Mapping[str, str]) -> tuple[PlanModel, ...]:

@@ -691,19 +691,20 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   are, as each step begins, after its calls and after a compaction, the newest alone kept (item 2272); a step that changed
   neither, under the same secrets Dot holds, stores nothing new, and a string masked once is not masked again while
   those secrets stay the same; a secret Dot comes to hold mid-run is masked in all of it at the next store (item 2320).
-- What a run starts in a process group of its own (a shell command, a terminal session, a Claude Code program, a
-  code-mode script) is written down while it works, one file under `process-groups` in Dot's home (its process group,
-  when its leader started, the run, the start of its command, and the Dot process that started it), and forgotten when
-  Dot ends it or is done with it (item 1670). A crash or a `kill -9` of the daemon leaves those groups at work, adopted
-  by the system: a `claude` program spending your plan, a build or a loop, out of reach of any Stop. When Dot starts
-  again, before anything else runs, it ends each group whose Dot process is gone and whose run no longer works, with
-  SIGTERM and, 3 s later, SIGKILL, and logs `orphan_group_stopped` (the group, the run, the kind, the signal). It ends
-  a group only while it is still the one written down: its leader started at the same microsecond, or, its leader gone,
-  each process left in it started after that leader did; a process that only reuses the number is never signalled.
-  The groups of a `dotx run` that still works are left. The note of a run that goes on from one of those runs (a
-  resumed run, a resumed helper) names what was stopped ("a shell command started at 10:41:05: npm run build") and says
-  it no longer runs. A clean stop or restart ends its runs' groups itself, as a Stop does; what a terminal session the
-  daemon's end closed was doing is not named.
+- What Dot starts in a process group of its own (a run's shell command, terminal session, Claude Code program or
+  code-mode script, and OpenCode's server, which serves several runs and is none's own) is written down while it works,
+  one file under `process-groups` in Dot's home (its process group, when its leader started, the run if it has one, the
+  start of its command, and the Dot process that started it), and forgotten when Dot ends it or is done with it (item
+  1670). A crash or a `kill -9` of the daemon leaves those groups at work, adopted by the system: a `claude` program
+  spending your plan, a build or a loop, out of reach of any Stop. When Dot starts again, before anything else runs, it
+  ends each group whose Dot process is gone and whose run, if it has one, no longer works, with SIGTERM and, 3 s later,
+  SIGKILL, and logs `orphan_group_stopped` (the group, the run, the kind, the signal). It ends a group only while it is
+  still the one written down: its leader started at the same microsecond, or, its leader gone, each process left in it
+  started after that leader did; a process that only reuses the number is never signalled. The groups of a `dotx run`
+  that still works are left. The note of a run that goes on from one of those runs (a resumed run, a resumed helper)
+  names what was stopped ("a shell command started at 10:41:05: npm run build") and says it no longer runs. A clean stop
+  or restart ends its runs' groups itself, as a Stop does; what a terminal session the daemon's end closed was doing is
+  not named.
 - The Claude Code program of a run on your Claude plan that is cut off from outside (it ends before its result and
   nobody ended it: killed, crashed) does not end the run (items 1580 to 1582). Dot logs how it ended
   (`claude_code_program_cut`: exit code, signal, the end of its stderr, its steps, the seconds since its last line;
@@ -746,7 +747,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   own, with the choices it was sent with, and the chat at work shows a line, *Started in a chat of its own*, that leads
   to it, as the toast that says so does; the request never waits for the work under way. The question holds your two
   messages and nothing the run read. When it is part of the work, when it cannot be told, when the main model fails or
-  does not answer in 12 seconds, and for a message to an agent's chat, a team's (it works as the team),
+  does not answer in 5 seconds, and for a message to an agent's chat, a team's (it works as the team),
   one held by a ✋, one for a single
   message's level or one with picks, it waits as below. `[agent] busy_parallel = false` queues every message. A bot's
   main chat (item 2608, [Bots](agents-and-campaigns.md#bots)) is the one chat the owner has with it: a request of its
@@ -798,7 +799,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   steers a run), as words carried from that task's run, which start its next run carried when they start; another
   task that ended asking starts its next run with the words carried from its last run. Either way the run starts as
   tainted as that run ended and the words clear nothing a thread kept marked; a new one starts a lane. A doubt, a model that
-  fails or 12 seconds without a verdict queues it where it was sent. A task that would start while the chat has
+  fails or 5 seconds without a verdict queues it where it was sent. A task that would start while the chat has
   `chat_tasks` at work, by any of these ways or where it was sent, waits in that thread's queue, held for a free
   task, and starts when one of the chat's tasks
   ends; a Stop of the chat turns that hold into the owner's, and so does a run of that task that ends in a way
@@ -832,7 +833,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   with `chat_tasks` above 1, or the request of its own of `busy_parallel` with `chat_tasks = 1`. An unrelated request
   starts a task of its own, said by the same toast with **Move** (which, sending it to the task at work, steers it
   there), and the run at work is not given it. What the router leaves where it was sent (it belongs to that task, a
-  doubt, a model that fails or 12 seconds without a verdict, a chat that is not routed) goes into the run at work there
+  doubt, a model that fails or 5 seconds without a verdict, a chat that is not routed) goes into the run at work there
   instead of its queue, as a steer did before (`steered_run_id` in the answer); with no run at work any more it is
   queued and starts as the chat's next run. One that reached the run as its end was checked, too late for it to read,
   waits there as the message it was: it starts once the run has ended done or failed, and waits in the held queue

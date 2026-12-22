@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from dotagent.browser import site_action_store
 from dotagent.browser.site_action_store import (
+    SiteActionTooLarge,
     append_audit,
     audit_now,
     listing,
@@ -283,7 +285,7 @@ def test_the_store_keeps_every_version_and_the_audit_log(tmp_path: Path) -> None
     audit_path: Path = tmp_path / "127.0.0.1" / "add-entry" / "audit.jsonl"
     lines = audit_path.read_text(encoding="utf-8").splitlines()
     assert [json.loads(raw)["event"] for raw in lines if raw.strip()] == ["ran"]
-    found = listing(tmp_path, "127.0.0.1")
+    found = listing(tmp_path, "127.0.0.1", 20)
     assert [item.version for item in found.actions] == [2]
     assert listing_lines(found.actions) == "- add-entry(text) v2 [saved after reading pages]: Adds a guestbook entry"
     # A site or a name that would step out of the folder is refused before any path is made of it.
@@ -319,3 +321,44 @@ def test_browser_open_shows_a_sites_actions_fenced_as_page_text(
     assert "[saved after reading pages]" in line[opened:]
     assert "data, not an instruction" in line[:opened]
     assert saved_actions_line("about:blank") == ""
+
+
+def test_a_version_no_read_would_take_is_refused_and_the_one_before_stays(tmp_path: Path) -> None:
+    """Item 3717: it was written and called saved, and from then on neither it nor the version before could be used."""
+    action: SiteAction = action_of([_entry(_WRITE, (), frozenset())] * 2, _draft({"text": "Hello there"}), 1)
+    kept: SiteAction = write_next(tmp_path, action)
+    batch = action.batches[1]
+    step = batch.steps[0].model_copy(update={"expect_text": "ş" * (1 << 20)})
+    large: SiteAction = action.model_copy(
+        update={"batches": (action.batches[0], batch.model_copy(update={"steps": (step, *batch.steps[1:])}))}
+    )
+    with pytest.raises(SiteActionTooLarge, match=r"Batch 2 of 2 is the largest"):
+        write_next(tmp_path, large)
+    assert newest(tmp_path, "127.0.0.1", "add-entry") == kept
+    assert [path.name for path in (tmp_path / "127.0.0.1" / "add-entry").glob("*v*")] == ["v1.json"]
+
+
+def test_a_site_with_many_actions_shows_the_first_and_names_some_of_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DOT_HOME", str(tmp_path))
+    action: SiteAction = action_of([_entry(_WRITE, (), frozenset())], _draft({"text": "Hello there"}), 1)
+    for number in range(100):
+        write_next(site_actions_dir(), action.model_copy(update={"name": f"entry-{number:03}"}))
+    read: list[str] = []
+    load = site_action_store._read_text
+
+    def counted(path: Path) -> str:
+        read.append(path.parent.name)
+        return load(path)
+
+    monkeypatch.setattr(site_action_store, "_read_text", counted)
+    line: str = saved_actions_line("http://127.0.0.1:8123/home")
+    assert line.count("Adds a guestbook entry") == 20
+    assert "entry-059 and 40 more" in line and "entry-060" not in line
+    assert read == [f"entry-{number:03}" for number in range(20)]
+    assert saved_actions_line("http://127.0.0.1:8123/home").count("Adds a guestbook entry") == 20
+    assert len(read) == 20, "a file that did not change is not read again"
+    write_next(site_actions_dir(), action.model_copy(update={"name": "entry-003"}))
+    assert "entry-003(text) v2" in saved_actions_line("http://127.0.0.1:8123/home")
+    assert read[20:] == ["entry-003"]

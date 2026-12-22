@@ -29,6 +29,7 @@ from dotagent.memory.service import (
     search_for,
 )
 from dotagent.store.db import Store
+from dotagent.store.embedding_identity import StoreVector
 from dotagent.store.models import AwakeNotes, MemoryRecord
 
 _MATCH: str = "The user's dog Biscuit sleeps in the kitchen."
@@ -85,16 +86,17 @@ def _count(store: Store, monkeypatch: pytest.MonkeyPatch) -> _Counted:
         counted.searched += 1
         return ids
 
-    async def stored(memory_id: str, vector: Sequence[float], content: str) -> None:
-        await set_vector(memory_id, vector, content)
-        counted.stored += 1
+    async def stored(memory_id: str, vector: StoreVector, content: str) -> bool:
+        written = await set_vector(memory_id, vector, content)
+        counted.stored += int(written)
+        return written
 
     async def saved(
         content: str,
         tags: Sequence[str],
         source_run: str | None,
         agent_id: str | None,
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         expires_at: float | None,
         tainted: bool,
     ) -> tuple[MemoryRecord, bool]:

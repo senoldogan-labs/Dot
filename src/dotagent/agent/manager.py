@@ -299,9 +299,10 @@ log = get_logger(__name__)
 # The calls of a run whose arguments the trace of its notes reads (item 1715), the newest.
 _TRACED_CALLS: int = 200
 # A request of its own sent to a chat at work (item 915): the event of the line that leads to its chat, how long the
-# main model has to say so (the owner's send waits for it, so a little only), and how much of the message the line says.
+# main model has to say so (the owner's send waits for it; it answers in about 2 s, and a later answer leaves the
+# message where it was sent), and how much of the message the line says.
 STARTED_BESIDE_EVENT: str = "started_beside"
-_BESIDE_JUDGE_S: float = 12.0
+_BESIDE_JUDGE_S: float = 5.0
 _BESIDE_LINE_CHARS: int = 160
 # What a lane's first run is given of its chat (item 1984): the chat's newest runs of the owner's (its tasks' too), each
 # the owner's words and Dot's reply, so much of each.
@@ -1095,7 +1096,7 @@ class RunManager:
         interrupted: int = await store.mark_interrupted_runs(gone)
         # The process groups the processes that are gone left at work (item 1670): a shell command, a terminal, a
         # Claude Code program or a code-mode script of a run that no longer works is ended, and named to the run that
-        # goes on from it (:meth:`_resumption`).
+        # goes on from it (:meth:`_resumption`). OpenCode's server, no run's own, is ended too.
         working: frozenset[str] = frozenset(run.id for run in await store.working_runs())
         for stopped in await asyncio.to_thread(stop_orphans, working, TERM_GRACE_S):
             self._stopped_groups.setdefault(stopped.run_id, []).append(stopped)
