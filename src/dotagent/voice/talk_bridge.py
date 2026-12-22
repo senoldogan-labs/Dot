@@ -33,7 +33,7 @@ from pathlib import Path
 from dotagent.agent.attachments import StoredAttachment, load_attachment
 from dotagent.agent.manager import RunManager, message_words
 from dotagent.agent.mode_words import resolve_mode_with_reason
-from dotagent.core.errors import DotError, RunConflict
+from dotagent.core.errors import DotError, RunConflict, StartStopped
 from dotagent.core.logs import get_logger
 from dotagent.core.text import redact_known
 from dotagent.events import EventBus, Subscription
@@ -180,6 +180,9 @@ class TalkBridge:
                     mode_audit=mode_audit,
                     tainted=photo is not None,
                 )
+            except StartStopped:
+                # A stop came while it was starting: queued, it would start after that stop (item 3722).
+                raise
             except RunConflict:
                 if photo is not None:
                     # A queued message cannot start tainted, so the photo's question waits for the voice to ask again.
