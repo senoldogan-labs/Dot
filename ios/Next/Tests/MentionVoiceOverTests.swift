@@ -1,0 +1,39 @@
+import DotEngine
+import SwiftUI
+import XCTest
+
+@testable import DotNext
+
+/// What VoiceOver reads of a sent message (item 3801). A UI test cannot tell: its tree holds elements VoiceOver skips.
+final class MentionVoiceOverTests: XCTestCase {
+    @MainActor func testAMentionsTagsAreNotReadBesideTheWordsThatNameThem() throws {
+        let model: AppModel = AppModel()
+        let scout: AgentRecord = AgentRecord(
+            id: "ag_scout", name: "Scout", role: "", instructions: "", effort: nil, approvals: nil, tools: [], createdAt: 0, updatedAt: 0,
+            look: nil, pausedAt: nil, refuses: nil)
+        model.agents = [AgentSummary(record: scout, home: nil, load: nil)]
+
+        let read: [String] = try spoken(UserBubble(text: "@Scout check the leads").environment(model))
+
+        XCTAssertEqual(read, [String(localized: "You: \("@Scout check the leads")")])
+    }
+
+    /// The labels VoiceOver stops at in `view`, in its order.
+    @MainActor private func spoken(_ view: some View) throws -> [String] {
+        let scene: UIWindowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window: UIWindow = UIWindow(windowScene: scene)
+        let host: UIHostingController = UIHostingController(rootView: view)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+        return labels(host.view)
+    }
+
+    @MainActor private func labels(_ element: NSObject) -> [String] {
+        if element.isAccessibilityElement { return [element.accessibilityLabel ?? ""] }
+        if element.accessibilityElementsHidden { return [] }
+        let inside: [NSObject] = (element.accessibilityElements as? [NSObject]) ?? (element as? UIView)?.subviews ?? []
+        return inside.flatMap(labels)
+    }
+}
