@@ -88,6 +88,7 @@ from dotagent.store.correction_receipts import (
 )
 from dotagent.store.costs import uses_by_day, uses_of_runs, uses_of_schedules
 from dotagent.store.daily import DailyMetric, read_day
+from dotagent.store.embedding_identity import MODEL_KEY, EmbeddingEpoch, MemoryEmbedding, StoreVector
 from dotagent.store.endings import RESULT_RESTARTED, Ending, classify_ending
 from dotagent.store.failed import failed_result_sql
 from dotagent.store.kinds import KindBy, MemoryKind, rule_kind
@@ -216,6 +217,7 @@ from dotagent.store.stats import (
     read_profile_runs,
     read_run_counts,
 )
+from dotagent.store.summary_heads import OWN_RUN, install_summary_heads
 from dotagent.tools.team import TEAM_SOURCE
 
 if TYPE_CHECKING:
@@ -1778,6 +1780,7 @@ _ADDED_THREAD_COLUMNS: tuple[tuple[str, str], ...] = (
     ("lane_of", "TEXT"),
     # When the owner hid the chat from the lists (item 2465): NULL for a chat in sight, as every chat was before.
     ("hidden_at", "REAL"),
+    ("own_run_count", "INTEGER NOT NULL DEFAULT 0"),
 )
 # Columns of ``agents`` added later: NULL means the owner made the agent (item 99).
 _ADDED_AGENT_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -1944,7 +1947,9 @@ async def _add_missing_columns(connection: aiosqlite.Connection) -> None:
             "UPDATE approvals SET scope_thread_id = (SELECT thread_id FROM runs WHERE runs.id = approvals.run_id)"
             " WHERE kept_until IS NOT NULL"
         )
-    if "seen_at" in await _add_columns(connection, "threads", _ADDED_THREAD_COLUMNS):
+    added_to_threads = await _add_columns(connection, "threads", _ADDED_THREAD_COLUMNS)
+    await install_summary_heads(connection, added_to_threads)
+    if "seen_at" in added_to_threads:
         # The chats of a store from before item 131 are taken as seen, so that none of them shows up unread at once.
         await connection.execute("UPDATE threads SET seen_at = ?", (time.time(),))
     await _add_columns(connection, "saved_outputs", (("asset_ref", "TEXT"),))
@@ -2496,7 +2501,7 @@ _CHAT_TASKS_AT_WORK_SQL: str = (
 # nobody (``ApprovalBroker``), and a card an older review left is not the owner's either.
 _UNLISTED_IN: str = ", ".join(repr(source) for source in UNLISTED_CHAT_SOURCES)
 _UNLISTED_SQL: str = (
-    " AND thread_id NOT IN (SELECT quiet.id FROM threads AS quiet"
+    " AND t.id NOT IN (SELECT quiet.id FROM threads AS quiet"
     f" WHERE quiet.source IN ({_UNLISTED_IN})"
     f" AND (quiet.source = '{REVIEW_RUN}'"
     " OR NOT EXISTS (SELECT 1 FROM approvals JOIN runs AS asking ON asking.id = approvals.run_id"
@@ -2541,36 +2546,27 @@ def _thread_summaries_sql(where: str, order: str, *, only_thread: bool = False) 
     """The query of the chats' summaries (``Store.list_thread_summaries``), with ``where`` after its joins and
     ``order`` after its ORDER BY. Its marks are the team's (twice), the last message's length (twice), then
     ``where``'s and ``order``'s, then ``same_chat`` (twice). ``only_thread`` needs an extra first mark and
-    restricts the rows read for the window functions, before they can rank the whole store.
+    restricts the candidate chats before the latest-run seek. The count is maintained when a run enters or leaves
+    the chat's own visible history; the head is sought by its partial index, not duplicated in another table.
 
-    The rows ``where`` and ``order`` keep are materialised as ``page`` first (item 3045): the unread tasks, the
-    main-chat pointer and the loop are a correlated subquery each, and read in the one SELECT they ran for every
-    chat of the store before its LIMIT, so a list of a hundred chats paid for thousands."""
-    # The unselective parent index (most runs have no parent) can otherwise beat the thread seek in the planner.
-    ranked_from: str = "runs INDEXED BY runs_chat_latest" if only_thread else "runs"
-    ranked_where: str = " AND thread_id = ?" if only_thread else ""
+    The page is materialised before the unread tasks, main-chat pointer and loop are looked up (item 3045)."""
+    selected = "t.id = ? AND " if only_thread else ""
     return (
-        "WITH ranked AS ("
-        " SELECT thread_id, id, status, mode, created_at, finished_at,"
-        "  ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY created_at DESC, rowid DESC) AS place,"
-        "  COUNT(*) OVER (PARTITION BY thread_id) AS run_count"
-        f" FROM {ranked_from} WHERE parent_run_id IS NULL AND rewound_at IS NULL"
-        f"{ranked_where} AND (? IS NULL OR thread_id IN (SELECT id FROM threads WHERE team_id = ?))"
-        # A lane of a chat (item 1984) is a task of that chat, not a chat of its own.
-        " AND thread_id NOT IN (SELECT id FROM threads WHERE lane_of IS NOT NULL)"
-        f"{_UNLISTED_SQL}),"
+        "WITH visible AS (SELECT t.* FROM threads AS t WHERE "
+        f"{selected}(? IS NULL OR t.team_id = ?) AND t.lane_of IS NULL{_UNLISTED_SQL}),"
         " page AS MATERIALIZED ("
-        " SELECT t.id, t.title, t.source, t.created_at, MAX(t.updated_at, r.created_at) AS updated_at,"
-        "  t.pinned_at, t.hidden_at, r.run_count, r.id AS latest_run_id, r.status AS latest_status,"
-        "  r.mode AS latest_mode,"
-        "  r.created_at AS latest_created_at, latest.end_reason AS latest_end_reason,"
-        "  r.finished_at IS NOT NULL AND (t.seen_at IS NULL OR r.finished_at > t.seen_at) AS unread,"
+        " SELECT t.id, t.title, t.source, t.created_at, MAX(t.updated_at, latest.created_at) AS updated_at,"
+        "  t.pinned_at, t.hidden_at, t.own_run_count AS run_count, latest.id AS latest_run_id,"
+        "  latest.status AS latest_status, latest.mode AS latest_mode,"
+        "  latest.created_at AS latest_created_at, latest.end_reason AS latest_end_reason,"
+        "  latest.finished_at IS NOT NULL AND (t.seen_at IS NULL OR latest.finished_at > t.seen_at) AS unread,"
         "  COALESCE(latest.agent_id, team.id) AS actor_id,"
         "  team.id AS team_id, team.name AS team_name, team.agents AS team_agents,"
         "  t.agent_id AS bound_agent, latest.agent_id AS latest_agent_id,"
         "  substr(latest.goal, 1, ?) AS latest_goal, substr(latest.result, 1, ?) AS latest_result"
-        " FROM threads AS t JOIN ranked AS r ON r.thread_id = t.id AND r.place = 1"
-        " JOIN runs AS latest ON latest.id = r.id LEFT JOIN teams AS team ON team.id = t.team_id"
+        " FROM visible AS t JOIN runs AS latest ON latest.rowid = ("
+        f" SELECT rowid FROM runs INDEXED BY runs_own_head WHERE thread_id = t.id AND {OWN_RUN}"
+        " ORDER BY created_at DESC, rowid DESC LIMIT 1) LEFT JOIN teams AS team ON team.id = t.team_id"
         f"{where} ORDER BY {order})"
         " SELECT page.*,"
         # The chat's tasks (its lanes, item 2013) the owner has not seen since they ended, by the same rule: no list
@@ -2770,7 +2766,7 @@ class Store:
         """The chat as :meth:`list_thread_summaries` lists it, ``None`` for a thread that is no chat (one that holds a
         helper's runs only)."""
         row: aiosqlite.Row | None = await self._one(
-            _thread_summaries_sql("", "updated_at DESC LIMIT 1", only_thread=True),
+            _thread_summaries_sql("", "updated_at DESC, t.id LIMIT 1", only_thread=True),
             (thread_id, None, None, _LAST_MESSAGE_READ_CHARS, _LAST_MESSAGE_READ_CHARS, int(same_chat), int(same_chat)),
         )
         return None if row is None else _summary(row)
@@ -3252,7 +3248,7 @@ class Store:
         (``[scheduler] same_chat``), and the team it is with (item 610); with ``team_id``, only the chats with that team
         are listed."""
         rows: list[aiosqlite.Row] = await self._all(
-            _thread_summaries_sql("", "t.pinned_at IS NULL, t.pinned_at DESC, updated_at DESC LIMIT ?"),
+            _thread_summaries_sql("", "t.pinned_at IS NULL, t.pinned_at DESC, updated_at DESC, t.id LIMIT ?"),
             (
                 team_id,
                 team_id,
@@ -3339,7 +3335,7 @@ class Store:
 
         async def rows(where: str) -> list[aiosqlite.Row]:
             return await self._all(
-                _thread_summaries_sql(where, "updated_at DESC"),
+                _thread_summaries_sql(where, "updated_at DESC, t.id"),
                 (
                     None,
                     None,
@@ -3392,7 +3388,7 @@ class Store:
             _thread_summaries_sql(
                 f" WHERE latest.agent_id IS NULL AND t.agent_id IS NULL AND t.source IN ({marks})"
                 " AND t.team_id IS NULL",
-                "updated_at DESC LIMIT 1",
+                "updated_at DESC, t.id LIMIT 1",
             ),
             (None, None, _LAST_MESSAGE_READ_CHARS, _LAST_MESSAGE_READ_CHARS, *named, int(same_chat), int(same_chat)),
         )
@@ -3409,7 +3405,7 @@ class Store:
         if named:
             marks: str = ", ".join("?" for _ in named)
             for listed in await self._all(
-                _thread_summaries_sql(f" WHERE t.id IN ({marks})", "updated_at DESC"),
+                _thread_summaries_sql(f" WHERE t.id IN ({marks})", "updated_at DESC, t.id"),
                 (
                     None,
                     None,
@@ -3510,7 +3506,7 @@ class Store:
         if named:
             marks: str = ", ".join("?" for _ in named)
             for row in await self._all(
-                _thread_summaries_sql(f" WHERE t.id IN ({marks})", "updated_at DESC"),
+                _thread_summaries_sql(f" WHERE t.id IN ({marks})", "updated_at DESC, t.id"),
                 (
                     None,
                     None,
@@ -3543,7 +3539,7 @@ class Store:
         marks: str = ", ".join("?" for _ in named)
         homes: dict[str, ThreadSummary] = {}
         for row in await self._all(
-            _thread_summaries_sql(f" WHERE t.team_id IS NOT NULL AND t.source IN ({marks})", "updated_at DESC"),
+            _thread_summaries_sql(f" WHERE t.team_id IS NOT NULL AND t.source IN ({marks})", "updated_at DESC, t.id"),
             (None, None, _LAST_MESSAGE_READ_CHARS, _LAST_MESSAGE_READ_CHARS, *named, int(same_chat), int(same_chat)),
         ):
             if str(row["team_id"]) not in homes:
@@ -8129,7 +8125,7 @@ class Store:
         tags: Sequence[str],
         source_run: str | None,
         agent_id: str | None,
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         tainted: bool,
     ) -> MemoryRecord:
         """Add a note that holds until it is changed; ``tainted`` says its run had read content third parties can
@@ -8144,7 +8140,7 @@ class Store:
         tags: Sequence[str],
         source_run: str | None,
         agent_id: str | None,
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         expires_at: float | None,
         tainted: bool,
     ) -> tuple[MemoryRecord, bool]:
@@ -8260,7 +8256,7 @@ class Store:
         tags: Sequence[str],
         source_run: str | None,
         agent_id: str | None,
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         expires_at: float | None,
         tainted: bool,
     ) -> MemoryRecord:
@@ -8311,11 +8307,7 @@ class Store:
             (record.id, fold_search(content), fold_search(tag_text)),
         )
         if vector is not None:
-            blob: bytes = pack_vector(vector)
-            await self._db.execute(
-                "INSERT INTO memory_vectors(id, dim, vec) VALUES(?, ?, ?)", (record.id, len(vector), blob)
-            )
-            self._cache_memory_vector(record.id, blob)
+            await self._put_vector_in(record.id, vector, content)
         return record
 
     @_writing
@@ -8324,7 +8316,7 @@ class Store:
         memory_id: str,
         content: str,
         tags: Sequence[str],
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         source_run: str,
         tainted: bool,
         new_expiry: float | None,
@@ -8392,7 +8384,7 @@ class Store:
 
     @_writing
     async def take_proposed_change(
-        self, memory_id: str, content: str, tags: Sequence[str], vector: Sequence[float] | None, at: float
+        self, memory_id: str, content: str, tags: Sequence[str], vector: StoreVector | None, at: float
     ) -> MemoryRecord:
         """The owner takes the run's proposal of note ``memory_id`` made at ``at``: its words ``content`` and ``tags``
         (checked, and ``vector`` their embedding) become the note's as the owner's own correction
@@ -8459,7 +8451,7 @@ class Store:
         memory_id: str,
         content: str,
         tags: Sequence[str],
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         source_run: str | None,
         *,
         seen_at: float | None = None,
@@ -8477,7 +8469,7 @@ class Store:
         memory_id: str,
         content: str,
         tags: Sequence[str],
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         source_run: str | None,
         mark: Literal["MAX(tainted, ?)", "?"],
         tainted: int,
@@ -8494,6 +8486,15 @@ class Store:
         # A rewrite by another run makes the words that run's, and the note takes its origin (item 1864); the same
         # author's rewrite, the owner's correction among them, keeps the origin the note has.
         origin: MemoryOrigin | None = await self._note_origin(source_run)
+        # Acquire the SQLite write lock before reading the old words. A stale embedding for an unchanged
+        # note must not remove a valid replacement vector; a genuine edit must never retain the old words' vector.
+        if vector is not None:
+            await self._db.execute(
+                "DELETE FROM memory_vectors WHERE id = ? AND EXISTS"
+                " (SELECT 1 FROM memories WHERE id = ? AND content <> ?)",
+                (memory_id, memory_id, content),
+            )
+            self._memory_vector_cache = None
         updated = await self._db.execute(
             f"UPDATE memories SET content = ?, tags = ?, updated_at = ?, source_run = ?, tainted = {mark},"
             " edited_by = ?, expires_at = CASE WHEN pinned_at IS NOT NULL OR source_run IS NULL THEN expires_at"
@@ -8525,13 +8526,10 @@ class Store:
             "INSERT INTO memories_fts(id, content, tags) VALUES(?, ?, ?)",
             (memory_id, fold_search(content), fold_search(tag_text)),
         )
-        await self._delete_memory_vector(memory_id)
-        if vector is not None:
-            blob: bytes = pack_vector(vector)
-            await self._db.execute(
-                "INSERT INTO memory_vectors(id, dim, vec) VALUES(?, ?, ?)", (memory_id, len(vector), blob)
-            )
-            self._cache_memory_vector(memory_id, blob)
+        if vector is None:
+            await self._delete_memory_vector(memory_id)
+        else:
+            await self._put_vector_in(memory_id, vector, content)
         await self._db.commit()
         return await self.get_memory(memory_id)
 
@@ -8780,7 +8778,7 @@ class Store:
         content: str,
         tags: tuple[str, ...],
         source_run: str,
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         expires_at: float | None,
         tainted: bool,
         kind: MemoryKind | None,
@@ -8805,7 +8803,9 @@ class Store:
                 await self._set_memory_subject_in(note.id, subject)
                 note = await self.get_memory(note.id)
             of_subject: list[MemoryRecord] = [] if subject is None else await self.memories_with_subject(subject, None)
-            near_notes: list[MemoryRecord] = await self.get_memories(near)
+            # A draft ranked in another embedding generation supplies no semantic evidence for retiring a note.
+            valid_near = not isinstance(vector, MemoryEmbedding) or vector.epoch == await self.embedding_identity()
+            near_notes = await self.get_memories(near) if valid_near else []
             decided: Supersession = supersede(
                 note,
                 created,
@@ -8898,7 +8898,7 @@ class Store:
         self,
         confirmation: "OwnerConfirmation",
         facts: Sequence["ObservedFact"],
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         *,
         max_chars: int,
         run_tainted: bool,
@@ -8943,7 +8943,7 @@ class Store:
         self,
         confirmation: "OwnerConfirmation",
         facts: Sequence["ObservedFact"],
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         max_chars: int,
         run_tainted: bool,
         guard: Callable[[], Awaitable[None]] | None,
@@ -9472,23 +9472,91 @@ class Store:
             for row in rows
         }
 
-    @_writing
-    async def take_embedding_model(self, key: str, model: str) -> None:
-        """Make ``model`` the one the notes' vectors are of (kept under ``key``), and drop every vector of the model
-        before, the trash's too, in one transaction (item 2641): no moment names the new model while the old vectors
-        are kept, and a process still embedding with the old model reads ``key`` before it keeps or compares one."""
-        await self._db.execute(
-            "INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, model),
+    async def embedding_identity(self) -> EmbeddingEpoch:
+        """One snapshot. Stores predating the width and generation keys start at generation zero."""
+        row = await self._one(
+            "SELECT (SELECT value FROM kv WHERE key = ?) AS model, (SELECT value FROM kv WHERE key = ?) AS width,"
+            " COALESCE((SELECT value FROM kv WHERE key = ?), 0) AS generation",
+            (MODEL_KEY, f"{MODEL_KEY}.dimension", f"{MODEL_KEY}.generation"),
         )
-        await self._clear_memory_vectors()
-        await self._db.commit()
+        assert row is not None
+        return EmbeddingEpoch(model=row["model"], width=row["width"], generation=row["generation"])
 
-    @_writing
+    async def _next_embedding_epoch(
+        self, model: str | None, width: int | None, previous: EmbeddingEpoch
+    ) -> EmbeddingEpoch:
+        epoch = EmbeddingEpoch(model=model, width=width, generation=previous.generation + 1)
+        await self._db.execute("DELETE FROM kv WHERE key IN (?,?)", (MODEL_KEY, f"{MODEL_KEY}.dimension"))
+        rows = [(f"{MODEL_KEY}.generation", str(epoch.generation))]
+        if model is not None:
+            rows.append((MODEL_KEY, model))
+        if width is not None:
+            rows.append((f"{MODEL_KEY}.dimension", str(width)))
+        await self._db.executemany("INSERT OR REPLACE INTO kv(key, value) VALUES(?, ?)", rows)
+        return epoch
+
+    async def take_embedding_model(self, model: str) -> EmbeddingEpoch:
+        async def change() -> EmbeddingEpoch:
+            current = await self.embedding_identity()
+            if current.model == model:
+                return current
+            await self._clear_memory_vectors()
+            return await self._next_embedding_epoch(model, None, current)
+
+        return await self._unit(change)
+
+    async def take_embedding_width(self, model: str, width: int, previous: EmbeddingEpoch) -> EmbeddingEpoch | None:
+        async def change() -> EmbeddingEpoch | None:
+            current = await self.embedding_identity()
+            if current != previous:
+                # A concurrent request from the same starting epoch may have made this exact transition.
+                if (
+                    previous.model in (None, model)
+                    and previous.width != width
+                    and current.model == model
+                    and current.width == width
+                    and current.generation == previous.generation + 1
+                ):
+                    return current
+                return None
+            if current.model not in (None, model):
+                return None
+            if current.width is not None:
+                await self._clear_memory_vectors()
+            return await self._next_embedding_epoch(model, width, current)
+
+        return await self._unit(change)
+
+    async def queue_vector_repairs(self, epoch: EmbeddingEpoch, bad: list[tuple[str, int]]) -> None:
+        async def discard() -> None:
+            if await self.embedding_identity() != epoch:
+                return
+            await self._db.executemany(
+                "DELETE FROM memory_vectors WHERE id = ? AND length(vec) = ?",
+                [(identifier, size * 4) for identifier, size in bad],
+            )
+            self._memory_vector_cache = None
+
+        await self._unit(discard)
+
+    async def clear_vectors_for_identity(self, previous: EmbeddingEpoch) -> EmbeddingEpoch | None:
+        """A reindex atomically invalidates all pending writes, even when the name and width are unchanged."""
+
+        async def clear() -> EmbeddingEpoch | None:
+            if await self.embedding_identity() != previous:
+                return None
+            await self._clear_memory_vectors()
+            return await self._next_embedding_epoch(previous.model, previous.width, previous)
+
+        return await self._unit(clear)
+
     async def clear_memory_vectors(self) -> None:
-        """Drop every note's vector, the trash's too, as the embedding model changed: each is embedded again."""
-        await self._clear_memory_vectors()
-        await self._db.commit()
+        async def clear() -> None:
+            previous = await self.embedding_identity()
+            await self._clear_memory_vectors()
+            await self._next_embedding_epoch(previous.model, previous.width, previous)
+
+        await self._unit(clear)
 
     async def _clear_memory_vectors(self) -> None:
         await self._db.execute("DELETE FROM memory_vectors")
@@ -9502,21 +9570,31 @@ class Store:
         )
         return [_memory(row) for row in rows]
 
-    @_writing
-    async def set_memory_vector(self, memory_id: str, vector: Sequence[float], content: str) -> None:
-        """Keep the vector of the note ``memory_id`` embedded from ``content``, only while the note is there with those
-        words (the review of 2026-11-01): one forgotten or rewritten while it was embedded gets no stale vector, nor
-        an orphan one that a restore of the note would then collide with."""
-        blob: bytes = pack_vector(vector)
+    async def _put_vector_in(self, memory_id: str, vector: StoreVector, content: str) -> bool:
+        """Called inside a SQLite write transaction. A late provider result cannot overwrite the winning epoch."""
+        current = await self.embedding_identity()
+        if isinstance(vector, MemoryEmbedding):
+            if vector.epoch != current or len(vector.values) != current.width:
+                return False
+            values: Sequence[float] = vector.values
+        elif current.model is None:
+            values = vector
+        else:
+            return False  # An unowned vector cannot enter a managed index, even if its width happens to match.
+        blob = pack_vector(values)
         changed = await self._db.execute(
             "INSERT INTO memory_vectors(id, dim, vec) SELECT ?, ?, ?"
             " WHERE EXISTS (SELECT 1 FROM memories WHERE id = ? AND content = ?)"
             " ON CONFLICT(id) DO UPDATE SET dim = excluded.dim, vec = excluded.vec",
-            (memory_id, len(vector), blob, memory_id, content),
+            (memory_id, len(values), blob, memory_id, content),
         )
         if changed.rowcount > 0:
             self._cache_memory_vector(memory_id, blob)
-        await self._db.commit()
+        return changed.rowcount > 0
+
+    async def set_memory_vector(self, memory_id: str, vector: StoreVector, content: str) -> bool:
+        """The note, text and embedding ownership are checked in the same transaction as the write."""
+        return await self._unit(lambda: self._put_vector_in(memory_id, vector, content))
 
     # ----- schedules -------------------------------------------------------------------------
 

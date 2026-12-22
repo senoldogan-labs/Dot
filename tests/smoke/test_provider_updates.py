@@ -54,14 +54,29 @@ mv "$root/bin/.firecrawl-local.new" "$root/bin/firecrawl-local"
 
 def _program(version_file: Path, said: str, models: Path) -> str:
     """A program npm installs: its version is the file npm writes; ``said`` is what ``--version`` prints around it;
-    started with ``-p`` it answers the request for the plan's models as Claude Code does."""
+    started with ``-p`` it answers the request for the plan's models as Claude Code does, and a message with its first
+    line, which at 2.1.340 lists the plugin ``$NEW_PLUGIN`` too. A message that its model or a proxy would get
+    has no answer."""
+    first_line: str = json.dumps(
+        {"type": "system", "subtype": "init", "session_id": "s", "plugins": [_built_in("cc-plugin-privacy"), "MORE"]}
+    )
     return f"""#!/bin/sh
 version="$(cat '{version_file}')"
 case " $BROKEN_VERSION " in *" $version "*) echo "Segmentation fault" >&2; exit 139;; esac
 if [ "$1" = "--version" ]; then echo "{said}"; exit 0; fi
 read -r request
-cat '{models}'
+case "$request" in *control_request*) cat '{models}'; exit 0;; esac
+case "$ANTHROPIC_BASE_URL" in http://127.0.0.1:*) ;; *) echo "asked a model" >&2; exit 1;; esac
+if [ -n "$HTTPS_PROXY" ]; then echo "asked a proxy" >&2; exit 1; fi
+if /usr/bin/nc -z 127.0.0.1 "${{ANTHROPIC_BASE_URL##*:}}"; then echo "somebody listens" >&2; exit 1; fi
+more='{json.dumps(_built_in("cc-plugin-privacy"))}'
+if [ "$version" = "2.1.340" ] && [ -n "$NEW_PLUGIN" ]; then more='{json.dumps(_built_in("NEW"))}'; fi
+echo '{first_line}' | sed -e "s|\\"MORE\\"|$more|" -e "s|NEW|$NEW_PLUGIN|g"
 """
+
+
+def _built_in(name: str) -> dict[str, str]:
+    return {"name": name, "path": "builtin", "source": f"{name}@builtin"}
 
 
 def _executable(path: Path, text: str) -> None:
@@ -115,6 +130,8 @@ def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
         "HOME": str(tmp_path),
         "TOOLS_LOG": str(log),
         "BROKEN_VERSION": "",
+        "NEW_PLUGIN": "",
+        "HTTPS_PROXY": "http://proxy.invalid:3128",
         "NPM_FAILS": "",
     }
     base: AppConfig = load_default_config()
@@ -251,6 +268,17 @@ async def test_a_version_that_fails_its_check_is_put_back_and_not_tried_again(ma
     assert not due(again)
     # A newer release than the one that failed is tried.
     assert _states(await _check(mac, {**NEWER, "@opencode/cli": "2.6.6"}, after))["opencode"] == "newer"
+
+
+async def test_a_claude_code_that_would_end_every_run_is_put_back(mac: Mac) -> None:
+    """2.1.352 listed its models, and then gave each run two built-in plugins Dot did not know (item 3481)."""
+    bringing: Mac = Mac(**{**mac.__dict__, "env": {**mac.env, "NEW_PLUGIN": "cc-plugin-of-tomorrow"}})
+    newest: dict[str, str] = {**NEWER, "@opencode/cli": "2.6.4", "firecrawl-local": "0.1.0"}
+    after, told = await _install(bringing, await _check(mac, newest, None), True)
+    assert [(outcome.program, outcome.result) for outcome in told] == [("claude_code", "went_back")]
+    assert "plugins: cc-plugin-of-tomorrow" in told[0].detail
+    assert (mac.claude.resolve().parents[1] / "version").read_text(encoding="utf-8") == "2.1.332"
+    assert after.programs[0].failed_version == "2.1.340"
 
 
 async def test_an_install_that_fails_leaves_the_old_version_and_says_the_command_and_its_output(mac: Mac) -> None:

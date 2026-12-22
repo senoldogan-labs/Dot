@@ -20,6 +20,7 @@ from pydantic import Field, model_validator
 
 from dotagent.browser.site_action_store import (
     AuditEvent,
+    SiteActionTooLarge,
     append_audit,
     audit_now,
     newest,
@@ -419,7 +420,10 @@ async def _heal(replay: _Replay, batch: int, fix: _Fix, locator: Locator, flags:
             f"batch {batch + 1} went through with the fix, but the element's name holds a secret Dot keeps: no version "
             "was written"
         )
-    placed: SiteAction = await asyncio.to_thread(write_next, site_actions_dir(), kept)
+    try:
+        placed: SiteAction = await asyncio.to_thread(write_next, site_actions_dir(), kept)
+    except SiteActionTooLarge as error:
+        return f"batch {batch + 1} went through with the fix, but {error.message}"
     seconds: float = time.monotonic() - replay.started
     await replay.audit.write(placed, replay.ctx.run_id, "healed", batch + 1, seconds, placed.note)
     _log.info("site_action_healed", site=placed.site, action=placed.name, version=placed.version, note=placed.note)

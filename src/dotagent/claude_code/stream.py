@@ -322,29 +322,31 @@ def listed_tools(init: Init, door: str) -> frozenset[str]:
     return frozenset(tool.removeprefix(prefix) for tool in init.tools if tool.startswith(prefix))
 
 
-def init_problem(init: Init, door: str) -> str | None:
-    """What is wrong with what the model was given, ``None`` when it has the tools of the door ``door`` and Claude
-    Code's search of them (:data:`SEARCH_TOOL`, item 1053), and nothing else: no other tool of Claude Code's own nor
-    one of another MCP server, no MCP server but the door, connected, no slash command, no skill and no plugin."""
+def added_to_a_run(init: Init, door: str) -> list[str]:
+    """What the model was given beside the tools of the door ``door`` and Claude Code's search of them
+    (:data:`SEARCH_TOOL`, item 1053): another tool of Claude Code's own or of another MCP server, a server, a slash
+    command, a skill or a plugin, one line for each kind."""
     prefix: str = tool_prefix(door)
-    problems: list[str] = []
     # The one tool of Claude Code's own a run's model has is its search of the door's tools (item 1053).
-    others: list[str] = [tool for tool in init.tools if not tool.startswith(prefix) and tool != SEARCH_TOOL]
-    if others:
-        problems.append(f"tools that are not Dot's: {', '.join(others)}")
-    servers: list[str] = [server.name for server in init.mcp_servers if server.name != door]
-    if servers:
-        problems.append(f"MCP servers that are not Dot's: {', '.join(servers)}")
+    others: tuple[str, ...] = tuple(tool for tool in init.tools if not tool.startswith(prefix) and tool != SEARCH_TOOL)
+    kinds: tuple[tuple[str, tuple[str, ...]], ...] = (
+        ("tools that are not Dot's", others),
+        ("MCP servers that are not Dot's", tuple(server.name for server in init.mcp_servers if server.name != door)),
+        ("slash commands", init.slash_commands),
+        ("skills", init.skills),
+        ("plugins", init.plugins),
+    )
+    return [f"{kind}: {', '.join(names)}" for kind, names in kinds if names]
+
+
+def init_problem(init: Init, door: str) -> str | None:
+    """What is wrong with what the model was given, ``None`` when it has the tools of the door ``door``, connected, and
+    nothing else (:func:`added_to_a_run`)."""
+    problems: list[str] = added_to_a_run(init, door)
     own: list[McpServer] = [server for server in init.mcp_servers if server.name == door]
     if not own or own[0].status != "connected":
         status: str = own[0].status if own else "missing"
         problems.append(f"Dot's own tools did not reach it (their server is {status})")
-    if init.slash_commands:
-        problems.append(f"slash commands: {', '.join(init.slash_commands)}")
-    if init.skills:
-        problems.append(f"skills: {', '.join(init.skills)}")
-    if init.plugins:
-        problems.append(f"plugins: {', '.join(init.plugins)}")
     return "; ".join(problems) if problems else None
 
 

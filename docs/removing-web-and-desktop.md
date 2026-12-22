@@ -26,13 +26,13 @@ in Dot Pair, left to the command line, or dropped by a decision written on its i
 ## What closes first
 
 - **What only the web interface does**: [What only the web interface still does](phone-only.md) lists it, most important
-  first, with where each goes. The phone gets items 3856, 3857 and 3858, Dot Pair items 3859 and 3860, and item 3862
+  first, with where each goes. The phone gets items 3856, 3857 and 3858, Dot Pair items 3859 and 3881, and item 3883
   rewords every line that still sends the owner to a page.
 - **The shared resources**: plugin logo sync reads the web's icons (`ios/Next/scripts/sync_plugin_logos.py`), and the
   account sign-in callbacks use its styles and logos (`src/dotagent/server/callback_page.py`). They move to a home that
   survives the web interface. Shown and saved pages keep their own route (`routes_pages.py`), and old `#/runs` links
   keep decoding.
-- **The tests that guard the daemon through a page** move to the API (item 3861).
+- **The tests that guard the daemon through a page** move to the API (item 3882).
 - **Work the browser still holds** (unsent messages, drafts) is not copied: the release note says to open the web once
   before the update, let it send, and copy the drafts.
 
@@ -43,9 +43,10 @@ in Dot Pair, left to the command line, or dropped by a decision written on its i
 - `src/dotagent/server/static/` — 511 files, about 123,500 lines: the page shell, 314 JavaScript sources
   under `js/`, styles, fonts, icons and mascot art. The icons and appearance pieces the phone build
   reads move first; the rest is pure removal.
-- The mount and its keeper: `app.mount("/", ServedPages(pages))` and `STATIC_DIR` in
-  `src/dotagent/server/app.py`, `src/dotagent/server/kept_pages.py`, and the `DOT_WEB_SOURCE` switch.
-  The daemon API, shown pages and sign-in callbacks are separate mounts and stay.
+- The mount: `app.mount("/", ServedPages(pages))` and `STATIC_DIR` in `src/dotagent/server/app.py`, and the
+  `DOT_WEB_SOURCE` switch. The daemon API, shown pages and sign-in callbacks are separate mounts and stay. So does
+  `src/dotagent/server/kept_pages.py`, with which `shared_assets.py` serves the pictures those pages use; only what
+  the web interface alone uses goes from it.
 - The build: `scripts/build-web.mjs`, the `build:web` script and the web-only dependencies in
   `package.json`, `scripts/check_web_wheel.py` and its gate step, and the bundle manifest the wheel
   check reads. `src/dotagent/themes.py` is re-homed or removed with the appearance move.
@@ -78,11 +79,10 @@ Most `/api` routes serve the phone and stay; deleting a route because the web pa
 would break the phone. The removal candidates, each verified per route against the phone sources and the
 command line in its own slice before it goes:
 
-- The page mount itself (`/` and the static assets) and the controls gallery behind `/controls`
-  (`routes_gallery.py`, `gallery.py`), which the phone reaches only in debug builds.
+- The page mount itself (`/` and the static assets).
 - The web appearance surface (`routes_themes.py`).
-- Everything else — runs, threads, agents, teams, schedules, memories, keys, providers, channels,
-  vault, files, pages, saved, phone pairing and metrics, watch, voice — is phone or daemon surface and
+- Everything else — runs, threads, a chat's gallery of files (`gallery.py`), agents, teams, schedules, memories, keys,
+  providers, channels, the plugin gallery and the scout's proposals (`routes_gallery.py`), vault, files, pages, saved, phone pairing and metrics, watch, voice — is phone or daemon surface and
   stays. A route with no caller after the web interface goes is found by the per-slice check, named on
   its item, and removed there; this plan does not guess the list in advance.
 

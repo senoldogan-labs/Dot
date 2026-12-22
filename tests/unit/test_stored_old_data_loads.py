@@ -57,6 +57,7 @@ from dotagent.proactive.todos import InitiativeState
 from dotagent.proactive.watchers import Book
 from dotagent.process_groups import GroupRecord
 from dotagent.restart_flag import RestartFlag
+from dotagent.scheduler.daily_slots import DailyWindow
 from dotagent.scheduler.failures import FiringFailures
 from dotagent.scheduler.idle import IdleState
 from dotagent.scheduler.notes import ScheduleNotes
@@ -102,6 +103,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "CorrectionReceipt": CorrectionReceipt,
     "CorrectionUndoReceipt": CorrectionUndoReceipt,
     "DailyMetric": DailyMetric,
+    "DailyWindow": DailyWindow,
     "DraftMailbox": DraftMailbox,
     "EvalReport": EvalReport,
     "EventRecord": EventRecord,
