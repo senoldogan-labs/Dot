@@ -187,3 +187,17 @@ public func engineMessage(body: String) -> String? {
     struct Said: Decodable { let message: String }
     return try? JSONDecoder().decode(Said.self, from: Data(body.utf8)).message
 }
+
+/// The page of Tailscale's own site that turns on what a step lacks, from a refusal's context (`{"context": {"link":
+/// …}}`); `nil` without one, and for a page of anyone else.
+public func tailscalePage(body: String) -> URL? {
+    struct Refusal: Decodable {
+        struct Context: Decodable { let link: String }
+        let context: Context
+    }
+    guard let refusal: Refusal = try? JSONDecoder().decode(Refusal.self, from: Data(body.utf8)),
+          let page: URL = URL(string: refusal.context.link), page.scheme == "https", let host: String = page.host(),
+          host == "tailscale.com" || host.hasSuffix(".tailscale.com")
+    else { return nil }
+    return page
+}

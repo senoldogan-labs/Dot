@@ -17,6 +17,8 @@ public struct Words: Equatable, Sendable {
     public let signInTailscaleWhy: String
     public let setUp: String
     public let setUpWhy: String
+    public let allowTailscale: String
+    public let allowTailscaleWhy: String
     public let scanWithCamera: String
     public let newCode: String
     public let copyLink: String
@@ -129,6 +131,8 @@ public let englishWords: Words = Words(
     signInTailscaleWhy: "Sign in to Tailscale on this Mac",
     setUp: "Set up",
     setUpWhy: "Let Dot answer your phone through Tailscale",
+    allowTailscale: "Turn on HTTPS",
+    allowTailscaleWhy: "Tailscale needs HTTPS turned on first. Turn it on on Tailscale's page, then press Set up again.",
     scanWithCamera: "Scan with the iPhone camera",
     newCode: "New code",
     copyLink: "Copy link",
@@ -232,6 +236,8 @@ public let turkishWords: Words = Words(
     signInTailscaleWhy: "Bu Mac'te Tailscale'e giriş yap",
     setUp: "Kur",
     setUpWhy: "Dot telefonuna Tailscale üzerinden cevap versin",
+    allowTailscale: "HTTPS'i aç",
+    allowTailscaleWhy: "Tailscale önce HTTPS'in açılmasını istiyor. Tailscale'in sayfasında aç, sonra yeniden Kur'a bas.",
     scanWithCamera: "iPhone kamerasıyla okut",
     newCode: "Yeni kod",
     copyLink: "Linki kopyala",

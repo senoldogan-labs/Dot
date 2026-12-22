@@ -18,6 +18,9 @@ struct PairPanel: View {
                 SetupScreen(setup: model.setup, place: place)
             } else {
                 center
+                if let failure: StepFailure = model.failure {
+                    failureCard(failure)
+                }
                 if let grants = model.grants, let pane = firstMissingPane(grants), model.engine == .up {
                     grantRow(pane: pane, count: grants.missingCount)
                 }
@@ -135,6 +138,23 @@ struct PairPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// What the last press could not do, and Tailscale's page when that is what it waits for.
+    private func failureCard(_ failure: StepFailure) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(failure.message)
+                .font(.callout)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("pair.failure")
+            if let page: URL = failure.page {
+                Button(words.allowTailscale) { NSWorkspace.shared.open(page) }
+                    .buttonStyle(.glassProminent)
+                    .accessibilityIdentifier("pair.allowTailscale")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     // MARK: Center
 
     @ViewBuilder private var center: some View {
@@ -185,7 +205,11 @@ struct PairPanel: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button(action: run) {
-                Text(action).frame(maxWidth: .infinity).padding(.vertical, 4)
+                Text(action)
+                    .opacity(model.busy ? 0 : 1)
+                    .overlay { if model.busy { ProgressView().controlSize(.small) } }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)

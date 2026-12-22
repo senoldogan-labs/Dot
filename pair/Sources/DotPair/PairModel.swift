@@ -9,6 +9,13 @@ enum LocalStopStatus: Equatable {
     case failed(String)
 }
 
+/// What a pressed step could not do, at which step, and the page that turns on what it lacks.
+struct StepFailure: Equatable {
+    let step: Reach
+    let message: String
+    let page: URL?
+}
+
 /// What the window shows, kept current by polling the engine every few seconds while the app runs.
 @MainActor
 @Observable
@@ -25,6 +32,7 @@ final class PairModel {
     private(set) var grants: GrantFacts?
     private(set) var justPaired: PairedPhone?
     private(set) var problem: String?
+    private(set) var failure: StepFailure?
     private(set) var busy: Bool = false
     private(set) var now: Date = Date()
     private(set) var stop: LocalStopStatus = .idle
@@ -73,6 +81,7 @@ final class PairModel {
         // The phones before any wait: a phone that pairs meanwhile must show up as new.
         let before: [PairedPhone] = phones
         engine = await client.health()
+        if failure?.step != step { failure = nil }
         if case .failing(let detail) = engine {
             problem = detail
         }
@@ -82,6 +91,7 @@ final class PairModel {
         }
         do {
             phone = try await client.phone()
+            if failure?.step != step { failure = nil }
             let listed: PairedPhones = try await client.phones()
             if code != nil, let new: PairedPhone = newlyPaired(before: before, after: listed.phones) {
                 justPaired = new
@@ -141,21 +151,34 @@ final class PairModel {
         }
     }
 
-    /// Runs one of the window's steps, then reads everything again.
-    func act(_ work: @escaping @Sendable (EngineClient) async throws -> Void) {
-        guard !busy else { return }
+    /// Runs one of the window's steps, then reads everything again. What it could not do stays until the next press or
+    /// until the window is at another step: the reads every few seconds say nothing about it.
+    @discardableResult
+    func act(_ work: @escaping @Sendable (EngineClient) async throws -> Void) -> Task<Void, Never>? {
+        guard !busy else { return nil }
         busy = true
+        failure = nil
         let client: EngineClient = client
-        Task {
+        return Task {
             do {
                 try await work(client)
-                problem = nil
             } catch {
-                problem = "\(words.failed): \(error)"
+                failure = stepFailure(error)
             }
             await refresh()
             busy = false
         }
+    }
+
+    private func stepFailure(_ error: any Error) -> StepFailure {
+        guard let refusal: EngineError = error as? EngineError, let status: Int = refusal.status else {
+            return StepFailure(step: step, message: "\(words.failed): \(error)", page: nil)
+        }
+        if let page: URL = tailscalePage(body: refusal.body) {
+            return StepFailure(step: step, message: words.allowTailscaleWhy, page: page)
+        }
+        let said: String = engineMessage(body: refusal.body) ?? "\(refusal.path) answered \(status)"
+        return StepFailure(step: step, message: said, page: nil)
     }
 
     /// Starts an engine that does not run.
@@ -171,12 +194,13 @@ final class PairModel {
     private func launch(_ work: @escaping @Sendable () throws -> Void) {
         guard !busy else { return }
         busy = true
+        failure = nil
         Task {
             do {
                 try await Task.detached { try work() }.value
                 problem = nil
             } catch {
-                problem = "\(words.failed): \(error)"
+                failure = stepFailure(error)
             }
             try? await Task.sleep(for: .seconds(3))
             await refresh()

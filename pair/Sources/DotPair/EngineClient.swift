@@ -156,8 +156,9 @@ struct EngineClient: Sendable {
         _ = try await call("POST", "api/desktop/permissions/open", json: body)
     }
 
+    /// The engine gives Tailscale 30 seconds to start, after asking for its state, and only then names the page to open.
     func setUpTailscale() async throws {
-        _ = try await call("POST", "api/phone/tailnet", json: nil)
+        _ = try await send("POST", "api/phone/tailnet", json: nil, wait: 90)
     }
 
     func openTailscale() async throws {
