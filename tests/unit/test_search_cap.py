@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from dotagent.tools import files
-from dotagent.tools.files import RgOutput, _drain_keeping, _unread, run_rg
+from dotagent.tools.base import ToolResult
+from dotagent.tools.files import RgErrors, RgOutput, _drain_keeping, _unread, run_rg
 
 pytestmark = pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
 
@@ -54,8 +55,9 @@ async def test_what_ripgrep_says_past_the_cap_is_read_and_let_go_so_that_it_neve
     stream: asyncio.StreamReader = asyncio.StreamReader()
     stream.feed_data(b"rg: a path (os error 13)\n" * 40_000)
     stream.feed_eof()
-    kept: bytes = await asyncio.wait_for(_drain_keeping(stream, 1000), timeout=5)
-    assert len(kept) == 1000 and kept.startswith(b"rg: a path")
+    said: RgErrors = await asyncio.wait_for(_drain_keeping(stream, 1000), timeout=5)
+    assert len(said.kept) == 1000 and said.kept.startswith(b"rg: a path")
+    assert (said.lines, said.cut) == (40_000, True)
     assert stream.at_eof() and len(stream._buffer) == 0  # type: ignore[attr-defined]  # whole stream was consumed
 
 
@@ -85,3 +87,49 @@ async def test_a_search_with_more_unreadable_paths_than_the_stderr_cap_still_rep
     )
     assert found.code == 2 and found.stdout.startswith("a.txt")
     assert _unread(found.stderr) is not None, "a cut line made the unreadable paths unreadable"
+
+
+# These end in the search's third-party check, which names folders as macOS's kernel does (``O_EVTONLY``).
+@pytest.mark.macos
+async def test_a_count_of_unread_paths_cut_at_the_stderr_cap_is_told_as_the_least(tmp_path: Path) -> None:
+    bin_dir: Path = _fake_rg(tmp_path)
+    found: RgOutput = await run_rg(
+        ["-e", "needle"], (), tmp_path, {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    )
+    result: ToolResult = files._search_files_result(found, "needle", tmp_path, tmp_path)
+    read: int = len(found.stderr.splitlines())
+    assert read < 9000 and f"Not read, so not in this answer (at least {read}):" in result.text
+    assert f"[at least {read - 10} more not shown]" in result.text and "ran to 9000 lines" in result.text
+
+
+def _rg_with_a_long_error_line(folder: Path, printed: str) -> None:
+    """An `rg` in ``folder`` that prints ``printed``, says one line longer than the stderr cap and ends with 2."""
+    fake: Path = folder / "rg"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "{ printf 'rg: /'; head -c 300000 /dev/zero | tr '\\0' a; echo ': Permission denied (os error 13)'; } >&2\n"
+        f"printf '{printed}'\n"
+        "exit 2\n",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+
+
+@pytest.mark.macos
+@pytest.mark.parametrize(
+    ("printed", "stdout_cap", "first"),
+    [
+        ("", 1024, "No matches."),
+        ("a.txt:1:needle\\na.txt:2:needle\\n", 1024, "a.txt:1:needle"),
+        # Ended at the cap of its output, where the exit code is made from what it said.
+        ("a.txt:1:needle\\na.txt:2:needle\\n", 20, "a.txt:1:needle"),
+    ],
+)
+async def test_an_error_line_longer_than_what_is_kept_is_told_not_taken_for_a_failure_or_a_clean_search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, printed: str, stdout_cap: int, first: str
+) -> None:
+    monkeypatch.setattr(files, "_RG_STDOUT_BYTES", stdout_cap)
+    _rg_with_a_long_error_line(tmp_path, printed)
+    found: RgOutput = await run_rg(["-e", "needle"], (), tmp_path, {"PATH": f"{tmp_path}:{os.environ['PATH']}"})
+    result: ToolResult = files._search_files_result(found, "needle", tmp_path, tmp_path)
+    assert result.text.startswith(first) and "ripgrep met an error that is not known" in result.text

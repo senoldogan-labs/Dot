@@ -6,7 +6,9 @@ import base64
 import errno
 import io
 import os
+import random
 import stat
+import tracemalloc
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -174,7 +176,9 @@ def test_search_files_pure_helpers_build_args_format_matches_and_classify_errors
     assert files._search_matches_text(["a.py:1:needle"], capped=False, unread=None) == "a.py:1:needle"
     capped_text: str = files._search_matches_text(["a.py:1:needle"], capped=True, unread=None)
     assert capped_text == "a.py:1:needle" + files._cut_note("matches")
-    unread_item: list[str] = [f"{target}/secret: Permission denied (os error 13)"]
+    unread_item: files.Unread = files.Unread(
+        paths=(f"{target}/secret: Permission denied (os error 13)",), cut_lines=None
+    )
     empty_unread: str = files._search_matches_text(["   "], capped=False, unread=unread_item)
     assert empty_unread.startswith("No matches.\n[Not read, so not in this answer (1):\n")
     matched_unread: str = files._search_matches_text(["a.py:1:needle"], capped=False, unread=unread_item)
@@ -190,3 +194,62 @@ def test_search_files_pure_helpers_build_args_format_matches_and_classify_errors
     assert isinstance(literal_err, ToolInputError) and "not allowed in a regex" in literal_err.message
     failed_err: Exception = files._search_rg_error(2, "rg: unexpected failure\n", "needle", target)
     assert isinstance(failed_err, ToolExecutionError) and failed_err.message == "ripgrep failed"
+
+
+def _every_line(folder: int, level: int, depth: int) -> list[str]:
+    """The listing as ``list_dir`` made it before item 3713, the whole of each folder held and sorted, with no cap."""
+    with os.scandir(folder) as listed:
+        entries: list[os.DirEntry[str]] = sorted(
+            listed, key=lambda entry: files._entry_order(entry.is_dir(follow_symlinks=False), entry.name)
+        )
+    lines: list[str] = []
+    for entry in entries:
+        lines.append(files._entry_line(entry, "  " * level, folder))
+        if files._can_descend(entry.name, level, depth) and entry.is_dir(follow_symlinks=False):
+            inner: int = os.open(entry.name, os.O_RDONLY, dir_fd=folder)
+            try:
+                lines.extend(_every_line(inner, level + 1, depth))
+            finally:
+                os.close(inner)
+    return lines
+
+
+def test_a_listing_that_holds_only_what_it_can_show_says_what_one_of_the_whole_folders_said(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    random_tree: random.Random = random.Random(3713)
+    folders: list[Path] = [tmp_path]
+    for number in range(60):
+        made: Path = random_tree.choice(folders) / f"{random_tree.choice('aBcD_.')}{number}"
+        if random_tree.random() < 0.3:
+            made.mkdir()
+            folders.append(made)
+        else:
+            made.write_text("x" * number, encoding="utf-8")
+    (tmp_path / "out").symlink_to(tmp_path)
+    for depth in (1, 4):
+        folder: int = os.open(tmp_path, os.O_RDONLY)
+        try:
+            whole: list[str] = _every_line(folder, 0, depth)
+        finally:
+            os.close(folder)
+        for limit in range(1, len(whole) + 2):
+            monkeypatch.setattr(files, "_LIST_LIMIT", limit)
+            assert files._walk(tmp_path, depth) == files._capped_listing(whole[:limit], limit), (depth, limit)
+
+
+def test_a_listing_of_a_large_folder_holds_no_more_entries_than_it_can_show(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for number in range(5000):
+        (tmp_path / f"f{number:04}").touch()
+    monkeypatch.setattr(files, "_LIST_LIMIT", 10)
+    tracemalloc.start()
+    try:
+        lines: list[str] = files._walk(tmp_path, 1)
+        peak: int = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert lines[0] == "f0000  (0 B)" and len(lines) == 11
+    # The 5,000 entries held at once take more than this by their names alone, some 50 bytes each.
+    assert peak < 100_000, peak
