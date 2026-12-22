@@ -42,7 +42,7 @@ from dotagent.notify.private_preview import (
     forget_order,
     opted_in,
     record_opt_in,
-    refuse_an_older_pairings_post,
+    take_address_order,
     take_order,
 )
 from dotagent.notify.settings import PushSettings, forget_push_settings, keep_push_settings, push_settings_of
@@ -341,7 +341,7 @@ async def _register_apns(
     async with ctx.preview_keys.registering:
         place: str | None = http.headers.get(ORDER_HEADER)
         await take_order(ctx.runtime.store, phone_id, place)
-        await refuse_an_older_pairings_post(ctx.runtime.store, phone_id, registration.device_token, place)
+        await take_address_order(ctx.runtime.store, registration.device_token, place)
         await _keep_registration(ctx, phones, registration, phone_id, http.headers.get(KEY_HEADER))
     return Response(status_code=204)
 
@@ -370,12 +370,17 @@ async def _keep_registration(
 
 
 async def _forget_apns(ctx: ServerContext, http: Request) -> Response:
-    """The phone let go of this Mac (item 3657): nothing more is pushed to it. Its place among the phone's device posts
-    stays, so that a post still on its way does not bring the device back."""
+    """The phone let go of this Mac (item 3657): nothing more is pushed to it. Its place among the device posts of the
+    phone and of its push address stays, so that a post still on its way, an old pairing's too, does not bring the
+    device back."""
     phone_id: str = asking_phone(http)
     store = ctx.runtime.store
     async with ctx.preview_keys.registering:
-        await take_order(store, phone_id, http.headers.get(ORDER_HEADER))
+        place: str | None = http.headers.get(ORDER_HEADER)
+        await take_order(store, phone_id, place)
+        for device in await store.list_apns_devices():
+            if device.phone_id == phone_id:
+                await take_address_order(store, device.device_token, place)
         await store.delete_apns_device(phone_id)
         await forget_live_start_token(store, phone_id)
         await forget_opt_in(store, phone_id)

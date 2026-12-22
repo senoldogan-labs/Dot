@@ -65,7 +65,8 @@ KV_KEEP: frozenset[str] = frozenset({
     "proactive.brief", "proactive.checkin", "proactive.defaults", "proactive.initiative", "proactive.watchers",
 })  # fmt: skip
 KV_KEEP_PREFIXES: tuple[str, ...] = (
-    "automation:", "phone.live-start.", "phone.post_order.", "phone.private_preview.", "phone.push.",
+    "automation:", "phone.address_order.", "phone.live-start.", "phone.post_order.", "phone.private_preview.",
+    "phone.push.",
 )  # fmt: skip
 # Every other key the code writes is reset, and so is any key not named here.
 KV_RESET: frozenset[str] = frozenset({

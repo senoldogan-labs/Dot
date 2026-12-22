@@ -1500,7 +1500,8 @@ a key that must be there, `null` (a token in it is kept and never read: the toke
 "fleet", "token"}`) and `DELETE /api/phone/apns/activity` (with `?token=` to forget one activity's token), each 204.
 `DELETE /api/phone/apns` forgets the device, its start token and its Live Activity (item 3657): Dot Next calls it as it
 lets go of the Mac, with a place of its own in `x-dot-post-order`. A device token is one iPhone, so registering it takes
-the row of another pairing that held it.
+the row of another pairing that held it, and a post whose place is no later than the last one for the same token is
+refused (409), whichever pairing made it and after the `DELETE` too.
 
 ### GET /api/phone/push-settings and PUT /api/phone/push-settings
 

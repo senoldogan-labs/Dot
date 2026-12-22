@@ -124,6 +124,12 @@ async def test_a_late_post_of_an_iphones_old_pairing_does_not_take_its_address_b
             answer = await client.post("/phone/apns", json=_TOKENS, headers={**phone, ORDER_HEADER: place})
             assert answer.status_code == status, answer.text
         assert [device.phone_id for device in await runtime.store.list_apns_devices()] == [new_id]
+        # Nor once the iPhone let go of this Mac: the address stands under no pairing then.
+        assert (await client.delete("/phone/apns", headers={**new, ORDER_HEADER: "210"})).status_code == 204
+        for place in ("102", "205", "210"):
+            late = await client.post("/phone/apns", json=_TOKENS, headers={**old, ORDER_HEADER: place})
+            assert late.status_code == 409 and late.json()["context"]["kept"] == 210, late.text
+        assert await runtime.store.list_apns_devices() == []
 
 
 async def test_the_opt_in_is_kept_before_the_device_is(own_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
