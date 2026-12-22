@@ -89,6 +89,8 @@ async def test_a_search_with_more_unreadable_paths_than_the_stderr_cap_still_rep
     assert _unread(found.stderr) is not None, "a cut line made the unreadable paths unreadable"
 
 
+# These end in the search's third-party check, which names folders as macOS's kernel does (``O_EVTONLY``).
+@pytest.mark.macos
 async def test_a_count_of_unread_paths_cut_at_the_stderr_cap_is_told_as_the_least(tmp_path: Path) -> None:
     bin_dir: Path = _fake_rg(tmp_path)
     found: RgOutput = await run_rg(
@@ -113,6 +115,7 @@ def _rg_with_a_long_error_line(folder: Path, printed: str) -> None:
     fake.chmod(0o755)
 
 
+@pytest.mark.macos
 @pytest.mark.parametrize(
     ("printed", "stdout_cap", "first"),
     [
