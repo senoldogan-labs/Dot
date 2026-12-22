@@ -5,11 +5,13 @@ import json
 import re
 import string
 from decimal import Decimal, InvalidOperation
+from typing import NamedTuple
 
 from mcp.types import CallToolResult, ContentBlock, TextContent
 from pydantic import JsonValue
 
 from dotagent.core.jsonutil import dumps_compact
+from dotagent.core.secret_fields import secret_field
 from dotagent.core.text import mask_known, redact_json, redact_known
 
 
@@ -95,6 +97,41 @@ def _integer(text: str) -> int | str:
 _JSON: json.JSONDecoder = json.JSONDecoder(object_pairs_hook=_members, parse_int=_integer)
 # Where a JSON object may begin among other words. A list around it has no name to mask by.
 _OPENS: re.Pattern[str] = re.compile(r"\{\s*+\"")
+# The same in a string of other JSON, where the quotes of the object and the breaks of its lines are escaped, and in
+# either.
+_ESCAPED_OPENS: re.Pattern[str] = re.compile(r"\{(?:\s|\\++[nrt])*+\\++(?:\"|u0022)")
+_ANY_OPENS: re.Pattern[str] = re.compile(r"\{(?:\s|\\++[nrt])*+(?:\\*+\"|\\++u0022)")
+# A string of JSON that no backslash stands before. An escaped quote begins none: begun at each of them, the rest of a
+# cut-off line would be read again and again.
+_STRING: re.Pattern[str] = re.compile(r"(?<!\\)\"(?:[^\"\\\n]++|\\[^\n])*+\"")
+# A quote as JSON writes it, escaped or not, or as Python writes one.
+_QUOTE: str = r"(?:\\*+[\"']|\\++u0022)"
+# A field and what opens its value, a string, a list or an object, for the text no reader takes as JSON. A string ends
+# at the next quote escaped as often, or with its line when it was cut off. Python picks the quotes of each string by
+# what is in it, so those of a value may be others than its name's. In a text with a part cut out, the quote before a
+# name may be gone or end the string before it, so a name of letters is known by the quote after it alone.
+_LOOSE_FIELD: re.Pattern[str] = re.compile(
+    rf"(?:(?<!\\)(?P<quote>{_QUOTE})(?P<name>[^\"'\n]{{1,80}}?)(?P=quote)|(?<![\w-])(?P<bare>[\w-]{{1,80}}+){_QUOTE})"
+    rf"\s*+:\s*+(?P<opens>{_QUOTE}|[\[{{])"
+)
+# What stands after a value. Other words say that what looked like its end is not: a part of the text was cut out.
+_AFTER_VALUE: re.Pattern[str] = re.compile(r"[ \t\r]*+(?:[,}\]\\\"'\n]|\Z)")
+_GOES_ON: re.Pattern[str] = re.compile(r"[\w\\:{\[]")
+_BETWEEN_WORDS: re.Pattern[str] = re.compile(r"[^\w-]")
+_LINE_ENDS: re.Pattern[str] = re.compile(r"\n|\Z")
+# Where the reading of a text goes on: at an object, at a field of one that no reader takes as JSON, or at a string. The
+# first that begins is read whole, so what is written in it is never taken for a part of the text around it.
+_NEXT: re.Pattern[str] = re.compile(
+    rf"(?P<object>{_OPENS.pattern})|{_LOOSE_FIELD.pattern}|(?P<string>{_STRING.pattern})"
+)
+_BRACKET_OR_QUOTE: re.Pattern[str] = re.compile(rf"[\[\]{{}}]|(?<!\\){_QUOTE}")
+_WHOLE_ENDS: dict[str, re.Pattern[str]] = {
+    quote: re.compile(rf"(?:[^\\{quote}\n]++|\\[^\n])*+(?:{quote}|\n|\Z|\\)") for quote in ('"', "'")
+}
+# How much of a value says whether its field hides it: a short code is shorter, and a path is known by its start. The
+# end of a longer one is looked for only when it is hidden, so that no text is read again for each field in it.
+_TOLD_BY: int = 64
+_ESCAPED_LETTER: re.Pattern[str] = re.compile(r"\\++u([0-9A-Fa-f]{4})")
 # How many characters are read in one text for beginnings that turn out to be no JSON: with many of them that run on to
 # the end, each would read the whole text again.
 _MOST_WASTED: int = 200_000_000
@@ -142,7 +179,9 @@ def _unpacked(value: JsonValue, known: tuple[str, ...]) -> JsonValue:
         return {name: _unpacked(item, known) for name, item in value.items()}
     if isinstance(value, list):
         return [_unpacked(item, known) for item in value]
-    return masked_text(value, known) if isinstance(value, str) and _OPENS.search(value) else value
+    if not isinstance(value, str) or (_ANY_OPENS.search(value) is None and _LOOSE_FIELD.search(value) is None):
+        return value
+    return masked_text(value, known)
 
 
 def masked_value(value: JsonValue, known: tuple[str, ...]) -> str:
@@ -155,14 +194,108 @@ def masked_value(value: JsonValue, known: tuple[str, ...]) -> str:
         return _TOO_DEEP
 
 
+def _record_in(string: str, known: tuple[str, ...]) -> str | None:
+    """A JSON ``string`` that holds a record a server wrote as a string, with that masked, or ``None`` when it holds
+    none."""
+    if _ESCAPED_OPENS.search(string) is None:
+        return None
+    try:
+        held: str = json.loads(string)
+    except ValueError:
+        return None
+    masked: str = masked_text(held, known)
+    return string if masked == held else dumps_compact(masked)
+
+
+def _string_ends(quote: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<!\\){re.escape(quote)}|\n")
+
+
+def _list_ends(text: str, opened: int) -> int:
+    """Where the list or object that opens at ``opened`` ends in a text that may be broken: after its closing bracket,
+    or with the text when none closes it. A bracket in a string closes nothing."""
+    depth: int = 0
+    at: re.Match[str] | None = _BRACKET_OR_QUOTE.search(text, opened)
+    while at is not None:
+        end: int = at.end()
+        if at.group() in "[{":
+            depth += 1
+        elif at.group() in "]}":
+            depth -= 1
+            if depth == 0:
+                return end
+        else:
+            whole: re.Pattern[str] | None = _WHOLE_ENDS.get(at.group())
+            closed = _string_ends(at.group()).search(text, end) if whole is None else whole.match(text, end)
+            if closed is None:
+                return len(text)
+            end = closed.end()
+        at = _BRACKET_OR_QUOTE.search(text, end)
+    return len(text)
+
+
+class _Hidden(NamedTuple):
+    """A part of a text and what is shown in its place."""
+
+    start: int
+    end: int
+    shown: str
+
+
+def _hidden_value(text: str, found: re.Match[str]) -> _Hidden | None:
+    """The value of the field ``found`` when the field's name hides it, and ``None`` when it does not, or there is
+    nothing in it."""
+    name: str = _ESCAPED_LETTER.sub(lambda letter: chr(int(letter[1], 16)), found["name"] or found["bare"])
+    opened: int = found.end()
+    if found["opens"] in "[{":
+        if not secret_field(name, []):
+            return None
+        end: int = _list_ends(text, opened - 1)
+        if end - opened < _TOLD_BY and not text[opened:end].strip("[]{} \n\t"):
+            return None
+        quote: str = found["quote"] or '"'
+        return _Hidden(opened - 1, end if _AFTER_VALUE.match(text, end) else len(text), f"{quote}***{quote}")
+    closing: re.Pattern[str] = _string_ends(found["opens"])
+    ends: re.Match[str] | None = closing.search(text, opened, opened + _TOLD_BY)
+    value: str = text[opened : opened + _TOLD_BY if ends is None else ends.start()]
+    if not value or not secret_field(name, value):
+        return None
+    ends = ends or closing.search(text, opened)
+    if ends is None:
+        return _Hidden(opened, len(text), "***")
+    if _AFTER_VALUE.match(text, ends.end()) or ends.group() == "\n":
+        return _Hidden(opened, ends.start(), "***")
+    line: re.Match[str] | None = _LINE_ENDS.search(text, ends.end())
+    return _Hidden(opened, len(text) if line is None else line.start(), "***")
+
+
+def _record_string(text: str, found: re.Match[str], known: tuple[str, ...]) -> tuple[_Hidden | None, int]:
+    """The string ``found`` with the record in it masked, and where the reading goes on. In a text with a part cut out,
+    the quote that ends the string may be the one that opens or closes the next field's name, so it goes on at that
+    name. Where a record with a secret ends in the middle of other words, the rest of the line may be of the secret."""
+    string: str = found["string"]
+    shown: str | None = _record_in(string, known)
+    if shown is None:
+        return None, found.start() + 1
+    closing: int = found.end() - 1
+    if shown == string:
+        return None, closing - len(_BETWEEN_WORDS.split(string[:-1][-_TOLD_BY:])[-1])
+    if _GOES_ON.match(text, found.end()) is None:
+        return _Hidden(found.start(), closing, shown[:-1]), closing
+    line: re.Match[str] | None = _LINE_ENDS.search(text, closing)
+    until: int = len(text) if line is None else line.start()
+    return _Hidden(found.start(), until, f"{shown[:-1]}***"), until
+
+
 def _masked_within(text: str, known: tuple[str, ...]) -> str:
     """``text`` with each JSON object that stands in it (one to a line, in a code fence, after some words) masked by
-    its fields. Once :data:`_MOST_WASTED` characters were read for ones that are no JSON, the rest is not shown."""
+    its fields, alone or in a string, and the values of the secret fields of what no reader takes as JSON hidden. Once
+    :data:`_MOST_WASTED` characters were read for objects that are no JSON, the rest is not shown."""
     parts: list[str] = []
     rest: str = text
     start: int = 0
     wasted: int = 0
-    at: re.Match[str] | None = _OPENS.search(rest)
+    at: re.Match[str] | None = _NEXT.search(rest)
     while at is not None:
         if wasted > _MOST_WASTED:
             return "".join((*parts, rest[start : at.start()], _TOO_BROKEN))
@@ -170,19 +303,29 @@ def _masked_within(text: str, known: tuple[str, ...]) -> str:
             parts.append(rest[start : at.start()])
             rest = rest[at.start() :]
             start = 0
-            at = _OPENS.search(rest)
-            continue
-        try:
-            _, end = _JSON.raw_decode(rest, at.start())
-        except json.JSONDecodeError as error:
-            # A string with no end is told of at its start, but was looked through to the end of the text.
-            read_to: int = len(rest) if error.msg.startswith("Unterminated string") else error.pos
-            wasted += read_to - at.start()
-            end = at.end()
+            at = _NEXT.match(rest)
+            assert at is not None, "what was found at a place is found there again"
+        # What is read here ends before this place, or is masked up to it.
+        taken: _Hidden | None = None
+        if at["string"] is not None:
+            taken, end = _record_string(rest, at, known)
+        elif at["object"] is None:
+            taken = _hidden_value(rest, at)
+            # An object, or a string that holds a record, may stand where the value does.
+            end = at.start("opens")
         else:
-            parts += (rest[start : at.start()], masked_text(rest[at.start() : end], known))
-            start = end
-        at = _OPENS.search(rest, end)
+            end = at.start() + 1
+            try:
+                _, closed = _JSON.raw_decode(rest, at.start())
+                taken = _Hidden(at.start(), closed, masked_text(rest[at.start() : closed], known))
+            except json.JSONDecodeError as error:
+                # A string with no end is told of at its start, but was looked through to the end of the text.
+                read_to: int = len(rest) if error.msg.startswith("Unterminated string") else error.pos
+                wasted += read_to - at.start()
+        if taken is not None:
+            parts += (rest[start : taken.start], taken.shown)
+            start = end = taken.end
+        at = _NEXT.search(rest, end)
     return "".join((*parts, rest[start:]))
 
 
