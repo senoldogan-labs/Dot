@@ -102,38 +102,31 @@ def test_the_guard_lets_a_phones_app_open_the_talk_socket_with_no_origin() -> No
         assert check_phone_socket(path, hosts, origins, PORT, reach) is not None, (path, hosts, origins)
 
 
-async def test_a_held_phone_opens_no_talk_socket_and_a_hold_ends_an_open_one(tmp_path: Path) -> None:
-    """While a run holds the phone (item 2338) a session would start runs from its key, as a write would: the guard
-    refuses the upgrade, and a session open when the hold begins ends at the phone's next frame (item 2739)."""
+async def test_a_paired_phone_opens_a_talk_socket_and_its_removal_ends_it(tmp_path: Path) -> None:
+    """A phone's app opens a Talk session with its key and no ``Origin``; a session open when the phone is removed ends
+    at its next read (item 2739)."""
     phones: PairedPhones = PairedPhones.load(tmp_path / "phones.json")
-    _, key = await phones.pair("Dot Next", 1000.0)
-    holding: dict[str, bool] = {"on": True}
+    phone, key = await phones.pair("Dot Next", 1000.0)
     reached: list[Message] = []
     sent: list[Message] = []
 
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
         reached.append(await receive())
+        assert await phones.remove(phone.id)
         reached.append(await receive())
 
     async def receive() -> Message:
-        # The run takes the phone once the session has had its first frame.
-        holding["on"] = bool(reached)
         return {"type": "websocket.receive", "bytes": b"\x00\x00"}
 
     async def send(message: Message) -> None:
         sent.append(message)
 
-    def held(phone_id: str) -> bool:
-        return holding["on"]
-
-    guard: LocalGuard = LocalGuard(app, token="talk-token", port=PORT, reach=frozenset(), phones=phones, held=held)
+    guard: LocalGuard = LocalGuard(app, token="talk-token", port=PORT, reach=frozenset(), phones=phones)
     scope: Scope = {
         "type": "websocket",
         "path": TALK_SOCKET_PATH,
         "headers": [(b"host", HOST.encode()), (b"authorization", f"Bearer {key}".encode())],
     }
     await guard(scope, receive, send)
-    assert (sent, reached) == ([{"type": "websocket.close", "code": 1008}], [])
-    holding["on"] = False
-    await guard(scope, receive, send)
+    assert sent == []
     assert [message["type"] for message in reached] == ["websocket.receive", "websocket.disconnect"]
