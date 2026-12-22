@@ -223,4 +223,4 @@ def test_no_program_of_an_update_is_started_with_a_secret(tmp_path: Path) -> Non
     proxy: str = "http://me:made-up@proxy.example.com"
     env: dict[str, str] = {"PATH": "/usr/bin:/bin", "GH_PAT": "made-up", "HTTPS_PROXY": proxy, "PLAIN": "kept"}
     assert asyncio.run(version_text(program, env)).strip() == "2.1.340|||"
-    assert asyncio.run(run_tool((str(program),), env, 10.0)).output.strip() == f"2.1.340||{proxy}|kept"
+    assert asyncio.run(run_tool((str(program),), env, tmp_path, 10.0)).output.strip() == f"2.1.340||{proxy}|kept"
