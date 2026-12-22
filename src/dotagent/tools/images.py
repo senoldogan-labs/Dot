@@ -318,9 +318,10 @@ def _generate_image_tool() -> RegisteredTool:
         except MissingSecretError as error:
             return fail(_no_key_words(str(error.context.get("name", "GOOGLE_API_KEY"))))
         journal: JournalTarget = journal_for(ctx, GENERATE_IMAGE_TOOL)
+        # Before the write: a call that runs out of time here has saved nothing, and says so (item 3836).
+        view, whole = await asyncio.to_thread(lambda: (_model_view(png), _png_image(png)))
         written: int = await in_write_turn(path, lambda turn: atomic_write_bytes(path, png, journal, turn))
         text: str = f"Saved {path} ({written:,} bytes): {how} It is shown in the conversation."
-        view, whole = await asyncio.to_thread(lambda: (_model_view(png), _png_image(png)))
         return ok_with_images(text, (view,), (whole,))
 
     tool: RegisteredTool = make_path_tool(

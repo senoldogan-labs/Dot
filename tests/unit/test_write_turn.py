@@ -13,7 +13,8 @@ from dotagent.core.errors import ToolExecutionError
 from dotagent.tools import files
 from dotagent.tools.base import RegisteredTool, ToolResult
 from dotagent.tools.files import _edit_blocking, build_file_tools
-from dotagent.tools.write_turn import WriteTurn, in_write_turn
+from dotagent.tools.notes import _write_notes
+from dotagent.tools.write_turn import WriteStopped, WriteTurn, in_write_turn
 from dotagent.undo.journal import JournalTarget, run_journal
 
 _MIB: int = 1024 * 1024
@@ -73,7 +74,8 @@ def test_a_call_that_ended_before_the_replace_leaves_the_file(tmp_path: Path, mo
     monkeypatch.setattr(files, "_replace_noted", waits)
     told: ToolResult = _told(asyncio.run(_timed_out(path, held)))
     assert path.read_text() == "one\n"
-    assert [entry.name for entry in tmp_path.iterdir() if entry.name != "undo"] == ["notes.txt"]
+    # Nor a temporary file, nor an entry in the undo journal: nothing was changed.
+    assert [entry.name for entry in tmp_path.iterdir()] == ["notes.txt"]
     assert told.text == "edit_file timed out after 60s." and not told.unheld_write
 
 
@@ -95,13 +97,13 @@ def test_an_edit_keeps_what_another_wrote_after_it_read_the_file(
 ) -> None:
     path: Path = tmp_path / "notes.txt"
     path.write_text("one\n")
-    lock_of = files._lock_of
+    lock_of = files.write_lock
 
     def changed_first(path: Path) -> threading.Lock:
         path.write_text("one\nand theirs\n")
         return lock_of(path)
 
-    monkeypatch.setattr(files, "_lock_of", changed_first)
+    monkeypatch.setattr(files, "write_lock", changed_first)
     with pytest.raises(ToolExecutionError, match="the file changed since this edit read it"):
         _edit(path, "one", "two")(WriteTurn())
     assert path.read_text() == "one\nand theirs\n"
@@ -118,6 +120,19 @@ def test_an_edit_of_a_huge_file_or_to_a_huge_one_is_refused(tmp_path: Path) -> N
     assert refused.value.context["bytes"] == 2 * 1024 * _MIB
     grows: Path = tmp_path / "grows.txt"
     grows.write_text("a" * 1000)
-    with pytest.raises(ToolExecutionError, match="too large for edit_file"):
-        _edit(grows, "a", "b" * _MIB)(WriteTurn())
+    # 40 MiB of characters, but 80 MiB of bytes, which is what the limit counts.
+    with pytest.raises(ToolExecutionError, match="would make the file too large") as refused:
+        _edit(grows, "a", "ş" * (40 * _MIB // 1000))(WriteTurn())
+    assert refused.value.context["bytes_after"] == 1000 * 2 * (40 * _MIB // 1000)
     assert grows.read_text() == "a" * 1000
+
+
+def test_notes_of_a_call_that_ended_are_not_written(tmp_path: Path) -> None:
+    turn: WriteTurn = WriteTurn()
+    assert not turn.stop()
+    journal: JournalTarget = JournalTarget(
+        directory=run_journal(tmp_path / "undo", "run"), tool="write_notes", max_file_bytes=_MIB, max_run_bytes=_MIB
+    )
+    with pytest.raises(WriteStopped):
+        _write_notes(tmp_path / ".dot" / "notes", "run.md", "Later.", False, journal, turn)
+    assert list(tmp_path.iterdir()) == []
