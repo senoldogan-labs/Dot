@@ -875,10 +875,13 @@ it takes a key and the key, the models (each with what it can do) or "Also list 
 **Fill from docs** takes the address of the provider's API documentation: Dot reads the page with its own web reader
 (public addresses only) and proposes the base URL, the protocol and the model ids the page's examples name; only when
 the page does not state the address or the protocol plainly is Dot's main model asked once, and an address or a model it
-gives that the page does not hold is dropped. The fields are filled for you to check: nothing is saved until **Save**.
+gives that the page does not hold is dropped. When that call fails, what the page states is still filled in, with a note
+that says why the rest is missing. The fields are filled for you to check: nothing is saved until **Save**.
 **Test** makes one small real call only when pressed, with the key typed in the form (used for that call and kept
-nowhere) or the one saved, at the address it was saved for alone: the provider's `GET /models` when it lists them, else one word asked of its first model (a
-few tokens). Save writes `[providers.custom.<name>]` into `config.toml` (the rest of the file as it was) and the key
+nowhere) or the one saved, at the address it was saved for alone: the provider's `GET /models` when it lists them, else one word asked of its first
+model (a few tokens). A list with no model and an answer with nothing in it do not pass, and a test that runs out of time
+says what the last try was answered. When the list fails later, the models you named are still offered beside the error.
+Save writes `[providers.custom.<name>]` into `config.toml` (the rest of the file as it was) and the key
 into `.env`, and the next call of one of its models goes to it as saved, without a restart; **Change** opens the form
 filled (a new address drops the key Settings saved and takes it typed again, as a key goes to the address it was
 saved for; a key from the environment, the Keychain or a name the file chose keeps its provider's address, which only

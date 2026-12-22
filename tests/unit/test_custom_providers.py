@@ -13,14 +13,24 @@ from pydantic import JsonValue, ValidationError
 from dotagent.agent.helpers import keyed_providers
 from dotagent.config import AppConfig, CustomProviderConfig, load_config, load_default_config
 from dotagent.config_edit import set_custom_provider
-from dotagent.core.errors import ConfigError
+from dotagent.core.errors import ConfigError, ProviderQuotaError
 from dotagent.core.types import JsonObject
 from dotagent.llm import custom as custom_module
+from dotagent.llm import custom_docs as custom_docs_module
 from dotagent.llm.calls import CallOrigin, ModelCall
 from dotagent.llm.custom import CustomProvider, check_call
-from dotagent.llm.custom_docs import DocsProposal, merged_proposal, needs_model, propose_from_text
+from dotagent.llm.custom_docs import (
+    DocsProposal,
+    found_base,
+    found_models,
+    merged_proposal,
+    needs_model,
+    propose_from_text,
+    propose_with_model,
+)
 from dotagent.llm.router import ModelRouter, parse_model_ref
 from dotagent.llm.types import ChatRequest, ModelReply, StreamDelta, system_message, user_message
+from dotagent.server.routes_system import _provider_models
 from dotagent.web.extract import ExtractedField, Extraction
 from dotagent.web.text import html_to_text
 
@@ -256,7 +266,126 @@ async def test_the_owners_test_says_a_refused_key_in_words(monkeypatch: pytest.M
     assert "401" in checked.detail and "Invalid API Key" in checked.detail
 
 
+def _served(monkeypatch: pytest.MonkeyPatch, answer: Callable[[httpx.Request], httpx.Response]) -> None:
+    monkeypatch.setattr(
+        custom_module,
+        "build_client",
+        lambda connect_s, read_s: httpx.AsyncClient(transport=httpx.MockTransport(answer)),
+    )
+
+
+_EVENTS: dict[str, str] = {"content-type": "text/event-stream"}
+
+
+async def test_an_answer_with_nothing_in_it_does_not_pass_the_owners_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    config: CustomProviderConfig = CustomProviderConfig.model_validate(_provider())
+    _served(monkeypatch, lambda request: httpx.Response(200, content=b"data: [DONE]\n\n", headers=_EVENTS))
+    assert not (await check_call("acme", config, "k", "llama-4-scout")).ok
+    _served(monkeypatch, lambda request: httpx.Response(200, json={"status": "up"}))
+    listed = await check_call("acme", config, "k", "")
+    assert not listed.ok and "lists no models" in listed.detail
+
+
+async def test_a_model_that_only_thought_in_the_few_tokens_of_the_test_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    chunk: str = json.dumps(
+        {
+            "choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "length"}],
+            "usage": {"prompt_tokens": 20, "completion_tokens": 16},
+        }
+    )
+    body: bytes = f"data: {chunk}\n\ndata: [DONE]\n\n".encode()
+    _served(monkeypatch, lambda request: httpx.Response(200, content=body, headers=_EVENTS))
+    config: CustomProviderConfig = CustomProviderConfig.model_validate(_provider())
+    checked = await check_call("acme", config, "k", "llama-4-scout")
+    assert checked.ok and "without a word yet" in checked.detail
+
+
+async def test_a_test_that_runs_out_of_time_says_what_the_provider_answered(monkeypatch: pytest.MonkeyPatch) -> None:
+    refused: JsonObject = {"error": {"message": "slow down", "type": "rate_limit_error"}}
+    _served(monkeypatch, lambda request: httpx.Response(429, json=refused, headers={"retry-after": "20"}))
+    monkeypatch.setattr(custom_module, "CHECK_TIMEOUT_S", 0.3)
+    config: CustomProviderConfig = CustomProviderConfig.model_validate(_provider())
+    checked = await check_call("acme", config, "k", "llama-4-scout")
+    assert not checked.ok
+    assert "no answer within 0.3s" in checked.detail
+    assert "429" in checked.detail and "slow down" in checked.detail
+
+
+async def test_the_configured_models_stay_listed_when_the_provider_lists_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    _served(monkeypatch, lambda request: httpx.Response(401, json={"error": {"message": "bad key"}}))
+    config: AppConfig = _config({"acme": _provider(api_key_env="", list_models=True)})
+    router: ModelRouter = ModelRouter(config, _record, {})
+    try:
+        view = await _provider_models(router, "acme", "medium", config.models, config.code_review)
+    finally:
+        await router.aclose()
+    assert [option.ref for option in view.models] == ["acme:llama-4-scout"]
+    assert view.problem == "key_refused"
+    assert view.error is not None and "bad key" in view.error
+
+
 # --------------------------------------------------------------------------------------------- fill from docs
+
+
+@pytest.mark.parametrize(
+    ("text", "base", "protocol"),
+    [
+        ("Call https://api.x.example/v1/messages/batches for many.", "https://api.x.example/v1", "messages"),
+        ("Call https://api.x.example/v1/models/x-large to read one.", "https://api.x.example/v1", None),
+        # An endpoint is a whole part of the path; what follows ? or # is no part of the address.
+        ("See https://api.x.example/v1/messages-guide first.", "https://api.x.example/v1/messages-guide", None),
+        ("Log in at https://api.x.example/v1?next=/messages now.", "https://api.x.example/v1", None),
+        ("Post to https://api.x.example/v1/responses?beta=1#top.", "https://api.x.example/v1", "responses"),
+    ],
+)
+def test_an_address_gives_its_base_without_query_and_only_a_whole_endpoint_is_taken_off(
+    text: str, base: str, protocol: str | None
+) -> None:
+    found, protocols = found_base(text, "https://docs.x.example/start")
+    assert found == base
+    assert list(protocols) == ([] if protocol is None else [protocol])
+
+
+def test_a_service_linked_often_does_not_outscore_the_address_named_as_the_base() -> None:
+    links: str = "\n".join(f"{'word ' * 40}https://api.other.example/v1 compared" for _ in range(8))
+    text: str = f"The base URL is https://api.own.example/v1 for every call.\n{links}"
+    assert found_base(text, "https://docs.own.example/start")[0] == "https://api.own.example/v1"
+    # Examples that call the own address stand against one mention of the service it is compatible with.
+    calls: str = "\n".join(f"{'word ' * 40}curl https://api.own.example/v1/chat/completions" for _ in range(4))
+    text = f"Change the base URL from https://api.other.example/v1 to ours.\n{calls}"
+    assert found_base(text, "https://docs.own.example/start")[0] == "https://api.own.example/v1"
+
+
+def test_only_a_chat_models_own_name_is_proposed() -> None:
+    text: str = (
+        '"model": "your-model-id", "model": "MODEL_NAME", "model": "text-embedding-3", --model own-large. '
+        '"model": "own-model-2", "model": "own-large"'
+    )
+    assert found_models(text) == ["own-large", "own-model-2"]
+
+
+async def test_what_the_page_states_is_proposed_when_the_main_model_cannot_be_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def spent(*_: object) -> Extraction:
+        raise ProviderQuotaError("the plan's window is used up", 429, None, {})
+
+    monkeypatch.setattr(custom_docs_module, "extract", spent)
+    config: AppConfig = _config({})
+    router: ModelRouter = ModelRouter(config, _record, {})
+    try:
+        proposal: DocsProposal = await propose_with_model(
+            router,
+            "openai:gpt",
+            1.0,
+            "https://docs.x.example/start",
+            'The base URL is https://api.x.example/v1. "model": "x-1"',
+        )
+    finally:
+        await router.aclose()
+    assert (proposal.base_url, proposal.protocol, proposal.models) == ("https://api.x.example/v1", None, ["x-1"])
+    assert proposal.source == "page"
+    assert "the plan's window is used up" in proposal.notes[-1]
 
 
 def _page(name: str) -> str:

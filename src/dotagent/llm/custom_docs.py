@@ -8,11 +8,16 @@ hold is dropped. A proposal is only that: the owner reviews it in Settings and s
 
 import re
 from collections import Counter
+from collections.abc import Iterable
 
 from dotagent.config import CustomProtocol
+from dotagent.core.errors import DotError
+from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.llm.router import ModelRouter
 from dotagent.web.extract import Extraction, FieldSpec, extract
+
+log = get_logger(__name__)
 
 # An address in the text: up to a space, a quote, a bracket or a backtick.
 _URL: re.Pattern[str] = re.compile(r"https?://[^\s\"'`<>()\[\]{}\\,]+")
@@ -29,6 +34,8 @@ _ENDPOINTS: tuple[tuple[str, CustomProtocol | None], ...] = (
 _BASE_WORDS: re.Pattern[str] = re.compile(r"base[_ -]?url|baseurl|api[_ ]base|base address|endpoint", re.IGNORECASE)
 # How far around an address the words of :data:`_BASE_WORDS` count, in characters.
 _NEAR_CHARS: int = 120
+# How many more mentions of an address count beside its best one, a point each.
+_REPEATS_COUNTED: int = 2
 # What the page says of each protocol, beside the endpoints its addresses name.
 _PROTOCOL_WORDS: dict[CustomProtocol, re.Pattern[str]] = {
     "chat": re.compile(r"openai[- ]compatible|chat/completions|chat completions", re.IGNORECASE),
@@ -38,6 +45,10 @@ _PROTOCOL_WORDS: dict[CustomProtocol, re.Pattern[str]] = {
 # A model named in an example: a JSON or Python argument, or a command line option.
 _MODEL_ARGUMENT: re.Pattern[str] = re.compile(
     r"""(?:["']model["']\s*:\s*|\bmodel\s*=\s*|--model[ =])["']?([A-Za-z0-9][A-Za-z0-9._:/@-]{1,120})["']?"""
+)
+# A name that stands for the reader's own model, and a model that writes no text.
+_NO_CHAT_MODEL: re.Pattern[str] = re.compile(
+    r"(?:your|example)[._-].*|(?:my[._-])?model(?:[._-]?(?:id|name))?|.*embed.*", re.IGNORECASE
 )
 # Hosts whose addresses are never a provider's API: where code and packages are kept.
 _NOT_AN_API: tuple[str, ...] = ("github.com", "githubusercontent.com", "pypi.org", "npmjs.com", "w3.org")
@@ -59,13 +70,16 @@ class DocsProposal(FrozenModel):
 
 
 def _base_of(url: str) -> tuple[str, CustomProtocol | None]:
-    """The base of an address (its endpoint taken off) and the protocol that endpoint speaks."""
-    trimmed: str = url.rstrip(".;:/")
+    """The base of an address (its query, its fragment and its endpoint taken off) and the protocol that endpoint
+    speaks. An endpoint is whole parts of the path: ``/v1/messages/batches`` holds one, ``/v1/messages-guide`` none."""
+    scheme, _, rest = re.split(r"[?#]", url, maxsplit=1)[0].partition("://")
+    host, slash, path = rest.rstrip(".;:/").partition("/")
+    whole: str = f"{slash}{path}"
     for ending, protocol in _ENDPOINTS:
-        at: int = trimmed.find(ending)
-        if at > len("https://"):
-            return trimmed[:at], protocol
-    return trimmed, None
+        at: int = f"{whole}/".find(f"{ending}/")
+        if at >= 0:
+            return f"{scheme}://{host}{whole[:at]}", protocol
+    return f"{scheme}://{host}{whole}", None
 
 
 def _is_api(url: str, page: str) -> bool:
@@ -90,8 +104,10 @@ def _base_score(text: str, at: int, base: str, endpoint: bool) -> int:
 
 
 def found_base(text: str, page: str) -> tuple[str | None, Counter[CustomProtocol]]:
-    """The base address the text's examples call, the best scored, and the protocols their endpoints speak."""
-    scores: Counter[str] = Counter()
+    """The base address the text's examples call, the best scored, and the protocols their endpoints speak. An address
+    counts by its best mention, and by the others up to :data:`_REPEATS_COUNTED`: a page may link a service it compares
+    itself with more often than it names its own address."""
+    mentions: dict[str, list[int]] = {}
     protocols: Counter[CustomProtocol] = Counter()
     for match in _URL.finditer(text):
         url: str = match.group(0)
@@ -100,9 +116,11 @@ def found_base(text: str, page: str) -> tuple[str | None, Counter[CustomProtocol
         base, protocol = _base_of(url)
         if protocol is not None:
             protocols[protocol] += 1
-        scores[base] += _base_score(text, match.start(), base, protocol is not None)
-    best: list[tuple[str, int]] = scores.most_common(1)
-    return (best[0][0] if best and best[0][1] > 0 else None), protocols
+        mentions.setdefault(base, []).append(_base_score(text, match.start(), base, protocol is not None))
+    named: dict[str, list[int]] = {base: scores for base, scores in mentions.items() if max(scores) > 0}
+    if not named:
+        return None, protocols
+    return max(named, key=lambda base: max(named[base]) + min(len(named[base]) - 1, _REPEATS_COUNTED)), protocols
 
 
 def found_protocol(text: str, endpoints: Counter[CustomProtocol]) -> CustomProtocol | None:
@@ -116,10 +134,15 @@ def found_protocol(text: str, endpoints: Counter[CustomProtocol]) -> CustomProto
     return ranked[0][0]
 
 
+def _chat_models(named: Iterable[str]) -> list[str]:
+    """The ids of ``named`` that may be a chat model's, in their order, each once, without a sentence's last mark."""
+    ids: list[str] = [name.strip().rstrip(".:/@-") for name in named]
+    return list(dict.fromkeys(one for one in ids if one and not _NO_CHAT_MODEL.fullmatch(one)))[:_MODELS_PROPOSED]
+
+
 def found_models(text: str) -> list[str]:
-    """The model ids the page's examples name, in their order, each once."""
-    named: list[str] = [match.group(1) for match in _MODEL_ARGUMENT.finditer(text)]
-    return list(dict.fromkeys(named))[:_MODELS_PROPOSED]
+    """The chat models the page's examples name."""
+    return _chat_models(match.group(1) for match in _MODEL_ARGUMENT.finditer(text))
 
 
 def propose_from_text(page: str, text: str) -> DocsProposal:
@@ -168,14 +191,7 @@ def merged_proposal(page_proposal: DocsProposal, extraction: Extraction, text: s
     if base is None and _URL.fullmatch(said_base) is not None and said_base in text:
         base = _base_of(said_base)[0]
     protocol: CustomProtocol | None = page_proposal.protocol or _PROTOCOLS.get(said_protocol)
-    models: list[str] = (
-        page_proposal.models
-        or list(
-            dict.fromkeys(
-                model for model in (part.strip() for part in said_models.split(",")) if model and model in text
-            )
-        )[:_MODELS_PROPOSED]
-    )
+    models: list[str] = page_proposal.models or [one for one in _chat_models(said_models.split(",")) if one in text]
     notes: list[str] = [
         "Dot's main model read the page for what it does not state plainly: check each field.",
         *(["Still no API address: type it from the page."] if base is None else []),
@@ -192,11 +208,17 @@ def needs_model(proposal: DocsProposal) -> bool:
 async def propose_with_model(
     router: ModelRouter, fast_model: str, timeout_s: float, page: str, text: str
 ) -> DocsProposal:
-    """:func:`propose_from_text`, then one call of ``fast_model`` for what the page does not state plainly."""
+    """:func:`propose_from_text`, then one call of ``fast_model`` for what the page does not state plainly. When that
+    call fails, what the page states is proposed all the same, with a note that says why the rest is missing."""
     plain: DocsProposal = propose_from_text(page, text)
     if not needs_model(plain):
         return plain
-    extraction: Extraction = await extract(
-        router, fast_model, timeout_s, "", None, page, text[:_PAGE_CHARS], DOCS_FIELDS
-    )
+    try:
+        extraction: Extraction = await extract(
+            router, fast_model, timeout_s, "", None, page, text[:_PAGE_CHARS], DOCS_FIELDS
+        )
+    except DotError as error:
+        log.warning("docs_model_not_asked", page=page, error_type=type(error).__name__, error=error.message)
+        unasked: str = f"Dot's main model could not be asked for the rest ({error.message}): type it from the page."
+        return plain.model_copy(update={"notes": [*plain.notes, unasked]})
     return merged_proposal(plain, extraction, text)
