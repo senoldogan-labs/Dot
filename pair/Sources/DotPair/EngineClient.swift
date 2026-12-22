@@ -43,13 +43,18 @@ struct EngineClient: Sendable {
     }
 
     private func call(_ method: String, _ path: String, json: Data?) async throws -> Data {
+        try await send(method, path, json: json, wait: 8)
+    }
+
+    /// One proved, authorized exchange that may take `wait` seconds: a step that asks the owner waits for their answer.
+    func send(_ method: String, _ path: String, json: Data?, wait: TimeInterval) async throws -> Data {
         let endpoint = base
         let secret = try token()
         try await prove(endpoint: endpoint, token: secret)
         try Task.checkCancellation()
         var request = URLRequest(url: endpoint.appendingPathComponent(path))
         request.httpMethod = method
-        request.timeoutInterval = 8
+        request.timeoutInterval = wait
         request.httpShouldHandleCookies = false
         request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
         if let json: Data = json {
@@ -69,7 +74,7 @@ struct EngineClient: Sendable {
         return data
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, _ data: Data, _ path: String) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, _ data: Data, _ path: String) throws -> T {
         do {
             return try JSONDecoder().decode(type, from: data)
         } catch {

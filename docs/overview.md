@@ -57,7 +57,7 @@ The pictures show a run of Dot's scripted test model, under the name of a real o
 5. Open it: `uv run dotx open` opens the web UI in your browser, signed in.
 6. To pair an iPhone, build the Mac's pairing window with `pair/install.sh`: **Dot Pair** shows the code the phone scans
    and the paired phones ([Dot on the phone](phone.md#dot-pair-the-macs-pairing-window-item-3137)). It is the only
-   window Dot has on the Mac.
+   window Dot has on the Mac; it also signs in your mail and 1Password and sets up iMessage and Talk to Dot.
 
 `dotx setup` does the following, then installs the service and gives the address of the web UI:
 

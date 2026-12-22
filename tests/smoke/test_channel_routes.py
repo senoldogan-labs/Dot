@@ -278,7 +278,7 @@ async def test_a_number_is_paired_by_the_code_sent_to_it_typed_back(world: World
     assert isinstance(verifying, dict) and verifying["handle"] == PHONE
     assert view["handles"] == []
     handle, text = world.osascript.sent[-1]
-    assert handle == PHONE and text.startswith(MARKER) and "Settings › Channels" in text
+    assert handle == PHONE and text.startswith(MARKER) and "in Dot Pair on your Mac" in text
     code: str = _code_sent(world.osascript)
     wrong: JsonObject = await world.post("/api/channels/imessage/confirm", {"code": "000000"}, 422)
     assert "tries are left" in str(wrong["message"])

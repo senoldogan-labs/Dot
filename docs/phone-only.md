@@ -16,11 +16,9 @@ Sizes: small is a row or a button on a route that exists, medium is a new screen
      (`N/Settings/ConnectAppsSheet.swift:1073`); the engine refuses it on purpose (`S/routes_mcp.py:352`, `:391`).
    - `dotx mcp` only lists. Without this, `config.toml` by hand. At setup, then a few times a month.
    - Choosing which tools of a server Dot gets is web only too (`W/catalogue.js:453`): the phone can, small.
-2. **Sign in a mail account, and let it save drafts.** Dot Pair, medium.
-   - Web: `W/accounts.js:70`, `:47`. Phone: disconnect only (`E/DaemonAPI+Connect.swift:177`,
-     `N/Settings/AccessPage.swift:268`). Engine: this Mac only (`S/routes_accounts.py:65`, `:76`).
-   - No `dotx`. Once per account, and again when a sign-in runs out. 1Password's sign-in goes in the same screen
-     (`W/catalogue.js:318`, `S/routes_vault.py:114`; the phone only disconnects).
+2. **Sign in a mail account, and let it save drafts.** Done in Dot Pair (item 3859).
+   - **Set up on this Mac** signs in, signs in again, allows drafts, and signs in to 1Password
+     (`P/SetupViews.swift`). The engine records no sign-in that ran out, so **Sign in again** stands on every account.
 3. **Save or dismiss the notes held back from scheduled tasks, watchers and helpers.** On the phone since item 3856.
 4. **Loosen a saved rule.** To decide. Since item 3856 the phone switches off or deletes a rule that lets steps
    through, and switches on one that asks. Changing the order: drop.
@@ -36,13 +34,11 @@ Sizes: small is a row or a button on a route that exists, medium is a new screen
      decided 2026-11-25). The engine would allow it (`S/phone_routes.py:335`); Dot Pair has it
      (`P/PairPanel.swift:107`).
    - There is no `dotx stop`. Rare and urgent: without the web button the owner must reach the Mac.
-8. **Set up, switch or remove the iMessage channel, with its two macOS grants.** Dot Pair, medium.
-   - Web: `W/views/channels.js:115`, `:205`, `:211`, `S/routes_channels.py:100`. Phone: read only
-     (`N/Settings/ChannelsPage.swift:47`). Dot Pair asks for Accessibility and Screen Recording only
-     (`src/dotagent/desktop/perms.py:128`), so Full Disk Access and Automation have no button. Once.
-9. **Switch Talk to Dot on.** Dot Pair, small.
-   - Web: `W/views/system.js:376`, `S/routes_talk.py:194`. Phone: tells the owner to use the Mac
-     (`N/Data/TalkSession.swift:587`). Once.
+8. **Set up, switch or remove the iMessage channel, with its two macOS grants.** Done in Dot Pair (item 3859).
+   - Web: `W/views/channels.js:115`, `:205`, `:211`, `S/routes_channels.py:100`. Phone: read only, names Dot Pair
+     (`N/Settings/ChannelsPage.swift:47`). Once.
+9. **Switch Talk to Dot on.** Done in Dot Pair (item 3859).
+   - Web: `W/views/system.js:376`, `S/routes_talk.py:194`. Phone: names Dot Pair (`N/Data/TalkSession.swift:587`). Once.
 10. **Restart a task the model refused on another model.** Phone, small.
     - Web: `W/restartline.js:47`, `S/routes_runs.py:1014`. Phone: none; send the words again by hand. Rare.
 11. **Read a saved password, import passwords from a CSV file.** Dot Pair, medium.
@@ -60,10 +56,9 @@ Sizes: small is a row or a button on a route that exists, medium is a new screen
 ## Directions that will point nowhere
 
 The phone and the engine send the owner to pages of the web interface: `N/Activity/ActivityHome.swift:70`,
-`N/Settings/SettingsRoot.swift:166`, `N/Settings/AccessPage.swift:268`, `N/App/BotsModel.swift:333`,
-`S/routes_talk.py:89` and the place `S/guard.py:158` names. Each build above should reword its own; then one sweep
-of both languages, medium. The phone's "Passkeys for payments" (`N/Settings/PaymentPasskeys.swift:20`) lists the web's
-passkeys only and goes with them.
+`N/Settings/SettingsRoot.swift:166` and `N/App/BotsModel.swift:333`. Each build above should reword its own; then
+one sweep of both languages, medium. The phone's "Passkeys for payments"
+(`N/Settings/PaymentPasskeys.swift:20`) lists the web's passkeys only and goes with them.
 
 ## Drop, or `dotx` or `config.toml` is enough
 
@@ -87,6 +82,7 @@ passkeys only and goes with them.
 ## Already covered
 
 - Pairing code, paired phones, Tailscale, engine restart, two grants, Stop all: Dot Pair (`P/EngineClient.swift:108`).
+- Mail and 1Password sign-ins, the iMessage channel and Talk to Dot's switch: Dot Pair (`P/EngineSetup.swift`).
 - Problems, health and version, speed, licences, usage, backups: the phone's Settings.
 - Chats and tasks: queue and steering, rewind, branch, resume, reactions, approvals, secret cards, drafts, files.
 - Watching and taking over Dot's screen: the phone.

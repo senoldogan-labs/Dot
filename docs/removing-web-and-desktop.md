@@ -2,8 +2,8 @@
 
 The owner decided on 2026-12-17 that Dot has no desktop app, and on 2026-12-22 that the removal starts now: the date
 this page once gave as a floor (2027-01-15) no longer holds. Dot Pair (`pair/`) is the one window Dot keeps on the Mac,
-for pairing and macOS's grants, beside the launcher that holds those grants and the daemon. Everything else is done from
-the phone.
+for pairing, macOS's grants and the sign-ins only the Mac takes, beside the launcher that holds those grants and the
+daemon. Everything else is done from the phone.
 
 **The Mac app is gone** (item 3851): the shell and its native window, its installer, its updater, its release and the
 checks of it. What it did besides showing the pages:

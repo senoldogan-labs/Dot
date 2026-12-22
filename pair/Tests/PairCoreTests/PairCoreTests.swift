@@ -97,3 +97,55 @@ private let ready: TailnetFacts = tailnet(installed: true, running: true, name: 
     #expect(engineState(connectionRefused: false, status: 200, saysDot: false, detail: "other") == .failing("other"))
     #expect(engineState(connectionRefused: false, status: 200, saysDot: true, detail: "") == .up)
 }
+
+/// The shapes of `GET /api/accounts` and `GET /api/vault` (item 3859), and the state each row says.
+@Test func theSetupRowsSayWhatTheEngineHolds() throws {
+    let mail: [MailProvider] = try JSONDecoder().decode(
+        [MailProvider].self,
+        from: Data(
+            #"[{"id":"google","name":"Google","configured":true,"client_names":["ID"],"accounts":[{"address":"a@example.com","connected_at":1.0,"drafts":true}]}]"#
+                .utf8
+        )
+    )
+    #expect(mailState(mail) == .signedIn)
+    #expect(mail.first?.accounts.first?.drafts == true)
+    #expect(mailState([]) == .off)
+    let vault: VaultFacts = try JSONDecoder().decode(
+        VaultFacts.self,
+        from: Data(#"{"cli":"/op","app":true,"connected":true,"vaults":[],"error":"the key ran out"}"#.utf8)
+    )
+    #expect(vaultState(vault) == .needsYou)
+    let box: [VaultBox] = [VaultBox(name: "Shared with Dot", logins: 2)]
+    #expect(vaultState(VaultFacts(cli: "/op", app: true, connected: true, vaults: box, error: nil)) == .signedIn)
+    #expect(vaultState(VaultFacts(cli: nil, app: false, connected: false, vaults: [], error: nil)) == .off)
+}
+
+/// The shapes of `GET /api/channels` and `GET /api/voice/talk` (item 3859): a channel that cannot work says so.
+@Test func theChannelAndTalkRowsSayWhatNeedsTheOwner() throws {
+    let facts: ChannelsFacts = try JSONDecoder().decode(
+        ChannelsFacts.self,
+        from: Data(
+            #"{"imessage":{"on":true,"handles":["+15550100"],"verifying":{"handle":"a@example.com","expires_at":2.0},"database":"no_database","automation":"not_open","problem":null,"program":"Dot"},"progress":true}"#
+                .utf8
+        )
+    )
+    #expect(facts.imessage.verifying?.handle == "a@example.com")
+    #expect(messagesState(facts.imessage) == .needsYou)
+    func channel(on: Bool, handles: [String], automation: AutomationAnswer) -> MessagesFacts {
+        MessagesFacts(
+            on: on, handles: handles, verifying: nil, database: .granted, automation: automation, problem: nil,
+            program: nil
+        )
+    }
+    #expect(messagesState(channel(on: true, handles: ["a"], automation: .allowed)) == .on)
+    #expect(messagesState(channel(on: true, handles: ["a"], automation: .notOpen)) == .on)
+    #expect(messagesState(channel(on: true, handles: ["a"], automation: .refused)) == .needsYou)
+    #expect(messagesState(channel(on: true, handles: [], automation: .allowed)) == .needsYou)
+    #expect(messagesState(channel(on: false, handles: ["a"], automation: .refused)) == .off)
+    let talk: TalkFacts = try JSONDecoder().decode(
+        TalkFacts.self, from: Data(#"{"live":true,"refusal":"missing_key","language":"tr","talking_in":null}"#.utf8)
+    )
+    #expect(talkState(talk) == .needsYou)
+    #expect(talkState(TalkFacts(live: true, refusal: .talking)) == .on)
+    #expect(talkState(TalkFacts(live: false, refusal: .off)) == .off)
+}

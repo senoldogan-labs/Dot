@@ -173,7 +173,8 @@ policy like any other (see [Safety](safety.md#safety)).
 
 ## Set up
 
-Settings › Channels › iMessage, from the top:
+In [Dot Pair](phone.md#dot-pair-the-macs-pairing-window-item-3137), **Set up on this Mac** › **iMessage** has the
+switch, the numbers and the two grants below (item 3859). On the web it is Settings › Channels › iMessage, from the top:
 
 1. **Full Disk Access** lets the program that runs Dot (the card names it) read Messages' database, which macOS keeps
    from every program until you allow it. Open the pane, switch the program on, then restart Dot (Settings › System);
