@@ -9825,14 +9825,20 @@ class Store:
             ),
         )
 
-    async def split_agent(self, source_id: str, bots: Sequence[SplitBot]) -> None:
+    async def split_agent(self, source_id: str, bots: Sequence[SplitBot], decided_key: str, decided: str) -> None:
         """Make the bots of a split of the agent ``source_id`` (item 3676), each a copy of it as it is now under its own
         name and role, and hand each the schedules it takes over: all of it is stored or none of it. Of a schedule only
         the agent it runs as is written, so nothing another writer changed meanwhile is undone and a legacy random cron
-        is not saved again (item 3635). A schedule that is not the source's any more refuses the whole split."""
+        is not saved again (item 3635). A schedule that is not the source's any more, or a name another bot has, refuses
+        the whole split. ``decided``, the review with the split's card answered, goes to the kv row ``decided_key`` in
+        the same transaction, so that a split that is stored never leaves its card waiting (item 3832)."""
 
         async def statements() -> None:
             source: AgentRecord = await self.get_agent(source_id)
+            taken: set[str] = {agent.name.strip().casefold() for agent in await self.list_agents()} | {"dot"}
+            for bot in bots:
+                if bot.name.strip().casefold() in taken:
+                    raise InvalidValueError("a bot has this name now", {"name": bot.name})
             now: float = time.time()
             for bot in bots:
                 made: AgentRecord = source.model_copy(
@@ -9857,6 +9863,10 @@ class Store:
                     )
                     if cursor.rowcount != 1:
                         raise RunConflict("the routine is not the bot's any more", {"routine": schedule_id})
+            await self._db.execute(
+                "INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (decided_key, decided),
+            )
 
         await self._unit(statements)
 
