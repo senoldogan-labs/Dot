@@ -483,14 +483,19 @@ public actor Outbox {
                 save()
                 continue
             }
-            let candidate: OutboxItem = items[at]
+            var candidate: OutboxItem = items[at]
             if !link.state.online {
                 items[at].phase = .waiting
                 save()
                 await waker.wait(seconds: 30, clock: clock, seen: seen)
                 continue
             }
-            let allowed: Bool = await maySend(candidate.action)
+            var allowed: Bool = await maySend(candidate.action)
+            if !allowed, let urgent: OutboxItem = items.first(where: { $0.phase == .waiting && Self.isUrgent($0.action) }) {
+                // A new chat held until the list is live holds the messages behind it, never a stop or an answer (item 3639).
+                candidate = urgent
+                allowed = await maySend(urgent.action)
+            }
             guard !suspended else { return }
             if !allowed {
                 await waker.wait(seconds: 5, clock: clock, seen: seen)

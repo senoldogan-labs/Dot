@@ -1032,6 +1032,25 @@ final class OutboxTests: XCTestCase {
         let kind: SendingKind? = await outbox.current.first?.kind
         XCTAssertEqual(kind, .run)
     }
+
+    /// Item 3639: with the Mac reachable and the list not live, a Stop stood behind the new chat that waits for the list.
+    func testAStopPassesANewChatThatWaitsForTheListAndTheMessagesKeepTheirOrder() async throws {
+        let live: Flag = Flag()
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { live.value })
+        try await outbox.enqueue(.newChat(text: "A new chat", images: [], uploaded: [], start: nil, agent: nil), id: newMessageKey(), images: [])
+        try await outbox.enqueue(message("after it"), id: newMessageKey(), images: [])
+        try await outbox.enqueue(.stop(run: "run_1", thread: "thr_1"), id: newMessageKey(), images: [])
+        try await items(outbox, "the stop went") { items in !items.contains { if case .stop = $0.action { true } else { false } } }
+        XCTAssertEqual(daemon.count("POST", "/api/runs/run_1/cancel"), 1)
+        XCTAssertEqual(daemon.count("POST", "/queue"), 0, "the message stays behind the new chat")
+        let kinds: [SendingKind?] = await outbox.current.map(\.kind)
+        XCTAssertEqual(kinds, [.run, .queue], "in the order they were made")
+        live.value = true
+        await outbox.nudge()
+        try await items(outbox, "all sent") { $0.isEmpty }
+        let sent: [String] = daemon.requests.filter { $0.method == "POST" }.map(\.path)
+        XCTAssertEqual(sent, ["/api/runs/run_1/cancel", "/api/runs", "/api/threads/thr_1/queue"])
+    }
 }
 
 /// Holds callers until it is opened, and cannot be cancelled out of the wait (a drain stuck where a quiesce cannot reach it).
@@ -1184,5 +1203,35 @@ final class RefusedDeleteTests: XCTestCase {
         await store.forgetRefusedDeletes()
         let after: [String: String] = await store.snapshot.refusedDeletes
         XCTAssertEqual(after, [:])
+    }
+
+    /// Item 3639: a queued message whose removal the Mac refused was gone from the queue sheet, and ran all the same.
+    func testARefusedRemovalIsToldInItsChatAndTheMessageShowsAgain() async throws {
+        let folder: URL = scratchFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let daemon: FakeDaemon = FakeDaemon(version: "1.0")
+        daemon.failNext("DELETE", path: "/api/queue/q1", status: 409, body: #"{"detail":"the message is starting"}"#)
+        let clock: ManualClock = ManualClock(at: 1_800_000_000)
+        let outbox: Outbox = Outbox(
+            directory: folder, api: daemon.api(), link: LinkWatcher(initial: .up), clock: clock,
+            policy: RetryPolicy(attempts: 1, base: 1, cap: 1, budget: 1), jitter: { 0 }, maySend: { _ in true })
+        let outcomes: AsyncStream<OutboxOutcome> = await outbox.outcomes()
+        try await outbox.enqueue(.removeQueued(thread: "thr_1", message: "q1"), id: newMessageKey(), images: [])
+        let store: SyncStore = SyncStore(cache: SyncCache(folder: folder, beforeWrite: nil), clock: clock)
+        for await outcome in outcomes {
+            await store.outcome(outcome)
+            break
+        }
+        let refused: [RefusedDoing] = await store.snapshot.refusedDoings
+        XCTAssertEqual(refused.map(\.keptInQueue), ["q1"])
+        XCTAssertEqual(refused.map(\.thread), ["thr_1"])
+        XCTAssertEqual(refused.map(\.failure), [.refused(code: 409, detail: "the message is starting")])
+        let left: [OutboxItem] = await outbox.current
+        let queued: QueuedMessageView = QueuedMessageView(id: "q1", threadId: "thr_1", position: 1, text: "First", createdAt: 1, source: "phone")
+        let leaving: Set<String> = Set(["q1"]).subtracting(refused.compactMap(\.keptInQueue))
+        XCTAssertEqual(shownQueue([queued], leaving: leaving, outbox: left).map(\.id), ["q1"])
+        await store.forgetRefusedDoings(Set(refused.map(\.id)))
+        let after: [RefusedDoing] = await store.snapshot.refusedDoings
+        XCTAssertEqual(after, [], "told once")
     }
 }

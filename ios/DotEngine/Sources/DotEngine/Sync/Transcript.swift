@@ -708,6 +708,17 @@ public func reactionTarget(of answerId: String, in chat: ChatProjection) -> (run
     return nil
 }
 
+/// The reactions a message shows on: those the Mac holds, with the ones this phone put on or took off that are still on
+/// their way (item 3639: a second tap with no link takes the reaction off again). Pure.
+public func reactionsOn(_ held: [ReactionRecord], run: String, message: String, outbox: [OutboxItem]) -> Set<String> {
+    var on: Set<String> = Set(held.filter { $0.runId == run && $0.message == message }.map(\.reaction))
+    for item in outbox {
+        guard case .react(run, _, message, let reaction, let puts) = item.action else { continue }
+        if puts { on.insert(reaction) } else { on.remove(reaction) }
+    }
+    return on
+}
+
 // MARK: Building one run
 
 /// What a row is, for the filter (the table above).
