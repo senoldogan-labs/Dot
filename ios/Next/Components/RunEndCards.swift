@@ -90,6 +90,7 @@ struct RunEndCard: View {
                     actions(offer)
                     if words?.record != nil { RunEndDetailsButton(open: $detailsOpen, runID: runID) }
                 }
+                .noticeActions()
             }
             if detailsOpen, let record = words?.record { RunEndRecord(text: record, runID: runID) }
         }
@@ -122,7 +123,7 @@ struct RunEndCard: View {
 
     private var buttonsLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .center, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.xs))
+            ? AnyLayout(VStackLayout(alignment: .center, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.l))
     }
 
     /// The run ended partly done (item 2581): its answer stands, and the plan the owner asked for was not shown as a page.

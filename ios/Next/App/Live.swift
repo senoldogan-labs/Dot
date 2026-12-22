@@ -707,12 +707,28 @@ struct HiddenRowLabel: View {
         HStack(spacing: Space.s) {
             Image(systemName: "eye.slash").foregroundStyle(Tone.secondary).accessibilityHidden(true)
             Text(String(localized: "Hidden (\(count))", comment: "The row at the end of a list that opens the hidden chats or bots; the argument is how many"))
-                .textRole(.body).foregroundStyle(Tone.text)
+                .textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right").font(.system(.footnote, weight: .semibold)).foregroundStyle(Tone.tertiary).accessibilityHidden(true)
         }
         .frame(minHeight: Metric.hit)
         .contentShape(Rectangle())
+    }
+}
+
+/// Unhide beside a hidden row (item 3854): a quiet glyph, so the row keeps the list's own words and measure.
+struct UnhideButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Symbol(name: "eye", context: .row).foregroundStyle(Tone.secondary)
+                .frame(width: Metric.hit, height: Metric.hit, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        // A style of its own: a row's only plain or default button takes a tap anywhere on the row.
+        .buttonStyle(.borderless)
+        .accessibilityLabel(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"))
     }
 }
 
@@ -780,8 +796,7 @@ struct HiddenChatsList: View {
             ) { row in
                 HStack(spacing: Space.s) {
                     ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots, draft: model.draftMark(of: row.summary.id)), showsFace: scope.showsFace)
-                    Button(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list")) { unhide(row) }
-                        .buttonStyle(.bordered)
+                    UnhideButton { unhide(row) }
                         .accessibilityIdentifier("hidden.unhide." + row.summary.id)
                 }
                 .listRowBackground(Tone.ground)

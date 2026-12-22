@@ -3,7 +3,7 @@ import SwiftUI
 
 // What the chat says about itself, between the messages (item 3806, the owner's shake report). Two shapes and no more:
 // a notice, which the owner should read and may act on, and an event, which only happened. Both stand centred in the
-// chat's own inks, as a messaging app's system messages do: no icon, no fill, no warning colour.
+// chat's own quiet inks, behind the messages (item 3854): no icon, no fill, no warning colour.
 
 /// One line under a notice's title, with the identifier the tests and VoiceOver's order know it by.
 struct NoticeLine: Equatable {
@@ -12,7 +12,7 @@ struct NoticeLine: Equatable {
 }
 
 /// A notice of the chat (items 3783 and 3806): its title, the lines that say why or what to do, and its actions as small
-/// buttons under them. Every end of a run that is not done, a wait on the owner and a refusal stand so.
+/// text buttons under them. Every end of a run that is not done, a wait on the owner and a refusal stand so.
 struct ChatNotice<Actions: View>: View {
     let title: String
     let lines: [NoticeLine]
@@ -23,15 +23,15 @@ struct ChatNotice<Actions: View>: View {
     var body: some View {
         VStack(alignment: .center, spacing: Space.xxs) {
             text(NoticeLine(text: title, identifier: titleIdentifier))
-                .fontWeight(.semibold).foregroundStyle(Tone.text)
+                .fontWeight(.medium).foregroundStyle(Tone.secondary)
                 .accessibilityAddTraits(titleTraits)
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                text(line).foregroundStyle(Tone.text).textSelection(.enabled)
+                text(line).foregroundStyle(Tone.tertiary).textSelection(.enabled)
             }
             actions()
         }
         .padding(.horizontal, Space.m)
-        .padding(.vertical, Space.xs)
+        .padding(.vertical, Space.xxs)
         .frame(maxWidth: .infinity, alignment: .center)
         .accessibilityElement(children: .contain)
     }
@@ -58,20 +58,31 @@ struct ChatEvent: View {
     }
 }
 
-/// A notice's action (item 3806): the words in the ink on a small capsule of the quiet surface, a 44 pt target around it.
+/// A notice's action (items 3806 and 3854): the words alone in the quiet ink, a 44 pt target around them.
 struct NoticeButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .textRole(.footnote).fontWeight(.medium).foregroundStyle(enabled ? Tone.text : Tone.tertiary)
-            .padding(.horizontal, Space.s)
-            .frame(minHeight: 32)
-            .background(Tone.nested, in: Capsule())
+            .textRole(.footnote).fontWeight(.medium).foregroundStyle(enabled ? Tone.secondary : Tone.tertiary)
             .opacity(configuration.isPressed ? 0.5 : 1)
             .frame(minWidth: Metric.hit, minHeight: Metric.hit)
             .contentShape(Rectangle())
     }
+}
+
+/// For the row that holds a notice's actions: takes back from the layout the air their 44 pt targets leave around the
+/// small words, so the notice stands short and the targets stay whole. Large text fills a target and leaves none.
+private struct NoticeActionsRow: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+
+    func body(content: Content) -> some View {
+        content.padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 0 : -Space.xs)
+    }
+}
+
+extension View {
+    func noticeActions() -> some View { modifier(NoticeActionsRow()) }
 }
 
 /// Whether an ask anchor stands as a notice: a secret or an approval was refused (item 3783). A skipped question or

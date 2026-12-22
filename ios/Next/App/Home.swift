@@ -847,6 +847,8 @@ struct HomeList: View {
                 showsHidden = false
                 open(route)
             }, close: { showsHidden = false })
+            // A sheet takes the app's text size, not its presenter's: the chat list's is set again (item 3854).
+            .textArea(.list)
         }
         .navigationDestination(item: $profileOf) { id in
             TeamProfile(
@@ -1351,7 +1353,7 @@ struct HiddenBotsSheet: View {
                     .textRole(.footnote).foregroundStyle(Tone.secondary)
                     .listRowBackground(Tone.ground).listRowSeparator(.hidden)
                 ForEach(hidden) { bot in
-                    HStack(spacing: Space.s) {
+                    HStack(spacing: 0) {
                         // The chat the row describes (item 2840), as a group chat's row here opens: not the main chat
                         // when an unread chat is what the row's last line and mark say (item 3080).
                         Button {
@@ -1360,11 +1362,11 @@ struct HiddenBotsSheet: View {
                             BotRowView(bot: bot, muted: model.mutedBots.contains(bot.id), pinned: false, now: .now)
                         }
                         .buttonStyle(.plain)
-                        Button(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list")) { unhide(bot) }
-                            .buttonStyle(.bordered)
+                        UnhideButton { unhide(bot) }
                             .accessibilityIdentifier("hidden.unhide")
                     }
                     .listRowBackground(Tone.ground)
+                    .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Space.gutter))
                     .swipeActions(edge: .trailing) {
                         Button { unhide(bot) } label: { AppMenuLabel(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") }
@@ -1372,18 +1374,18 @@ struct HiddenBotsSheet: View {
                     }
                 }
                 ForEach(hiddenGroups) { group in
-                    HStack(spacing: Space.s) {
+                    HStack(spacing: 0) {
                         Button {
                             open(BotRoute(bot: group.id, thread: group.rowChat(muted: model.mutedBots.contains(group.id)).thread, find: nil))
                         } label: {
                             TeamRowView(group: group, muted: model.mutedBots.contains(group.id), pinned: false, now: .now)
                         }
                         .buttonStyle(.plain)
-                        Button(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list")) { unhide(group) }
-                            .buttonStyle(.bordered)
+                        UnhideButton { unhide(group) }
                             .accessibilityIdentifier("hidden.unhide")
                     }
                     .listRowBackground(Tone.ground)
+                    .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Space.gutter))
                     .swipeActions(edge: .trailing) {
                         Button { unhide(group) } label: { AppMenuLabel(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") }

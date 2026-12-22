@@ -502,8 +502,9 @@ the bot's header.
    table's long cells wrap inside their rows and its columns fit the screen. Changing the chat's text size or typeface
    makes the table fit its columns again (item 3453). The chat shows what Dot needs from you
    above the composer. What the chat says about itself has two shapes (items 3783, 3806 and 3807), both centred, with no icon,
-   no fill and no warning colour: a **notice** is a title with the lines that say why and small buttons under them, for a
-   run that failed, was stopped, was cut off, met a limit, waits on you, ended partly done or not verified, for a
+   no fill and no warning colour, in quiet inks that stand back behind the messages (item 3854): a **notice** is a title
+   with the lines that say why and small text buttons under them, for a run that failed, was stopped, was cut off, met a
+   limit, waits on you, ended partly done or not verified, for a
    refused card and for hosts a run added to a program's scope; an **event** is one quiet line, for a changed model (by its name in the model list), a bot that was
    stopped, a routine's replayed steps or a permission given. A scheduled command that worked shows what it printed; one that failed says
    "The command ended with exit code 1." with its output behind **Details**, never the raw `[exit 1 in 5.3s]`. The small marks that say
