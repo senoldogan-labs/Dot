@@ -46,8 +46,9 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "server/routes_agents.py:_written_instructions": (True,),
     # The ready-made bots that fit a need (item 2684): the owner's sentence is masked before the main model is shown it.
     "server/routes_agents.py:_matched_templates": (True,),
-    # The reply of a run's step, streamed masked (its start asks for the first list in ``start_reads``).
-    "agent/loop.py:run_agent": (True,),
+    # The reply of a run's step, streamed masked with the chats' held values too (item 3782; its start asks for the
+    # first list in ``start_reads``).
+    "agent/loop.py:_secrets_to_mask": (True,),
     # The answer, need and error a run's end stores; an unreadable secrets file withholds them (item 3723).
     "agent/manager.py:_held_at_end": (True,),
     # A code review's findings, masked before they go to a GitHub issue (item 2761).
@@ -84,8 +85,9 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     # The prompt preview (item 3192): every section is shown with the values Dot holds masked, and the token with them.
     "server/routes_prompt.py:_preview": (True,),
     # What goes to the owner's phone.
-    # Private alerts (item 2984): redact the bot label before encryption; it never gates whether an alert is sent.
-    "notify/apns_watch.py:_safe_bot_name": (True,),
+    # Private alerts (item 2984, 3726): redact the bot label and the step's summary before encryption; it never gates
+    # whether an alert is sent.
+    "notify/apns_watch.py:_masked": (True,),
     "channels/router.py:ChannelRouter._follow": (True,),
     "channels/router.py:ChannelRouter._say_progress": (True,),
     "channels/router.py:ChannelRouter._say": (True,),

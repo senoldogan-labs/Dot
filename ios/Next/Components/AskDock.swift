@@ -247,8 +247,16 @@ struct AskCard: View {
                 )
             }
             if let words = askPhaseWords(entry.phase) { phaseLine(words) }
-            if entry.phase.answerable { controls }
+            if canAnswer { controls }
         }
+    }
+
+    /// Whether the card takes an answer now: a waiting or retrying ask, and a secret card whose value was refused.
+    private var canAnswer: Bool {
+        if entry.phase.answerable { return true }
+        guard ask.kind == .secret else { return false }
+        if case .refused = entry.phase { return true }
+        return false
     }
 
     /// A step on a known service's page (the owner's look of 2026-11-28): the service's mark and name, then whom it

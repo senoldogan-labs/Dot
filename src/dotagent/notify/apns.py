@@ -40,8 +40,10 @@ HOSTS: dict[ApnsEnvironment, str] = {
 }
 # How long a provider token is used before a new one is made: APNs refuses one older than an hour.
 TOKEN_EVERY_S: float = 50 * 60.0
-# The app's notification category of an approval, which offers Approve and Deny (item 1008).
-APPROVAL_CATEGORY: str = "DOT_APPROVAL"
+# The category of an approval the lock screen may answer (items 1008 and 3726). It offers to refuse alone: Dot Next's
+# notification service extension gives the notification the category that also allows, once it has put the step's
+# summary on it. A build of the app that does not register this category offers no action.
+APPROVAL_CATEGORY: str = "DOT_APPROVAL_REFUSE"
 # What an alert says under its title: nothing of what happened, which Apple would read.
 ALERT_BODY: str = "Open Dot to see it."
 # What the alert that comes with a Live Activity started by push says (item 1425): Apple requires one, so that a person
@@ -150,8 +152,8 @@ def badged(payload: JsonObject, count: int) -> JsonObject:
 
 
 def approval_payload(title: str, route: str, approval_id: str) -> JsonObject:
-    """The alert of an approval a run waits for (item 1008), which the app's notification answers on the lock screen:
-    Approve and Deny, each after Face ID. It carries the approval's id, never what it asks."""
+    """The alert of an approval a run waits for (item 1008), which the app's notification answers on the lock screen,
+    each answer after Face ID (:data:`APPROVAL_CATEGORY`). It carries the approval's id, never what it asks."""
     return _approval({"title": title, "body": ALERT_BODY}, route, approval_id)
 
 

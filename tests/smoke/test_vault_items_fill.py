@@ -30,7 +30,7 @@ import pytest
 import pytest_asyncio
 import structlog
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import Frame, Page
+from playwright.async_api import Frame, Locator, Page
 from pydantic import SecretStr
 from vault_stand_ins import MemorySecretStore
 
@@ -39,9 +39,9 @@ from dotagent.agent.manager import RunManager
 from dotagent.agent.owner_words import typed_words
 from dotagent.agent.review import ReviewRequest, ReviewVerdict
 from dotagent.agent.verify import new_facts
+from dotagent.browser import driver
 from dotagent.browser import session as browser_session
 from dotagent.browser.driver import _remark_frame
-from dotagent.browser.types import PageView
 from dotagent.config import load_config
 from dotagent.core.errors import (
     BrowserError,
@@ -560,30 +560,51 @@ async def test_a_fill_whose_login_or_page_changed_while_it_waited_for_the_owner_
     assert not runtime.browser._threads[ctx.thread_id].tabs[0].vault_held
 
 
-async def test_a_page_that_moves_after_the_last_look_at_it_is_not_filled(
+def _moves_as_a_field_is_waited_for(runtime: Runtime, ctx: ToolContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The page writes itself another address of its site once the fill holds the tab and looks for its first field."""
+    found: Callable[[Page, str, str], Awaitable[Locator]] = driver.live_locator
+
+    async def moved_first(page: Page, ref: str, action: str) -> Locator:
+        await _page(runtime, ctx.thread_id).evaluate("history.pushState({}, '', '/change-password')")
+        return await found(page, ref, action)
+
+    monkeypatch.setattr(driver, "live_locator", moved_first)
+
+
+async def test_a_page_that_moves_as_its_field_is_waited_for_is_not_filled(
     parts: tuple[Runtime, MemorySecretStore, Path], sites: _Sites, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Item 3813: the page writes itself another address of its site while the fill waits for its tab."""
+    """Items 3813 and 3815."""
     runtime, _, _ = parts
     login: str = await _a_login(await _vault(runtime), sites)
     ctx, gate = await _context(runtime, "yolo")
     refs: dict[str, str] = await _refs(
         ctx, gate, f"https://127.0.0.1:{sites.shop.port}/signin", {"user": "Email", "pass": "Password"}
     )
-    page: Page = _page(runtime, ctx.thread_id)
-    fill: Callable[..., Awaitable[PageView]] = runtime.browser.fill_from_vault
-
-    async def moved_first(*positional: object) -> PageView:
-        await _page_rewrote_its_address(runtime, sites, login, page)
-        return await fill(*positional)
-
-    monkeypatch.setattr(runtime.browser, "fill_from_vault", moved_first)
+    _moves_as_a_field_is_waited_for(runtime, ctx, monkeypatch)
     with pytest.raises(BrowserError, match="nothing was filled"):
         await _call(
             ctx, gate, "browser_fill_login", {"login": login, "username": refs["user"], "password": refs["pass"]}
         )
     for name in ("user", "pass"):
-        assert await page.locator(f"[name={name}]").input_value() == ""
+        assert await _page(runtime, ctx.thread_id).locator(f"[name={name}]").input_value() == ""
+
+
+async def test_a_sign_up_page_that_moves_gets_no_password_and_the_vault_keeps_no_login(
+    parts: tuple[Runtime, MemorySecretStore, Path], sites: _Sites, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3815: a new account's password is held to the address its call was asked for, as a fill is."""
+    runtime, _, _ = parts
+    vault: VaultItems = await _vault(runtime)
+    ctx, gate = await _context(runtime, "yolo")
+    refs: dict[str, str] = await _refs(
+        ctx, gate, f"https://shop.example.localhost:{sites.shop.port}/signup", {"pass": "Password"}
+    )
+    _moves_as_a_field_is_waited_for(runtime, ctx, monkeypatch)
+    with pytest.raises(ToolExecutionError, match="the page changed since this call was asked for"):
+        await _call(ctx, gate, "browser_create_login", {"password": refs["pass"], "username": "ada@example.com"})
+    assert await _page(runtime, ctx.thread_id).locator("[name=pass]").input_value() == ""
+    assert await vault.of_kind("login") == []
 
 
 async def test_a_run_fills_a_login_of_dots_vault_on_its_own_site_and_no_view_or_record_shows_the_password(
