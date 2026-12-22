@@ -147,6 +147,12 @@ private struct EndsUnderHead: ViewModifier {
     }
 }
 
+/// When a chat looks for something to tell VoiceOver: when what it holds changed, or VoiceOver went on or off.
+private struct NewsMoment: Equatable {
+    let version: Int
+    let voiceOver: Bool
+}
+
 /// One chat (wave N2, plan §4.1): the transcript with its work log, the ask dock in the composer's place, the
 /// composer with Send / Queue / Stop, the queue with its edit, the header's quick panels and the run inspector.
 struct ChatScreen: View {
@@ -286,6 +292,10 @@ struct ChatScreen: View {
     @State private var voice: VoiceInput = VoiceInput()
     /// Dot's mascot session (item 3067): one player, in the header or the empty chat's hero, never both.
     @State private var mascot: MascotSession = MascotSession()
+    /// What VoiceOver has been told of this chat (item 3903), by thread so that another chat's is never taken for this
+    /// one's; written only when it changes.
+    @State private var heard: [String: ChatHeard] = [:]
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     init(
@@ -577,6 +587,7 @@ struct ChatScreen: View {
                 // A chat the daemon has not named yet has no stream (item 2025): its outbox key is not opened, which the
                 // daemon would answer 404 and the chat would read as deleted; the named thread opens at the swap below.
                 if chatHasStream(thread, starting: model.startingChats) { model.open(thread) }
+                sayNews()
                 if loadedDraft != thread { recoverDraft(thread) }
                 if let initialPanel { panel = initialPanel }
                 if editsFirstQueued, let first = view?.queue.messages.first {
@@ -619,10 +630,15 @@ struct ChatScreen: View {
                 model.leftSight(thread)
                 if chatHasStream(thread, starting: model.startingChats) { model.close(thread) }
                 talk.stop()
+                heard = [:]
             }
+            .onChange(of: NewsMoment(version: model.chatVersion(thread), voiceOver: voiceOver)) { _, _ in sayNews() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { talk.leftTheScreen() }
-                if phase == .active { Task { await recoverRewinds() } }
+                if phase == .active {
+                    sayNews()
+                    Task { await recoverRewinds() }
+                }
             }
             .task(id: thread) {
                 await recoverRewinds()
@@ -639,6 +655,8 @@ struct ChatScreen: View {
                 model.open(new)
                 if model.startedChats[old] == new { model.draftShelf?.move(old, to: new) }
                 recoverDraft(new)
+                heard = model.startedChats[old] == new ? [new: .newChat] : [:]
+                sayNews()
             }
             .onChange(of: quoted) { _, _ in keepExtras() }
             .onChange(of: attachments) { _, _ in keepExtras() }
@@ -1317,6 +1335,22 @@ struct ChatScreen: View {
     }
 
     // MARK: Doings
+
+    /// Tells VoiceOver of an answer that finished or a card that waits (item 3903). While VoiceOver is off nothing is
+    /// read: the words of a streamed answer come many times a second.
+    private func sayNews() {
+        guard voiceOver else {
+            if !heard.isEmpty { heard = [:] }
+            return
+        }
+        let ear: ChatEar = scenePhase != .active ? .away : talk.isOn ? .talking : .here
+        let before: ChatHeard = heard[thread] ?? .opening
+        let (next, news) = chatNews(before, picture: chatPicture(chat: chat, rows: built.items, asks: dockWithChoices), ear: ear)
+        if next != before { heard[thread] = next }
+        guard !news.isEmpty else { return }
+        let actor: String = botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle")
+        AccessibilityNotification.Announcement(news.map { spokenWords($0, actor: actor) }.joined(separator: "\n")).post()
+    }
 
     private func recoverDraft(_ key: String) {
         let (draft, files) = model.draftShelf?.recover(key) ?? (PhoneDraft(), [])
