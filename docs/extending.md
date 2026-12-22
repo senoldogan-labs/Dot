@@ -640,9 +640,17 @@ insert its text into the draft. Review and edit the draft before sending it as a
 resources can be inserted. A starter with images, audio, or other non-text content shows an error.
 
 When an MCP call fails, Dot masks its error message and context before showing them to the model or recording
-connection diagnostics. Successful results also mask values Dot holds in their text. The server address uses the same
-display form as Connectors, with the query and
+connection diagnostics. The server address uses the same display form as Connectors, with the query and
 credentials removed.
+
+A successful result is masked too, in every part that is shown: the text blocks and embedded resources, the names and
+addresses of links, and the media types lose the values Dot holds and what has a secret's known form. A text that is a
+JSON object or list is also masked by its fields, as the structured data is: under a field name that names a secret
+(`password`, `API token`) every string, number and `true` or `false` is hidden, and the other fields stay. A text with
+nothing to hide is shown as the server wrote it; one where a field had something to hide is written again without its
+spacing, and its numbers in Python's spelling (`1.50` as `1.5`). A JSON object among other words (in a code block, one to a line) and JSON written in a string of other JSON are
+masked in the same way. A JSON text nested too deeply to walk, or with a private key written over several fields, is
+not shown, nor is the rest of a text with too many cut-off JSON objects to read through, and a line says so.
 
 **A server that asks for input during a call** (MCP elicitation, item 2330). Dot's client says it can be asked, so a
 server such as Gmail's that wants a confirmation before it sends asks Dot instead of refusing the call. The call that

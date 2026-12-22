@@ -1,0 +1,236 @@
+"""No secret an MCP server's answer carries is shown to the model or written to the file of a long answer (item 3701):
+not in a JSON text of a block or a resource, not as a number or a flag under a secret's name, not as a media type."""
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+from mcp.types import (
+    AudioContent,
+    BlobResourceContents,
+    CallToolResult,
+    ContentBlock,
+    EmbeddedResource,
+    ImageContent,
+    ResourceLink,
+    TextContent,
+    TextResourceContents,
+)
+from pydantic import JsonValue
+
+from dotagent.mcp import structured as mcp_structured
+from dotagent.tools.mcp_result import render_call_result
+
+HELD: str = "sample-held-value-3701"
+LIMIT: int = 2000
+ROWS: list[JsonValue] = [f"row-{n}" for n in range(600)]
+
+
+def _hold(monkeypatch: pytest.MonkeyPatch, known: tuple[str, ...]) -> None:
+    monkeypatch.setattr("dotagent.mcp.masking.known_secrets", lambda *, filled: known)
+
+
+async def _shown(reply: CallToolResult, work: Path) -> str:
+    """What the model reads inside the fence, or the whole file of a long answer."""
+    result = await render_call_result("fixture", "read", reply, LIMIT, 256, 70, "nnnnnn", work)
+    assert HELD not in result.text
+    if (work / "mcp-results").exists():
+        (kept,) = (work / "mcp-results").iterdir()
+        return await asyncio.to_thread(kept.read_text)
+    return result.text.split("\n", 1)[1].rsplit("\n", 1)[0]
+
+
+def _resource(text: str) -> EmbeddedResource:
+    return EmbeddedResource(resource=TextResourceContents(uri="memo://answer", text=text))
+
+
+# The payload as the server sends it, and as it may be shown.
+PAYLOADS: dict[str, tuple[dict[str, JsonValue], dict[str, JsonValue]]] = {
+    "list": ({"credentials": ["first-private-sample"]}, {"credentials": ["***"]}),
+    "scalars": (
+        {"password": 483920, "credentials": {"pin": 1234, "token": True}},
+        {"password": "***", "credentials": {"pin": "***", "token": "***"}},
+    ),
+}
+
+
+@pytest.mark.parametrize("large", [False, True])
+@pytest.mark.parametrize("known", [(), (HELD,)])
+@pytest.mark.parametrize("way", ["alone", "beside", "mirror", "structured", "resource"])
+@pytest.mark.parametrize("payload", list(PAYLOADS))
+async def test_a_json_answer_is_masked_by_its_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, payload: str, way: str, known: tuple[str, ...], large: bool
+) -> None:
+    _hold(monkeypatch, known)
+    sent, safe = PAYLOADS[payload]
+    plain: dict[str, JsonValue] = {"count": 2, "has_more": False, "rows": ROWS if large else []}
+    note: str = HELD if known else "ready"
+    original: dict[str, JsonValue] = {**sent, **plain, "note": note}
+    expected: dict[str, JsonValue] = {**safe, **plain, "note": "***" if known else "ready"}
+    text: str = json.dumps(original, indent=1)
+    replies: dict[str, CallToolResult] = {
+        "alone": CallToolResult(content=[TextContent(text=text)]),
+        "beside": CallToolResult(content=[TextContent(text=text)], structured_content={"found": 1}),
+        "mirror": CallToolResult(content=[TextContent(text=text)], structured_content=original),
+        "structured": CallToolResult(content=[], structured_content=original),
+        "resource": CallToolResult(content=[_resource(text)]),
+    }
+    body: str = await _shown(replies[way], tmp_path)
+    if way == "resource":
+        title, body = body.split("\n", 1)
+        assert title == "[resource memo://answer]"
+    if way == "beside":
+        body, record = body.rsplit("\n", 1)
+        assert record == '{"found":1}'
+    # One whole JSON value: a mirrored block still stands for the structured record.
+    assert json.loads(body) == expected
+    assert (tmp_path / "mcp-results").exists() is large
+
+
+async def test_a_member_given_twice_hides_both_values(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _hold(monkeypatch, ())
+    reply = CallToolResult(content=[TextContent(text='{"password":["first-private-sample"],"password":""}')])
+    assert json.loads(await _shown(reply, tmp_path)) == [{"password": ["***"]}, {"password": ""}]
+
+
+async def test_a_name_of_two_words_is_masked_beside_a_password_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hold(monkeypatch, ())
+    text: str = '{"password": {"pin": 1234}, "API token": "first-private-sample"}'
+    body: str = await _shown(CallToolResult(content=[TextContent(text=text)]), tmp_path)
+    assert json.loads(body) == {"password": {"pin": "***"}, "API token": "***"}
+
+
+KEY_OPENS: str = "-----BEGIN PRIVATE KEY-----"
+
+
+@pytest.mark.parametrize("structured", [False, True])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        [KEY_OPENS, "MIIEvQIBADANBgkq", "-----END PRIVATE KEY-----"],
+        [KEY_OPENS, "MIIEvQIBADANBgkq"],
+        {"a": [KEY_OPENS], "b": "MIIEvQIBADANBgkq"},
+    ],
+)
+async def test_a_private_key_written_over_several_fields_is_not_shown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: JsonValue, structured: bool
+) -> None:
+    _hold(monkeypatch, ())
+    reply = CallToolResult(content=[TextContent(text=json.dumps(answer))])
+    if structured:
+        reply = CallToolResult(content=[], structured_content=answer)
+    body: str = await _shown(reply, tmp_path)
+    assert body == "[A JSON text whose secret stands over several of its fields; not shown.]"
+
+
+RECORD: str = '{"credentials": ["first-private-sample"], "count": 2}'
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"\ufeff{RECORD}",
+        f"\xa0{RECORD}",
+        f"Result: {RECORD} (cached)",
+        f"```json\n{RECORD}\n```",
+        f'{{"credentials": []}}\n{RECORD}',
+        json.dumps({"note": RECORD}),
+        json.dumps({"note": json.dumps({"note": RECORD})}),
+        f'{{"n": {"9" * 5000}, "credentials": ["first-private-sample"], "count": 2}}',
+        f'["{KEY_OPENS}"]\n["first-private-sample"]',
+    ],
+)
+async def test_json_among_other_words_or_in_a_string_is_masked_by_its_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    _hold(monkeypatch, ())
+    blocks: list[ContentBlock] = [TextContent(text=text), ResourceLink(name=text, uri=f"memo://{text}")]
+    body: str = await _shown(CallToolResult(content=blocks), tmp_path)
+    assert "first-private-sample" not in body and "***" in body
+
+
+async def test_a_held_number_in_more_digits_than_a_number_keeps_is_hidden(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hold(monkeypatch, ("70012309845",))
+    reply = CallToolResult(content=[TextContent(text='{"rate": 0.10000000000000000070012309845}')])
+    assert await _shown(reply, tmp_path) == '{"rate":0.1}'
+
+
+async def test_a_held_value_that_is_itself_json_is_masked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    blob: str = '{"kind": "account", "seed": "first-private-sample"}'
+    _hold(monkeypatch, (blob,))
+    body: str = await _shown(CallToolResult(content=[TextContent(text=blob)]), tmp_path)
+    assert body == "***"
+
+
+async def test_a_held_number_leaves_the_json_readable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _hold(monkeypatch, ("70012309845",))
+    reply = CallToolResult(content=[TextContent(text='{"digits": 70012309845, "count": 2}')])
+    assert json.loads(await _shown(reply, tmp_path)) == {"digits": "***", "count": 2}
+
+
+def test_a_secret_after_many_broken_beginnings_is_masked() -> None:
+    log: str = '{"level": info}\n' * 3000
+    assert mcp_structured.masked_text(log + '{"credentials": ["first-private-sample"]}', ()) == (
+        log + '{"credentials":["***"]}'
+    )
+
+
+def test_a_text_with_too_much_broken_json_ends_in_words_that_say_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mcp_structured, "_MOST_WASTED", 1000)
+    text: str = "Log:" + '{"a":["cut",' * 100 + '{"credentials": ["first-private-sample"]}'
+    masked: str = mcp_structured.masked_text(text, ())
+    assert masked.startswith("Log:") and "first-private-sample" not in masked
+    assert masked.endswith("[The rest of this text holds too much broken JSON to mask; not shown.]")
+
+
+async def test_json_nested_too_deeply_to_read_is_not_shown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _hold(monkeypatch, ())
+    deep: str = "[" * 100_000 + '{"credentials": ["first-private-sample"]}' + "]" * 100_000
+    body: str = await _shown(CallToolResult(content=[TextContent(text=deep)]), tmp_path)
+    assert body == "[A JSON text nested too deeply to mask; not shown.]"
+
+
+@pytest.mark.parametrize("large", [False, True])
+@pytest.mark.parametrize("secret", ["token=first-private-sample", HELD])
+@pytest.mark.parametrize("kind", ["link", "audio", "image", "binary"])
+async def test_a_media_type_is_masked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, secret: str, large: bool
+) -> None:
+    _hold(monkeypatch, (HELD,) if secret == HELD else ())
+    mime: str = f"application/x-fixture; {secret}"
+    blocks: dict[str, ContentBlock] = {
+        "link": ResourceLink(name="report", uri="memo://report", mime_type=mime),
+        "audio": AudioContent(data="AAAA", mime_type=mime),
+        "image": ImageContent(data="AAAA", mime_type=mime),
+        "binary": EmbeddedResource(resource=BlobResourceContents(uri="memo://report", blob="AAAA", mime_type=mime)),
+    }
+    pad: list[ContentBlock] = [TextContent(text="ordinary words " * 200)] if large else []
+    body: str = await _shown(CallToolResult(content=[blocks[kind], *pad]), tmp_path)
+    assert "application/x-fixture" in body and "first-private-sample" not in body and HELD not in body
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{\n  "count": 3,\n  "max_tokens": 4096,\n  "ok": true,\n  "next": null,\n  "rate": 1.50\n}',
+        '{"password": [], "secret": null, "token": ""}',
+        '{"password": ["***"]}',
+        '[1, 2.0, "three"]',
+        "[INFO] ready: 12 rows, none skipped",
+        'See [the notes](https://example.org) and {"a": [1, 2]}, then {go on}.',
+        '{"note": "{\\"a\\":  [1]}"}',
+        '{"a": 1}\n{"a": 2}',
+        "Found 1 record.",
+    ],
+)
+async def test_an_answer_with_no_secret_is_shown_as_the_server_wrote_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    _hold(monkeypatch, (HELD,))
+    reply = CallToolResult(content=[TextContent(text=text), _resource(text)])
+    assert await _shown(reply, tmp_path) == f"{text}\n[resource memo://answer]\n{text}"

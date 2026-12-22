@@ -8,10 +8,12 @@ from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 from mcp.types import (
+    AudioContent,
     BlobResourceContents,
     CallToolResult,
     ContentBlock,
     EmbeddedResource,
+    ImageContent,
     ResourceLink,
     TextContent,
     TextResourceContents,
@@ -19,9 +21,9 @@ from mcp.types import (
 from pydantic import JsonValue
 
 from dotagent.core.errors import DotError
-from dotagent.core.text import redact_json, redact_known
+from dotagent.core.text import redact_known
 from dotagent.core.types import JsonObject
-from dotagent.mcp.structured import answer_blocks, masked_record
+from dotagent.mcp.structured import answer_blocks, masked_text, masked_value
 from dotagent.secrets import known_secrets
 
 # A segment of a URL's path that reads as a key rather than a word: 20 characters or more of those keys are written in,
@@ -55,45 +57,48 @@ def masked_mcp_text(text: str, url: str | None) -> str:
 
 
 def masked_mcp_result(result: CallToolResult) -> list[ContentBlock]:
-    """The result of an MCP call with values Dot holds masked in its text fields."""
+    """The result of an MCP call with secrets masked in every field of it that is shown."""
     known: tuple[str, ...] = known_secrets(filled=True)
-    content = _masked_blocks(result.content, known)
+    content = [_masked_block(block, known) for block in result.content]
     if "structured_content" not in result.model_fields_set:
         return content
-    # Carry secret field names through nested lists/maps; then mask known values even when used as field names.
-    hidden = redact_json(result.structured_content, known)
-    return answer_blocks(result, content, masked_record(hidden, known))
+    return answer_blocks(result, content, masked_value(result.structured_content, known))
 
 
-def _masked_blocks(blocks: list[ContentBlock], known: tuple[str, ...]) -> list[ContentBlock]:
-    content: list[ContentBlock] = []
-    for block in blocks:
-        if isinstance(block, TextContent):
-            content.append(block.model_copy(update={"text": _masked_text(block.text, None, known)}))
-        elif isinstance(block, ResourceLink):
-            content.append(
-                block.model_copy(
-                    update={
-                        "name": _masked_text(block.name, None, known),
-                        "uri": _masked_text(block.uri, None, known),
-                    }
-                )
+def _masked_type(mime_type: str | None, known: tuple[str, ...]) -> str | None:
+    return None if mime_type is None else masked_text(mime_type, known)
+
+
+def _masked_block(block: ContentBlock, known: tuple[str, ...]) -> ContentBlock:
+    match block:
+        case TextContent():
+            return block.model_copy(update={"text": masked_text(block.text, known)})
+        case AudioContent() | ImageContent():
+            return block.model_copy(update={"mime_type": _masked_type(block.mime_type, known)})
+        case ResourceLink():
+            return block.model_copy(
+                update={
+                    "name": masked_text(block.name, known),
+                    "uri": masked_text(block.uri, known),
+                    "mime_type": _masked_type(block.mime_type, known),
+                }
             )
-        elif isinstance(block, EmbeddedResource):
-            resource = block.resource
-            if isinstance(resource, TextResourceContents):
-                resource = resource.model_copy(
-                    update={
-                        "uri": _masked_text(resource.uri, None, known),
-                        "text": _masked_text(resource.text, None, known),
-                    }
-                )
-            elif isinstance(resource, BlobResourceContents):
-                resource = resource.model_copy(update={"uri": _masked_text(resource.uri, None, known)})
-            content.append(block.model_copy(update={"resource": resource}))
-        else:
-            content.append(block)
-    return content
+        case EmbeddedResource():
+            return block.model_copy(update={"resource": _masked_resource(block.resource, known)})
+        case _:
+            return block
+
+
+def _masked_resource(
+    resource: TextResourceContents | BlobResourceContents, known: tuple[str, ...]
+) -> TextResourceContents | BlobResourceContents:
+    shown: dict[str, str | None] = {
+        "uri": masked_text(resource.uri, known),
+        "mime_type": _masked_type(resource.mime_type, known),
+    }
+    if isinstance(resource, TextResourceContents):
+        shown["text"] = masked_text(resource.text, known)
+    return resource.model_copy(update=shown)
 
 
 def _hidden(value: JsonValue, url: str | None, known: tuple[str, ...]) -> JsonValue:
