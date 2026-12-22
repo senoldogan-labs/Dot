@@ -1517,7 +1517,9 @@ notification choices, a pairing and the payment key stay refused.
 Dot Next keeps a Secure Enclave key that iOS uses only after Face ID (`PaymentFace`), and registers its public key at
 each start (`POST /api/phone/payment-key`, the phone's own key only). Allow on a payment's card asks Face ID, signs
 `dot-payment:<id>` and sends the yes at once with the proof (`proof` of `POST /api/approvals/{id}/decision`), never
-through the outbox; a cancelled Face ID sends nothing. This Mac's page lists the web UI's passkeys that wait for a phone,
+through the outbox; a cancelled Face ID sends nothing. When the Mac refuses the yes with a conflict and the card is
+still open (a kept payment's yes it could not deliver, item 3724), the card keeps its buttons and says the answer could
+not be sent; a card someone else decided says so. This Mac's page lists the web UI's passkeys that wait for a phone,
 each confirmed with Face ID (`POST /api/payments/passkeys/{id}/confirm`), and shows where each was made, its name and
 when. Only the first Face ID key ever is trusted on first use (item 2342): a later one, from a new device or after a
 change of Face ID, answers `"sent": "pending"` and waits; This Mac's page of a phone that approves payments lists it,

@@ -6004,11 +6004,12 @@ class Store:
 
     @_writing
     async def reopen_kept(self, approval_id: str) -> ApprovalRecord:
-        """Open again an ask kept for the owner whose yes could not be delivered (item 483): ``left`` as it was, the yes
-        gone; one whose yes was spent meanwhile keeps it."""
+        """Open again an ask kept for the owner whose yes could not be delivered (items 483, 3724): ``left`` as it was,
+        the yes and the payment's proof gone in the one write; one whose yes was spent meanwhile keeps it."""
         await self._db.execute(
-            "UPDATE approvals SET status = 'left', decided_at = NULL, decided_by = NULL, note = '', permit_until = NULL"
-            " WHERE id = ? AND status = 'approved' AND permit_until IS NOT NULL AND used_at IS NULL",
+            "UPDATE approvals SET status = 'left', decided_at = NULL, decided_by = NULL, note = '',"
+            " permit_until = NULL, payment_proof = NULL"
+            " WHERE id = ? AND status = 'approved' AND kept_until IS NOT NULL AND used_at IS NULL",
             (approval_id,),
         )
         await self._db.commit()
