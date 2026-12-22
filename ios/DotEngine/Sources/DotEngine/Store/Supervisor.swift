@@ -42,6 +42,7 @@ public actor Supervisor {
     private let api: DaemonAPI
     private let store: SyncStore
     private let outbox: Outbox
+    private let shares: ShareInbox
     private let link: LinkWatcher
     private let clock: any EngineClock
     private let phoneAsks: PhoneAskLoop?
@@ -78,10 +79,11 @@ public actor Supervisor {
     private var listRetry: Heartbeat?
     private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "supervisor")
 
-    public init(api: DaemonAPI, store: SyncStore, outbox: Outbox, link: LinkWatcher, clock: any EngineClock, jitter: @escaping @Sendable () -> Double, phoneAsks: PhoneAskLoop? = nil) {
+    public init(api: DaemonAPI, store: SyncStore, outbox: Outbox, shares: ShareInbox, link: LinkWatcher, clock: any EngineClock, jitter: @escaping @Sendable () -> Double, phoneAsks: PhoneAskLoop? = nil) {
         self.api = api
         self.store = store
         self.outbox = outbox
+        self.shares = shares
         self.link = link
         self.clock = clock
         self.phoneAsks = phoneAsks
@@ -323,6 +325,8 @@ public actor Supervisor {
                 let status: DaemonStatus = try await api.status()
                 await store.reached(at: clock.now())
                 if await store.change(to: status.identity) == .reset {
+                    // What the share sheet kept names the old daemon's chats too (item 3739): taken now, to go the same way.
+                    _ = await outbox.adopt(from: shares)
                     // The unsent messages are kept for the owner first, then the outbox lets go of its doings for the old
                     // daemon's chats, then the new daemon is taken as the copies' (and the outbox may send): a kill at any
                     // point finds the reset again, and nothing is told twice.

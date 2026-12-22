@@ -35,6 +35,14 @@ public struct OutboxReadNotice: Equatable, Sendable {
         }
     }
 
+    /// Removes the files kept aside and the record of the notices seen (item 3739): their words are of a Dot that is gone.
+    static func erase(in directory: URL) {
+        let names: [String] = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names where name == seen || (name.hasPrefix(archive + ".") && name.hasSuffix(".json")) {
+            try? FileManager.default.removeItem(at: directory.appending(path: name))
+        }
+    }
+
     private static func acknowledged(in directory: URL) throws -> Set<String> {
         do { return try JSONDecoder().decode(Set<String>.self, from: Data(contentsOf: directory.appending(path: seen))) }
         catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }

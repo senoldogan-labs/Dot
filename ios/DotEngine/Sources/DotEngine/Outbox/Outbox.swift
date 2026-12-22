@@ -123,6 +123,9 @@ public actor Outbox {
         return stored.items
     }
 
+    /// The pairing this outbox sends under (item 3739).
+    var pairing: PairingMark { PairingMark(api: api) }
+
     // MARK: Watching
 
     public var current: [OutboxItem] { items }
@@ -345,8 +348,10 @@ public actor Outbox {
     public func unsentForReset() -> [UnsentWords] { DaemonRules.afterReset(items).unsent }
 
     /// The Mac's Dot was reset (`DaemonRules.afterReset`): drops every doing for a chat or a run of the old daemon, with
-    /// its photos. An answer to one already on its way finds nothing to finish.
+    /// its photos, and the files kept aside (item 3739). An answer to one already on its way finds nothing to finish.
     public func dropForReset() {
+        OutboxReadNotice.erase(in: directory)
+        if unread == nil { setReadNotice(nil) }
         let (kept, dropped, _): ([OutboxItem], [OutboxItem], [UnsentWords]) = DaemonRules.afterReset(items)
         guard !dropped.isEmpty || kept != items else { return }
         if let upload = activeUpload, dropped.contains(where: { $0.id == upload.item }) { upload.task.cancel() }
@@ -944,15 +949,14 @@ public actor Outbox {
     /// The name of the media file a record ``<id>-<n>.attachment`` names.
     private static func mediaName(of record: String) -> String { String(record.dropLast(recordSuffix.count)) + ".media" }
 
-    /// Forgets everything (the phone's key was forgotten).
+    /// Forgets everything (the phone's key was forgotten): the whole folder, with what was kept aside (item 3739).
     public func clear() {
         activeUpload?.task.cancel()
         items = []
         claimed = []
         unread = nil
         setReadNotice(nil)
-        try? FileManager.default.removeItem(at: file)
-        try? FileManager.default.removeItem(at: imageFolder)
+        try? FileManager.default.removeItem(at: directory)
         for watcher in changeWatchers.values { watcher.yield([]) }
     }
 }

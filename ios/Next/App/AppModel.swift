@@ -175,6 +175,13 @@ final class AppModel {
     func refreshPrivateTaskPreviews() { push?.previewSettingChanged() }
     /// Takes the preview key out of the keychain; the tests put their own in.
     @ObservationIgnored var revokePreviewKey: () -> Bool = PreviewKeyStore.revoke
+    /// A notification or link was tapped while this phone was not paired and was not kept (item 3739): the pairing screen
+    /// says so.
+    private(set) var tapNotOpened: Bool = false
+    /// When the tap kept for the key's read was made, and how long it is kept.
+    @ObservationIgnored private var heldSince: Date?
+    @ObservationIgnored var tapClock: () -> Date = Date.init
+    static let tapKept: TimeInterval = 600
 
     func bind(push: PhonePush) {
         self.push = push
@@ -647,6 +654,10 @@ final class AppModel {
         switch prepared {
         case .unpaired:
             phase = .unpaired
+            if runNavigation != nil {
+                runNavigation = nil
+                tapNotOpened = true
+            }
             return
         case .keyUnreadable:
             return
@@ -665,6 +676,12 @@ final class AppModel {
         // A phone paired again without leaving the app has had no return to it: the key it owes goes before this Mac hears
         // the choice (item 3725).
         PreviewKeyStore.removeOwedKey(defaults: .standard, revoke: revokePreviewKey)
+        // A tap that waited too long for the key is no longer what the owner wants (item 3739).
+        if let since: Date = heldSince, tapClock().timeIntervalSince(since) > Self.tapKept {
+            logger.notice("a tap kept too long was let go")
+            runNavigation = nil
+        }
+        heldSince = nil
         push?.connect(to: engine.api)
         noticeWatching?.cancel()
         noticeWatching = Task { [weak self, box = engine.outbox] in
@@ -725,8 +742,21 @@ final class AppModel {
     }
 
     func requestRun(_ run: String, source: RunRequest.Source) {
-        runNavigation = .requested(RunRequest(run: run, source: source))
+        hold(.requested(RunRequest(run: run, source: source)))
     }
+
+    /// Takes a tap's navigation: opened now when paired, or kept while the key is still being read. While unpaired it is
+    /// not kept (item 3739): the Mac paired next is not the one it was made for.
+    private func hold(_ intent: RunNavigation) {
+        guard phase != .unpaired, !forgetting else {
+            tapNotOpened = true
+            return
+        }
+        runNavigation = intent
+        heldSince = phase == .ready ? nil : tapClock()
+    }
+
+    func dismissTapNotOpened() { tapNotOpened = false }
 
     func finishRunRequest(_ request: RunRequest) {
         if requestedRun == request { runNavigation = nil }
@@ -751,7 +781,7 @@ final class AppModel {
             return
         case .anotherMac where phase != .ready:
             // No paired Mac read yet (loading, or not paired): the link waits for one instead of counting as another Mac's.
-            runNavigation = .awaitingHost(url)
+            hold(.awaitingHost(url))
             return
         case .anotherMac:
             runNavigation = .anotherMac(UUID())
@@ -792,10 +822,7 @@ final class AppModel {
         do {
             let key: String = try await DotEngine.pair(host: host, typedCode: code, session: DaemonAPI.makeSession(), keys: keys, hosts: hosts)
             pairingStartWaiting = nil
-            await installNewPairing {
-                if let folder: URL = Engine.groupFolder() { Engine.eraseCopies(in: folder) }
-                return Self.prepare(host: host, key: key)
-            }
+            await installNewPairing { Self.prepare(host: host, key: key) }
             return nil
         } catch {
             guard case .unreachable = error else { return .pairing(error) }
@@ -811,12 +838,13 @@ final class AppModel {
     /// The engine of a new pairing is installed over nothing of an earlier one (item 3738).
     func installNewPairing(read: @escaping @Sendable () -> LaunchResult) async {
         resetPairedState()
+        tapNotOpened = false
         phase = .loading
         await load(read: read)?.value
     }
 
     /// Lets go of everything this phone holds of the Mac it was paired with (item 3738), so that nothing of one Mac is
-    /// shown for the next. The key, the address, the outbox and the cache are `forget()`'s.
+    /// shown for or sent to the next. The key and the address are `forget()`'s, as is stopping the engine.
     func resetPairedState() {
         pairedEpoch = UUID()
         clearGallery()
@@ -861,6 +889,8 @@ final class AppModel {
         // The last chat open was that Mac's (item 3444).
         LastChatStore.clear()
         if fixtureMac == nil {
+            // Also without an engine, and at a new pairing of a phone that lost its key (item 3739).
+            if let folder: URL = Engine.groupFolder() { Engine.eraseKept(in: folder) }
             phoneDrafts.erase()
             RewindNoteShelf(defaults: .standard).erase()
             // The standing new-chat choices hold a permission choice: they go with the drafts (item 3582).
@@ -1008,7 +1038,10 @@ final class AppModel {
     /// any message typed here.
     private func adoptShares(_ engine: Engine) {
         guard let inbox: ShareInbox = ShareInbox.inGroup() else { return }
-        Task { _ = await engine.outbox.adopt(from: inbox) }
+        Task {
+            _ = await engine.outbox.adopt(from: inbox)
+            inbox.sweep(now: Date())
+        }
     }
 
     // MARK: Chats

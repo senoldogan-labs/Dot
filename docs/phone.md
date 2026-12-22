@@ -520,7 +520,9 @@ the bot's header.
    its rows and shows when each message was written in a column at the right, springing back as the finger lifts; the
    scroll, the swipe to the right that quotes and the edge swipe back stay theirs. Live Activity taps and task
    notifications open the linked run's chat. The latest link or notification tap wins, including during launch
-   and when both name the same run. If a notification's chat cannot open, the current chat stays on screen.
+   and when both name the same run. If a notification's chat cannot open, the current chat stays on screen. A tap is
+   never carried to another pairing (item 3739): one made while not paired is not opened, and the pairing screen says so;
+   one that waited more than ten minutes for the key to be read is let go.
    Type `/` to see the commands and skills you can use. Type `@` to find bots, groups and signed-in accounts; in an existing chat,
    it also finds other chats. Each bot's row wears its own coloured face, Dot's row Dot's face and a group's row its
    bots' faces, as a chat's row wears its owner's (item 3508). Bots and groups show what they do when a role or
@@ -635,7 +637,10 @@ the bot's header.
    days later. If an answer was lost, Dot Next retries with the original key for up to 23 hours from the sheet's
    attempt. After that it keeps the words and files and shows delivery as uncertain. Check your chat first; choose
    **Try again** only to send a new copy. Older saved shares use the time the sheet kept them. A refusal
-   (the key no longer taken, a message too long) is said in the sheet, and nothing is kept.
+   (the key no longer taken, a message too long) is said in the sheet, and nothing is kept. A kept message belongs to
+   the pairing it was made under, the Mac's address and this phone's id there (item 3739): under another pairing it is
+   dropped, not sent. One an earlier version kept goes to the Mac paired when it is first read. A record that cannot be
+   read, and a file no record names, are removed after a day.
 
    **Ask Dot** (item 3607): "Ask Dot Next" or "Dot Next'e sor" from Siri, Spotlight, the Action button or a Shortcut asks for
    your words and starts a new chat with Dot from them, without opening the app; the phone must be unlocked, since
@@ -1086,9 +1091,9 @@ these quick checks do not launch the browser) and the number of paired
 phones when the count is available. The list of other phones and revoking their access remain Mac-only.
 **Disconnect this iPhone** asks for confirmation, then forgets the address and key on this iPhone and returns to
 pairing. The Mac still lists this phone. To revoke access, choose **Remove** in Dot Pair on the Mac. What the app kept
-of that Mac goes too (item 3738): the bots and teams, pinned and muted bots, Show steps choices, developer mode, the
-models and their defaults, and drafts. Pairing again starts from nothing, and a list the new Mac cannot give yet is
-empty with what is wrong, never the old Mac's.
+of that Mac goes too (items 3738 and 3739): the bots and teams, pinned and muted bots, Show steps choices, developer
+mode, the models and their defaults, drafts, unsent messages and what the share sheet kept. Pairing again starts from
+nothing, and a list the new Mac cannot give yet is empty with what is wrong, never the old Mac's.
 The old web Phone address opens the same Devices page.
 
 In Dot Next, every banner that says the Mac refused the phone's key (the home, Settings, Settings › Devices) has **Pair
@@ -1356,8 +1361,9 @@ again under its own key, which the Mac answers once.
 An outbox file the phone cannot read is never emptied in silence (item 3461). A file whose words do not decode, or one
 an older build wrote, is kept beside it as `outbox.unreadable*.json` (never over an earlier one), the queue goes on
 empty, and the phone says "This phone could not read your unsent items. You may need to send those messages again."
-until the owner dismisses it. A file a newer build wrote, or one that could not be kept aside, stays where it is and
-the outbox takes no new message until it can be read again, as that build can still send what it holds.
+until the owner dismisses it; forgetting the Mac or a reset of its Dot removes those files. A file a newer build wrote,
+or one that could not be kept aside, stays where it is and the outbox takes no new message until it can be read again,
+as that build can still send what it holds.
 
 ## DotNext push and Live Activities
 
@@ -2061,12 +2067,13 @@ answers in about a tenth of a second whatever the store's size (item 2039); a fi
 `store_id`, the id the daemon's database was given the first time it was asked, which a restart and an update keep and
 a reset of Dot (a new, empty home) changes. Revisions are the database's, so a reset one starts them again below what a
 kept copy holds: a client that hears another `store_id` drops its copies, and what it had not sent yet for the old
-chats can reach nothing. DotNext then keeps the unsent messages for the owner, drops its outbox's doings for those chats
-(their photos too), keeps a new chat's first message to send to the new daemon, puts the unsent words (and the old
-chats' drafts) into the new chat's draft, and says once, on the chat list, "Your Mac's Dot was reset; the old chats are
-gone from this phone.", with where the words wait and whether photos were let go. Its outbox sends nothing before it has
-heard the daemon's status in the session, whatever starts the sending; a reset while the app runs is found at the next
-connection, and what was sent to the new daemon meanwhile is refused there, its words kept the same way.
+chats can reach nothing. DotNext then keeps the unsent messages for the owner, drops its outbox's doings for those
+chats (their photos too), keeps a new chat's first message to send to the new daemon, treats what the share sheet kept
+the same way, puts the unsent words (and the old chats' drafts) into the new chat's draft, and says once, on the chat
+list, "Your Mac's Dot was reset; the old chats are gone from this phone.", with where the words wait and whether photos
+were let go. Its outbox sends nothing before it has heard the daemon's status in the session, whatever starts the
+sending; a reset while the app runs is found at the next connection, and what was sent to the new daemon meanwhile is
+refused there, its words kept the same way.
 
 ### What the daemon pushes to the app
 

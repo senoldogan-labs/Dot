@@ -18,6 +18,7 @@ final class ShareInboxTests: XCTestCase {
     override func tearDown() async throws { try? FileManager.default.removeItem(at: folder) }
 
     private var inbox: ShareInbox { ShareInbox(folder: folder.appending(path: "share-inbox", directoryHint: .isDirectory)) }
+    private var mark: PairingMark { PairingMark(api: daemon.api()) }
 
     func testTheWordsSayTheNoteThenWhatWasSharedAndAnAddressOnce() throws {
         let post: URL = try XCTUnwrap(URL(string: "https://x.com/someone/status/1"))
@@ -30,7 +31,7 @@ final class ShareInboxTests: XCTestCase {
     func testAKeptMessageIsReadBackWithItsFilesAndLeavesWhole() throws {
         let kept: SharedSend = try inbox.keep(
             id: "key-0000000000000001", target: .newChat(agent: "agt_1"), text: "Look",
-            files: [(name: "shared-1.jpg", mediaType: "image/jpeg", data: Data([1, 2, 3]))], now: 10)
+            files: [(name: "shared-1.jpg", mediaType: "image/jpeg", data: Data([1, 2, 3]))], now: 10, pairing: mark)
         XCTAssertEqual(inbox.pending(), [kept])
         XCTAssertEqual(kept.files.first?.byteCount, 3)
         XCTAssertEqual(outboxAction(of: kept), .newChat(text: "Look", images: [], uploaded: [], start: .daemons, agent: "agt_1"))
@@ -43,7 +44,7 @@ final class ShareInboxTests: XCTestCase {
     func testAMessageForAChatIsQueuedThereUnderItsKeyWithItsFileUploadedFirst() async throws {
         let kept: SharedSend = try inbox.keep(
             id: "key-0000000000000002", target: .chat(thread: "thr_1"), text: "Explain the takeaway",
-            files: [(name: "shared-1.jpg", mediaType: "image/jpeg", data: Data([9]))], now: 10)
+            files: [(name: "shared-1.jpg", mediaType: "image/jpeg", data: Data([9]))], now: 10, pairing: mark)
         let posted = try await deliver(kept, inbox: inbox, api: daemon.api(), clock: ManualClock(at: 20), keepRefused: false)
         XCTAssertTrue(posted)
         XCTAssertEqual(daemon.count("PUT", "/api/attachments/stream"), 1)
@@ -57,7 +58,7 @@ final class ShareInboxTests: XCTestCase {
     func testTheAppTakesWhatTheSheetCouldNotSendIntoItsOutboxOnceUnderTheSameKey() async throws {
         let kept: SharedSend = try inbox.keep(
             id: "key-0000000000000003", target: .newChat(agent: nil), text: "Review this article",
-            files: [(name: "shared-1.jpg", mediaType: "image/jpeg", data: Data([7, 7]))], now: 10)
+            files: [(name: "shared-1.jpg", mediaType: "image/jpeg", data: Data([7, 7]))], now: 10, pairing: mark)
         let outbox: Outbox = Outbox(
             directory: folder.appending(path: "outbox", directoryHint: .isDirectory), api: daemon.api(), link: LinkWatcher(initial: .down),
             clock: ManualClock(at: 1_800_000_000), policy: .delivery, jitter: { 0 }, maySend: { _ in true })
@@ -69,7 +70,7 @@ final class ShareInboxTests: XCTestCase {
         XCTAssertEqual(items.first?.kind, .run)
         XCTAssertEqual(items.first?.images.count, 1, "its file came with it")
         // The same message kept again (the app ended before the inbox let it go) is not a second item.
-        _ = try inbox.keep(id: kept.id, target: kept.target, text: kept.text, files: [], now: 11)
+        _ = try inbox.keep(id: kept.id, target: kept.target, text: kept.text, files: [], now: 11, pairing: mark)
         _ = await outbox.adopt(from: inbox)
         let again: [OutboxItem] = await outbox.current
         XCTAssertEqual(again.map(\.id), [kept.id])
@@ -84,7 +85,7 @@ final class ShareInboxTests: XCTestCase {
 
     private func lostAnswer(at clock: ManualClock) async throws -> SharedSend {
         let share = try inbox.keep(id: newMessageKey(), target: .chat(thread: "thr_1"), text: "One share",
-                                   files: [(name: "note.txt", mediaType: "text/plain", data: Data([77]))], now: 10)
+                                   files: [(name: "note.txt", mediaType: "text/plain", data: Data([77]))], now: 10, pairing: mark)
         daemon.loseNextAnswers(1)
         do {
             _ = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock, keepRefused: false)
@@ -135,7 +136,7 @@ final class ShareInboxTests: XCTestCase {
 
     func testStoppedBeforePostingIsStillSentOnceAfterADay() async throws {
         let clock = ManualClock(at: 10)
-        let share = try inbox.keep(id: newMessageKey(), target: .chat(thread: "thr_1"), text: "From offline", files: [], now: clock.now())
+        let share = try inbox.keep(id: newMessageKey(), target: .chat(thread: "thr_1"), text: "From offline", files: [], now: clock.now(), pairing: mark)
         daemon.offline = true
         do {
             _ = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock, keepRefused: false)
@@ -157,7 +158,7 @@ final class ShareInboxTests: XCTestCase {
         let path = "/api/threads/thr_1/queue"
         let clock = ManualClock(at: 20)
         let files = [(name: "note.txt", mediaType: "text/plain", data: Data([77]))]
-        let share = try inbox.keep(id: newMessageKey(), target: .chat(thread: "thr_1"), text: "One share", files: files, now: 10)
+        let share = try inbox.keep(id: newMessageKey(), target: .chat(thread: "thr_1"), text: "One share", files: files, now: 10, pairing: mark)
         daemon.failNext("POST", path: path, status: 201, body: "{}")
         do {
             _ = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock, keepRefused: false)
@@ -171,7 +172,7 @@ final class ShareInboxTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: inbox.folder.appending(path: share.files[0].stored)), Data([77]))
         XCTAssertEqual(keptForTheApp(.undecodable(path: "/api/runs", detail: "missing receipt")), .noAnswer)
         XCTAssertNil(keptForTheApp(.undecodable(path: "/api/attachments/stream", detail: "missing attachment")))
-        let next = try inbox.keep(id: newMessageKey(), target: share.target, text: "Refused", files: files, now: 11)
+        let next = try inbox.keep(id: newMessageKey(), target: share.target, text: "Refused", files: files, now: 11, pairing: mark)
         daemon.failNext("POST", path: path, status: 422, body: #"{"detail":"too long"}"#)
         do {
             _ = try await deliver(next, inbox: inbox, api: daemon.api(), clock: clock, keepRefused: false)
@@ -183,7 +184,7 @@ final class ShareInboxTests: XCTestCase {
 
     func testARefusalKeptForTheAppIsAdoptedAsFailedAndNotSentAgain() async throws {
         let clock = ManualClock(at: 20)
-        let share = try inbox.keep(id: newMessageKey(), target: .newChat(agent: nil), text: "Plan my day", files: [], now: 10)
+        let share = try inbox.keep(id: newMessageKey(), target: .newChat(agent: nil), text: "Plan my day", files: [], now: 10, pairing: mark)
         daemon.failNext("POST", path: "/api/runs", status: 422, body: #"{"detail":"too long"}"#)
         do {
             _ = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock, keepRefused: true)
@@ -208,7 +209,7 @@ final class ShareInboxTests: XCTestCase {
 
     func testSheetReturnsFalseWithoutAPostWhenTheAppTookTheShare() async throws {
         let clock = ManualClock(at: 10)
-        let share = try inbox.keep(id: newMessageKey(), target: .newChat(agent: nil), text: "One share", files: [], now: 1)
+        let share = try inbox.keep(id: newMessageKey(), target: .newChat(agent: nil), text: "One share", files: [], now: 1, pairing: mark)
         let outbox = box(clock: clock, online: false)
         let taken = await outbox.adopt(from: inbox)
         XCTAssertEqual(taken, 1)
@@ -223,7 +224,7 @@ final class ShareInboxTests: XCTestCase {
     func testOlderBuildsUnmarkedRecordIsAmbiguousNotANeverSentShare() async throws {
         let key = newMessageKey()
         let created: Double = 10
-        let share = try inbox.keep(id: key, target: .newChat(agent: nil), text: "Older share", files: [], now: created)
+        let share = try inbox.keep(id: key, target: .newChat(agent: nil), text: "Older share", files: [], now: created, pairing: mark)
         try JSONEncoder().encode(share).write(to: inbox.folder.appending(path: key + ".json"))
         inbox.remove(share)
         let outbox = box(clock: ManualClock(at: created + 86_401), online: true)

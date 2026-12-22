@@ -18,6 +18,18 @@ public struct SharedFile: Codable, Sendable, Equatable {
     public let byteCount: Int
 }
 
+/// The pairing a kept message was made under (item 3739): the Mac's address, and the phone id its key names. What was
+/// kept under one pairing is never sent under another.
+public struct PairingMark: Codable, Sendable, Equatable {
+    public let host: String
+    public let phone: String?
+
+    public init(api: DaemonAPI) {
+        host = api.host.name
+        phone = phoneId(ofKey: api.key)
+    }
+}
+
 /// A message the share sheet's Dot made (item 2143): what the owner shared from another app, with their words, for one
 /// chat. `id` is the message's key, so that the daemon starts it once however often it is sent.
 public struct SharedSend: Codable, Sendable, Equatable, Identifiable {
@@ -29,9 +41,12 @@ public struct SharedSend: Codable, Sendable, Equatable, Identifiable {
     /// The daemon's refusal for good (item 3607), kept for the app to show as "Not sent"; `nil` while still to
     /// send, and in records older builds kept.
     public var refusal: SharedRefusal? = nil
+    /// The pairing it was kept under (item 3739); `nil` in a record an earlier version kept, which goes to the Mac that
+    /// is paired when it is first read.
+    public var pairing: PairingMark? = nil
     // The record's name is its durable handoff state. Old .json records were kept immediately before a send.
     fileprivate var suffix: String = "ready"
-    private enum CodingKeys: String, CodingKey { case id, target, text, createdAt, files, refusal }
+    private enum CodingKeys: String, CodingKey { case id, target, text, createdAt, files, refusal, pairing }
 
     var firstAttemptAt: Double? {
         if suffix == "json" { return createdAt }
@@ -67,7 +82,12 @@ public struct ShareInbox: Sendable {
 
     /// The inbox of DotNext's app group; `nil` when the group is not there (a build without the entitlement).
     public static func inGroup() -> ShareInbox? {
-        Engine.groupFolder().map { ShareInbox(folder: $0.appending(path: "share-inbox", directoryHint: .isDirectory)) }
+        Engine.groupFolder().map(ShareInbox.under)
+    }
+
+    /// The inbox in the engine's `v2/` folder `folder`.
+    public static func under(_ folder: URL) -> ShareInbox {
+        ShareInbox(folder: folder.appending(path: "share-inbox", directoryHint: .isDirectory))
     }
 
     private func record(_ send: SharedSend) -> URL { folder.appending(path: "\(send.id).\(send.suffix)") }
@@ -92,7 +112,7 @@ public struct ShareInbox: Sendable {
 
     /// Keeps a message for `target`: its files first, then its record, so that a record never names a file the disk
     /// does not hold. `files` are each a name, a media type and the bytes.
-    public func keep(id: String, target: ShareTarget, text: String, files: [(name: String, mediaType: String, data: Data)], now: Double) throws -> SharedSend {
+    public func keep(id: String, target: ShareTarget, text: String, files: [(name: String, mediaType: String, data: Data)], now: Double, pairing: PairingMark) throws -> SharedSend {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var kept: [SharedFile] = []
         do {
@@ -101,7 +121,7 @@ public struct ShareInbox: Sendable {
                 try file.data.write(to: folder.appending(path: stored), options: [.atomic])
                 kept.append(SharedFile(name: file.name, mediaType: file.mediaType, stored: stored, byteCount: file.data.count))
             }
-            let send: SharedSend = SharedSend(id: id, target: target, text: text, createdAt: now, files: kept)
+            let send: SharedSend = SharedSend(id: id, target: target, text: text, createdAt: now, files: kept, pairing: pairing)
             try JSONEncoder().encode(send).write(to: record(send), options: [.atomic])
             return send
         } catch {
@@ -155,6 +175,39 @@ public struct ShareInbox: Sendable {
         // The other process may already have taken this record and still need its files.
         do { try FileManager.default.removeItem(at: record(send)) } catch { return }
         for file in send.files { try? FileManager.default.removeItem(at: folder.appending(path: file.stored)) }
+    }
+
+    /// How long a file no message reads is left before `sweep` takes it: far longer than a share takes to be written.
+    static let sweptAfter: TimeInterval = 86_400
+    /// The most files one `sweep` takes.
+    static let sweptAtOnce: Int = 100
+
+    /// Removes what no message will ever read again (item 3739): records set aside as unreadable, and files that no
+    /// record names. How many went.
+    @discardableResult
+    public func sweep(now: Date) -> Int {
+        let keys: [URLResourceKey] = [.contentModificationDateKey]
+        guard let found: [URL] = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys) else { return 0 }
+        let recorded: Set<String> = Set(found.filter { !["file", "unreadable"].contains($0.pathExtension) }
+            .map { String($0.lastPathComponent.prefix { $0 != "." }) })
+        let cutoff: Date = now.addingTimeInterval(-Self.sweptAfter)
+        let dead: [URL] = found.filter { file in
+            let name: String = file.lastPathComponent
+            let orphan: Bool = file.pathExtension == "file" && !recorded.contains(String(name[..<(name.lastIndex(of: "-") ?? name.endIndex)]))
+            guard orphan || file.pathExtension == "unreadable" else { return false }
+            guard let written: Date = try? file.resourceValues(forKeys: Set(keys)).contentModificationDate else { return false }
+            return written < cutoff
+        }
+        var gone: Int = 0
+        for file in dead.prefix(Self.sweptAtOnce) {
+            do {
+                try FileManager.default.removeItem(at: file)
+                gone += 1
+            } catch {
+                Self.logger.error("an old shared file could not be removed: file=\(file.lastPathComponent, privacy: .public) error=\(String(describing: error), privacy: .public)")
+            }
+        }
+        return gone
     }
 
     /// A file of a message as the outbox and the API take it: a file of the app's own, uploaded as it is.
@@ -254,6 +307,13 @@ extension Outbox {
     public func adopt(from inbox: ShareInbox) -> Int {
         var taken: Int = 0
         for found in inbox.pending() {
+            // Kept under another pairing (item 3739): it is that Mac's, and is let go rather than sent to this one.
+            if let mark: PairingMark = found.pairing, mark != pairing {
+                inbox.remove(found)
+                Logger(subsystem: "dev.dotagent.phone.next", category: "share").notice(
+                    "a shared message of another pairing was dropped: id=\(found.id, privacy: .public)")
+                continue
+            }
             do {
                 guard let send = try inbox.take(found) else { continue }
                 // Taken already (the app ended before the inbox let it go): the outbox's own item stands.

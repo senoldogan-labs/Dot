@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// One daemon's engine, made whole: the API, the store, the outbox and the supervisor that owns them (plan §5).
 public struct Engine: Sendable {
@@ -18,7 +19,9 @@ public struct Engine: Sendable {
         self.store = store
         self.outbox = outbox
         self.link = link
-        self.supervisor = Supervisor(api: api, store: store, outbox: outbox, link: link, clock: clock, jitter: jitter, phoneAsks: phoneAsks)
+        self.supervisor = Supervisor(
+            api: api, store: store, outbox: outbox, shares: ShareInbox.under(folder), link: link, clock: clock, jitter: jitter,
+            phoneAsks: phoneAsks)
     }
 
     /// The `v2/` folder of DotNext's app group; `nil` when the group is not there (a build without the entitlement).
@@ -26,10 +29,20 @@ public struct Engine: Sendable {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: nextAppGroup)?.appending(path: "v2", directoryHint: .isDirectory)
     }
 
-    /// Removes the copies of chats an earlier pairing left in `folder` (item 3738): a phone that lost its key and was not
-    /// forgotten still holds them, and the next Mac must not show them.
-    public static func eraseCopies(in folder: URL) {
-        SyncCache(folder: folder.appending(path: "cache", directoryHint: .isDirectory), beforeWrite: nil).clear()
+    /// Removes what an earlier pairing left in `folder` (items 3738 and 3739): the copies of chats, the outbox with what
+    /// it kept aside, and the share sheet's messages. The next Mac is shown and sent none of it, also when the phone lost
+    /// its key without being forgotten.
+    public static func eraseKept(in folder: URL) {
+        for name: String in ["cache", "outbox", "share-inbox"] {
+            do {
+                try FileManager.default.removeItem(at: folder.appending(path: name, directoryHint: .isDirectory))
+            } catch let error as CocoaError where error.code == .fileNoSuchFile {
+                continue
+            } catch {
+                Logger(subsystem: "dev.dotagent.phone.next", category: "app").error(
+                    "what a pairing left could not be removed folder=\(name, privacy: .public) error=\(String(describing: error), privacy: .public)")
+            }
+        }
     }
 
     /// The runs "Load earlier activity" reads at a time: as many as the web's page (history.js `PAGE_RUNS`).
