@@ -42,6 +42,7 @@ from dotagent.notify.apns import (
     LiveState,
     LiveStatus,
     PushPriority,
+    addressed,
     alert_payload,
     approval_payload,
     badged,
@@ -427,12 +428,13 @@ class ApnsWatch:
         return _PREVIEW_OUTCOMES.get(message.title, "waiting" if message.state == "waiting" else "failed")
 
     def _device_alert(self, device: ApnsDevice, payload: JsonObject, preview: TaskPreview | None) -> JsonObject:
-        """``payload`` for ``device``: with the sealed preview where the phone opted in. The badge stays in the visible
-        payload, so a locked or opted-in phone counts what waits as every other does."""
+        """``payload`` for ``device``: naming its pairing, with the sealed preview where the phone opted in. The badge
+        stays in the visible payload, so a locked or opted-in phone counts what waits as every other does."""
+        named: JsonObject = addressed(payload, device.phone_id)
         key: bytes | None = self._preview_keys.key_for(device.phone_id, device.device_token)
         if key is None or preview is None:
-            return payload
-        return private_alert(payload, preview, key, device.phone_id, int(time.time()))
+            return named
+        return private_alert(named, preview, key, device.phone_id, int(time.time()))
 
     async def _fleet_for(self, device: ApnsDevice, state: FleetState) -> FleetState:
         """``state`` as ``device`` may be told it: Dot Next's phone that turned Private task previews on gets only the
@@ -585,9 +587,9 @@ class ApnsWatch:
                 continue
             state: FleetState = await self._fleet_for(device, fleet)
             start_payload: JsonObject = (
-                localized_live_start_payload(state, now)
+                localized_live_start_payload(state, now, device.phone_id)
                 if self._sender.topic == DOT_NEXT_TOPIC
-                else live_start_payload(state, now)
+                else live_start_payload(state, now, device.phone_id)
             )
             # The attempt counts for the time, sent or not: a push service that fails is not asked again every few
             # seconds. The runs count only once a start went out for them, so that one that failed is tried again for
@@ -798,7 +800,11 @@ async def wake_phones(store: Store, sender: ApnsSender) -> int:
     for device in await store.list_apns_devices():
         try:
             reply: ApnsReply = await sender.send(
-                device.environment, device.device_token, "background", _BACKGROUND, WAKE_PAYLOAD
+                device.environment,
+                device.device_token,
+                "background",
+                _BACKGROUND,
+                addressed(WAKE_PAYLOAD, device.phone_id),
             )
         except DotError as error:
             log.warning("apns_wake_failed", phone=device.phone_id, error=error.message)

@@ -366,6 +366,21 @@ async def _keep_registration(
         await ctx.runtime.bus.emit(SYSTEM_RUN_ID, LIVE_REGISTERED_EVENT, {"phone_id": phone_id}, False)
 
 
+async def _forget_apns(ctx: ServerContext, http: Request) -> Response:
+    """The phone let go of this Mac (item 3657): nothing more is pushed to it. Its place among the phone's device posts
+    stays, so that a post still on its way does not bring the device back."""
+    phone_id: str = asking_phone(http)
+    store = ctx.runtime.store
+    async with ctx.preview_keys.registering:
+        await take_order(store, phone_id, http.headers.get(ORDER_HEADER))
+        await store.delete_apns_device(phone_id)
+        await forget_live_start_token(store, phone_id)
+        await forget_opt_in(store, phone_id)
+        ctx.preview_keys.forget(phone_id)
+    log.info("apns_device_forgotten", phone=phone_id)
+    return Response(status_code=204)
+
+
 async def _register_live_activity(
     ctx: ServerContext, phones: PairedPhones, registration: LiveActivityRegistration, http: Request
 ) -> Response:
@@ -513,6 +528,13 @@ def _add_phone_push(router: APIRouter, ctx: ServerContext, phones: PairedPhones)
         """Keep what the iPhone app of the phone that asks got from APNs (item 997): its alerts and the Live
         Activities of the owner's runs go to it from now on. Only a phone's own key asks it."""
         return await _register_apns(ctx, phones, registration, http)
+
+    @router.delete("/phone/apns", status_code=204)
+    async def forget_apns(http: Request) -> Response:
+        """Forget the iPhone app of the phone that asks, with its Live Activity and start token (item 3657): the app
+        says so as it lets go of this Mac, and nothing is pushed to it until it registers again. The phone stays on the
+        list of paired phones. Only a phone's own key asks it."""
+        return await _forget_apns(ctx, http)
 
     @router.post("/phone/apns/activity", status_code=204)
     async def register_live_activity(registration: LiveActivityRegistration, http: Request) -> Response:

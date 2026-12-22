@@ -9,7 +9,9 @@ import pytest
 from phone_stand_ins import MAC, own_home_of, pair_phone, served
 
 from dotagent.core.types import JsonObject
+from dotagent.notify.apns import FLEET_ID
 from dotagent.notify.apns_watch import LIVE_REGISTERED_EVENT
+from dotagent.notify.live_start import live_start_token_of
 from dotagent.notify.private_preview import KEY_HEADER, ORDER_HEADER, opted_in
 from dotagent.store.models import EventRecord
 
@@ -83,6 +85,34 @@ async def test_a_post_that_comes_after_a_later_one_changes_nothing(own_home: Pat
         assert not await opted_in(runtime.store, phone_id)
         assert (await client.post("/phone/apns", json=_TOKENS, headers={**phone, KEY_HEADER: _KEY})).status_code == 204
         assert await opted_in(runtime.store, phone_id)
+
+
+async def test_a_phone_that_lets_go_of_the_mac_is_pushed_nothing_and_a_late_post_does_not_bring_it_back(
+    own_home: Path,
+) -> None:
+    """Item 3657: the phone says so with a place of its own, higher than that of a post still on its way."""
+    async with served(own_home) as (client, _, runtime):
+        store = runtime.store
+        phone_id, phone = await pair_phone(client)
+        card: dict[str, str] = {"run_id": FLEET_ID, "token": "ef" * 40}
+        on: dict[str, str] = {**phone, KEY_HEADER: _KEY, ORDER_HEADER: "12"}
+        assert (await client.post("/phone/apns", json=_TOKENS, headers=on)).status_code == 204
+        assert (await client.post("/phone/apns/activity", json=card, headers=phone)).status_code == 204
+        start: dict[str, str] = {"token": "cd" * 40}
+        assert (await client.post("/phone/live-start-token", json=start, headers=phone)).status_code == 204
+
+        assert (await client.delete("/phone/apns", headers=MAC)).status_code == 403
+        assert (await client.delete("/phone/apns", headers={**phone, ORDER_HEADER: "14"})).status_code == 204
+        late = await client.post("/phone/apns", json=_TOKENS, headers={**phone, ORDER_HEADER: "13"})
+        assert late.status_code == 409
+        assert await store.list_apns_devices() == [] and await store.live_activities_of(FLEET_ID) == []
+        assert await live_start_token_of(store, phone_id) is None and not await opted_in(store, phone_id)
+
+        # It stays paired, and registers again when its app takes this Mac up again.
+        assert (
+            await client.post("/phone/apns", json=_TOKENS, headers={**phone, ORDER_HEADER: "15"})
+        ).status_code == 204
+        assert [device.phone_id for device in await store.list_apns_devices()] == [phone_id]
 
 
 async def test_the_opt_in_is_kept_before_the_device_is(own_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:

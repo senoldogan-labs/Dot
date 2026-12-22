@@ -1,4 +1,4 @@
-import DotEngine
+@testable import DotEngine
 import UserNotifications
 import XCTest
 
@@ -92,5 +92,32 @@ final class PhonePushTests: XCTestCase {
         XCTAssertFalse(PhonePush.isApprovalId("apr_x/../runs"), "no path in an id")
         XCTAssertFalse(PhonePush.isApprovalId("run_mbx3k2q1_a1b2c3"), "another record's id")
         XCTAssertFalse(PhonePush.isApprovalId(""))
+    }
+
+    /// Item 3657: a Mac this phone left may still push. Only a push of the pairing it holds now is its own.
+    func testAPushOfAMacThisPhoneLeftIsNotItsOwn() {
+        let key: String = "phone.0123456789ab.secret"
+        XCTAssertTrue(PhonePush.isOurs("0123456789ab", key: { key }))
+        XCTAssertFalse(PhonePush.isOurs("ba9876543210", key: { key }), "the Mac it was paired with before")
+        XCTAssertFalse(PhonePush.isOurs("0123456789ab", key: { nil }), "paired with none now")
+        XCTAssertTrue(PhonePush.isOurs(nil, key: { key }), "an older Mac names no pairing")
+        XCTAssertTrue(PhonePush.isOurs("ba9876543210", key: { () throws(KeychainError) in throw KeychainError(operation: "read", status: errSecInteractionNotAllowed) }), "the key cannot be read")
+    }
+
+    @MainActor
+    func testANotificationOfAMacThisPhoneLeftOpensNoRun() {
+        let model: AppModel = AppModel()
+        model.openAnotherMacsNotification()
+        XCTAssertNil(model.requestedRun)
+        XCTAssertNotNil(model.anotherMacLink, "Home says whose it is")
+    }
+
+    /// The daemon names the pairing among a card's attributes; its card from before, and the app's own, name none.
+    func testACardSaysWhichPairingItIsFor() throws {
+        let named: DotFleetAttributes = try JSONDecoder().decode(
+            DotFleetAttributes.self, from: Data(#"{"fleetId":"fleet","phone":"0123456789ab"}"#.utf8))
+        XCTAssertEqual(named.phone, "0123456789ab")
+        let older: DotFleetAttributes = try JSONDecoder().decode(DotFleetAttributes.self, from: Data(#"{"fleetId":"fleet"}"#.utf8))
+        XCTAssertNil(older.phone)
     }
 }

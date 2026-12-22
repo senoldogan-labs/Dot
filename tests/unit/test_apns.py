@@ -40,6 +40,7 @@ from dotagent.notify.apns import (
     ApnsSender,
     FleetState,
     LiveState,
+    addressed,
     alert_payload,
     apns_set,
     approval_payload,
@@ -70,6 +71,7 @@ from dotagent.notify.apns_watch import (
     row_change,
     run_alert,
     system_alert,
+    wake_phones,
 )
 from dotagent.notify.live_now import LiveNow, tool_now
 from dotagent.notify.live_start import keep_live_start_token, live_start_token_of
@@ -126,7 +128,9 @@ async def test_apns_targets_dotnext_by_default_and_honors_the_legacy_topic(
     config: AppConfig = await asyncio.to_thread(load_config, config_path)
     sender = ApnsSender(config.apns, ec.generate_private_key(ec.SECP256R1()), apple)
     await sender.send("sandbox", _DEVICE, "alert", "10", alert_payload("A task is done", "#/runs/run-1"))
-    await sender.send("sandbox", _START, "liveactivity", "10", live_start_payload(FleetState(active=0, rows=()), _NOW))
+    await sender.send(
+        "sandbox", _START, "liveactivity", "10", live_start_payload(FleetState(active=0, rows=()), _NOW, "p1")
+    )
     assert [headers["apns-topic"] for _, headers, _ in apple.posted] == [
         expected_topic,
         f"{expected_topic}.push-type.liveactivity",
@@ -566,6 +570,34 @@ def _draft_written(run: RunRecord) -> EventRecord:
     return _event(run.id, DRAFT_CREATED_EVENT, draft.model_dump(mode="json"))
 
 
+async def test_an_iphone_paired_again_is_told_once_and_every_push_names_the_pairing_it_is_for(tmp_path: Path) -> None:
+    """Item 3657: a device token is one app on one iPhone, so the row of its pairing from before goes, with that
+    pairing's Live Activity. Dot Next passes over a push that names another pairing than the one it holds."""
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        apple = _Apple({})
+        watch: ApnsWatch = await _watch(store, apple)
+        await store.set_apns_device("before", _DEVICE, None, "sandbox", _NOW)
+        await store.set_live_activity(FLEET_ID, "before", _ACTIVITY, _NOW)
+        await store.set_apns_device("other", _OTHER_DEVICE, None, "sandbox", _NOW)
+        await store.set_apns_device("again", _DEVICE, None, "sandbox", _NOW + 1)
+        assert {device.phone_id for device in await store.list_apns_devices()} == {"other", "again"}
+        assert await store.live_activities_of(FLEET_ID) == []
+        run: RunRecord = await _run(store, "chat", None)
+
+        await watch.on_event(_event(run.id, "run_finished", {"status": "done", "result": "x"}), _NOW + 2)
+        assert [alert["phone"] for alert in _alerts_to(apple, _DEVICE)] == ["again"]
+        assert [alert["phone"] for alert in _alerts_to(apple, _OTHER_DEVICE)] == ["other"]
+        assert await wake_phones(store, watch._sender) == 2
+        woken: list[JsonObject] = [
+            body for _, headers, body in apple.posted if headers["apns-push-type"] == "background"
+        ]
+        assert [body["phone"] for body in woken] == ["other", "again"]
+        assert all(body["dot"] == "asks" for body in woken)
+    finally:
+        await store.close()
+
+
 async def test_every_alert_goes_to_every_phone_and_the_live_activity_is_told_all_the_same(tmp_path: Path) -> None:
     """The end of a run and of a schedule's run, what asks something of the owner (an approval, a
     question, a secret, a hand-off), a draft, what Dot tells the owner and the warnings of Dot itself are each sent to
@@ -721,7 +753,8 @@ async def test_an_alert_sets_the_badge_to_how_many_things_wait_on_the_owner_and_
         run: RunRecord = await _run(store, "chat", None)
         await watch.on_event(_event(run.id, "run_finished", {"status": "done", "result": "x"}), _NOW)
         ended: JsonObject = _alerts_to(apple, _DEVICE)[0]
-        assert ended == {**alert_payload("A task is done", f"#/runs/{run.id}"), "aps": {**ended["aps"], "badge": 3}}  # type: ignore[dict-item]  # a JSON payload read back
+        named: JsonObject = addressed(alert_payload("A task is done", f"#/runs/{run.id}"), "p1")
+        assert ended == {**named, "aps": {**ended["aps"], "badge": 3}}  # type: ignore[dict-item]  # a JSON payload read back
         assert ended["aps"]["alert"] == {"title": "A task is done", "body": ALERT_BODY}  # type: ignore[index]  # a JSON payload read back
         # One count for an alert, whatever the number of phones; both phones read the same number.
         assert calls == [3] and _alerts_to(apple, _OTHER_DEVICE)[0]["aps"]["badge"] == 3  # type: ignore[index]  # a JSON payload read back
@@ -799,6 +832,7 @@ async def test_a_handoffs_alert_is_a_fixed_title_and_line_and_the_route_of_its_r
         assert alert == {
             "aps": {"alert": {"title": "Dot needs your help", "body": ALERT_BODY}, "sound": "default"},
             "route": f"#/runs/{run.id}",
+            "phone": "p1",
         }
         for leaked in ("hunter2", "bank.example", "token=abc", "password"):
             assert leaked not in json.dumps(alert), leaked
@@ -814,20 +848,20 @@ def test_the_start_of_a_live_activity_is_the_payload_apple_asks_for_with_a_fixed
         runId="run-1", title="Leads", agent="Dot", status="working", kind="thinking", line="Thinking", startedAt=_NOW
     )
     state: FleetState = FleetState(active=1, rows=(row,))
-    assert live_start_payload(state, _NOW) == {
+    assert live_start_payload(state, _NOW, "p1") == {
         "aps": {
             "timestamp": int(_NOW),
             "event": "start",
             "content-state": state.model_dump(),
             "attributes-type": "DotFleetAttributes",
-            "attributes": {"fleetId": "fleet"},
+            "attributes": {"fleetId": "fleet", "phone": "p1"},
             "input-push-token": 1,
             "alert": {"title": START_TITLE, "body": ALERT_BODY},
             "stale-date": int(_NOW + 4 * 3600),
         }
     }
     assert ATTRIBUTES_TYPE == "DotFleetAttributes" and FLEET_ID == "fleet"
-    aps: object = live_start_payload(state, _NOW)["aps"]
+    aps: object = live_start_payload(state, _NOW, "p1")["aps"]
     assert isinstance(aps, dict) and "sound" not in aps and "sound" not in json.dumps(aps["alert"])
     # The one source that starts at once is the command that ended in the background, as the manager names it.
     assert {BACKGROUND_SOURCE} == START_AT_ONCE
@@ -862,7 +896,11 @@ async def test_a_run_of_dots_own_starts_the_live_activity_on_a_phone_that_shows_
         assert headers["apns-topic"] == "dev.dotagent.phone.push-type.liveactivity"
         assert headers["apns-push-type"] == "liveactivity" and headers["apns-priority"] == "10"
         aps: JsonObject = body["aps"]  # type: ignore[assignment]  # a JSON payload read back
-        assert aps["event"] == "start" and aps["timestamp"] == int(_NOW) and aps["attributes"] == {"fleetId": "fleet"}
+        assert (
+            aps["event"] == "start"
+            and aps["timestamp"] == int(_NOW)
+            and aps["attributes"] == {"fleetId": "fleet", "phone": "p1"}
+        )
         assert aps["attributes-type"] == "DotFleetAttributes"
         assert aps["alert"] == {"title": START_TITLE, "body": ALERT_BODY} and "sound" not in aps
         assert _rows(_starts(apple)[0]) == [(first.id, "working")]
@@ -1013,10 +1051,12 @@ async def test_dotnext_sends_only_task_alerts_and_ends_its_card_with_the_last_ru
                 },
                 "route": f"#/runs/{run.id}",
                 "approval_id": "apr_1",
+                "phone": "p1",
             },
             {
                 "aps": {"alert": {"title-loc-key": "A task is blocked", "loc-key": ALERT_BODY}, "sound": "default"},
                 "route": f"#/runs/{run.id}",
+                "phone": "p1",
             },
         ]
         activity_pushes: list[JsonObject] = [
@@ -1407,16 +1447,14 @@ async def test_dotnext_sends_the_generic_task_alert_when_its_preview_receipt_rea
 
         await watch.on_event(_event(run.id, "run_finished", {"status": "done"}), _NOW)
         alerts = [body for _, headers, body in apple.posted if headers["apns-topic"] == config.topic]
-        assert (
-            alerts
-            == [
-                {
-                    "aps": {"alert": {"title-loc-key": "A task is done", "loc-key": ALERT_BODY}, "sound": "default"},
-                    "route": f"#/runs/{run.id}",
-                },
-            ]
-            * 2
-        )
+        assert alerts == [
+            {
+                "aps": {"alert": {"title-loc-key": "A task is done", "loc-key": ALERT_BODY}, "sound": "default"},
+                "route": f"#/runs/{run.id}",
+                "phone": phone,
+            }
+            for phone in ("p1", "p2")
+        ]
     finally:
         await store.close()
 
@@ -1521,7 +1559,7 @@ async def test_only_a_routine_look_without_new_work_ends_without_telling_the_own
         else:
             assert totals.sent == 1 and len(web_alerts) == len(apple.posted) == 1
             assert web_alerts[0]["title"] == title
-            assert apple.posted[0][2] == localized_alert_payload(title, f"#/runs/{run.id}")
+            assert apple.posted[0][2] == addressed(localized_alert_payload(title, f"#/runs/{run.id}"), "p1")
     finally:
         await store.close()
 

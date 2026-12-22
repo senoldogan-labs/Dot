@@ -1090,10 +1090,12 @@ warning rows from `GET /api/doctor`, when they were checked, and **Recheck**, or
 these quick checks do not launch the browser) and the number of paired
 phones when the count is available. The list of other phones and revoking their access remain Mac-only.
 **Disconnect this iPhone** asks for confirmation, then forgets the address and key on this iPhone and returns to
-pairing. The Mac still lists this phone. To revoke access, choose **Remove** in Dot Pair on the Mac. What the app kept
-of that Mac goes too (items 3738 and 3739): the bots and teams, pinned and muted bots, Show steps choices, developer
-mode, the models and their defaults, drafts, unsent messages and what the share sheet kept. Pairing again starts from
-nothing, and a list the new Mac cannot give yet is empty with what is wrong, never the old Mac's.
+pairing. It asks the Mac to push nothing more to it, and the Mac still lists this phone. To revoke access, choose
+**Remove** in Dot Pair on the Mac. A Mac that was off then may still push: a tap on such a notification says that it is
+for a different Mac, an answer to its approval is not sent, and its Live Activity is taken down (item 3657). What the
+app kept of that Mac goes too (items 3738 and 3739): the bots and teams, pinned and muted bots, Show steps choices,
+developer mode, the models and their defaults, drafts, unsent messages and what the share sheet kept. Pairing again
+starts from nothing, and a list the new Mac cannot give yet is empty with what is wrong, never the old Mac's.
 The old web Phone address opens the same Devices page.
 
 In Dot Next, every banner that says the Mac refused the phone's key (the home, Settings, Settings › Devices) has **Pair
@@ -1496,6 +1498,9 @@ and its push-to-start token. The registrations the app made before are as they w
 a key that must be there, `null` (a token in it is kept and never read: the token that starts a Live Activity goes by
 `POST /api/phone/live-start-token`); and `"sandbox"` or `"production"`), `POST /api/phone/apns/activity` (`{"run_id":
 "fleet", "token"}`) and `DELETE /api/phone/apns/activity` (with `?token=` to forget one activity's token), each 204.
+`DELETE /api/phone/apns` forgets the device, its start token and its Live Activity (item 3657): Dot Next calls it as it
+lets go of the Mac, with a place of its own in `x-dot-post-order`. A device token is one iPhone, so registering it takes
+the row of another pairing that held it.
 
 ### GET /api/phone/push-settings and PUT /api/phone/push-settings
 
@@ -1574,7 +1579,7 @@ whether it read outside content. Allow asks Face ID, biometrics only, before `PO
 that hands the phone over unasked) and Take back (`DELETE /api/phone/lease`). Only a paired phone's key answers or sets
 the rule: 403 for the Mac's token. While a task holds the iPhone, every write made with any paired phone's
 key but Take back's `DELETE /api/phone/lease` is refused with 403 (items 2338, 2344, 2499): Take back first. Dot
-Next's own plumbing is served too (item 2393): `POST /api/phone/apns`, `POST` and `DELETE /api/phone/apns/activity` and
+Next's own plumbing is served too (item 2393): `POST` and `DELETE` of `/api/phone/apns`, `/api/phone/apns/activity` and
 `/api/phone/live-start-token`, and `POST /api/phone/asks/{id}`, the answer to an ask Dot put to the phone. The
 notification choices, a pairing and the payment key stay refused.
 
@@ -1603,7 +1608,7 @@ only when Dot Next is open on a paired phone as it starts, its request waiting o
 started while the phone is away is not offered tools that could only say it cannot be reached. Where the daemon sends
 APNs pushes (item 2335), the calendars are offered with Dot Next closed too: an ask that finds no phone
 waiting sends every paired phone a background push (`apns-push-type: background`, priority 5, `{"aps":
-{"content-available": 1}, "dot": "asks"}`, nothing of the ask), iOS wakes Dot Next for about 30 seconds, and it takes
+{"content-available": 1}, "dot": "asks", "phone": "<the phone's id>"}`, nothing of the ask), iOS wakes Dot Next for about 30 seconds, and it takes
 and answers the asks that wait (`PhoneAskLoop.answerWaiting`), the phone locked or not: its key and EventKit's store are
 readable after the first unlock. The ask waits 25 s for the woken phone, then says it cannot be reached; iOS sends a few
 such pushes an hour, later in Low Power Mode, and none to an app swiped away. The location is never asked of a woken
@@ -1783,7 +1788,7 @@ last ten minutes for the runs at work, it posts this to APNs, to the phone's tok
     "content-state": {"active": 1, "rows": [{"runId": "run_mf3k2w9z_a1b2c3", "title": "Deploy the site", "agent": "Dot",
       "status": "working", "kind": "thinking", "line": "Thinking", "startedAt": 1763999970.0}]},
     "attributes-type": "DotFleetAttributes",
-    "attributes": {"fleetId": "fleet"},
+    "attributes": {"fleetId": "fleet", "phone": "0123456789ab"},
     "input-push-token": 1,
     "alert": {"title": "Dot is working", "body": "Open Dot to see it."},
     "stale-date": 1764014400
@@ -2084,10 +2089,11 @@ an alert, `apns-topic: <bundle id>.push-type.liveactivity` and `apns-push-type: 
 `apns-priority: 10`, or `5` for a step of a run at work.
 
 **What a payload may carry.** Apple reads what APNs carries, so what a push holds in the clear is a title that is one of
-Dot's fixed lines, the fixed line "Open Dot to see it.", a route, an id and a number, and nothing a person did or was
-asked: **never a command, an address, page text, a file name, a credential, a question or an answer in plain text.** The
-sealed private preview below is read on the phone alone. What a thing asks is read in the app, over the phone's own key,
-after Face ID (the `/api/activity` list, the run's page).
+Dot's fixed lines, the fixed line "Open Dot to see it.", a route, an id, the id of the phone's pairing (`phone`, the
+public part of its key, by which Dot Next knows a push of the Mac it is paired with, item 3657) and a number, and
+nothing a person did or was asked: **never a command, an address, page text, a file name, a credential, a question or an
+answer in plain text.** The sealed private preview below is read on the phone alone. What a thing asks is read in the
+app, over the phone's own key, after Face ID (the `/api/activity` list, the run's page).
 
 **Private task previews (Dot Next).** This is off by default. In **Settings › Notifications**, turn on **Private task
 previews** and set iPhone notification previews to **When Unlocked**. A task alert can then show a redacted label from a bot you named and a

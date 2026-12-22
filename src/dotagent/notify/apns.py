@@ -132,6 +132,12 @@ def short_title(title: str) -> str:
     return line if len(line) <= TITLE_CHARS else line[: TITLE_CHARS - 1].rstrip() + "…"
 
 
+def addressed(payload: JsonObject, phone_id: str) -> JsonObject:
+    """``payload``, an alert or a wake, naming the pairing it is for (item 3657): Dot Next opens, answers and wakes for
+    a push of the Mac it is paired with now alone. The id is the public part of the phone's key."""
+    return {**payload, "phone": phone_id}
+
+
 def alert_payload(title: str, route: str) -> JsonObject:
     """An alert: its title, the line that says to open Dot, and the route a tap opens."""
     return {"aps": {"alert": {"title": title, "body": ALERT_BODY}, "sound": "default"}, "route": route}
@@ -188,31 +194,32 @@ def live_update_payload(state: FleetState, now: float) -> JsonObject:
     }
 
 
-def live_start_payload(state: FleetState, now: float) -> JsonObject:
+def live_start_payload(state: FleetState, now: float, phone_id: str) -> JsonObject:
     """The push that starts the Live Activity on a phone whose app is not showing one (item 1425, iOS 17.2 and later),
     sent to the phone's push-to-start token: ``event`` ``start``, the activity's type and its attributes
-    (``{"fleetId": "fleet"}``), the state it opens with, and the alert Apple requires of a start, a fixed title and the
+    (``{"fleetId": "fleet"}`` and ``phone``, the pairing it is for: Dot Next ends one of a Mac it left, item 3657), the
+    state it opens with, and the alert Apple requires of a start, a fixed title and the
     fixed line (Apple's "Starting and updating Live Activities with ActivityKit push notifications", under "Construct
     the payload that starts a Live Activity"). ``input-push-token`` ``1`` is what that page gives iOS 18 and later to
     start an activity "and receive a new push token": the app needs the activity's own token to send it to the daemon
     (``POST /api/phone/apns/activity``), and the daemon updates the activity by it from then on. A phone on iOS 17.2
     has no such key to read and starts the activity as before. It carries no sound: a start is not worth waking anyone
     for."""
-    return _live_start(state, now, {"title": START_TITLE, "body": ALERT_BODY})
+    return _live_start(state, now, phone_id, {"title": START_TITLE, "body": ALERT_BODY})
 
 
-def localized_live_start_payload(state: FleetState, now: float) -> JsonObject:
-    return _live_start(state, now, {"title": {"loc-key": START_TITLE}, "body": {"loc-key": ALERT_BODY}})
+def localized_live_start_payload(state: FleetState, now: float, phone_id: str) -> JsonObject:
+    return _live_start(state, now, phone_id, {"title": {"loc-key": START_TITLE}, "body": {"loc-key": ALERT_BODY}})
 
 
-def _live_start(state: FleetState, now: float, alert: JsonObject) -> JsonObject:
+def _live_start(state: FleetState, now: float, phone_id: str, alert: JsonObject) -> JsonObject:
     return {
         "aps": {
             "timestamp": int(now),
             "event": "start",
             "content-state": state.model_dump(),
             "attributes-type": ATTRIBUTES_TYPE,
-            "attributes": {"fleetId": FLEET_ID},
+            "attributes": {"fleetId": FLEET_ID, "phone": phone_id},
             "input-push-token": 1,
             "alert": alert,
             "stale-date": int(now + STALE_AFTER_S),

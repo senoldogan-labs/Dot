@@ -152,7 +152,7 @@ struct HomeShell: View {
             }
             model.finishRunRequest(request)
         }
-        // A chat link for another Mac (item 3450): Home, and words that name the other Mac, not this phone's pairing.
+        // A chat link or a notification of another Mac (items 3450 and 3657): Home, and words that name the other Mac, not this phone's pairing.
         .onChange(of: model.anotherMacLink, initial: true) { _, link in
             guard let link, model.anotherMacLink == link else { return }
             model.finishAnotherMacLink(link)
@@ -161,8 +161,8 @@ struct HomeShell: View {
             toast = ToastMessage(
                 id: UUID(),
                 text: String(
-                    localized: "This link is for a different Mac than the one paired with this phone.",
-                    comment: "Toast: a chat link opened on the phone belongs to a Mac this phone is not paired with"),
+                    localized: "This is for a different Mac than the one paired with this phone.",
+                    comment: "Toast: a chat link or a notification opened on the phone belongs to a Mac this phone is not paired with"),
                 systemImage: "exclamationmark.triangle", actionTitle: nil)
         }
         .toastHost($toast, seconds: 8) { _ in
