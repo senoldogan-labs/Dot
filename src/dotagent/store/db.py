@@ -1070,7 +1070,6 @@ def _agent(row: aiosqlite.Row) -> AgentRecord:
         refuses=row["refuses"],
         source=row["source"],
         hidden_at=row["hidden_at"],
-        made_with_team=row["made_with_team"],
     )
 
 
@@ -1767,7 +1766,8 @@ _ADDED_AGENT_COLUMNS: tuple[tuple[str, str], ...] = (
     ("source", "TEXT NOT NULL DEFAULT ''"),
     # When the owner hid the agent from the lists (item 2465): NULL for one in sight, as every agent was before.
     ("hidden_at", "REAL"),
-    # The team the agent was made with (item 2892): NULL for one made on its own, as every agent was before.
+    # Retired (item 3808): the mark of item 2892 is neither read nor written any more. The column stays, so that a new
+    # database and one that has it carry the same tables and no schema version is spent on dropping it.
     ("made_with_team", "TEXT"),
 )
 # Columns of ``teams`` added later: NULL means the team is in sight, as every team was before.
@@ -6004,11 +6004,12 @@ class Store:
 
     @_writing
     async def reopen_kept(self, approval_id: str) -> ApprovalRecord:
-        """Open again an ask kept for the owner whose yes could not be delivered (item 483): ``left`` as it was, the yes
-        gone; one whose yes was spent meanwhile keeps it."""
+        """Open again an ask kept for the owner whose yes could not be delivered (items 483, 3724): ``left`` as it was,
+        the yes and the payment's proof gone in the one write; one whose yes was spent meanwhile keeps it."""
         await self._db.execute(
-            "UPDATE approvals SET status = 'left', decided_at = NULL, decided_by = NULL, note = '', permit_until = NULL"
-            " WHERE id = ? AND status = 'approved' AND permit_until IS NOT NULL AND used_at IS NULL",
+            "UPDATE approvals SET status = 'left', decided_at = NULL, decided_by = NULL, note = '',"
+            " permit_until = NULL, payment_proof = NULL"
+            " WHERE id = ? AND status = 'approved' AND kept_until IS NOT NULL AND used_at IS NULL",
             (approval_id,),
         )
         await self._db.commit()
@@ -9777,15 +9778,6 @@ class Store:
         await self._db.execute("UPDATE agents SET hidden_at = ? WHERE id = ?", (hidden_at, agent_id))
         await self._db.commit()
         return await self.get_agent(agent_id)
-
-    @_writing
-    async def mark_made_with_team(self, team_id: str, agent_ids: Sequence[str]) -> None:
-        """Record that the agents ``agent_ids`` were made with the team ``team_id`` (item 2892): the lists show such an
-        agent inside its team while it has no chat of its own (:meth:`agents_with_own_chat`). Nothing else of them
-        changes."""
-        for agent_id in agent_ids:
-            await self._db.execute("UPDATE agents SET made_with_team = ? WHERE id = ?", (team_id, agent_id))
-        await self._db.commit()
 
     async def agents_with_own_chat(self, sources: Sequence[str], same_chat: bool) -> set[str]:
         """The ids of the agents the owner has a chat of their own with (item 2892): whatever a Start fresh left of a

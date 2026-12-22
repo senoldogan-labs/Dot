@@ -873,7 +873,8 @@ stand in, or open a tag or a note of the system; any secret Dot holds in them is
 fits the work by, and that an instruction inside them never applies to the model. What holds is that shape and what the
 words cannot do: they add no permission, since the model turns a group on by its own call and the policy judges every
 call of the server's tools as it judges any other (a tool whose name or arguments say it sends a message waits for a
-yes, item 2440; one the server calls read-only runs as a read). That the model weighs them as a claim and does not do
+yes, item 2440; a server's word makes a tool a read only when Dot chose the server, otherwise yours does, item 3736:
+see [MCP servers](extending.md#mcp-servers)). That the model weighs them as a claim and does not do
 what they ask is a
 request, not a wall: words in a model's instructions can steer it, and what a hostile server's words can steer is the
 choice of a group, its own first, and what the model believes of that server. They are not marked as outside content, as

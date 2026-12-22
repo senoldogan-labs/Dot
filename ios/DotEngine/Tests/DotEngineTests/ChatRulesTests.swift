@@ -4,6 +4,19 @@ import XCTest
 
 /// The chat screen's pure rules (wave N2): durations, the ask dock, the composer's buttons, the queue's edit, markdown.
 final class ChatRulesTests: XCTestCase {
+    /// Item 3724: a kept payment's yes the Mac could not deliver opens its card again, so the phone takes the answer
+    /// again; a card someone else decided does not.
+    func testARefusedPaymentYesIsAnsweredAgainOnlyWhileItsCardIsOpen() {
+        for open in ["pending", "left"] {
+            let phase: AskPhase = phaseAfterConflict(status: open, detail: "busy")
+            XCTAssertEqual(phase, .retry("busy"))
+            XCTAssertTrue(phase.answerable)
+        }
+        for closed in ["approved", "denied", "expired"] {
+            XCTAssertEqual(phaseAfterConflict(status: closed, detail: "busy"), .answeredElsewhere)
+        }
+    }
+
     func testDurationsAreHoursMinutesSecondsWithSecondsDroppedPastTenHours() {
         XCTAssertEqual(DurationParts.of(2475), DurationParts(hours: 0, minutes: 41, seconds: 15, showsSeconds: true))
         XCTAssertEqual(DurationParts.of(6443), DurationParts(hours: 1, minutes: 47, seconds: 23, showsSeconds: true))

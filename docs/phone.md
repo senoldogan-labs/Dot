@@ -310,8 +310,9 @@ check from the simulator with no Google key. The same by hand:
    Each section, the pinned rows and the rest, shows its first three rows (item 3572): rows that run, wait on you or
    hold something unread count first and never fold, and a quiet **Show more (N)** row under them shows the other N;
    when open it reads **Show less**. Each section keeps its own choice on the phone, across launches.
-   A bot that exists only as a member of a team (made with the team, no chat of its own with the owner; the Mac's `team_only`, item
-   2892) has no row of its own on Home: it is reached inside the team, and Settings › Agents still lists it.
+   A bot that exists only as a member of a team (no chat of its own with the owner, however the bot and the team were made; the
+   Mac's `team_only`, items 2892 and 3808) has no row of its own on Home: it is reached inside the team, and Settings › Agents
+   still lists it. One you pinned, and one with something unread or waiting on you, does show.
    At the end of a root list the last row clears the visible floating bar; a hidden bar reserves no gap. The bar and the write button hide over any chat pushed from a root, a chat opened from Settings' own pages (Agents, a group profile, a schedule's history) included, and come back when the last chat goes (item 3669). On pages pushed from Settings and on a bot's profile, the back button keeps its glass without shading the full width of the page (item 3630).
    Connect apps is a row of Settings (Connections), not a button at the foot of Chats (item 3804). Beside the bar the
    round write button writes to Dot (item 3573): a tap opens Dot as
@@ -1516,7 +1517,9 @@ notification choices, a pairing and the payment key stay refused.
 Dot Next keeps a Secure Enclave key that iOS uses only after Face ID (`PaymentFace`), and registers its public key at
 each start (`POST /api/phone/payment-key`, the phone's own key only). Allow on a payment's card asks Face ID, signs
 `dot-payment:<id>` and sends the yes at once with the proof (`proof` of `POST /api/approvals/{id}/decision`), never
-through the outbox; a cancelled Face ID sends nothing. This Mac's page lists the web UI's passkeys that wait for a phone,
+through the outbox; a cancelled Face ID sends nothing. When the Mac refuses the yes with a conflict and the card is
+still open (a kept payment's yes it could not deliver, item 3724), the card keeps its buttons and says the answer could
+not be sent; a card someone else decided says so. This Mac's page lists the web UI's passkeys that wait for a phone,
 each confirmed with Face ID (`POST /api/payments/passkeys/{id}/confirm`), and shows where each was made, its name and
 when. Only the first Face ID key ever is trusted on first use (item 2342): a later one, from a new device or after a
 change of Face ID, answers `"sent": "pending"` and waits; This Mac's page of a phone that approves payments lists it,
