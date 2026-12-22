@@ -152,7 +152,10 @@ async def test_only_a_cut_final_json_record_is_an_incomplete_reply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     body = prefix + record + (end if terminated else b"")
-    expected = ProviderIncompleteReplyError if selected and not terminated and record in _CUT else ProviderProtocolError
+    cut = not terminated and record in _CUT
+    # A cut event stream is asked again by every call (item 3756), a cut Ollama record only by the step that chose to.
+    retried = cut and wire == "sse" and not selected
+    expected = ProviderIncompleteReplyError if cut and (selected or wire == "sse") else ProviderProtocolError
     probes: list[str] = []
 
     async def reachable(error: ProviderTransportError) -> None:
@@ -164,7 +167,8 @@ async def test_only_a_cut_final_json_record_is_an_incomplete_reply(
             await connector.retry_with_reset(
                 lambda: _read(client, url, wire, monkeypatch), _discard, _ZERO_BACKOFF, wire
             )
-    assert len(posts) == 1 and not probes
+    assert len(posts) == (_ZERO_BACKOFF.attempts if retried else 1)
+    assert len(probes) == (len(posts) if retried else 0)
 
 
 async def test_the_scope_neither_changes_a_spawned_helper_nor_survives_exit(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -5,8 +5,9 @@ import json
 import re
 import ssl
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
-from contextlib import aclosing
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator
+from contextlib import aclosing, contextmanager
+from contextvars import ContextVar
 
 import httpx
 from pydantic import JsonValue
@@ -56,12 +57,27 @@ STREAM_PART_CHARS: int = 32 * 1024 * 1024
 ERROR_BODY_TIMEOUT_S: float = 15.0
 JSON_BODY_TIMEOUT_S: float = 120.0
 _ANY_LINE_END: re.Pattern[str] = re.compile(r"[\r\n]")
+# A byte order mark, which a stream may begin with and whose reader is to skip it (the SSE standard).
+_BOM: str = "\ufeff"
+# Who waits for the reply of this task's model call and is told that its stream goes on (:func:`hearing_stream`).
+_STREAM_LISTENER: ContextVar[Callable[[], None] | None] = ContextVar("stream_listener", default=None)
 
 
 class SseEvent(FrozenModel):
     event: str | None
     data: str
     at_eof: bool = False
+
+
+@contextmanager
+def hearing_stream(heard: Callable[[], None]) -> Iterator[None]:
+    """Call ``heard`` for every piece of a model's stream read in this context and in the tasks created in it. A ping,
+    a keep-alive comment or a piece of a tool call's arguments shows nothing and still says the model is there."""
+    token = _STREAM_LISTENER.set(heard)
+    try:
+        yield
+    finally:
+        _STREAM_LISTENER.reset(token)
 
 
 def build_client(connect_timeout_s: float, read_timeout_s: float) -> httpx.AsyncClient:
@@ -130,8 +146,11 @@ def _require_part(chars: int, context: JsonObject) -> None:
 async def _bounded_text(response: httpx.Response, context: JsonObject) -> AsyncIterator[str]:
     """The text of a stream as it comes, refused once one line of it holds over :data:`STREAM_PART_CHARS`: a line is
     held until it ends."""
+    heard: Callable[[], None] | None = _STREAM_LISTENER.get()
     open_chars: int = 0
     async for chunk in response.aiter_text():
+        if heard is not None:
+            heard()
         parts: list[str] = _ANY_LINE_END.split(chunk)
         lengths: list[int] = [open_chars + len(parts[0]), *(len(part) for part in parts[1:])]
         _require_part(max(lengths), context)
@@ -250,10 +269,15 @@ async def iter_sse(response: httpx.Response, context: JsonObject) -> AsyncGenera
     event_name: str | None = None
     data_lines: list[str] = []
     data_chars: int = 0
-    async for line in stream_lines(_bounded_text(response, context)):
+    at_start: bool = True
+    async for read in stream_lines(_bounded_text(response, context)):
+        line: str = read.removeprefix(_BOM) if at_start else read
+        at_start = False
         if line == "":
-            if data_lines:
-                yield SseEvent(event=event_name, data="\n".join(data_lines))
+            data: str = "\n".join(data_lines)
+            # An event with blank data is a heartbeat: no wire format sends one that means anything.
+            if data.strip():
+                yield SseEvent(event=event_name, data=data)
             event_name = None
             data_lines = []
             data_chars = 0
@@ -268,5 +292,6 @@ async def iter_sse(response: httpx.Response, context: JsonObject) -> AsyncGenera
             data_chars += len(cleaned) + 1
             _require_part(data_chars, context)
             data_lines.append(cleaned)
-    if data_lines:
-        yield SseEvent(event=event_name, data="\n".join(data_lines), at_eof=True)
+    last: str = "\n".join(data_lines)
+    if last.strip():
+        yield SseEvent(event=event_name, data=last, at_eof=True)

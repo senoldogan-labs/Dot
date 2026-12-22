@@ -68,7 +68,8 @@ def parse_event_object(event: SseEvent, context: JsonObject) -> JsonObject:
     try:
         parsed: JsonValue = json.loads(event.data)
     except json.JSONDecodeError as exc:
-        error = ProviderIncompleteReplyError if event.at_eof and selected_json_cut(exc) else ProviderProtocolError
+        # An event the end of the stream cut off is a cut stream, to ask again; a whole one with bad JSON is not.
+        error = ProviderIncompleteReplyError if event.at_eof and possible_json_cut(exc) else ProviderProtocolError
         raise error("stream event is not valid JSON", shown) from exc
     if not isinstance(parsed, dict):
         raise ProviderProtocolError("stream event is not a JSON object", shown)
@@ -105,7 +106,13 @@ async def stream_model_reply[S](
             await raise_for_provider_status(response, context, classify)
             async with aclosing(reply_parts(iter_sse(response, context), context, mask_error=mask_error)) as events:
                 async for event in events:
-                    state, deltas = codec.fold(state, event, context)
+                    try:
+                        state, deltas = codec.fold(state, event, context)
+                    except ProviderIncompleteReplyError:
+                        # The cut came after the reply had said how it ended: what it holds is the answer.
+                        if codec.accepts_eof(state):
+                            break
+                        raise
                     for delta in deltas:
                         await sink(delta)
                     if codec.is_final(state):
@@ -158,7 +165,7 @@ def _this_call() -> _RetryOwner | None:
 
 
 def selected_json_cut(exc: json.JSONDecodeError) -> bool:
-    """Only the chosen step treats incomplete JSON framing as a retryable interruption."""
+    """Only the chosen step treats an Ollama record's incomplete JSON as a retryable interruption."""
     return _this_call() is not None and possible_json_cut(exc)
 
 
