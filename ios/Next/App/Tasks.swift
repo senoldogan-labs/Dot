@@ -49,15 +49,26 @@ func todayDay(bots: [Bot], groups: [GroupChat]) -> TodayDay {
     return TodayDay(waiting: waiting, working: working, recent: recent)
 }
 
-/// Tasks itself (item 3626): Dot at work now, capped at two rows behind "Show N more" as the new chat's strip
-/// caps its own (item 3553), then recent chats. An empty section shows no heading; both empty is the empty
-/// state. A row opens its chat under its owner. No waiting section and no pinned faces: waiting chats stand
-/// on Chats.
+/// Whether Stop on a chat at work ends something (pure, item 3905): its own run, or the helpers it waits on or let go. One
+/// that only keeps a command, a loop or a watcher at work has nothing a stop of the chat ends.
+func stopsFromItsRow(_ row: ThreadRow) -> Bool {
+    chatHoldsWork(row) || (row.helpers ?? 0) > 0 || (row.background ?? []).contains { $0.kind == "helper" }
+}
+
+/// Tasks itself (item 3626): Dot at work now, each with Stop (item 3905), capped at two rows behind "Show N more" as the
+/// new chat's strip caps its own (item 3553), then recent chats. An empty section shows no heading; both empty is the
+/// empty state. A row opens its chat under its owner. While Dot works, Stop everything stands at the foot. No waiting
+/// section and no pinned faces: waiting chats stand on Chats.
 struct TasksRoot: View {
     let bots: [Bot]
     let groups: [GroupChat]
     let open: (BotRoute) -> Void
+    @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var textSize: DynamicTypeSize
     @State private var expanded: Set<String> = []
+    @State private var failsafe: Loadable<FailsafeState> = .loading
+    /// The runs asked to stop from here: their button says so until the Mac's row has changed.
+    @State private var stopping: Set<String> = []
 
     var body: some View {
         let day: TodayDay = todayDay(bots: bots, groups: groups)
@@ -76,26 +87,38 @@ struct TasksRoot: View {
             if !day.working.isEmpty {
                 section(
                     "working", header: String(localized: "Dot is working now", comment: "Tasks: the heading over the chats at work now"),
-                    chats: day.working, line: stateLine)
+                    chats: day.working)
             }
             if !day.recent.isEmpty {
                 GroupedSection(header: String(localized: "Recent chats", comment: "Tasks: the heading over the newest chats"), footer: nil) {
                     ForEach(day.recent) { chat in row(chat, line: stateLine(chat)) }
                 }
             }
+            if failsafe.value?.engaged == true {
+                EverythingStopped(failsafe: $failsafe)
+            } else if !day.working.isEmpty {
+                StopEverythingButton(failsafe: $failsafe)
+            }
         }
         .padding(.horizontal, Space.gutter).padding(.vertical, Space.s)
         .accessibilityElement(children: .contain).accessibilityIdentifier("home.tasks")
+        // Read again when what works changes: a stop of everything pressed on the Mac ends the work of this page.
+        .task(id: day.working.map(\.id)) { await readFailsafe() }
+    }
+
+    /// A read that fails after one that went leaves what that one said.
+    private func readFailsafe() async {
+        let read: Loadable<FailsafeState> = await model.read { api throws(DaemonRequestError) in try await api.failsafe() }
+        guard !Task.isCancelled, read.value != nil || failsafe.value == nil else { return }
+        failsafe = read
     }
 
     /// One capped section: two rows, the rest behind "Show N more".
-    private func section(
-        _ key: String, header: String, chats: [TodayChat], line: @escaping (TodayChat) -> String
-    ) -> some View {
+    private func section(_ key: String, header: String, chats: [TodayChat]) -> some View {
         let open: Bool = expanded.contains(key)
         return GroupedSection(header: header, footer: nil) {
             ForEach(open ? chats : Array(chats.prefix(homeDayRowsShown))) { chat in
-                row(chat, line: line(chat))
+                workingRow(chat)
             }
             if chats.count > homeDayRowsShown, !open {
                 Button(String(localized: "Show \(chats.count - homeDayRowsShown) more", comment: "Tasks: shows the rest of a section")) {
@@ -104,6 +127,36 @@ struct TasksRoot: View {
                 .buttonStyle(SecondaryButtonStyle())
                 .padding(.horizontal, Space.groupedGutter).padding(.vertical, Space.s)
                 .accessibilityIdentifier("home.tasks.more.\(key)")
+            }
+        }
+    }
+
+    /// A chat at work: its row, with Stop beside it, or under it at the accessibility text sizes. Stop ends what the
+    /// composer's Stop ends in that chat: its run, its tasks and their helpers. It goes through the outbox as that one.
+    private func workingRow(_ chat: TodayChat) -> some View {
+        let run: String = chat.row.summary.latestRunId
+        // A stop the Mac refused may be pressed again; opening the chat says why it did not go.
+        let asked: Bool = stopping.contains(run) && model.refusedDoings(in: chat.id).isEmpty
+        let layout: AnyLayout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        return layout {
+            row(chat, line: stateLine(chat))
+            if stopsFromItsRow(chat.row) {
+                Button {
+                    stopping.insert(run)
+                    model.perform(.stopChat(thread: chat.id))
+                } label: {
+                    Text(asked
+                        ? String(localized: "Stopping…", comment: "A stop is on its way to the Mac")
+                        : String(localized: "Stop", comment: "Chat toolbar: stops the run at work"))
+                    .fixedSize()
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(asked)
+                .accessibilityLabel(String(localized: "Stop \(chat.row.summary.title)", comment: "VoiceOver on Stop beside a chat at work; the argument is the chat's title"))
+                .accessibilityIdentifier("home.tasks.stop.\(chat.id)")
+                .padding(textSize.isAccessibilitySize ? .leading : .trailing, Space.groupedGutter)
+                .padding(.bottom, textSize.isAccessibilitySize ? Space.s : 0)
             }
         }
     }

@@ -9079,6 +9079,17 @@
         }
       }
     },
+    "Every task stops now. No task or schedule starts until you release the stop.": {
+      "comment": "Confirmation of stopping every task at work: what happens",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bütün görevler şimdi durur. Sen durdurmayı kaldırana kadar hiçbir görev ya da zamanlama başlamaz."
+          }
+        }
+      }
+    },
     "Every week": {
       "comment": "New schedule: runs on one weekday",
       "localizations": {
@@ -22504,6 +22515,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ durdur"
+          }
+        }
+      }
+    },
+    "Stop everything": {
+      "comment": "Tasks: the button that stops every task at work",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her şeyi durdur"
+          }
+        }
+      }
+    },
+    "Stop everything?": {
+      "comment": "Confirmation of stopping every task at work",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her şey durdurulsun mu?"
           }
         }
       }
