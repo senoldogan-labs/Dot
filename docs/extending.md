@@ -987,7 +987,8 @@ changes, the server is stopped at the next read of the plugins (Connect apps or 
 Remove plugin, or Dot's start) and waits again. **The hash does not cover** the files a command reads, in the plugin's
 folder or in the workspace it starts in, what `npx` or `uvx` downloads, or which program the login shell's `PATH`
 finds under the command's name: approve a plugin whose folder and packages you trust. Removing a plugin forgets its
-approvals, so one installed again asks again.
+approvals, so one installed again asks again. What your phone signed is taken once and for five minutes: the same
+request sent again approves nothing, though the daemon forgets what it took when it restarts.
 
 A `${NAME}` in the `env` or `headers` of a plugin's server that is none of the plugin's own variables is filled only
 with a secret your approval named; one that is not set leaves the server out with an error that names it, and is never
