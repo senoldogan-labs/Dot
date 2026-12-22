@@ -31,7 +31,7 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.thread_sync import ThreadView, follow_thread, watch_revisions
+from dotagent.server.thread_sync import WATCH_S, ThreadView, follow_thread, watch_revisions
 from dotagent.store import db as db_module
 from dotagent.store.db import Store
 from dotagent.store.models import NO_PICKS, EventRecord, RunRecord, ShownPage, ThreadRecord
@@ -229,6 +229,45 @@ async def test_a_chats_view_holds_its_state_at_a_revision_that_every_writer_move
             told: dict[str, object] = await _changed(frames, gone.id)
             assert told["deleted"] is True
     assert (await http.get(f"/api/threads/{gone.id}/view")).status_code == 404
+
+
+async def test_a_write_that_is_taken_back_is_in_no_view_and_hides_no_later_change(served: Served) -> None:
+    store: Store = served.runtime.store
+    chat: ThreadRecord = await store.create_thread("Chat", "ui")
+    kept: RunRecord = await _run(store, chat.id, None)
+    before: int = await store.thread_revision(chat.id)
+    written: asyncio.Event = asyncio.Event()
+    let_go: asyncio.Event = asyncio.Event()
+
+    async def fails_half_way() -> None:
+        await store._db.execute("UPDATE threads SET title = 'Never' WHERE id = ?", (chat.id,))
+        await store._db.execute("UPDATE runs SET status = 'failed' WHERE id = ?", (kept.id,))
+        written.set()
+        await let_go.wait()
+        raise ValueError("the write fails here")
+
+    async with served.http.stream("GET", "/api/threads/stream") as response:
+        frames: AsyncIterator[Frame] = _frames(response)
+        writing: asyncio.Task[None] = asyncio.create_task(store._unit(fails_half_way))
+        await written.wait()
+        views: list[asyncio.Task[httpx.Response]] = [
+            asyncio.create_task(served.http.get(path)) for path in (f"/api/threads/{chat.id}/view", "/api/threads/view")
+        ]
+        # Long enough for a view that does not wait to be read, and for the watch to look at the revisions.
+        await asyncio.wait(views, timeout=2 * WATCH_S + 0.2)
+        let_go.set()
+        with pytest.raises(ValueError, match="fails here"):
+            await writing
+        one, listed = [(await view).json() for view in views]
+        assert one["revision"] == before and one["thread"]["title"] == "Chat"
+        assert [run["status"] for run in one["runs"]] == [kept.status]
+        assert [(row["summary"]["title"], row["revision"]) for row in listed["threads"]] == [("Chat", before)]
+        # The revision the lost write had taken goes to this one, which the stream tells.
+        await store.rename_thread(chat.id, "Named")
+        revision: int = await store.thread_revision(chat.id)
+        told: dict[str, object] = await _changed(frames, chat.id)
+        while told["revision"] != revision:
+            told = await _changed(frames, chat.id)
 
 
 async def test_a_cold_chat_view_includes_pages_and_charts_from_older_runs_in_its_window(served: Served) -> None:

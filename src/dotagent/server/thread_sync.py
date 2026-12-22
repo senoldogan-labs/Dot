@@ -4,7 +4,8 @@ whole, a revision that says when to read it again, and one stream per chat.
 - ``GET /api/threads/{id}/view``: the chat's small state at its ``revision`` (:class:`ThreadView`): the chat, its
   newest runs, the newest run's page and the tail of its events, its queue, the asks waiting for the owner, its helpers
   (runs of other chats its runs started) with what each does now, its schedules, its reactions, its drafts and its
-  terminal sessions. The revision is read first, so a change made while the view is read moves it past the one given.
+  terminal sessions. The revision is read first, so a change made while the view is read moves it past the one given;
+  a view read beside a write that was taken back is read again (item 3641).
 - ``GET /api/threads/view``: the chats with their revisions, how many asks wait in each and the newest ask's kind
   and short topic (:class:`ThreadsView`).
 - ``GET /api/threads/{id}/stream``: the events of the chat's runs and of their helpers, each run from the client's
@@ -373,7 +374,7 @@ def terminals_of(ctx: ServerContext, thread_id: str) -> list[TerminalView]:
     ]
 
 
-async def thread_view(ctx: ServerContext, thread_id: str, tail: int, before: str | None) -> ThreadView:
+async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: str | None) -> ThreadView:
     """The chat's view (module docstring); ``NotFoundError`` for no chat."""
     store: Store = ctx.runtime.store
     manager: RunManager = ctx.manager
@@ -417,12 +418,14 @@ async def thread_view(ctx: ServerContext, thread_id: str, tail: int, before: str
 async def requested_thread_view(
     ctx: ServerContext, thread_id: str, query: ThreadViewQuery
 ) -> ThreadView | ThreadDockView:
+    """The view asked for, of what is committed alone (:meth:`Store.read_committed`)."""
+    store: Store = ctx.runtime.store
     if query.dock:
-        return await thread_dock_view(ctx, thread_id)
-    return await thread_view(ctx, thread_id, query.tail, query.before)
+        return await store.read_committed(lambda: _thread_dock_view(ctx, thread_id))
+    return await store.read_committed(lambda: _thread_view(ctx, thread_id, query.tail, query.before))
 
 
-async def thread_dock_view(ctx: ServerContext, thread_id: str) -> ThreadDockView:
+async def _thread_dock_view(ctx: ServerContext, thread_id: str) -> ThreadDockView:
     """The web chat's opening read: the same values the individual dock routes return."""
     tasks: TasksView = await tasks_view(ctx, thread_id)  # checks the chat exists
     return ThreadDockView(
@@ -571,7 +574,12 @@ async def _helpers(ctx: ServerContext, thread_id: str) -> list[HelperView]:
 
 
 async def threads_view(ctx: ServerContext, limit: int) -> ThreadsView:
-    """The list of chats with their revisions and asks; the revision is read first, as a view's is."""
+    """The list of chats with their revisions and asks, of what is committed alone (:meth:`Store.read_committed`)."""
+    return await ctx.runtime.store.read_committed(lambda: _threads_view(ctx, limit))
+
+
+async def _threads_view(ctx: ServerContext, limit: int) -> ThreadsView:
+    """:func:`threads_view` read once; the revision is read first, as a view's is."""
     store: Store = ctx.runtime.store
     revision: int = await store.newest_thread_revision()
     rows: list[ThreadSummary] = await store.list_thread_summaries(limit, ctx.runtime.config.scheduler.same_chat)

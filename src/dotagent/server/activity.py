@@ -220,7 +220,8 @@ async def activity_view(store: Store, manager: RunManager, now: float) -> Activi
 
 
 async def current_activity(store: Store, manager: RunManager) -> ActivityView:
-    return await activity_view(store, manager, time.time())
+    """What is under way now, of what is committed alone (:meth:`Store.read_committed`)."""
+    return await store.read_committed(lambda: activity_view(store, manager, time.time()))
 
 
 async def activity_count(store: Store, manager: RunManager) -> ActivityCount:
