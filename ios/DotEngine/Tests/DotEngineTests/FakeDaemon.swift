@@ -485,7 +485,10 @@ final class FakeDaemon: @unchecked Sendable {
         }
         if method == "GET", let found: [String] = Self.match(parts, ["api", "threads", "view"]) {
             _ = found
-            return Reply(status: 200, body: Self.json(threadsView()), stream: false, lost: false)
+            let all: ThreadsView = threadsView()
+            let limit: Int = query["limit"].flatMap { Int($0) } ?? all.threads.count
+            let newest: ThreadsView = ThreadsView(revision: all.revision, threads: Array(all.threads.prefix(limit)))
+            return Reply(status: 200, body: Self.json(newest), stream: false, lost: false)
         }
         if method == "GET", let found: [String] = Self.match(parts, ["api", "threads", "stream"]) {
             _ = found

@@ -618,6 +618,9 @@ public actor Supervisor {
     /// How many of the newest chats the list asks the Mac for: its own 100 until the owner asks for more (item 2983).
     private var listLimit: Int? = nil
 
+    /// The limit of the read the list shows now, `nil` before the first and for the Mac's own.
+    private var listLimitShown: Int? = nil
+
     /// The list asks for the newest `limit` chats from now on, and reads again at once ("Show more" of the chats list).
     public func showMoreChats(limit: Int) {
         guard !isStopped, limit != listLimit else { return }
@@ -630,10 +633,14 @@ public actor Supervisor {
         let connection: Int = await store.listAsked()
         guard !isStopped, !Task.isCancelled else { return }
         do {
-            let view: ThreadsView = try await api.threadsView(limit: listLimit)
+            let limit: Int? = listLimit
+            let view: ThreadsView = try await api.threadsView(limit: limit)
             listFailures = 0
             // A read stopped on the wire leaves the store and its cache as they are (item 3606).
             guard !isStopped, !Task.isCancelled else { return }
+            // A read asked before "Show more" and answered after its list came would take the new chats away (item 3666).
+            if limit != listLimit, listLimitShown == listLimit { return }
+            listLimitShown = limit
             // The list's end says whether this read is what made it live, and wakes the outbox then (issue 1865): a resync
             // may have put it into syncing while this read was on the wire, though the list was live before it.
             let effects: [ListEffect] = await store.listLoaded(view, connection: connection)
