@@ -1786,7 +1786,7 @@ class _Launch:
             process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
                 *argv,
                 cwd=str(runtime.workspace),
-                env={**claude_env(runtime.shell_env, self.folder), **SEARCH_ENV},
+                env={**claude_env(runtime.program_env, self.folder), **SEARCH_ENV},
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,

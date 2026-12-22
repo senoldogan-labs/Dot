@@ -114,6 +114,15 @@ async def room(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Room]:
     patch.setenv("DOT_CHROME_DIR", str(root / "chrome"))
     patch.setenv("DOT_CLAUDE", str(program))
     patch.setenv("CLAUDE_CONFIG_DIR", str(state))
+    # What the owner's login shell sets, and this process does not have: a secret, and a proxy that asks a password.
+    login: Path = root / "login"
+    await asyncio.to_thread(login.mkdir)
+    await asyncio.to_thread(
+        (login / ".zprofile").write_text,
+        "export GPG_PASSPHRASE=made-up HTTPS_PROXY=http://me:made-up@127.0.0.1:9\n",
+        encoding="utf-8",
+    )
+    patch.setenv("ZDOTDIR", str(login))
     built: Runtime = await build_runtime(load_config(home / "config.toml"))
     manager: RunManager = RunManager(built)
     try:
@@ -197,6 +206,10 @@ async def test_a_run_goes_whole_to_claude_code_and_its_calls_go_through_the_gate
     assert "--dangerously-skip-permissions" not in args
     env: list[str] = started["env"]  # type: ignore[assignment]
     assert not [name for name in env if name.startswith(("DOT_", "GIT_")) or name == "ANTHROPIC_API_KEY"]
+    # The login shell's secret is kept from it and the proxy it reaches Anthropic through is not; a command of a run
+    # gets neither (item 3840).
+    assert "HTTPS_PROXY" in env and "GPG_PASSPHRASE" not in env
+    assert not {"HTTPS_PROXY", "GPG_PASSPHRASE"} & room.runtime.shell_env.keys()
     assert started["env_values"] == {
         "DISABLE_AUTOUPDATER": "1",
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",

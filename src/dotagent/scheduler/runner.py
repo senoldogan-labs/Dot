@@ -886,7 +886,7 @@ class Scheduler:
         """Task body of a pass of the pull request reviewer, and the one place its errors end: logged, and the next
         pass tries again."""
         try:
-            report: PassReport = await daemon_pass(config, dict(self._runtime.shell_env))
+            report: PassReport = await daemon_pass(config, self._runtime.shell_env, self._runtime.program_env)
         except DotError as exc:
             log.error("pr_review_pass_failed", error=exc.message, context=exc.context)
         except Exception:

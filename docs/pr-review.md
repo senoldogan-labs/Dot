@@ -151,9 +151,10 @@ finding Dot posts in public. A real session was tried on 2026-12-02 with exactly
 and the brief, and was refused a file outside them, a symbolic link pointing outside, `~/.zshrc`, and a `Glob`
 outside. The session also reads none of the worktree's own Claude Code settings, hooks or MCP files
 (`--setting-sources ""`, `--strict-mcp-config`), because the worktree holds what the pull request's author wrote. It runs in the environment of Dot's Claude Code runs
-(`claude_code.env.claude_env`) made from the daemon's shell environment, the one `gh` and `git` run in, so `claude` is
-found as your shell finds it (under launchd the daemon's own `PATH` is minimal). That environment has no API key and
-no secret-named variable, so your plan is billed. Every write
+(`claude_code.env.claude_env`), made from your login shell's without its secrets, so `claude` is found as your shell
+finds it (under launchd the daemon's own `PATH` is minimal). It holds no API key, so your plan is billed, and nothing
+`[shell] pass_env` names, which only `gh` and `git` get; the address of a proxy stays, with its password (item 3840).
+Every write
 to GitHub is Dot's own call of `gh`, made with your sign-in from the daemon's environment: the review, its comments and
 the status. So an instruction planted in a pull request cannot make a write of its own. It can still try to bend what the
 session says: to leave a finding out, or to claim one fixed. The code bounds that: a claim that a finding is fixed

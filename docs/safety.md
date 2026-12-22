@@ -1366,13 +1366,16 @@ checks hold for such a run, and neither asks you:
   guard is what asks; in `yolo` nothing does.
 - Environment variables that hold a secret are removed from the processes the shell tool starts and from the `osascript`
   of the AppleScript tool, whose `do shell script` starts a shell with the same environment (item 555; `[shell]
-  pass_env` lists exceptions). The Claude Code Dot starts gets none of them either, but the address of a proxy (item
-  3837). By name, without regard to case (item 1293): `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`,
-  `CREDENTIAL`, `COOKIE`, `NETRC`, `BEARER` and `WEBHOOK` anywhere in the name; `KEY`, `AUTH` and `SESSION` anywhere in
+  pass_env` lists exceptions). The programs Dot starts for itself, Claude Code and the package managers that
+  update it, get none of them either, but the address of a proxy, and a program asked for its version gets little more
+  than its `PATH` (items 3837 and 3840). By name, without regard to case (item 1293): `TOKEN`, `SECRET`, `PASSWORD`,
+  `PASSWD`, `PASSPHRASE`, `CREDENTIAL`, `COOKIE`, `NETRC`, `BEARER`, `WEBHOOK` and `CONNECTION_STRING` (or
+  `CONNECTIONSTRING`) anywhere in the name; `KEY`, `AUTH` and `SESSION` anywhere in
   it; `PASS`, `PAT`, `PWD` and `DSN` as a word of it (`GH_PAT`, `MYSQL_PWD`, `SENTRY_DSN`; `PATH` has none of them);
   and a name that ends in `_SK` or `_PK`. By name and value: `DATABASE_URL`, `REDIS_URL`, `MONGODB_URI`, `AMQP_URL` and
-  `CELERY_BROKER_URL`, which usually carry a password, and any other name that ends in `_URL`, `_URI` or `_PROXY` whose
-  value has a user and a password in it (`https://user:pw@host`; `[shell] pass_env` keeps a proxy that needs one). A
+  `CELERY_BROKER_URL`, which usually carry a password, and any other whose value holds an address with a user and a
+  password in it (`https://user:pw@host`; `[shell] pass_env` keeps a proxy that needs one). The path of a file that
+  holds a secret (`PGPASSFILE`, `KUBECONFIG`) stays. A
   short list of ordinary variables is kept though a weak part
   (`KEY`, `AUTH`, `SESSION`, `PASS`, `PAT`, `PWD`) stands in the name: `SSH_AUTH_SOCK`, `XDG_SESSION_*`,
   `TERM_SESSION_ID`, `ITERM_SESSION_ID`, `SECURITYSESSIONID`, `GPG_TTY`, `KEYCHAIN*`, `GIT_AUTHOR_*`,

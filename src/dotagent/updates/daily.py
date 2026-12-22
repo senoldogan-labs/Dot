@@ -46,7 +46,7 @@ async def install(runtime: Runtime, state: UpdatesState, idle: Callable[[], Awai
         await tell_owner(runtime.bus, title, text, _HOME_ROUTE, "system", outcome.program)
 
     async with registry_client() as client:
-        return await install_due(state, runtime.config, client, runtime.shell_env, _kept_dir(), idle, tell, _save)
+        return await install_due(state, runtime.config, client, runtime.program_env, _kept_dir(), idle, tell, _save)
 
 
 async def check_and_install(
@@ -55,7 +55,7 @@ async def check_and_install(
     """The day's check, written down, then, with ``[updates] auto``, the installs it found due while Dot is idle."""
     client: httpx.AsyncClient = registry_client()
     async with client:
-        state: UpdatesState = await check_all(runtime.config, runtime.shell_env, client, before, now)
+        state: UpdatesState = await check_all(runtime.config, runtime.program_env, client, before, now)
     await _save(state)
     if runtime.config.updates.auto and due(state):
         return await install(runtime, state, idle)

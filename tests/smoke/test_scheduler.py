@@ -2215,8 +2215,8 @@ async def test_an_update_whose_kept_copy_fails_is_recorded_told_and_not_started_
     disk, a bad mode), the update is a failed outcome: the state records the version as failed, the owner is told with
     the error, and the next idle tick starts no install of it again."""
     login_path: str = await asyncio.to_thread(_firecrawl_by_cargo, tmp_path)
-    mac: Runtime = dataclasses.replace(runtime, shell_env={**runtime.shell_env, "PATH": login_path})
-    now: Installed | None = await installed_now(FIRECRAWL_LOCAL, mac.config, mac.shell_env)
+    mac: Runtime = dataclasses.replace(runtime, program_env={**runtime.program_env, "PATH": login_path})
+    now: Installed | None = await installed_now(FIRECRAWL_LOCAL, mac.config, mac.program_env)
     assert now is not None and now.installed == "0.1.0"
     day: datetime = datetime(2026, 10, 26, tzinfo=runtime.schedule_zone)
     after: float = day.replace(hour=4, minute=31).timestamp()
@@ -2273,7 +2273,7 @@ async def test_the_pr_reviewer_passes_every_interval_while_enabled_and_in_the_da
     passes: list[float] = []
     release: asyncio.Event = asyncio.Event()
 
-    async def one_pass(config: PrReviewConfig, env: dict[str, str]) -> PassReport:
+    async def one_pass(config: PrReviewConfig, env: dict[str, str], claude: dict[str, str]) -> PassReport:
         passes.append(config.interval_minutes)
         await release.wait()
         return PassReport(reviewed=(), stopped=(), failed=())
