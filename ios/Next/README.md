@@ -109,8 +109,8 @@ From other apps and Installed plugins (Revert and Remove ask first),
 Maintenance (Dot's and the provider programs' versions, Continue after restart, Diagnostics and Browser). Diagnostics
 reads masked logs and the Mac's process, storage and pause information. Browser manages Dot's window, browser and
 profiles. Signing in to sites in those profiles and installing Dot updates are done on the Mac. Settings uses native
-pages; Connect apps is described below. The Mac engages the emergency stop, and while it holds Settings says
-so at the top with Release the stop. A search with synonyms finds any page in English or
+pages; Connect apps is described below. Stop everything on Tasks, or the Mac, engages the emergency stop,
+and while it holds Tasks and Settings say so with Release the stop. A search with synonyms finds any page in English or
 Turkish. Every read and write says its failure the same way (`SettingsFailure`: unreachable with Diagnose, key refused
 with Pair again, refused to a phone with the Mac's place, Dot too old). Pairing is a first-run screen: scan the code
 Dot Pair shows on the Mac (`dotnext://pair?host=…&code=…`, one tap pairs; the address code fills the address),

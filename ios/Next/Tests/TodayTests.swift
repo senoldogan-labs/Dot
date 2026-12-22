@@ -9,9 +9,9 @@ import XCTest
 final class TodayTests: XCTestCase {
     private func row(
         _ id: String, status: String = "done", asks: Int = 0, updated: Double, source: String = "phone",
-        hidden: Bool = false, helpers: Int = 0, background: String? = nil
+        hidden: Bool = false, helpers: Int = 0, background: String? = nil, kind: String = "command"
     ) throws -> ThreadRow {
-        let work: String = background.map { #"[{"kind":"command","id":"bg","title":"\#($0)","started_at":1}]"# } ?? "[]"
+        let work: String = background.map { #"[{"kind":"\#(kind)","id":"bg","title":"\#($0)","started_at":1}]"# } ?? "[]"
         let json: String = """
             {"summary":{"id":"\(id)","title":"\(id)","source":"\(source)","created_at":1,"updated_at":\(updated),
             "pinned_at":null,"hidden_at":\(hidden ? "\(updated)" : "null"),"run_count":1,"latest_run_id":"run_\(id)",
@@ -89,6 +89,16 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(day.working.map(\.id), ["mine", "scout"])
         XCTAssertNil(day.working.first?.ownerName, "Dot's own work wears no name")
         XCTAssertEqual(day.working.last?.ownerName, "Scout")
+    }
+
+    /// Item 3905: Stop stands on a chat whose run or helpers it ends, and not on one that only keeps a command at work.
+    func testStopStandsWhereItEndsSomething() throws {
+        XCTAssertTrue(stopsFromItsRow(try row("runs", status: "running", updated: 1)))
+        XCTAssertTrue(stopsFromItsRow(try row("waits for a place", status: "queued", updated: 1)))
+        XCTAssertTrue(stopsFromItsRow(try row("helped", updated: 1, helpers: 1)))
+        XCTAssertTrue(stopsFromItsRow(try row("let go", updated: 1, background: "Read the menu", kind: "helper")))
+        XCTAssertFalse(stopsFromItsRow(try row("command", updated: 1, background: "npm run dev")))
+        XCTAssertFalse(stopsFromItsRow(try row("rest", updated: 1)))
     }
 
     /// Item 3891: Tasks and the Working filter count one list. A chat with only background work, or only helpers, is at

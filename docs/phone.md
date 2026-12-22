@@ -295,7 +295,10 @@ check from the simulator with no Google key. The same by hand:
    under a large **Chats** title at the left with one round glass search button at the right (item 3616), which
    opens the search field at the foot and focuses it; no field stands there until then, and its ✕ closes it (item
    3804). The three roots share one head: the root's large title at the left of the navigation bar's own row, with no
-   empty row above it (item 3810). The bar hides
+   empty row above it (item 3810). Tasks lists the chats at work now, each with **Stop**, which ends what the chat's own
+   Stop ends without opening it, then the newest chats (item 3905). At its foot, while something works, **Stop everything**
+   asks once and engages the Mac's emergency stop; Tasks and Settings then offer **Release the stop**. It is never kept
+   for later: with the Mac out of reach it says so. The bar hides
    over a pushed chat and while the keyboard is up. Settings is a root of its own, no sheet and no close button
    (a card in a chat that names a setting still opens its page as a sheet). A notification, a push or a link
    opens its chat from any root, with Chats behind it. It opens on the start screen the owner picked
