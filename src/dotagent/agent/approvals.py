@@ -395,18 +395,18 @@ class ApprovalBroker:
             )
         return lapsed
 
-    async def _proven_if_paid(self, record: ApprovalRecord, decided_by: str, proof: PaymentProof | None) -> None:
+    async def _proven_if_paid(self, record: ApprovalRecord, decided_by: str, proof: PaymentProof | None) -> str | None:
         """Raise :class:`PaymentNotProven` for a yes to the payment card ``record`` that ``proof`` does not prove (item
-        2339); nothing for any other card."""
-        if is_payment(record):
-            await self._prove(record, decided_by, proof)
+        2339). The proof as :meth:`_prove` returns it; None for any other card."""
+        return await self._prove(record, decided_by, proof) if is_payment(record) else None
 
-    async def _prove(self, record: ApprovalRecord, decided_by: str, proof: PaymentProof | None) -> None:
-        """Raise :class:`PaymentNotProven` unless ``proof`` is the owner's own over the card ``record``, and keep it."""
+    async def _prove(self, record: ApprovalRecord, decided_by: str, proof: PaymentProof | None) -> str:
+        """Raise :class:`PaymentNotProven` unless ``proof`` is the owner's own over the card ``record``. The proof to
+        store with the yes, in the one write that decides the card: wherever the yes is used it is judged again (item
+        2342), and a yes that comes too late leaves none (item 3823)."""
         if proof is not None and self._proven is not None and await self._proven(record, proof):
             log.info("payment_yes_proven", approval_id=record.id, kind=proof.kind)
-            await self._store.keep_payment_proof(record.id, proof.model_dump_json())
-            return
+            return proof.model_dump_json()
         log.warning("payment_yes_unproven", approval_id=record.id, decided_by=decided_by, proof=proof is not None)
         raise PaymentNotProven(_UNPROVEN, {"approval_id": record.id})
 
@@ -428,8 +428,8 @@ class ApprovalBroker:
         no page yet: they are told once the yes reached the conversation (:meth:`announce`), or it is taken back
         (:meth:`reopen`). Raises when the step was decided meanwhile, and for a payment's yes without its proof (item
         2339)."""
-        await self._proven_if_paid(record, decided_by, proof)
-        granted: ApprovalRecord = await self._store.grant_permit(record.id, decided_by, note, permit_until)
+        proven: str | None = await self._proven_if_paid(record, decided_by, proof)
+        granted: ApprovalRecord = await self._store.grant_permit(record.id, decided_by, note, permit_until, proven)
         if (granted.status, granted.decided_by, granted.permit_until) != ("approved", decided_by, permit_until):
             raise RunConflict("approval was decided meanwhile", {"approval_id": record.id, "status": granted.status})
         return granted
@@ -441,8 +441,8 @@ class ApprovalBroker:
         does, and tell no page yet: they are told once it reached the conversation (:meth:`announce`), or it is taken
         back (:meth:`reopen`). Raises for a yes without the owner's proof, and when the step was decided meanwhile, by
         the same answer too: only the one that stored it goes on to its delivery (item 3819)."""
-        await self._prove(record, decided_by, proof)
-        stored: bool = await self._store.approve_kept(record.id, decided_by, note)
+        proven: str = await self._prove(record, decided_by, proof)
+        stored: bool = await self._store.approve_kept(record.id, decided_by, note, proven)
         return await self._stored_here(record.id, stored)
 
     async def take_answer(
@@ -452,9 +452,9 @@ class ApprovalBroker:
         they are told once it was (:meth:`announce`), or it is taken back (:meth:`reopen`). Raises for a payment's yes
         without its proof, and when the card was decided meanwhile, by the same answer too: only the call that stored
         it carries it on (item 3730)."""
-        if approve:
-            await self._proven_if_paid(record, decided_by, proof)
-        stored: bool = await self._store.answer_left(record.id, "approved" if approve else "denied", decided_by, note)
+        proven: str | None = await self._proven_if_paid(record, decided_by, proof) if approve else None
+        status: Literal["approved", "denied"] = "approved" if approve else "denied"
+        stored: bool = await self._store.answer_left(record.id, status, decided_by, note, proven)
         return await self._stored_here(record.id, stored)
 
     async def _stored_here(self, approval_id: str, stored: bool) -> ApprovalRecord:
@@ -497,13 +497,11 @@ class ApprovalBroker:
             digest, parking.thread_id, parking.campaign_id, tuple(sorted(OWNER_DECIDERS))
         )
 
-    async def _check_allow(
-        self, record: ApprovalRecord, note: str, decided_by: str, proof: PaymentProof | None
-    ) -> None:
+    async def _check_allow(self, record: ApprovalRecord, note: str, decided_by: str, proof: PaymentProof | None) -> str:
         """Raise unless the choice "Allow Dot to do this payment" may be taken on ``record`` (item 2965): an
         open hand-off
-        card that offered it, whose run waits for it here, answered with no note and the owner's own proof. The yes of
-        a kept hand-off says the owner did the step, so it never allows one."""
+        card that offered it, whose run waits for it here, answered with no note and the owner's own proof, which it
+        returns to be stored. The yes of a kept hand-off says the owner did the step, so it never allows one."""
         future: asyncio.Future[ApprovalOutcome] | None = self._waiting.get(record.id)
         if (
             record.status != "pending"
@@ -517,7 +515,7 @@ class ApprovalBroker:
                 "this payment cannot be allowed from here: do it yourself, or let Dot ask again",
                 {"approval_id": record.id, "status": record.status},
             )
-        await self._prove(record, decided_by, proof)
+        return await self._prove(record, decided_by, proof)
 
     async def _allowed_with_proof(self, record: ApprovalRecord) -> bool:
         """Whether the proof kept with the yes of ``record`` still holds, judged again where it is used."""
@@ -547,12 +545,17 @@ class ApprovalBroker:
             raise RunConflict("approval is not open", {"approval_id": approval_id, "status": record.status})
         if allow_payment and not approve:
             raise RunConflict("a payment is allowed or not, never both", {"approval_id": approval_id})
+        proven: str | None = None
         if allow_payment:
-            await self._check_allow(record, note, decided_by, proof)
+            proven = await self._check_allow(record, note, decided_by, proof)
         elif approve:
-            await self._proven_if_paid(record, decided_by, proof)
+            proven = await self._proven_if_paid(record, decided_by, proof)
         status: Literal["approved", "denied"] = "approved" if approve else "denied"
-        decided: ApprovalRecord = await self._store.decide_approval(approval_id, status, decided_by, note)
+        decided: ApprovalRecord = (
+            await self._store.decide_approval(approval_id, status, decided_by, note)
+            if proven is None
+            else await self._store.approve_payment(approval_id, decided_by, note, proven)
+        )
         if (decided.status, decided.decided_by, decided.note) != (status, decided_by, note):
             # Another decision was stored between the check above and this one (two tabs, the deadline, the run).
             raise RunConflict("approval was decided meanwhile", {"approval_id": approval_id, "status": decided.status})

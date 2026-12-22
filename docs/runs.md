@@ -762,7 +762,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   run with it; and Send now on a queued answer hands it to that run. A queued answer is neither edited nor taken out of the queue (item 3070): its card reads answered, and nothing else would carry the answer on. The answer to a step a task kept for the owner ("I did it", "Allow once", the yes to a kept send)
   follows the same rule (item 2298): given while another task works on the thread, it waits in the queue as the
   owner's note and goes on with the task that kept the step, still as Dot's words that vouch for nothing. `POST /api/threads/{id}/stop` stops every task of the chat (a lane names its chat), each as its
-  own Stop would, so each holds its queue, and a request the main model was still being asked about starts nothing.
+  own Stop would, so each holds its queue, and a request the main model was still being asked about
+  starts nothing: it waits in the chat's held queue (item 3823).
   Each run a Stop stopped, this one's or `POST /api/runs/{id}/cancel`'s, keeps a `stopped_from` event (item 2619) with
   where the stop came from, `channel` alone: `phone` for the paired phone's key, `api` for every other client (the
   server cannot distinguish the browser from another client using the installation token, and ignores caller-supplied

@@ -406,9 +406,12 @@ async def test_the_same_yes_to_a_kept_payment_is_stored_once(own_home: Path) -> 
         proof: PaymentProof = PaymentProof.model_validate(_ANY_PROOF)
 
         approved: ApprovalRecord = await runtime.approvals.approve_kept_payment(kept, "ui", "", proof)
+        kept_with: str | None = await runtime.store.payment_proof(kept.id)
+        other: PaymentProof = PaymentProof.model_validate({**_ANY_PROOF, "signature": "b3RoZXI="})
         with pytest.raises(RunConflict, match="decided meanwhile"):
-            await runtime.approvals.approve_kept_payment(kept, "ui", "", proof)
+            await runtime.approvals.approve_kept_payment(kept, "ui", "", other)
+        assert kept_with is not None and await runtime.store.payment_proof(kept.id) == kept_with
 
         assert (await runtime.approvals.reopen(approved)).status == "left"
-        assert not await runtime.store.approve_kept(kept.id, "ui", "")
+        assert await runtime.store.payment_proof(kept.id) is None
         assert (await runtime.approvals.approve_kept_payment(kept, "ui", "", proof)).status == "approved"

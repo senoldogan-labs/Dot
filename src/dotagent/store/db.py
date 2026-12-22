@@ -6016,13 +6016,15 @@ class Store:
         return int(row["here"]), int(row["overall"])
 
     @_writing
-    async def grant_permit(self, approval_id: str, decided_by: str, note: str, permit_until: float) -> ApprovalRecord:
+    async def grant_permit(
+        self, approval_id: str, decided_by: str, note: str, permit_until: float, proof: str | None
+    ) -> ApprovalRecord:
         """The owner's yes to an ask kept for them (item 483): decided ``approved``, holding until ``permit_until``,
-        unused; a kept ask no longer open keeps its decision."""
+        unused, with the ``proof`` of a payment's; a kept ask no longer open keeps its decision."""
         await self._db.execute(
-            "UPDATE approvals SET status = 'approved', decided_at = ?, decided_by = ?, note = ?, permit_until = ?"
-            " WHERE id = ? AND status = 'left' AND kept_until IS NOT NULL",
-            (time.time(), decided_by, note, permit_until, approval_id),
+            "UPDATE approvals SET status = 'approved', decided_at = ?, decided_by = ?, note = ?, permit_until = ?,"
+            " payment_proof = ? WHERE id = ? AND status = 'left' AND kept_until IS NOT NULL",
+            (time.time(), decided_by, note, permit_until, proof, approval_id),
         )
         await self._db.commit()
         return await self.get_approval(approval_id)
@@ -6132,10 +6134,21 @@ class Store:
         self, approval_id: str, status: ApprovalStatus, decided_by: str, note: str
     ) -> ApprovalRecord:
         """Decide an approval that is still open (``pending`` or ``left``); a decided one keeps its decision."""
+        return await self._decide(approval_id, status, decided_by, note, None)
+
+    @_writing
+    async def approve_payment(self, approval_id: str, decided_by: str, note: str, proof: str) -> ApprovalRecord:
+        """Store the owner's yes to a payment that is still open with their ``proof`` of it, in one write, so that a
+        yes that comes too late leaves none (item 3823); a decided one keeps its decision and its proof."""
+        return await self._decide(approval_id, "approved", decided_by, note, proof)
+
+    async def _decide(
+        self, approval_id: str, status: ApprovalStatus, decided_by: str, note: str, proof: str | None
+    ) -> ApprovalRecord:
         cursor = await self._db.execute(
-            "UPDATE approvals SET status = ?, decided_at = ?, decided_by = ?, note = ?"
+            "UPDATE approvals SET status = ?, decided_at = ?, decided_by = ?, note = ?, payment_proof = ?"
             " WHERE id = ? AND status IN ('pending', 'left')",
-            (status, time.time(), decided_by, note, approval_id),
+            (status, time.time(), decided_by, note, proof, approval_id),
         )
         await self._db.commit()
         decided: ApprovalRecord = await self.get_approval(approval_id)
@@ -6151,37 +6164,31 @@ class Store:
 
     @_writing
     async def answer_left(
-        self, approval_id: str, status: Literal["approved", "denied"], decided_by: str, note: str
+        self, approval_id: str, status: Literal["approved", "denied"], decided_by: str, note: str, proof: str | None
     ) -> bool:
-        """Store the owner's answer to a card that still waits (``left``). Returns whether this call stored it, so that
-        one answer alone carries the work on (item 3730): the stored row cannot tell two same answers apart."""
+        """Store the owner's answer to a card that still waits (``left``), with their ``proof`` of a payment's yes.
+        Returns whether this call stored it, so that one answer alone carries the work on (item 3730): the stored row
+        cannot tell two same answers apart."""
         cursor = await self._db.execute(
-            "UPDATE approvals SET status = ?, decided_at = ?, decided_by = ?, note = ?"
+            "UPDATE approvals SET status = ?, decided_at = ?, decided_by = ?, note = ?, payment_proof = ?"
             " WHERE id = ? AND status = 'left'",
-            (status, time.time(), decided_by, note, approval_id),
+            (status, time.time(), decided_by, note, proof, approval_id),
         )
         await self._db.commit()
         return cursor.rowcount == 1
 
     @_writing
-    async def approve_kept(self, approval_id: str, decided_by: str, note: str) -> bool:
-        """Store the yes to a payment kept for the owner that still waits (``left``) with the owner's proof on it.
-        Returns whether this call stored it, so that one answer alone carries the work on (item 3819): the stored row
-        cannot tell two same answers apart. A card opened again lost its proof, and takes no yes proven before that."""
+    async def approve_kept(self, approval_id: str, decided_by: str, note: str, proof: str) -> bool:
+        """Store the yes to a payment kept for the owner that still waits (``left``), with their ``proof`` in the same
+        write (item 3823). Returns whether this call stored it, so that one answer alone carries the work on (item
+        3819): the stored row cannot tell two same answers apart."""
         cursor = await self._db.execute(
-            "UPDATE approvals SET status = 'approved', decided_at = ?, decided_by = ?, note = ?"
-            " WHERE id = ? AND status = 'left' AND kept_until IS NOT NULL AND payment_proof IS NOT NULL",
-            (time.time(), decided_by, note, approval_id),
+            "UPDATE approvals SET status = 'approved', decided_at = ?, decided_by = ?, note = ?, payment_proof = ?"
+            " WHERE id = ? AND status = 'left' AND kept_until IS NOT NULL",
+            (time.time(), decided_by, note, proof, approval_id),
         )
         await self._db.commit()
         return cursor.rowcount == 1
-
-    @_writing
-    async def keep_payment_proof(self, approval_id: str, proof: str) -> None:
-        """Keep the owner's proof of a yes to the payment card ``approval_id`` (item 2342) with it, before the yes is
-        stored, so that wherever the yes is used it is judged again."""
-        await self._db.execute("UPDATE approvals SET payment_proof = ? WHERE id = ?", (proof, approval_id))
-        await self._db.commit()
 
     async def payment_proof(self, approval_id: str) -> str | None:
         """The proof kept with the card ``approval_id``, ``None`` when none was."""

@@ -209,6 +209,57 @@ async def test_an_answer_queued_before_the_pages_could_not_be_told_is_queued_onc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["question", "hand-off"])
+async def test_a_stop_of_the_run_an_answer_waits_behind_starts_no_other(kind: Card) -> None:
+    async with _session(1) as (runtime, manager, model):
+        run: RunRecord = await _ended_run(runtime)
+        card: ApprovalRecord = await _card(runtime, run, kind)
+        working: RunRecord = await manager.start(
+            "Go on.", "task", SCRIPTED_MODEL, run.thread_id, "ui", None, None, "standard", None, "ask", False, ()
+        )
+        async with asyncio.timeout(_TIME_LIMIT_S):
+            await model.entered.wait()
+        manager._handles[working.id].inbox.shutdown()  # its end is being recorded: it reads nothing more
+
+        answer: asyncio.Task[ApprovalRecord] = asyncio.create_task(manager.decide(card.id, True, "ui", "Green", None))
+        await asyncio.wait({answer}, timeout=0.5)
+        await manager.stop(working.id)
+
+        with pytest.raises(StartStopped):
+            await answer
+        assert {found.id for found in await _runs(runtime, run)} == {run.id, working.id}
+        assert (await runtime.store.get_approval(card.id)).status == "left"
+        # An answer given after the Stop goes on.
+        await manager.decide(card.id, True, "ui", "Green", None)
+        assert len(await _runs(runtime, run)) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_queued_send_whose_run_started_leaves_the_queue_though_the_others_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _session(2) as (runtime, manager, model):
+        run: RunRecord = await _ended_run(runtime)
+        card: ApprovalRecord = await _card(runtime, run, "send")
+        working: RunRecord = await manager.start(
+            "Another task.", "task", SCRIPTED_MODEL, run.thread_id, "ui", None, None, "standard", None, "ask", False, ()
+        )
+        await manager.decide(card.id, True, "ui", "", None)
+        assert [message.answers for message in await runtime.store.list_queued(run.thread_id)] == [card.id]
+
+        async def unreadable(*_: object) -> None:
+            raise sqlite3.OperationalError("disk I/O error")
+
+        monkeypatch.setattr(manager, "_hand_queued_answers", unreadable)
+        model.release.set()
+        async with asyncio.timeout(_TIME_LIMIT_S):
+            await manager.wait(working.id)
+            while len(await _runs(runtime, run)) < 3 or await runtime.store.list_queued(run.thread_id):  # noqa: ASYNC110
+                await asyncio.sleep(0.05)
+        assert not await runtime.store.queue_held(run.thread_id)
+
+
+@pytest.mark.asyncio
 async def test_a_dismissal_the_database_refuses_tells_the_run_nothing() -> None:
     async with _session(1) as (runtime, manager, model):
         run: RunRecord = await manager.start(

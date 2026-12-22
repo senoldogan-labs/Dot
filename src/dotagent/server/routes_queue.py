@@ -197,7 +197,8 @@ async def _place_queued(
         if beside is not None:
             return beside.id, beside
     # Steer (item 2441): what the router left here goes into the run at work, as a steer did before routing.
-    if request.steer:
+    # Not one the owner stopped since: it would take the message with it.
+    if request.steer and not await ctx.manager.stopped_since_entry(thread_id):
         into: str | None = ctx.manager.steer_at_work(thread_id, request.text, files)
         if into is not None:
             return _STEERED + into, None
@@ -224,6 +225,13 @@ async def _place_queued(
 
 
 async def _queue_message(ctx: ServerContext, thread_id: str, sent: QueueMessageRequest) -> QueueView:
+    """:func:`_place_message` as one start from the moment the message came in: a stop that comes while any of it is
+    read or stored holds the message (item 3823)."""
+    with ctx.manager.sending():
+        return await _place_message(ctx, thread_id, sent)
+
+
+async def _place_message(ctx: ServerContext, thread_id: str, sent: QueueMessageRequest) -> QueueView:
     """Put a message at the end of the chat's queue; with no run at work there it starts at once, unless the queue
     is held. A choice the message leaves out is the chat's (item 2071: the iPhone sends none). The message sent
     again with its ``key`` is not queued twice (:func:`send_once`). Sent with ``steer`` (item 2441), it is routed
