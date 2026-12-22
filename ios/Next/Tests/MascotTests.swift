@@ -87,6 +87,19 @@ final class MascotTests: XCTestCase {
         }
     }
 
+    func testModelWaitIsStillAndCannotBeReplacedByWorkWordsOrAnOlderTool() {
+        let now: WorkNow = .modelWait(.rateLimit, retryAt: 1234)
+        let tool = HelperStep(tool: "wait_until", target: "", line: "Checking", at: 0)
+        let line = chatWorkLine(now, activity: .tool(tool), linesTheWork: true, stepsOpen: true)
+        guard case .modelWait(let words) = line else { return XCTFail("the provider wait must have its own line") }
+        XCTAssertEqual(words, workLineWords(now))
+        XCTAssertEqual(chatWorkLine(now, activity: nil, linesTheWork: false, stepsOpen: false), line)
+        XCTAssertFalse(summarySays(now))
+        XCTAssertFalse(workLineMoves(now))
+        XCTAssertFalse(typingShown(now, showsMascot: true, line: line))
+        XCTAssertFalse(MascotAtWork(now, line: line, allowsWords: true).showsWords)
+    }
+
     func testEveryMascotStateHasItsOwnVoiceOverWord() {
         let words: [String] = DotEngine.MascotState.allCases.map(mascotStateWords)
         XCTAssertEqual(Set(words).count, words.count, "no two states sound the same")

@@ -23,8 +23,36 @@ public enum WorkNow: Sendable, Equatable {
     /// A desktop step waits for the owner to step away from the Mac (`desktop_waiting_away` with no `desktop_away` after
     /// it, item 1890): said so, not "Working on the Mac", which read as a step that hung (item 2222).
     case waitingAway
+    /// The provider has not answered. The retry is a wall-clock timestamp, not a countdown from when the chat opened.
+    case modelWait(ModelWaitReason, retryAt: Double?)
     /// Stop was pressed and the run has not ended.
     case stopping
+}
+
+/// Only protocol-defined reasons, never provider errors, hosts or account information.
+public enum ModelWaitReason: Sendable, Equatable {
+    case unavailable, rateLimit, usageWindow, offline
+}
+
+private func modelWait(_ events: [EventRecord]) -> (line: WorkNow, since: Double, step: Int?)? {
+    guard let event = events.last(where: { event in
+        switch event.kind {
+        case "model_waiting", "model_back", "model_reconnected", "model_switched", "assistant": true
+        default: false
+        }
+    }), event.kind == "model_waiting" else { return nil }
+    let step = event.data["step"]?.int
+    if event.data["offline"]?.string != nil { return (.modelWait(.offline, retryAt: nil), event.ts, step) }
+    let reason: ModelWaitReason = switch event.data["spent"]?.string {
+    case "rate limited": .rateLimit
+    case "usage window spent": .usageWindow
+    default: .unavailable
+    }
+    let retryAt: Double? = event.data["retry_in_s"]?.double.flatMap { delay in
+        let date = event.ts + delay
+        return delay >= 0 && date.isFinite && date >= 0 && date <= Date.distantFuture.timeIntervalSince1970 ? date : nil
+    }
+    return (.modelWait(reason, retryAt: retryAt), event.ts, step)
 }
 
 /// The tools whose call hands work to another run: the agent's name is said when the call names one.
@@ -36,12 +64,14 @@ let unsaidTools: Set<String> = ["finish", "react"]
 public func workNow(of chat: ChatProjection, run: String, stopping: Bool) -> WorkNow? {
     let events: [EventRecord] = chat.runs[run]?.events ?? []
     if events.contains(where: { $0.kind == "run_finished" }) { return nil }
+    let record = chat.view?.runs.first { $0.id == run }
+    if let record, !record.isActive { return nil }
     if stopping { return .stopping }
     // The owner is still speaking in a Talk call (item 2886): the run is their line, and nothing works on it yet.
     if let line: HeardLine = chat.heard[run], !line.settled { return nil }
     // Queued by the run's own status, or while its only event is its `run_queued`: the window of a run's newest events
     // may leave its `run_started` out.
-    let status: String? = chat.view?.runs.first { $0.id == run }?.status
+    let status: String? = record?.status
     if status == "queued" || (!events.isEmpty && events.allSatisfy { $0.kind == "run_queued" }) { return .queued }
     let asked: Set<String> = Set(events.filter { $0.kind == "approval_requested" }.compactMap { $0.data["approval_id"]?.string })
     let decided: Set<String> = Set(events.filter { $0.kind == "approval_decided" }.compactMap { $0.data["approval_id"]?.string })
@@ -50,6 +80,16 @@ public func workNow(of chat: ChatProjection, run: String, stopping: Bool) -> Wor
         !events[wait...].contains(where: { $0.kind == "desktop_away" })
     {
         return .waitingAway
+    }
+    if let wait = modelWait(events) {
+        // A reopened chat's tail need not contain the ask that its view still holds.
+        if chat.view?.asks.contains(where: { $0.runId == run && $0.status == "pending" && !decided.contains($0.id) }) == true {
+            return .waitingForYou
+        }
+        // The retry may already be streaming; the durable model_back arrives only after it finishes.
+        if let activity = chat.streamActivity[run], activity.ts > wait.since, wait.step == nil || activity.step == wait.step,
+            let work = activity.work { return work }
+        return wait.line
     }
     if let words: String = chat.writing[run], !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .writing }
     if let thought: LiveThought = chat.thinking[run], !thought.text.isEmpty { return .thinking }
@@ -83,7 +123,7 @@ public func workSummary(of chat: ChatProjection, run: String) -> String? {
 public func summarySays(_ now: WorkNow) -> Bool {
     switch now {
     case .typing, .thinking, .tool, .handoff, .told: true
-    case .queued, .writing, .waitingForYou, .waitingAway, .stopping: false
+    case .queued, .writing, .waitingForYou, .waitingAway, .modelWait, .stopping: false
     }
 }
 

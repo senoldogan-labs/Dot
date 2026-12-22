@@ -25,8 +25,23 @@ func workLineWords(_ now: WorkNow) -> String? {
     case .writing: nil
     case .waitingForYou: String(localized: "Waiting for you", comment: "Work line: an approval or a question waits for the owner")
     case .waitingAway: String(localized: "Waiting for you to step away from the Mac", comment: "Work line: a step needs the Mac's own pointer or keyboard and waits until the owner leaves the Mac")
+    case .modelWait(let reason, let retryAt): modelWaitWords(reason, retryAt: retryAt)
     case .stopping: String(localized: "Stopping", comment: "Work line: Stop was pressed and the run has not ended")
     }
+}
+
+/// Absolute retry time remains correct when a run is reopened. Offline waits have no timer.
+func modelWaitWords(_ reason: ModelWaitReason, retryAt: Double?) -> String {
+    let why: String = switch reason {
+    case .rateLimit: String(localized: "Rate limit reached", comment: "Model wait: requests are rate limited")
+    case .usageWindow: String(localized: "Usage limit reached", comment: "Model wait: the provider usage window is spent")
+    case .unavailable: String(localized: "The model has not answered", comment: "Model wait: the model did not return a usable reply")
+    case .offline: String(localized: "Waiting for the model to reconnect", comment: "Model wait: retry on connection, not a timer")
+    }
+    guard let retryAt else { return why }
+    let clock = Date(timeIntervalSince1970: retryAt).formatted(.dateTime.hour().minute().second())
+    let when = String(localized: "Next attempt: \(clock)", comment: "Model wait: local clock time of the next attempt")
+    return why + " · " + when
 }
 
 /// A call in the line's words, with what it is about ("Running swift test", "Reading README.md").
@@ -116,7 +131,7 @@ private func lastPart(_ path: String) -> String {
 /// which may last hours with the chat on screen (item 1932). Pure.
 func workLineMoves(_ now: WorkNow) -> Bool {
     switch now {
-    case .waitingForYou, .waitingAway, .stopping: false
+    case .waitingForYou, .waitingAway, .modelWait, .stopping: false
     default: true
     }
 }
@@ -125,6 +140,7 @@ func workLineMoves(_ now: WorkNow) -> Bool {
 enum ChatWorkLine: Equatable, Sendable {
     case live
     case fold
+    case modelWait(words: String)
     case waiting(words: String, canEnd: Bool)
     case none
 }
@@ -132,6 +148,7 @@ enum ChatWorkLine: Equatable, Sendable {
 /// An ask or Stop wins over a waiting command. Open steps can say the work themselves (item 2240); queued and typing
 /// always need the live line, even with steps visible (item 1919). The answer in sight speaks for itself.
 func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, stepsOpen: Bool) -> ChatWorkLine {
+    if case .modelWait(let reason, let retryAt) = now { return .modelWait(words: modelWaitWords(reason, retryAt: retryAt)) }
     if now != .stopping, now != .waitingForYou, case .tool(let step)? = activity, let words = waitingWords(step) {
         return .waiting(words: words, canEnd: step.tool == "wait_until")
     }
@@ -215,7 +232,7 @@ struct WorkLineView: View {
 func streamDrawsTheWork(_ now: WorkNow) -> Bool {
     switch now {
     case .thinking, .tool, .handoff, .told, .waitingAway: true
-    case .queued, .typing, .writing, .waitingForYou, .stopping: false
+    case .queued, .typing, .writing, .waitingForYou, .modelWait, .stopping: false
     }
 }
 
@@ -258,6 +275,27 @@ struct TypingDots: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// An actionable wait, even with steps hidden or a draft replacing Stop in the composer.
+struct ModelWaitLine: View {
+    let words: String
+    let stop: () -> Void
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            Text(verbatim: words)
+                .textRole(.footnote).foregroundStyle(Tone.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("model.wait")
+            Spacer(minLength: 0)
+            Button(action: stop) {
+                Text(String(localized: "Stop", comment: "Composer and ask dock: stops the run at work"))
+                    .frame(minWidth: Metric.hit, minHeight: Metric.hit)
+            }
+            .accessibilityIdentifier("model.wait.stop")
+        }
     }
 }
 
