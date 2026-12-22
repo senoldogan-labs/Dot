@@ -115,8 +115,8 @@ private struct ProviderKeyRow: View {
     }
 }
 
-/// A button row of a section (Check key, Replace key), in the ink or, for a removal, in the failure colour.
-private struct KeyActionRow: View {
+/// A button row of a section (Check key, Replace key, a rule's Delete), in the ink or, for a removal, in the failure colour.
+struct SectionActionRow: View {
     let title: String
     let systemImage: String
     let destructive: Bool
@@ -144,9 +144,12 @@ private struct KeyActionRow: View {
 struct KeysPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<[KeyView]> = .loading
+    @State private var choice: Loadable<DefaultModelChoice> = .loading
+    @State private var picking: ModelPick?
 
     var body: some View {
         SettingsScroll(title: String(localized: "AI services", comment: "Settings row: the model providers and their API keys")) {
+            defaultModel
             LoadedPage(state: state, macPlace: keysMacPlace, retry: { Task { await load() } }) { keys in
                 GroupedSection(
                     header: nil,
@@ -160,13 +163,69 @@ struct KeysPage: View {
                 }
             }
         }
+        .sheet(item: $picking) { pick in ModelPickerSheet(pick: pick, defaultRef: pick.current) }
         .task { await load() }
         .refreshable { await load() }
     }
 
+    /// The model a task takes when it names none, chosen with the chats' picker.
+    @ViewBuilder private var defaultModel: some View {
+        let title: String = String(localized: "Default model", comment: "New schedule: no model of its own")
+        switch choice {
+        case .loaded(let chosen):
+            GroupedSection(header: nil, footer: nil) {
+                Button {
+                    picking = ModelPick(
+                        id: "main", title: title, current: chosen.main, effort: nil, candidates: modelCandidates(chosen.providers), none: nil, macPlace: keysMacPlace
+                    ) { ref, _ in await keep(ref, providers: chosen.providers) }
+                } label: {
+                    ListRow(systemImage: "cpu", title: title, description: nil, accessory: .detailAndChevron(modelLabel(chosen.main, in: chosen.providers)))
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityIdentifier("keys.defaultModel")
+            }
+        case .loading: EmptyView()
+        case .failed(let failure):
+            // When the keys could not be read either, they say so below, with a retry that reads both.
+            if case .failed = state {
+                EmptyView()
+            } else {
+                FailureBanner(failure: failure, macPlace: keysMacPlace, retry: { Task { await loadChoice() } })
+            }
+        }
+    }
+
     private func load() async {
         state = await model.read { api throws(DaemonRequestError) in try await api.keys().keys }
+        await loadChoice()
     }
+
+    private func loadChoice() async {
+        choice = await model.read { api throws(DaemonRequestError) in
+            let status: StatusView = try await api.fullStatus()
+            return DefaultModelChoice(main: status.models.main, providers: try await api.models())
+        }
+    }
+
+    /// Makes `ref` the Mac's main model; the chats' "Default" follows it at once.
+    private func keep(_ ref: String, providers: [ProviderModels]) async -> SettingsFailure? {
+        switch await model.write({ api throws(DaemonRequestError) in try await api.setMainModel(ref) }) {
+        case .success(let config):
+            choice = .loaded(DefaultModelChoice(main: config.main, providers: providers))
+            if let kept = model.chatDefaults {
+                model.chatDefaults = ChatDefaults(model: config.main, approvals: kept.approvals, goalMode: kept.goalMode)
+            }
+            return nil
+        case .failure(let box):
+            return box.failure
+        }
+    }
+}
+
+/// The Mac's main model and the models it offers.
+private struct DefaultModelChoice: Sendable {
+    let main: String
+    let providers: [ProviderModels]
 }
 
 /// One provider's key: where it comes from, its last check, and Check, Add or Replace, and Remove.
@@ -256,7 +315,7 @@ struct KeyPage: View {
                     .padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row)
                     .accessibilityElement(children: .combine)
                 } else {
-                    KeyActionRow(title: String(localized: "Check key", comment: "AI services: asks the provider whether it takes the key"), systemImage: "checkmark.seal", destructive: false) { Task { await check() } }
+                    SectionActionRow(title: String(localized: "Check key", comment: "AI services: asks the provider whether it takes the key"), systemImage: "checkmark.seal", destructive: false) { Task { await check() } }
                         .accessibilityIdentifier("key.checkButton")
                 }
             }
@@ -265,13 +324,13 @@ struct KeyPage: View {
             header: nil,
             footer: String(localized: "A key you save or remove here is told on your Mac, so that a change you did not make is seen.", comment: "AI services: a phone's change is told to the owner")
         ) {
-            KeyActionRow(
+            SectionActionRow(
                 title: key.source == nil ? String(localized: "Add key", comment: "AI services: saves a first key") : String(localized: "Replace key", comment: "AI services: saves a new key in place of the one in use"),
                 systemImage: key.source == nil ? "plus" : "pencil", destructive: false
             ) { entering = true }
             .accessibilityIdentifier("key.edit")
             if key.removable {
-                KeyActionRow(title: String(localized: "Remove key", comment: "AI services: deletes the key saved in Dot"), systemImage: "trash", destructive: true) { askingRemove = true }
+                SectionActionRow(title: String(localized: "Remove key", comment: "AI services: deletes the key saved in Dot"), systemImage: "trash", destructive: true) { askingRemove = true }
                     .accessibilityIdentifier("key.remove")
             }
         }
@@ -420,8 +479,9 @@ func keysIndexEntry(section: SettingsSection) -> (SettingsEntry, SettingsPage) {
         SettingsEntry(
             id: "keys", title: String(localized: "AI services", comment: "Settings row: the model providers and their API keys"), path: section.title,
             synonyms: [
-                "keys api key providers openai anthropic openrouter google gemini ollama token",
+                "keys api key providers openai anthropic openrouter google gemini ollama token default model",
                 String(localized: "keys api key ai services word pieces token", comment: "Settings search synonyms of AI services (space separated)"),
+                String(localized: "Default model", comment: "New schedule: no model of its own"),
             ]),
         .keys
     )

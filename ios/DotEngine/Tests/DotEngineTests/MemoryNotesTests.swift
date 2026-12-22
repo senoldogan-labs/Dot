@@ -63,6 +63,31 @@ final class MemoryNotesTests: XCTestCase {
         XCTAssertEqual(try body("PUT /api/memories/m1/pin")["pinned"] as? Bool, false)
     }
 
+    func testAHeldNoteIsListedAndSavedOrDismissedByItsRunAndPlace() async throws {
+        let held: String =
+            #"{"run_id":"run_1","goal":"Morning brief","origin":"schedule","index":2,"text":"Invoices are due on the fifth.","at":10.5,"tainted":true}"#
+        ActivityDaemon.answer("GET /api/memories/waiting", 200, "[\(held)]")
+        let waiting: [WaitingNote] = try await api().waitingNotes()
+        let note: WaitingNote = try XCTUnwrap(waiting.first)
+        XCTAssertEqual(note.id, "run_1:2")
+        XCTAssertEqual(note.goal, "Morning brief")
+        XCTAssertEqual(note.origin, "schedule")
+        XCTAssertTrue(note.tainted)
+        ActivityDaemon.answer("POST /api/memories/waiting/run_1/2/save", 200, "[]")
+        let left: [WaitingNote] = try await api().saveWaitingNote(note)
+        XCTAssertEqual(left, [])
+        ActivityDaemon.answer("POST /api/memories/waiting/run_1/2/dismiss", 200, "[\(held)]")
+        let after: [WaitingNote] = try await api().dismissWaitingNote(note)
+        XCTAssertEqual(after, [note])
+    }
+
+    func testTheDefaultModelIsSentAndTheMacsAnswerRead() async throws {
+        ActivityDaemon.answer("POST /api/models/main", 200, #"{"main":"claude_code:opus"}"#)
+        let kept: ModelsConfig = try await api().setMainModel("claude_code:opus")
+        XCTAssertEqual(kept.main, "claude_code:opus")
+        XCTAssertEqual(try body("POST /api/models/main")["model"] as? String, "claude_code:opus")
+    }
+
     func testTheTrashDecodesAndANoteComesBackFromIt() async throws {
         ActivityDaemon.answer(
             "GET /api/memories/trash", 200,

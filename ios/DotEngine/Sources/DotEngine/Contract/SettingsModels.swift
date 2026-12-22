@@ -684,6 +684,26 @@ public struct RuleView: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// `GET /api/memories/waiting`: a note a scheduled task, a watcher's task or a helper held back for the owner to save
+/// or dismiss (item 1865), with the run's goal and origin (`schedule`, `watcher` or `helper`).
+public struct WaitingNote: Codable, Sendable, Hashable, Identifiable {
+    public let runId: String
+    public let goal: String
+    public let origin: String
+    public let index: Int
+    public let text: String
+    public let at: Double
+    /// The run had read content third parties can author when it proposed it.
+    public let tainted: Bool
+
+    public var id: String { "\(runId):\(index)" }
+
+    enum CodingKeys: String, CodingKey {
+        case runId = "run_id"
+        case goal, origin, index, text, at, tainted
+    }
+}
+
 /// A memory note, the part Settings shows.
 public struct MemoryNote: Codable, Sendable, Hashable, Identifiable {
     public let id: String

@@ -30,7 +30,11 @@
         case scheduleNew = "settings-schedule-new"
         case scheduleDefaultsReadFailure = "settings-schedule-defaults-read-failure"
         case rules = "settings-rules"
+        /// Saved rules of each kind a phone may change one way, the other, or not at all (item 3856).
+        case rulesSaved = "settings-rules-saved"
         case memory = "settings-memory"
+        /// Memory with notes that scheduled tasks and watchers held back (item 3856).
+        case memoryWaiting = "settings-memory-waiting"
         case memoryTrash = "settings-memory-trash"
         case vault = "settings-vault"
         case vaultEmpty = "settings-vault-empty"
@@ -108,8 +112,8 @@
             case .chat, .chatReactions: .chat
             case .voice: .voice
             case .schedules, .scheduleEdit, .scheduleNew, .scheduleDefaultsReadFailure: .schedules
-            case .rules: .rules
-            case .memory: .memory
+            case .rules, .rulesSaved: .rules
+            case .memory, .memoryWaiting: .memory
             case .memoryTrash: .memoryTrash
             case .vault, .vaultEmpty: .vault
             case .agents, .agentsOrdersReadFailure, .agentsOrdersWriteFailure: .agents
@@ -160,6 +164,7 @@
             FixtureDaemonProtocol.scoutApprovals = "ask"
             FixtureDaemonProtocol.scoutEffort = "high"
             FixtureDaemonProtocol.scoutTools = ["message_agent", "read_file", "web_fetch", "old_action"]
+            DecisionsFixture.seed(scene: self)
             VaultFixture.seed(count: self == .vaultMany ? 200 : self == .vaultEmpty ? 0 : 3)
             let session: URLSession = URLSession(configuration: configuration)
             return DaemonAPI(host: Self.host, key: "phone.0123456789ab." + String(repeating: "A", count: 43), session: session, streamSession: session)
@@ -338,6 +343,7 @@
             }
             if behaviour == .keyRefused { return (401, #"{"message":"a valid bearer token is required","context":{}}"#) }
             let now: Double = Date().timeIntervalSince1970
+            if let decided: (Int, String) = DecisionsFixture.answer(method: method, path: path, body: sentBody) { return decided }
             switch (method, path) {
             case ("GET", "/api/status"):
                 if behaviour == .scheduleDefaultsReadFailure { return (503, #"{"message":"Could not read the schedule defaults.","context":{}}"#) }
@@ -364,7 +370,6 @@
             case ("GET", "/api/phone/push-settings"), ("PUT", "/api/phone/push-settings"):
                 return (200, #"{"needs_you":true,"ready":true,"done":false}"#)
             case ("GET", "/api/models"): return (200, models)
-            case ("POST", "/api/models/main"): return (200, modelsConfig)
             case ("GET", "/api/policy/free"): return (200, #"{"free":false}"#)
             case ("GET", "/api/shell/sandbox"): return (200, #"{"sandbox":false}"#)
             case ("PUT", "/api/shell/sandbox"): return (200, #"{"sandbox":true}"#)

@@ -26,6 +26,7 @@ struct NotesState: Sendable {
 struct MemoryPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var proposals: Loadable<[MemoryNote]> = .loading
+    @State private var waiting: Loadable<[WaitingNote]> = .loading
     @State private var notes: Loadable<NotesState> = .loading
     @State private var query: String = ""
     @State private var hits: Loadable<[MemoryHit]>?
@@ -53,6 +54,7 @@ struct MemoryPage: View {
             Text(String(localized: "This is what Dot remembers. At the start of a conversation, Dot looks here for what fits. A nightly tidy sets aside exact copies and old expired notes. You can edit anything below or ask Dot to forget it.", comment: "Memory: explanation at the top of the document"))
                 .textRole(.body).foregroundStyle(Tone.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Space.groupedGutter)
+            waitingNotes
             GroupedSection(header: String(localized: "Search", comment: "Memory: the search section"), footer: nil) {
                 HStack(spacing: Space.s) {
                     Symbol(name: "magnifyingglass", context: .row).foregroundStyle(Tone.secondary)
@@ -164,6 +166,46 @@ struct MemoryPage: View {
         .refreshable { await load() }
     }
 
+    /// Nothing stands here while no note waits (or on a Mac too old to hold any).
+    @ViewBuilder private var waitingNotes: some View {
+        switch waiting {
+        case .loaded(let notes) where !notes.isEmpty:
+            WaitingNotesSection(
+                notes: notes, deciding: deciding,
+                save: { note in Task { await saveWaiting(note) } },
+                dismiss: { note in Task { await dismissWaiting(note) } })
+        case .loaded, .loading, .failed(.daemonTooOld): EmptyView()
+        case .failed(let failure): FailureBanner(failure: failure, macPlace: macPlace, retry: { Task { await loadWaiting() } })
+        }
+    }
+
+    private func loadWaiting() async {
+        waiting = await model.read { api throws(DaemonRequestError) in try await api.waitingNotes() }
+    }
+
+    private func saveWaiting(_ note: WaitingNote) async {
+        await settle(note) { api throws(DaemonRequestError) in try await api.saveWaitingNote(note) }
+        await loadNotes(count: max(notes.value?.items.count ?? pageSize, pageSize))
+    }
+
+    private func dismissWaiting(_ note: WaitingNote) async {
+        await settle(note) { api throws(DaemonRequestError) in try await api.dismissWaitingNote(note) }
+    }
+
+    /// One decision on a held note: the Mac answers what still waits; a refused one reads the list again.
+    private func settle(_ note: WaitingNote, _ call: (DaemonAPI) async throws(DaemonRequestError) -> [WaitingNote]) async {
+        deciding = note.id
+        switch await model.write(call) {
+        case .success(let left):
+            problem = nil
+            waiting = .loaded(left)
+        case .failure(let box):
+            problem = box.failure
+            await loadWaiting()
+        }
+        deciding = nil
+    }
+
     private func embeddingsSection(_ state: MemoryEmbeddingsView) -> some View {
         GroupedSection(
             header: nil,
@@ -236,6 +278,7 @@ struct MemoryPage: View {
 
     private func load() async {
         notice = nil
+        await loadWaiting()
         await loadNotes(count: max(notes.value?.items.count ?? pageSize, pageSize))
         await loadAbout()
         await loadEmbeddings()
