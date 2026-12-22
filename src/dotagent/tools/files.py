@@ -64,6 +64,9 @@ _MAX_LINE_CHARS: int = 2000
 _TEXT_CHUNK_CHARS: int = 8192
 _MAX_FILE_INPUT_BYTES: int = 64 * 1024 * 1024
 _TOO_LARGE_TO_EDIT: str = "nothing was changed: the file is too large for edit_file; change it with the shell instead"
+_TOO_LARGE_AFTER: str = (
+    "nothing was changed: the edit would make the file too large for edit_file; use the shell instead"
+)
 # Line separators recognized by str.splitlines(), for the text extracted by a document reader.
 _EXTRACTED_BREAK: re.Pattern[str] = re.compile(r"\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
 _HEADROOM_CHARS: int = 200  # room next to a page for the line that says where it continues
@@ -414,7 +417,7 @@ _writing: WeakValueDictionary[Path, threading.Lock] = WeakValueDictionary()
 _writing_guard: threading.Lock = threading.Lock()
 
 
-def _lock_of(path: Path) -> threading.Lock:
+def write_lock(path: Path) -> threading.Lock:
     """The lock of the resolved ``path``, kept while a write holds or awaits it."""
     with _writing_guard:
         lock: threading.Lock = _writing.get(path) or threading.Lock()
@@ -424,28 +427,32 @@ def _lock_of(path: Path) -> threading.Lock:
 
 def atomic_write_bytes(path: Path, data: bytes, journal: JournalTarget, turn: WriteTurn) -> int:
     """:func:`atomic_write` for bytes: a picture, which no text encoding makes."""
-    with _lock_of(path):
+    with write_lock(path):
         return _replace_noted(path, data, journal, turn)
 
 
 def _replace_read(path: Path, held: bytes, data: bytes, journal: JournalTarget, turn: WriteTurn) -> None:
     """:func:`atomic_write_bytes` for a change worked out from ``held``, the bytes read from ``path`` before it:
     refused when it holds anything else by now (item 3703), so what another program or run wrote there meanwhile stays.
-    Its bytes are compared, since a time stamp also moves when nothing in the file did."""
-    with _lock_of(path):
+    Its bytes are compared, since a time stamp also moves when nothing in the file did. Read back (:func:`read_back`)
+    before another write of Dot's gets in."""
+    with write_lock(path):
         if _held_bytes(path, len(held) + 1) != held:
             raise ToolExecutionError(
                 "nothing was changed: the file changed since this edit read it; read it again and repeat the edit",
                 {"path": str(path)},
             )
         _replace_noted(path, data, journal, turn)
+        read_back(path, data)
 
 
 def _replace_noted(path: Path, data: bytes, journal: JournalTarget, turn: WriteTurn) -> int:
-    """Note the change of ``path`` in ``journal`` and replace it with ``data``, the file's lock held."""
+    """Note the change of ``path`` in ``journal`` and replace it with ``data``, the file's lock held. A call that has
+    ended notes no change and makes no folder (item 3836)."""
     with contextlib.suppress(FileNotFoundError, NotADirectoryError):
         if stat.S_ISDIR(os.lstat(path).st_mode):
             raise ToolExecutionError("path is a directory", {"path": str(path)})
+    turn.check()
     note_change(journal, path, data)
     # Each folder opened in the one above, searched alone (a folder one may write in but not list is written too) and
     # never followed when it is a link: the path is the one checked, and a link a command put on it since is refused
@@ -506,10 +513,12 @@ def unheld_write(error: ReadBackError) -> ToolResult:
 
 
 def _write_blocking(path: Path, content: str, journal: JournalTarget, turn: WriteTurn) -> int:
-    """Write ``content`` to ``path`` (:func:`atomic_write`) and read it back (:func:`read_back`): the bytes written."""
+    """Write ``content`` to ``path`` (:func:`atomic_write`) and read it back (:func:`read_back`) before another write of
+    Dot's gets in: the bytes written."""
     data: bytes = content.encode("utf-8")
-    written: int = atomic_write_bytes(path, data, journal, turn)
-    read_back(path, data)
+    with write_lock(path):
+        written: int = _replace_noted(path, data, journal, turn)
+        read_back(path, data)
     return written
 
 
@@ -621,12 +630,12 @@ def _editable_bytes(path: Path) -> bytes:
             raise ToolExecutionError(_TOO_LARGE_TO_EDIT, exc.context) from exc
 
 
-def _raise_if_too_large(path: Path, text: str, old: str, new: str, replaced: int) -> None:
-    """Refuse an edit whose result would be larger than a file ``edit_file`` takes, before it is built."""
-    size: int = len(text) + replaced * (len(new) - len(old))
+def _raise_if_too_large(path: Path, held: bytes, old: str, new: str, replaced: int) -> None:
+    """Refuse an edit of ``held`` whose result would be larger than a file ``edit_file`` takes, before it is built."""
+    size: int = len(held) + replaced * (len(new.encode("utf-8")) - len(old.encode("utf-8")))
     if size > _MAX_FILE_INPUT_BYTES:
         raise ToolExecutionError(
-            _TOO_LARGE_TO_EDIT, {"path": str(path), "chars_after": size, "limit": _MAX_FILE_INPUT_BYTES}
+            _TOO_LARGE_AFTER, {"path": str(path), "bytes_after": size, "limit": _MAX_FILE_INPUT_BYTES}
         )
 
 
@@ -662,10 +671,9 @@ def _edit_blocking(
             f"the text occurs {occurrences} times; add surrounding context or set replace_all",
             {"path": str(path), "at_lines": at_lines},
         )
-    _raise_if_too_large(path, text, old, new, occurrences)
+    _raise_if_too_large(path, held, old, new, occurrences)
     data: bytes = (text.replace(old, new) if replace_all else text.replace(old, new, 1)).encode("utf-8")
     _replace_read(path, held, data, journal, turn)
-    read_back(path, data)
     return (
         f"Edited {path}: replaced {occurrences if replace_all else 1} occurrence(s); read back, the file holds the "
         "change"

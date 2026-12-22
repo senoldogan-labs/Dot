@@ -20,7 +20,7 @@ from dotagent.policy.paths import classify_path, kernel_path
 from dotagent.policy.types import ActionInfo
 from dotagent.tools.base import TASK_MODES, RegisteredTool, ToolArgs, ToolResult, make_tool, ok
 from dotagent.tools.context import ToolContext
-from dotagent.tools.files import journal_for, replace_in
+from dotagent.tools.files import journal_for, replace_in, write_lock
 from dotagent.tools.write_turn import WriteTurn, in_write_turn
 from dotagent.undo.journal import JournalTarget, note_change
 
@@ -95,9 +95,18 @@ def _existing(folder: int, name: str) -> str:
 def _write_notes(
     folder: Path, name: str, content: str, append: bool, journal: JournalTarget, turn: WriteTurn
 ) -> tuple[Path, int]:
-    """Write ``content`` to the notes file ``name`` of ``folder``, or add it at the end; the file's path and its size.
-    Blocking."""
+    """Write ``content`` to the notes file ``name`` of ``folder``, or add it at the end, with no other write of Dot's
+    between its reading and its writing; the file's path and its size. A call that has ended writes nothing, notes no
+    change and makes no folder (item 3836). Blocking."""
     path: Path = folder / name
+    with write_lock(path):
+        turn.check()
+        return path, _write_held(folder, path, content, append, journal, turn)
+
+
+def _write_held(folder: Path, path: Path, content: str, append: bool, journal: JournalTarget, turn: WriteTurn) -> int:
+    """:func:`_write_notes` with the file's lock held; the file's size."""
+    name: str = path.name
     descriptor: int = _opened(folder)
     try:
         held: os.stat_result | None = _held(descriptor, name)
@@ -108,11 +117,12 @@ def _write_notes(
         data: bytes = joined.encode("utf-8")
         # Noted with every link resolved, as the file tools note their paths, so that ``dotx undo`` sees a link that
         # comes above it later for what it is.
+        turn.check()
         note_change(journal, path, data)
         replace_in(descriptor, name, data, turn)
     finally:
         os.close(descriptor)
-    return path, len(data)
+    return len(data)
 
 
 class WriteNotesArgs(ToolArgs):

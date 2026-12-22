@@ -32,11 +32,16 @@ class WriteTurn:
         self._stopped: bool = False
         self._begun: bool = False
 
+    def check(self) -> None:
+        """Called by the write before what it prepares beside the change (its undo entry, the folders above it). Raises
+        once the call is gone (item 3836)."""
+        with self._lock:
+            self._raise_if_stopped()
+
     def begin(self) -> None:
         """Called by the write right before each change it makes to the disk. Raises once the call is gone."""
         with self._lock:
-            if self._stopped:
-                raise WriteStopped("the write was not made: its call had ended", {})
+            self._raise_if_stopped()
             self._begun = True
 
     def stop(self) -> bool:
@@ -44,6 +49,10 @@ class WriteTurn:
         with self._lock:
             self._stopped = True
             return self._begun
+
+    def _raise_if_stopped(self) -> None:
+        if self._stopped:
+            raise WriteStopped("the write was not made: its call had ended", {})
 
 
 async def in_write_turn[T](path: Path, write: Callable[[WriteTurn], T]) -> T:
