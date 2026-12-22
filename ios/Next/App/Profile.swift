@@ -7,10 +7,10 @@ import SwiftUI
 // owner's report of 2026-12-01: "why are they different, why have we no standard?"). `ProfileLayout` holds the order and
 // the look of every section, so that the two screens cannot drift again:
 //
-//   header (face, name, one line, Edit) · Chats (Start fresh, Chats) · notices · Library + Computer · Work · Configure ·
-//   Notifications
+//   header (face, name, one line, Edit) · Chats (Start fresh, Chats) · notices · Library + Computer · Configure · what is
+//   only one of them's (an agent's settings, Dot's Mac) · Notifications
 //
-// then what is only one of them's (Dot's Mac, an agent's instructions). `BotProfile` and `GroupProfile` fill it.
+// `BotProfile` and `GroupProfile` fill it.
 
 /// The height of a profile's face: a bot's, and the overlapping faces of a group chat's bots.
 let profileFaceSize: CGFloat = 96
@@ -33,6 +33,14 @@ func routinesOnWords(_ schedules: [ScheduleView]) -> String {
 enum ProfileStart {
     /// A bot's or a group chat's Start fresh: its main chat left for an empty one; `nil` while it has none to leave.
     case startFresh((() -> Void)?)
+}
+
+/// The row of a bot's profile that opens a chat with it (item 3647), the first of its Chats; `busy` while the Mac is
+/// asked for that chat.
+struct ProfileChatRow {
+    let title: String
+    let busy: Bool
+    let open: () -> Void
 }
 
 /// A profile's Gallery (item 3781): the photos and files of `thread`, the bot's main chat, else the one that moved
@@ -61,6 +69,8 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
     var botStatus: BotProfileStatus? = nil
     /// The Gallery row (item 3781); `nil` (a group chat, a bot with no chat) draws none.
     var gallery: ProfileGallery? = nil
+    /// Chat with the bot; `nil` (a group chat, a bot with nothing to open) draws none.
+    var openChat: ProfileChatRow? = nil
     @ViewBuilder let face: () -> Face
     @ViewBuilder let notices: () -> Notices
     @ViewBuilder let configure: () -> Configure
@@ -78,13 +88,13 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
         notices()
         places
         GroupedSection(header: configureTitle, footer: nil) { configure() }
+        more()
         GroupedSection(header: nil, footer: notificationsFooter) {
             ToggleRow(
                 systemImage: nil, title: String(localized: "Notifications", comment: "Settings row"), description: nil,
                 isOn: Binding(get: { !model.mutedBots.contains(muteKey) }, set: { _ in model.toggleMute(muteKey) }), footnote: nil)
             .accessibilityIdentifier("profile.notifications")
         }
-        more()
     }
 
     // MARK: Sections
@@ -150,6 +160,14 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
     /// listed here (item 3505): the chats list holds them all.
     private var chatsSection: some View {
         GroupedSection(header: String(localized: "Chats", comment: "Title of the chat list"), footer: nil) {
+            if let openChat {
+                Button(action: openChat.open) {
+                    ListRow(systemImage: "bubble.left", title: openChat.title, description: nil, accessory: .none)
+                }
+                .buttonStyle(RowPressStyle())
+                .disabled(openChat.busy)
+                .accessibilityIdentifier("profile.openChat")
+            }
             switch start {
             case .startFresh(let action):
                 // A bot and a group chat have one chat (items 2609 and 2650): Start fresh leaves it for an empty one,
@@ -162,6 +180,7 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
                 }
                 .buttonStyle(RowPressStyle())
                 .disabled(action == nil)
+                .opacity(action == nil ? 0.45 : 1)
                 .accessibilityIdentifier("profile.chatsStart")
             }
             if chats.isEmpty {

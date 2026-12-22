@@ -2,9 +2,41 @@ import DotEngine
 import SwiftUI
 
 // A bot's profile (PLAN §27, items 1884 and 2289): the one profile layout (`ProfileLayout`, as a group chat's) with the
-// bot's face, name and role; its notices; its library and computer; its routines, manager review and activity; its
-// notifications and its chats. Dot's profile also holds the Mac (This Mac). No recent chats, model, connected apps or
-// skills stand here (item 3505): a run takes the model chosen in the chat's composer, else Dot's main one.
+// bot's face, name and role; its chats; its notices; its library and computer; under Advanced its routines, manager
+// review and activity; below it an agent's approvals, reasoning effort, actions and instructions; its notifications. Dot's
+// profile also holds the Mac (This Mac). No recent chats, model, connected apps or skills stand here (item 3505): a run
+// takes the model chosen in the chat's composer, else Dot's main one. Every place that opens a bot's profile opens this
+// one (item 3647): the chat's header here, and the lists through `PushedBotProfile`.
+
+/// What a bot's profile holds that not every bot has, from the bot alone: never from where it was opened (item 3647).
+struct BotProfileRows: Equatable {
+    /// Chat with the bot: its main chat, else, for an agent that has no chat at all, its first meeting. Not after Start
+    /// fresh, which leaves a bot with chats and no main one: the Mac greets nobody twice.
+    let chat: Bool
+    /// Approvals, reasoning effort, actions and instructions: an agent's. The Mac changes none of them for Dot.
+    let agentSettings: Bool
+
+    init(_ bot: Bot) {
+        chat = bot.main != .none || (!bot.isDot && bot.chats.isEmpty)
+        agentSettings = !bot.isDot
+    }
+}
+
+/// A bot's profile pushed from a list, not from its chat (Settings › Agents, a new bot, a team's Bots; item 3647): the
+/// one profile, whose chats open over it under the bot's header.
+struct PushedBotProfile: View {
+    let botId: String
+    let clearPushes: Bool
+    @Environment(AppModel.self) private var model: AppModel
+    @State private var chat: BotRoute?
+
+    var body: some View {
+        BotProfile(botId: botId, open: { chat = model.route(for: $0, knownOwner: botId) }, startedFresh: {}, clearPushes: clearPushes)
+            // Not under a group chat's header: what is opened from here is the bot's.
+            .environment(\.botChat, nil)
+            .navigationDestination(item: $chat) { route in PushedBotChat(route: route) { chat = nil } }
+    }
+}
 
 struct BotProfile: View {
     let botId: String
@@ -23,6 +55,11 @@ struct BotProfile: View {
     /// The manager review's settings (item 2068), for its row's detail; `nil` until read or when the read failed.
     @State private var review: TeamReviewView?
     @State private var problem: SettingsFailure?
+    /// An agent's saved record, for its settings' rows; `nil` until read, for Dot, and when the read failed.
+    @State private var record: AgentRecordView?
+    @State private var recordProblem: SettingsFailure?
+    @State private var saving: Bool = false
+    @State private var opening: Bool = false
     /// Dot's mascot session for its profile (item 3067); other bots keep their faces.
     @State private var mascot: MascotSession = MascotSession()
     @AppStorage(PrefKey.showMascot) private var showsMascot: Bool = true
@@ -32,7 +69,8 @@ struct BotProfile: View {
     var body: some View {
         SettingsScroll(title: "") {
             if let bot {
-                if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Agents", comment: "Where on the Mac: the Agents page"), retry: nil) }
+                if let problem { FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: nil) }
+                if let recordProblem { FailureBanner(failure: recordProblem, macPlace: agentsOnTheMac, retry: { Task { await loadRecord() } }) }
                 ProfileLayout(
                     name: bot.record.name, line: bot.record.role.isEmpty ? String(localized: "No role yet", comment: "Agents: an agent with no role") : shownRole(bot.record), edit: bot.isDot ? nil : { editing = true },
                     chats: bot.chats.map(\.summary),
@@ -46,6 +84,11 @@ struct BotProfile: View {
                     start: .startFresh(bot.canStartFresh && bot.opens != nil ? { startFresh(bot) } : nil),
                     botStatus: BotProfileStatus(connected: model.transport == .up, state: botState(bot)),
                     gallery: (bot.opens ?? bot.latest).map { ProfileGallery(thread: $0.summary.id, open: open) },
+                    openChat: BotProfileRows(bot).chat
+                        ? ProfileChatRow(
+                            title: String(localized: "Chat with \(bot.record.name)", comment: "Agents: opens a chat with the agent; the argument is its name"),
+                            busy: opening, open: { openChat(bot) })
+                        : nil,
                     face: {
                         if bot.isDot && showsMascot {
                             DotMascot(
@@ -87,13 +130,17 @@ struct BotProfile: View {
             }
         }
         .task { await loadSchedules() }
-        // Read again on each return from the review's page, whose choice its detail shows.
-        .onAppear { Task { await loadReview() } }
+        // Read again on each return: the review's page changes its detail, the edit and actions pages the saved record.
+        .onAppear {
+            Task { await loadReview() }
+            Task { await loadRecord() }
+        }
         .refreshable {
             problem = nil
             await model.loadAgents()
             await loadSchedules()
             await loadReview()
+            await loadRecord()
         }
         .navigationDestination(isPresented: $editing) { BotEditPage(botId: botId).pushedPageChrome(clearPushes) }
     }
@@ -143,6 +190,14 @@ struct BotProfile: View {
     }
 
     @ViewBuilder private func more(_ bot: Bot) -> some View {
+        // A card of its own: these rows have no icons, and beside the ones above that have they would stand out of line.
+        if BotProfileRows(bot).agentSettings, let record {
+            GroupedSection(header: nil, footer: nil) {
+                BotSettingsRows(record: record, saving: saving, saved: { Task { await loadRecord() } }) { approvals, effort in
+                    change(record, approvals: approvals, effort: effort)
+                }
+            }
+        }
         if bot.isDot {
             GroupedSection(header: String(localized: "Your Mac", comment: "Dot's profile: the section of the Mac"), footer: nil) {
                 NavigationRow(
@@ -160,7 +215,67 @@ struct BotProfile: View {
         return routinesOnWords(own)
     }
 
-    // MARK: Writes
+    // MARK: Reads and writes
+
+    private func loadRecord() async {
+        guard botId != dotAgentId else { return }
+        switch await model.read({ api throws(DaemonRequestError) in try await api.agent(botId) }) {
+        case .loaded(let detail):
+            record = detail.record
+            recordProblem = nil
+        case .failed(let failure):
+            // A record that cannot be read again is not written back: its rows go until it is read.
+            record = nil
+            recordProblem = failure
+        case .loading: break
+        }
+    }
+
+    /// The bot's main chat as the Mac names it now; an agent that has none yet greets the owner in its first one
+    /// (item 993).
+    private func openChat(_ bot: Bot) {
+        guard !opening else { return }
+        opening = true
+        Task {
+            defer { opening = false }
+            switch await model.read({ api throws(DaemonRequestError) in try await api.agent(bot.id) }) {
+            case .loaded(let detail):
+                if let home = detail.home {
+                    problem = nil
+                    open(home.id)
+                    return
+                }
+                let language: String = welcomeLanguage(locale)
+                switch await model.write({ api throws(DaemonRequestError) in try await api.welcome(agent: bot.id, language: language) }) {
+                case .success(let run):
+                    problem = nil
+                    open(run.threadId)
+                case .failure(let box): problem = box.failure
+                }
+            case .failed(let failure): problem = failure
+            case .loading: break
+            }
+        }
+    }
+
+    /// Keeps a new approvals mode or reasoning effort on the Mac (item 3613): the whole record goes back with only
+    /// that field changed (`AgentRequest.changing`), then the page reads it again. A refusal is said at the top and
+    /// the row keeps the saved value, as the binding reads the record.
+    private func change(_ record: AgentRecordView, approvals: String?, effort: String?) {
+        guard !saving else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            let request: AgentRequest = AgentRequest.changing(record, approvals: approvals, effort: effort)
+            switch await model.write({ api throws(DaemonRequestError) in try await api.updateAgent(record.id, request) }) {
+            case .success:
+                problem = nil
+                await loadRecord()
+                await model.loadAgents()
+            case .failure(let box): problem = box.failure
+            }
+        }
+    }
 
     private func loadSchedules() async {
         schedules = await model.read { api throws(DaemonRequestError) in try await api.schedules() }
@@ -201,8 +316,19 @@ struct BotChatsPage: View {
 
     var body: some View {
         ChatListView(scope: scope, selection: $selection)
-            .onChange(of: selection) { _, thread in if let thread { open(thread) } }
+            .onChange(of: selection) { _, thread in
+                guard let thread else { return }
+                open(thread)
+                // Cleared, so the same chat opens again on the next tap, after back from a chat pushed over this list.
+                selection = nil
+            }
     }
+}
+
+/// The language an agent's first meeting is held in, by name in English as the web sends it ("Turkish").
+func welcomeLanguage(_ locale: Locale) -> String {
+    let code: String = locale.language.languageCode?.identifier ?? "en"
+    return Locale(identifier: "en").localizedString(forLanguageCode: code) ?? "English"
 }
 
 /// A run's live picture opened from the profile.

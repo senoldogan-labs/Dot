@@ -52,7 +52,7 @@ The frequency labels below are estimates, not measured usage. A one-time setup s
   Next: App/ChatScreen.swift:129 concrete chat; Activity/ActivityHome.swift:56 opens a run via native routing.
 
 - **/agents and /agents/:id, main.js:96–106** — Partial profile administration
-  Next: /agents redirects before rendering to /settings/agents (main.js:55–56,669–675). Native list Agents/AgentsHome.swift:13 and profile :219 / App/BotProfile.swift:9; chat App/BotChat.swift:106. App/BotProfile.swift:227–325 writes name, role, instructions and look in the one update request (item 3515), carrying effort, approvals and tools as saved. The bot page's Advanced section (Agents/AgentsHome.swift:309) picks approvals and reasoning effort (item 3613), sending the whole record back with only that field changed; its Actions row opens the picks (Agents/BotActionsPage.swift, item 3628), All actions over a switch a row, Save always enabled with a ticked name no longer offered standing beside the daemon's refusal. The phone's bot profile no longer shows recent chats, a model row, connected apps or skills (item 3505).
+  Next: /agents redirects before rendering to /settings/agents (main.js:55–56,669–675). Native list Agents/AgentsHome.swift:12, whose rows open the bot's one profile, App/BotProfile.swift:41 (item 3647); chat App/BotChat.swift:106. App/BotProfile.swift:356–452 writes name, role, instructions and look in the one update request (item 3515), carrying effort, approvals and tools as saved. The profile's Advanced section (Agents/BotSettingsRows.swift:10) picks approvals and reasoning effort (item 3613), sending the whole record back with only that field changed; its Actions row opens the picks (Agents/BotActionsPage.swift, item 3628), All actions over a switch a row, Save always enabled with a ticked name no longer offered standing beside the daemon's refusal. The phone's bot profile no longer shows recent chats, a model row, connected apps or skills (item 3505).
 
 - **/team (all Handoffs), main.js:107** — Web only
   Next has no standalone daily handoffs list. Settings › Agents still opens bot and group profiles.
@@ -105,7 +105,7 @@ Both registries enumerate 22, not the historic 25 (#1961): W/settingstabs.js:12�
   Next: Settings/SnapshotsPage.swift:7–18, :70; MaintenancePage.swift:114 entry.
 
 - **Bots — settingstabs.js:20, views/settings.js:57** — Partial
-  Next: Agents/AgentsHome.swift:13 and :219 + App/BotProfile.swift:9; native BotEditPage :227–325 edits name, role, instructions and look (item 3515), preserving effort, approvals and tools; the bot page's Advanced menus (:309) edit approvals and reasoning effort (item 3613), preserving everything else, and its Actions row opens the action picks (Agents/BotActionsPage.swift, item 3628).
+  Next: Agents/AgentsHome.swift:12 + App/BotProfile.swift:41, the one profile (item 3647); native BotEditPage :356–452 edits name, role, instructions and look (item 3515), preserving effort, approvals and tools; the profile's Advanced menus (Agents/BotSettingsRows.swift:10) edit approvals and reasoning effort (item 3613), preserving everything else, and its Actions row opens the action picks (Agents/BotActionsPage.swift, item 3628).
 
 - **Browser — settingstabs.js:21, views/system.js:1846** — Exists
   Next: Settings/BrowserSettingsPage.swift:11–25, :164; access entry AccessPage.swift:64. Sign-in opens Chrome and explicitly says to finish on the Mac (:109–114).
@@ -410,7 +410,7 @@ An unprefixed filename in a cell is relative to the preceding file’s directory
   Mac: SW/Views/Collections.swift:83–128 · Next: N/Settings/RoutineAgendaPage.swift:93–147, SchedulesPages.swift:230–246,281–302,383–406, ScheduleCreatePages.swift:49–112,269–312. Native editing exists; agenda itself is read-only.
 
 - **Bot/group list, open/start/manage**
-  Mac: SW/Views/Collections.swift:134–180 · Next: N/Agents/AgentsHome.swift:29–59,210–285; N/App/Teams.swift:148–246,257–335. Exists; Mac Manage hands off.
+  Mac: SW/Views/Collections.swift:134–180 · Next: N/Agents/AgentsHome.swift:29–59; N/App/BotProfile.swift:41; N/App/Teams.swift:148–246,257–335. Exists; Mac Manage hands off.
 
 - **Open full view, Settings, Connect apps, Memory**
   Mac: SW/Views/WorkspaceView.swift:23–30; SW/App/WindowHost.swift:120–134 · Next: N/Settings/SettingsRoot.swift:98–122,216–230; ConnectAppsSheet.swift:16–69; MemoryPages.swift:26–52. WebSettingsPage.swift is declared but has no shipped call site; do not rely on it as fallback.

@@ -125,11 +125,6 @@ extension DaemonAPI {
     // MARK: Agents (item 1774)
 
     public func agent(_ id: String) async throws(DaemonRequestError) -> AgentDetailView { try await get("/api/agents/\(id)", query: []) }
-
-    /// `POST /api/agents/{id}/welcome`: the agent's first chat, in which it greets the owner (409: it has one already).
-    public func welcomeAgent(_ id: String, welcome: AgentWelcome) async throws(DaemonRequestError) -> RunRecord {
-        try await send("POST", "/api/agents/\(id)/welcome", body: Self.json(welcome))
-    }
 }
 
 /// The body of `PUT /api/memories/{id}/pin`.

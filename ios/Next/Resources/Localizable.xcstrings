@@ -2870,7 +2870,7 @@
       }
     },
     "Agent": {
-      "comment": "Agents: an agent's page\nNew schedule: the agent its runs run as",
+      "comment": "New schedule: the agent its runs run as",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -17136,17 +17136,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Duraklatıldı: rutinleri kendiliğinden hiçbir şey başlatmaz."
-          }
-        }
-      }
-    },
-    "Paused: its schedules start nothing by themselves.": {
-      "comment": "Agents: a paused agent",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Duraklatıldı: zamanlamaları kendiliğinden hiçbir şey başlatmaz."
           }
         }
       }
