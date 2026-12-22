@@ -1,6 +1,6 @@
-"""Pure decisions for what Watch hides: the windows left out of the capture's filter (item 3798), with a cheap
-signature of what can change them, and the regions blacked out on each frame (item 3770). Both are the screenshot
-rule of :mod:`dotagent.desktop.safety`."""
+"""Pure decisions for what Watch hides: the windows left out of the capture's filter (item 3798) and the regions
+blacked out on each frame (item 3770). Both are the screenshot rule of :mod:`dotagent.desktop.safety`, and know an
+application by the same reading of its bundle id (:class:`AppIds`)."""
 
 import math
 from collections.abc import Callable, Mapping, Sequence
@@ -13,8 +13,8 @@ from dotagent.desktop.types import Rect, WindowInfo
 # How long a place stays black after the window list last showed something hidden there: past a close or minimize
 # animation, and past the time a captured frame waits before it is painted.
 LINGER_S: float = 0.5
-# How long a process with a window may still be missing from the list of applications, which it joins a moment after its
-# window can stand, and how often the list is read again meanwhile. A process that never joins it is known by its name.
+# How long after a process opened a window its bundle id may still be missing from the list of applications, or be
+# listed as none, and how often the list is read again meanwhile. A process that never gets one is known by its name.
 _REGISTERS_WITHIN_S: float = 5.0
 _READ_AGAIN_S: float = 0.25
 # Around each region: the encoder's 2 x 2 chroma blocks and the rounding of the frame's size to even numbers.
@@ -22,15 +22,6 @@ _MARGIN_PX: int = 2
 
 type Reading = tuple[float, tuple[Rect, ...]]  # when the window list was read, and what it said to hide
 type PixelBox = tuple[int, int, int, int]  # left, top, right, bottom in a frame's pixels, all even
-
-# What can change a hidden window: id, process, owner, title and on-screen state. Bounds and order do not: the whole
-# window is excluded, and a move or a reorder leaves the excluded set the same.
-type WindowSignature = tuple[tuple[int, int, str, str, bool], ...]
-
-
-def window_signature(windows: Sequence[WindowInfo]) -> WindowSignature:
-    """A hashable reading of the window list that changes only when hidden windows may have changed."""
-    return tuple(sorted((w.window_id, w.pid, w.owner, w.title, w.on_screen) for w in windows))
 
 
 def hidden_window_ids(
@@ -41,35 +32,58 @@ def hidden_window_ids(
 
 
 @dataclass
+class AppIds:
+    """The bundle ids of the applications with a window. Listing them takes a process, so they are read again only when
+    the set of processes that own a window changes, and for a moment after a process whose id is not known opened
+    one."""
+
+    pids: frozenset[int] = frozenset()
+    window_ids: frozenset[int] = frozenset()
+    awaited: dict[int, float] = field(default_factory=dict)  # a process with no id yet, and until when it is asked for
+    listed_at: float = -math.inf
+    bundles: dict[int, str | None] = field(default_factory=dict)
+
+    def of(
+        self, windows: Sequence[WindowInfo], load_bundles: Callable[[], Mapping[int, str | None]], now: float
+    ) -> dict[int, str | None]:
+        """The bundle ids to judge ``windows`` by, as read now or before."""
+        opened: frozenset[int] = frozenset(w.pid for w in windows if w.window_id not in self.window_ids)
+        self.awaited.update(dict.fromkeys(opened, now + _REGISTERS_WITHIN_S))
+        self.window_ids = frozenset(w.window_id for w in windows)
+        pids: frozenset[int] = frozenset(w.pid for w in windows)
+        waits: bool = any(now < until and self.bundles.get(pid) is None for pid, until in self.awaited.items())
+        if pids != self.pids or (waits and now - self.listed_at >= _READ_AGAIN_S):
+            self.bundles = dict(load_bundles())
+            self.listed_at = now
+        self.pids = pids
+        self.awaited = {
+            pid: until
+            for pid, until in self.awaited.items()
+            if pid in pids and now < until and self.bundles.get(pid) is None
+        }
+        return self.bundles
+
+
+@dataclass
 class HiddenWatch:
     """The hidden windows excluded now; ``refresh`` is called by the watcher thread, never per frame (item 3798).
 
-    It calls ``load_bundles`` only when a window opens or closes (so a reused pid is read fresh) and returns new
-    ids only when the excluded set changed, so a move, a reorder or an ordinary window's title never touches it."""
+    It returns new ids only when the excluded set changed, so a move, a reorder or an ordinary window's title never
+    touches the filter."""
 
-    signature: WindowSignature | None = None
-    own: bool = False
-    window_ids: frozenset[int] = frozenset()
-    bundles: dict[int, str | None] = field(default_factory=dict)
-    ids: frozenset[int] = frozenset()
+    apps: AppIds = field(default_factory=AppIds)
+    ids: frozenset[int] | None = None  # none before the first reading
 
     def refresh(
-        self, windows: Sequence[WindowInfo], own: bool, load_bundles: Callable[[], Mapping[int, str | None]]
+        self,
+        windows: Sequence[WindowInfo],
+        own: bool,
+        load_bundles: Callable[[], Mapping[int, str | None]],
+        now: float,
     ) -> frozenset[int] | None:
         """The new hidden ids when the filter must change, or ``None`` when it already excludes the right windows."""
-        first: bool = self.signature is None
-        signature: WindowSignature = window_signature(windows)
-        if signature == self.signature and own == self.own:
-            return None
-        if signature != self.signature:
-            open_ids: frozenset[int] = frozenset(w.window_id for w in windows)
-            if open_ids != self.window_ids:
-                self.bundles = dict(load_bundles())
-                self.window_ids = open_ids
-            self.signature = signature
-        ids: frozenset[int] = hidden_window_ids(windows, self.bundles, own=own)
-        self.own = own
-        if not first and ids == self.ids:
+        ids: frozenset[int] = hidden_window_ids(windows, self.apps.of(windows, load_bundles, now), own=own)
+        if ids == self.ids:
             return None
         self.ids = ids
         return ids
@@ -101,16 +115,10 @@ def pixel_boxes(regions: Sequence[Rect], points: tuple[float, float], frame: tup
 
 @dataclass
 class FrameMask:
-    """What to black out of the frame in hand; ``read`` is called for every frame (item 3770).
-
-    The applications' bundle ids, which take a process to list, are read again when the set of processes that own a
-    window changes, and for a moment after while one of them is not listed yet."""
+    """What to black out of the frame in hand; ``read`` is called for every frame (item 3770)."""
 
     readings: tuple[Reading, ...] = ()
-    pids: frozenset[int] = frozenset()
-    changed_at: float = -math.inf  # when the set of processes last changed
-    listed_at: float = -math.inf  # when the bundle ids were last read
-    bundles: dict[int, str | None] = field(default_factory=dict)
+    apps: AppIds = field(default_factory=AppIds)
 
     def read(
         self,
@@ -123,20 +131,6 @@ class FrameMask:
         windows too, so a list with none tells nothing of what is on the screen, and is refused."""
         if not windows:
             raise DesktopError("the window list is empty, so what the screen must hide is not known", {})
-        pids: frozenset[int] = frozenset(window.pid for window in windows)
-        if pids != self.pids:
-            self.pids = pids
-            self.changed_at = now
-            self._list(load_bundles, now)
-        elif (
-            now - self.changed_at < _REGISTERS_WITHIN_S
-            and now - self.listed_at >= _READ_AGAIN_S
-            and not pids <= self.bundles.keys()
-        ):
-            self._list(load_bundles, now)
-        self.readings = with_reading(self.readings, now, hidden_regions(windows, self.bundles, own=own))
+        bundles: dict[int, str | None] = self.apps.of(windows, load_bundles, now)
+        self.readings = with_reading(self.readings, now, hidden_regions(windows, bundles, own=own))
         return tuple(dict.fromkeys(region for _, regions in self.readings for region in regions))
-
-    def _list(self, load_bundles: Callable[[], Mapping[int, str | None]], now: float) -> None:
-        self.bundles = dict(load_bundles())
-        self.listed_at = now
