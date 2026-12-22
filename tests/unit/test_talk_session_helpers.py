@@ -1,5 +1,8 @@
 """Pure helpers of :mod:`dotagent.voice.talk_session` extracted from ``_talk`` (item 3291)."""
 
+from typing import Literal
+
+import pytest
 from starlette.websockets import WebSocketState
 
 from dotagent.voice.talk_session import (
@@ -12,7 +15,7 @@ from dotagent.voice.talk_session import (
     _turn_event,
 )
 from dotagent.voice.talk_tally import SPEAKER_BYTES_PER_S, Tally, Turn
-from dotagent.voice.talk_words import WORDS
+from dotagent.voice.talk_words import WORDS, TalkLanguage, TalkWords
 
 
 def test_end_caption_speaks_listed_ends_and_keeps_closed_and_flood_silent() -> None:
@@ -69,14 +72,28 @@ def test_start_failure_line_shows_runtime_refusal_and_hides_transport_errors() -
     assert _start_failure_line(TimeoutError("handshake timed out"), words) == words.unreachable
 
 
-def test_start_failure_line_says_plainly_that_the_voice_services_credit_is_used_up() -> None:
-    depleted = "Your prepayment credits are depleted. Please go to AI Studio at https://ai.studio/projects to manage"
-    for reason in (depleted, "You exceeded your current quota, please check your plan and billing details."):
-        refusal = RuntimeError(f"Gemini Live refused the setup (close 1011: {reason})")
-        for language in ("en", "tr"):
-            line = _start_failure_line(refusal, WORDS[language])
-            assert line == WORDS[language].no_credit
-            assert "1011" not in line and "Google AI Studio" in line
+@pytest.mark.parametrize("language", ["en", "tr"])
+@pytest.mark.parametrize(
+    ("refusal", "line"),
+    [
+        ("the setup (close 1011: Your prepayment credits are depleted. Please go to AI Studio to manage)", "no_credit"),
+        ("the connection (HTTP 402)", "no_credit"),
+        ("the setup (close 1011: You exceeded your current quota, please check your plan.)", "limit_reached"),
+        ("the setup (close 1011: Resource has been exhausted (e.g. check quota).)", "limit_reached"),
+        ("the connection (HTTP 429)", "limit_reached"),
+    ],
+)
+def test_start_failure_line_says_plainly_that_the_credit_or_the_limit_is_used_up(
+    language: TalkLanguage, refusal: str, line: Literal["no_credit", "limit_reached"]
+) -> None:
+    words: TalkWords = WORDS[language]
+    plain: dict[str, str] = {"no_credit": words.no_credit, "limit_reached": words.limit_reached}
+    assert _start_failure_line(RuntimeError(f"Gemini Live refused {refusal}"), words) == plain[line]
+
+
+def test_start_failure_line_keeps_the_reason_of_a_refused_key() -> None:
+    refusal: RuntimeError = RuntimeError("Gemini Live refused the connection (HTTP 401)")
+    assert _start_failure_line(refusal, WORDS["en"]) == WORDS["en"].refused.format(reason="HTTP 401")
 
 
 def test_ended_fields_combines_duration_lag_and_tally_counts() -> None:
