@@ -14,12 +14,39 @@ public enum Freshness: String, Codable, Sendable, Equatable {
     case deleted
 }
 
+/// The two facts that decide whether a live reply still belongs to an open step. Stored IDs can arrive out of order.
+struct StoredReplyBounds: Sendable, Equatable {
+    var finished = false
+    var lastStep: Int?
+
+    mutating func record(_ event: EventRecord) {
+        switch event.kind {
+        case "run_finished": finished = true
+        case "assistant":
+            let step = event.data["step"]?.int ?? -1
+            lastStep = max(lastStep ?? step, step)
+        default: break
+        }
+    }
+}
+
 /// A run's stored events, one per id, in id order. Ids are one order for all runs but are not told in that order (a
 /// `dotx` run is relayed late, two runs stored at once may come the other way round), so a late event with a lower id
 /// is still taken: dedupe by id, never `id <= cursor` (plan §9).
 public struct RunTimeline: Codable, Sendable, Equatable {
     public private(set) var events: [EventRecord]
     public private(set) var ids: Set<Int>
+    private(set) var replyBounds = StoredReplyBounds()
+
+    private enum CodingKeys: String, CodingKey { case events, ids }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        events = try values.decode([EventRecord].self, forKey: .events)
+        ids = try values.decode(Set<Int>.self, forKey: .ids)
+        // The cache keeps events and skipped IDs, not a second version of what the events say.
+        for event in events { replyBounds.record(event) }
+    }
 
     public init() {
         events = []
@@ -34,6 +61,7 @@ public struct RunTimeline: Codable, Sendable, Equatable {
         guard event.id > 0, !ids.contains(event.id) else { return nil }
         var next: RunTimeline = self
         next.ids.insert(event.id)
+        next.replyBounds.record(event)
         if let last: EventRecord = events.last, last.id > event.id {
             let at: Int = next.events.firstIndex { $0.id > event.id } ?? next.events.count
             next.events.insert(event, at: at)
@@ -517,7 +545,7 @@ public enum ChatReducer {
     /// Handle live words in stream order. The daemon clock can move backwards between two frames.
     private static func applyDelta(_ event: EventRecord, to next: inout ChatProjection) {
         guard let kind = event.data["kind"]?.string,
-            kind == "reset" || ((kind == "text" || kind == "thinking") && isOpen(event, runs: next.runs))
+            kind == "reset" || ((kind == "text" || kind == "thinking") && isOpen(event, lookup: { next.runs[$0]?.replyBounds }))
         else { return }
         next.writing = writing(next.writing, delta: event)
         next.thinking = thinking(next.thinking, delta: event)
@@ -561,15 +589,11 @@ public enum ChatReducer {
     }
 
     /// Whether a delta belongs to its run's open step: the run has not ended and the step's reply is not stored.
-    static func isOpen(_ delta: EventRecord, runs: [String: RunTimeline]) -> Bool {
-        let stored: [EventRecord] = runs[delta.runId]?.events ?? []
-        if stored.contains(where: { $0.kind == "run_finished" }) { return false }
-        if let step: Int = delta.data["step"]?.int,
-            stored.contains(where: { $0.kind == "assistant" && ($0.data["step"]?.int ?? -1) >= step })
-        {
-            return false
-        }
-        return true
+    static func isOpen(_ delta: EventRecord, lookup: (String) -> StoredReplyBounds?) -> Bool {
+        guard let bounds = lookup(delta.runId) else { return true }
+        if bounds.finished { return false }
+        guard let step = delta.data["step"]?.int, let lastStep = bounds.lastStep else { return true }
+        return step > lastStep
     }
 
     /// Words being written go only on the open step (plan §9): a run that has ended, or whose step was stored, takes none.
