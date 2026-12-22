@@ -162,13 +162,13 @@ final class StreamingLiveUITests: XCTestCase {
         add(shot)
     }
 
-    /// Item 1927: a message the Mac has not taken yet says "Pending" under its bubble, and the word goes once the Mac
-    /// took it (the scripted daemon holds "hold:" for 3 s).
+    /// Items 1927 and 3801: a message the Mac has not taken yet wears a clock ("Pending" to VoiceOver), which goes once the
+    /// Mac took it (the scripted daemon holds "hold:" for 3 s).
     func testAMessageIsPendingUntilTheMacTakesIt() throws {
         let app: XCUIApplication = try launch(scene: "live-chat")
         type(app, "hold: wait for it")
-        let pending: XCUIElement = app.staticTexts["Pending"]
-        XCTAssertTrue(pending.waitForExistence(timeout: 3), "pending under the bubble while the Mac holds it")
+        let pending: XCUIElement = app.staticTexts.matching(NSPredicate(format: "value BEGINSWITH %@", "Pending")).firstMatch
+        XCTAssertTrue(pending.waitForExistence(timeout: 3), "pending in the bubble while the Mac holds it")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "pending"
         shot.lifetime = .keepAlways
