@@ -1,5 +1,9 @@
 """Row types returned by the store."""
 
+import base64
+import binascii
+import json
+import math
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, StringConstraints, model_validator
@@ -308,6 +312,42 @@ class OwnerWord(FrozenModel):
     text: str
 
 
+def run_cursor(created_at: float, run_id: str) -> str:
+    """The opaque token a client sends back as ``before_cursor`` to read the page of runs before the run
+    ``run_id``, which began at ``created_at`` (item 3636): the pair, encoded by the daemon, so that no client
+    builds it and the page can end before that run in the list's own order, runs begun at the same instant as it
+    included. It is a place in a list, not a secret: a client could as well send ``before``."""
+    raw: bytes = json.dumps([created_at, run_id], separators=(",", ":")).encode()
+    return "c1." + base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+class RunCursor(FrozenModel):
+    """What a :func:`run_cursor` token holds: when the run began and its id (item 3636)."""
+
+    created_at: float
+    run_id: str
+
+
+def read_run_cursor(token: str) -> RunCursor | None:
+    """The place :func:`run_cursor` encoded, or ``None`` when ``token`` is not such a token (item 3636)."""
+    if not token.startswith("c1."):
+        return None
+    body: str = token[3:]
+    try:
+        raw: bytes = base64.b64decode(body + "=" * (-len(body) % 4), altchars=b"-_", validate=True)
+        pair: object = json.loads(raw)
+    except (binascii.Error, ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(pair, list) or len(pair) != 2:
+        return None
+    began, run_id = pair
+    if isinstance(began, bool) or not isinstance(began, (int, float)) or not math.isfinite(began) or began <= 0:
+        return None
+    if not isinstance(run_id, str) or not 1 <= len(run_id) <= 64:
+        return None
+    return RunCursor(created_at=float(began), run_id=run_id)
+
+
 class RunRecord(FrozenModel):
     """One run. ``effort`` is the reasoning level it was started with (``None`` for runs stored before it was kept);
     ``speed`` is ``fast`` when it was started in fast mode (item 223), which its steps on a model with fast mode use;
@@ -362,6 +402,17 @@ class RunRecord(FrozenModel):
     # the run is stored and read back by every later start of its chat, never worked out again from the goal. Empty
     # for a run of Dot's words, and for a run stored by any other path.
     owner_words: tuple[OwnerWord, ...] = ()
+    # The token a client sends back as ``before_cursor`` to read the page before this run (item 3636,
+    # :func:`run_cursor`). Derived as the record is read, never stored and never taken from a sender: the
+    # validator below works it out again, so a run an older daemon sent without it gains it.
+    cursor: str = ""
+
+    @model_validator(mode="after")
+    def _cursor_derived(self) -> Self:
+        token: str = run_cursor(self.created_at, self.id)
+        if token != self.cursor:
+            object.__setattr__(self, "cursor", token)
+        return self
 
     @model_validator(mode="after")
     def _failure_reason_derived(self) -> Self:

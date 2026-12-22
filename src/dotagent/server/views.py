@@ -84,6 +84,7 @@ from dotagent.store.models import (
     TeamRecord,
     ThreadSummary,
     WorkOrderRecord,
+    read_run_cursor,
 )
 from dotagent.tailnet import TailnetState
 from dotagent.undo.restore import UndoAction, UndoState
@@ -327,11 +328,24 @@ class PhoneDevicesView(FrozenModel):
 class RunsQuery(FrozenModel):
     """``GET /api/runs``: the newest ``limit`` runs, of one chat when ``thread_id`` is given; with ``before``, a time in
     epoch seconds, only those that began before it (item 1360), so that a client walks back through a long chat a page
-    at a time, the next page starting at the ``created_at`` of the oldest run it holds."""
+    at a time, the next page starting at the ``created_at`` of the oldest run it holds. ``before_cursor`` is the
+    opaque token the daemon gave that oldest run (its ``cursor``, item 3636), sent back as it was given: the page
+    then ends before that run in the list's order, so runs that began at the same instant as it are read too, and
+    ``before`` is not read; a client that sends ``before`` alone keeps the older reading. A token that is not one
+    the daemon could have given is refused here, and one that names no run, a run that began at another time or a
+    run of another chat than ``thread_id`` by the store (422 both)."""
 
     limit: int = Field(default=50, ge=1, le=200)
     thread_id: str | None = None
     before: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    before_cursor: str | None = Field(default=None, min_length=1, max_length=256)
+
+    @field_validator("before_cursor")
+    @classmethod
+    def _before_cursor_is_a_token(cls, token: str | None) -> str | None:
+        if token is not None and read_run_cursor(token) is None:
+            raise ValueError("before_cursor is not a cursor the daemon gave")
+        return token
 
 
 class AwayQuery(FrozenModel):

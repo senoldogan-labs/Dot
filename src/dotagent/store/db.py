@@ -150,6 +150,7 @@ from dotagent.store.models import (
     ResultStep,
     RewindCut,
     RuleRecord,
+    RunCursor,
     RunMade,
     RunMode,
     RunPicks,
@@ -4733,6 +4734,38 @@ class Store:
         if before is not None:
             clauses.append("created_at < ?")
             params.append(before)
+        return await self._runs_page(clauses, params, limit)
+
+    async def list_runs_before_cursor(self, limit: int, thread_id: str | None, cursor: RunCursor) -> list[RunRecord]:
+        """The ``limit`` runs that list right after the run ``cursor`` names in :meth:`list_runs`' order (when each
+        began, then the order it was made in), of the chat ``thread_id`` when it is given (item 3636): the page
+        before that run, runs begun at the same instant as it included and none read twice. A cursor that names no
+        run the store holds, a run that began at another time than it says, or a run of another chat than
+        ``thread_id`` is not one the daemon gave for this list: refused, never read as the top of the list."""
+        found: aiosqlite.Row | None = await self._one(
+            "SELECT created_at, rowid, thread_id FROM runs WHERE id = ?", (cursor.run_id,)
+        )
+        context: JsonObject = {
+            "run_id": cursor.run_id,
+            "created_at": cursor.created_at,
+            "thread_id": thread_id,
+        }
+        if found is None:
+            raise InvalidValueError("before_cursor names no run Dot holds", context)
+        if float(found["created_at"]) != cursor.created_at:
+            raise InvalidValueError("before_cursor does not match when its run began", context)
+        if thread_id is not None and found["thread_id"] != thread_id:
+            raise InvalidValueError("before_cursor names a run of another chat", context)
+        clauses: list[str] = ["rewound_at IS NULL", "(created_at < ? OR (created_at = ? AND rowid < ?))"]
+        params: list[object] = [cursor.created_at, cursor.created_at, int(found["rowid"])]
+        if thread_id is not None:
+            clauses.append("thread_id = ?")
+            params.append(thread_id)
+        return await self._runs_page(clauses, params, limit)
+
+    async def _runs_page(self, clauses: list[str], params: list[object], limit: int) -> list[RunRecord]:
+        """The newest ``limit`` runs that meet every one of ``clauses`` (bound to ``params``), in the runs' list
+        order: when each began, newest first, the later made of an instant first."""
         rows = await self._all(
             f"SELECT * FROM runs WHERE {' AND '.join(clauses)} ORDER BY created_at DESC, rowid DESC LIMIT ?",
             (*params, limit),

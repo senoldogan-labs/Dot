@@ -1826,6 +1826,11 @@
           "title": "Created At",
           "type": "number"
         },
+        "cursor": {
+          "default": "",
+          "title": "Cursor",
+          "type": "string"
+        },
         "effort": {
           "anyOf": [
             {
