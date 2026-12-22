@@ -227,6 +227,9 @@ def _window(pid: int, owner: str) -> WindowInfo:
         # Known by its bundle id, whatever the Mac's language calls it, and by its process when it is no application.
         (False, _window(20, "Kullanıcı Bildirim Merkezi"), False),
         (False, _window(30, "coreautha"), False),
+        # Opening a downloaded program, and the place of the Mac (item 3825).
+        (False, _window(40, "CoreServicesUIAgent"), False),
+        (False, _window(41, "CoreLocationAgent"), False),
     ],
 )
 async def test_secure_input_and_a_system_prompt_refuse_a_start_and_a_batch(
@@ -247,6 +250,20 @@ async def test_secure_input_and_a_system_prompt_refuse_a_start_and_a_batch(
         batch = client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT)
         assert batch.status_code == 409, batch.text
         assert (env.ctx.remote_hold.lease is None) is ends
+
+
+async def test_a_window_list_of_none_is_not_read_as_no_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3825: macOS always lists a window or more, so a list of none refuses a start and ends a live hold."""
+    env = await _app(tmp_path, monkeypatch)
+    with _client(env) as client:
+        hold_id = _live_hold(client, env)
+        _mac(monkeypatch, False, None)
+        monkeypatch.setattr(desktop.screen, "windows_on_screen", lambda: ())
+        env.ctx.remote_hold.facts = None
+        batch = client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT)
+        assert batch.status_code == 409 and env.ctx.remote_hold.lease is None, batch.text
+        refused = client.post("/api/desktop/hold", headers=env.owner, json=_start_body(client, env)[1])
+        assert refused.status_code == 409 and env.ctx.remote_hold.lease is None, refused.text
 
 
 def test_an_unreadable_secure_input_is_an_error_and_never_no(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -70,19 +70,22 @@ class TargetFacts:
     tcc_or_admin_prompt: bool
 
 
+def _at_the_login(facts: TargetFacts) -> bool:
+    """Whether the login window is in front. SecurityAgent draws it, and an administrator's password prompt too: with
+    one of its windows seen as a prompt, it is that (item 3825)."""
+    front: str = facts.frontmost_name.strip().casefold()
+    return front in _LOCKED_APPS and not (front == "securityagent" and facts.tcc_or_admin_prompt)
+
+
 def locks_the_mac(facts: TargetFacts) -> bool:
     """A lock, the login window or secure event input: the hold ends, not just the batch (review C4)."""
-    return (
-        facts.screen_state != "ready"
-        or facts.frontmost_name.strip().casefold() in _LOCKED_APPS
-        or facts.secure_event_input
-    )
+    return facts.screen_state != "ready" or _at_the_login(facts) or facts.secure_event_input
 
 
 def refused_reason(facts: TargetFacts) -> str | None:
     checks: tuple[tuple[bool, str], ...] = (
         (facts.screen_state != "ready", f"the screen is {facts.screen_state}"),
-        (facts.frontmost_name.strip().casefold() in _LOCKED_APPS, "the login window is frontmost"),
+        (_at_the_login(facts), "the login window is frontmost"),
         (facts.secure_event_input, "secure event input is on"),
         (facts.tcc_or_admin_prompt, "a system permission prompt is frontmost"),
         (is_secrets_app(facts.frontmost_name, facts.frontmost_bundle), "a secrets app is frontmost"),

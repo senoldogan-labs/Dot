@@ -125,6 +125,22 @@ def test_refused_targets(facts: TargetFacts) -> None:
     assert refused_reason(facts) is not None
 
 
+def test_an_administrators_prompt_pauses_a_hold_and_the_login_window_ends_it() -> None:
+    """Item 3825: SecurityAgent draws both; one of its windows seen as a prompt tells them apart."""
+    hold = _hold()
+    _enabled(hold)
+    lease = _started(hold)
+    prompt = TargetFacts("ready", "SecurityAgent", None, False, True)
+    with pytest.raises(HoldRefused, match="system permission prompt"):
+        hold.record_input("phone-a", lease.hold_id, "pointer", 1, 1, (), prompt, NOW + 1)
+    assert lease.ended is None
+    hold.record_input("phone-a", lease.hold_id, "pointer", 1, 1, (), READY, NOW + 2)
+    login = TargetFacts("ready", "SecurityAgent", None, False, False)
+    with pytest.raises(HoldRefused, match="login window"):
+        hold.record_input("phone-a", lease.hold_id, "pointer", 1, 1, (), login, NOW + 3)
+    assert lease.ended == "locked"
+
+
 def test_locked_start_is_409_and_a_lock_during_a_hold_ends_it() -> None:
     hold = _hold()
     _enabled(hold)
