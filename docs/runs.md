@@ -746,7 +746,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   own, with the choices it was sent with, and the chat at work shows a line, *Started in a chat of its own*, that leads
   to it, as the toast that says so does; the request never waits for the work under way. The question holds your two
   messages and nothing the run read. When it is part of the work, when it cannot be told, when the main model fails or
-  does not answer in 12 seconds, and for a message to an agent's chat, a team's (it works as the team),
+  does not answer in 5 seconds, and for a message to an agent's chat, a team's (it works as the team),
   one held by a ✋, one for a single
   message's level or one with picks, it waits as below. `[agent] busy_parallel = false` queues every message. A bot's
   main chat (item 2608, [Bots](agents-and-campaigns.md#bots)) is the one chat the owner has with it: a request of its
@@ -798,7 +798,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   steers a run), as words carried from that task's run, which start its next run carried when they start; another
   task that ended asking starts its next run with the words carried from its last run. Either way the run starts as
   tainted as that run ended and the words clear nothing a thread kept marked; a new one starts a lane. A doubt, a model that
-  fails or 12 seconds without a verdict queues it where it was sent. A task that would start while the chat has
+  fails or 5 seconds without a verdict queues it where it was sent. A task that would start while the chat has
   `chat_tasks` at work, by any of these ways or where it was sent, waits in that thread's queue, held for a free
   task, and starts when one of the chat's tasks
   ends; a Stop of the chat turns that hold into the owner's, and so does a run of that task that ends in a way
@@ -832,7 +832,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   with `chat_tasks` above 1, or the request of its own of `busy_parallel` with `chat_tasks = 1`. An unrelated request
   starts a task of its own, said by the same toast with **Move** (which, sending it to the task at work, steers it
   there), and the run at work is not given it. What the router leaves where it was sent (it belongs to that task, a
-  doubt, a model that fails or 12 seconds without a verdict, a chat that is not routed) goes into the run at work there
+  doubt, a model that fails or 5 seconds without a verdict, a chat that is not routed) goes into the run at work there
   instead of its queue, as a steer did before (`steered_run_id` in the answer); with no run at work any more it is
   queued and starts as the chat's next run. One that reached the run as its end was checked, too late for it to read,
   waits there as the message it was: it starts once the run has ended done or failed, and waits in the held queue
