@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from dotagent.policy import paths
-from dotagent.policy.engine import decide
+from dotagent.policy.engine import changes_something, decide
 from dotagent.policy.shell import ShellAssessment, assess_shell
 from dotagent.policy.types import ActionInfo, Verdict
 
@@ -92,8 +92,8 @@ _ORDINARY: list[tuple[str, str]] = [
     ("awk '{sum += $2} END {print sum}' data.txt", "safe"),
     ("awk 'NR>1 {print $1, $3}' data.txt", "safe"),
     ("awk '{ getline line < \"other.txt\"; print line }' f", "safe"),
-    ("awk '{print > \"out.txt\"}' f", "safe"),
-    ("awk '{print >> \"out.txt\"}' f", "safe"),
+    ("awk '{print > \"out.txt\"}' f", "low"),
+    ("awk '{print >> \"out.txt\"}' f", "low"),
     ("awk '/foo/ {n++} END {print n}' f", "safe"),
     ("awk '{print | \"sort\"}' f", "safe"),
     ("gawk '{print $1}' f", "safe"),
@@ -132,12 +132,66 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return folder
 
 
-@pytest.mark.parametrize(("line", "risk"), _ORDINARY)
-def test_an_ordinary_developer_command_keeps_its_verdict(line: str, risk: str, home: Path) -> None:
+def _info(line: str, home: Path) -> ActionInfo:
     workspace: Path = home / "workspace"
     assessment: ShellAssessment = assess_shell(line, workspace, workspace, (home / ".ssh",), ())
-    info: ActionInfo = ActionInfo(
+    return ActionInfo(
         tool="shell", kind="shell", risk=assessment.risk, summary=line, target=line, flags=assessment.flags
     )
+
+
+@pytest.mark.parametrize(("line", "risk"), _ORDINARY)
+def test_an_ordinary_developer_command_keeps_its_verdict(line: str, risk: str, home: Path) -> None:
+    info: ActionInfo = _info(line, home)
     verdict: Verdict = decide(info, "task", False, "balanced", [], None).verdict
-    assert (assessment.risk, verdict) == (risk, "allow"), assessment.reasons
+    assert (info.risk, verdict) == (risk, "allow")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "echo hi > out.txt",
+        "echo hi >> out.txt",
+        "echo hi >| out.txt",
+        "cd . > out.txt",
+        "echo hi > run.sh",
+        "ls &> out.txt",
+        "ls &>> out.txt",
+        "ls 2> err.txt",
+        "ls > out.txt 2>&1",
+        "exec 3> out.txt",
+        "grep '>' notes.txt > out.txt",
+        "eval echo hi '>' out.txt",
+        "sh -c 'echo hi > out.txt'",
+    ],
+)
+def test_a_redirect_into_the_workspace_is_weighed_as_a_write(line: str, home: Path) -> None:
+    """Item 3844: such a line was a read-only one, which the cautious preset and Supervised run unasked."""
+    written: ActionInfo = _info(line, home)
+    assert (written.risk, written.flags) == ("low", ())
+    assert changes_something(written)
+    assert decide(written, "task", False, "cautious", [], None).verdict == "ask"
+    assert decide(written, "task", False, "balanced", [], None).verdict == "allow"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "ls 2>/dev/null",
+        "ls > /dev/null 2>&1",
+        "echo hi >&2",
+        "ls &> /dev/null",
+        "cat < in.txt",
+        "cat <<< hello",
+        "diff <(ls) <(ls -a)",
+        # A quoted or escaped sign is a word: nothing is written.
+        'grep -F ">" notes.txt',
+        "echo hi '>' out.txt",
+        "echo hi \\> out.txt",
+        "echo hi '>>' out.txt",
+    ],
+)
+def test_a_redirect_that_writes_no_file_stays_read_only(line: str, home: Path) -> None:
+    read: ActionInfo = _info(line, home)
+    assert read.risk == "safe" and not changes_something(read)
+    assert decide(read, "task", False, "cautious", [], None).verdict == "allow"

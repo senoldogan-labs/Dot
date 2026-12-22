@@ -726,6 +726,10 @@ a copy or a move onto it or into a folder that holds a file of its name (not `cp
 without `conv=notrunc`. The shell keeps no copy of what it replaces, unlike the file tools, whose changes `dotx undo`
 writes back.
 
+A line that writes a file inside the workspace or a temporary folder by a redirect, `awk` or `sed` is low risk, as
+`touch` and the file tools' writes are, not a read-only line (item 3844): the cautious preset and a Supervised run ask
+before it. A redirect to `/dev/null` or to another stream (`2>/dev/null`, `>&2`) writes no file and changes nothing.
+
 Who answers what the policy asks depends on the approval mode of the run: you, the main model or nobody (see
 [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). The second step holds in every mode; a hand-off rule of yours holds in every mode that asks, and a `yolo` run waives it
 with the rest (item 443). What a `yolo` run waives is every question and every hand-off below it (item 443): the
@@ -1907,8 +1911,8 @@ event and approval.
 > about; so is a pipe (`|`) into a command that is not one string literal, and into a shell or an interpreter that is
 > given no script (`print | "sh"`, also through a wrapper: `"env sh"`, `"exec bash"`, `"nohup sh"`, `"env -S 'sh -s'"`),
 > which runs what awk prints. A literal target is judged as a redirect to it is, and a
-> literal command as the line it is. A program that prints to standard output, reads files (`getline < file`) or writes
-> to a literal path keeps its verdict; so does a `>` that compares. A program in a file (`awk -f`) is not read.
+> literal command as the line it is. A program that prints to standard output or reads files
+> (`getline < file`) keeps its verdict; so does a `>` that compares. A program in a file (`awk -f`) is not read.
 > A script the line downloads and then runs (`curl -o`, `wget -O` or `git clone`, then a shell, `source`, its path or an
 > interpreter such as `python3`, also after a `cp`, an `mv` or a `ditto`, or on standard input: `sh < y.sh`, `cat y.sh |
 > bash`) is judged as piping the download into a shell; a file named after an at sign (`curl --data-binary @file`) as

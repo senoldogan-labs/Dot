@@ -14,7 +14,7 @@ from dotagent.policy.shell import ShellAssessment, assess_shell
 _CASES: list[tuple[str, str, str, str, bool]] = [
     ("ls -la", "safe", "", "read-only command", False),
     ("echo hello | grep hell", "safe", "", "read-only command", False),
-    ("echo hi > notes.txt", "safe", "", "read-only command", False),
+    ("echo hi > notes.txt", "low", "", "redirects output inside the workspace or temp", False),
     ("echo hi > ~/notes.txt", "medium", "outside_workspace", "redirects output outside the workspace", False),
     (
         "echo hi > /etc/hosts",
