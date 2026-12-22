@@ -470,7 +470,8 @@ A reader can let its caller handle an interrupted stream without another request
   while it works, and Stop stops it. A chat keeps its OpenCode session from run to run, so the agent remembers it, and a
   session that missed what the chat said on another model hears it with the next message; after a run you stopped, the
   next message goes on in it, told that the stopped task is no longer in force, and none of what it took in is sent
-  again; a run that goes on in a session whose last run was tainted, without your own words, starts tainted, as on
+  again; after a run that failed in it, the session goes and the next message starts a new one, told the chat once (item
+  3752); a run that goes on in a session whose last run was tainted, without your own words, starts tainted, as on
   the Claude plan (item 2434). A run another run handed its work to (a helper, the work an agent is given) works in an
   OpenCode session of its own, sent the whole chat, and leaves the chat's kept session as it was (item 2718), as on the
   Claude plan: a bot's fresh job starts a new session. The run's limits
