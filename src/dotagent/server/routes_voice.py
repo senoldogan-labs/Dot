@@ -1,36 +1,26 @@
 """Routes for the composer's microphone: whether this Mac can write down what the owner says, and writing it down as
-it is said (items 626, 969); in Dot.app (item 636) System Settings, shown where the owner allows Dot the microphone.
+it is said (items 626, 969).
 
 The page records the voice itself and streams it here while the owner speaks: it opens a stream as the microphone is
 pressed, sends the sound in numbered pieces, and ends the stream with the tick, which answers with the words a moment
 later; the cross drops it. The Mac writes it down with macOS's own dictation model, on the device
 (:mod:`dotagent.voice`). The routes are behind the API token like every other: a phone paired with Settings › Devices
 reaches them as it reaches the composer. The sound and the words are never logged and never kept.
-
-macOS refuses the microphone to a Dot.app, and the page there asks the Mac to show System Settings at the pane where
-Dot is switched on, from this Mac's own address alone (a phone has no use for it). It is shown only for a Dot.app that
-asks macOS for the microphone: one built before item 594 is given none whatever System Settings shows
-(:mod:`dotagent.voice.desktopapp`), and the answer says so. No setting is changed: the owner switches Dot on.
 """
 
-import asyncio
 import base64
 import binascii
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 
 from dotagent.core.errors import InvalidValueError
 from dotagent.core.logs import get_logger
-from dotagent.server.routes_accounts import refuse_unless_on_this_mac
 from dotagent.server.views import (
     TranscriptView,
-    VoiceAllowRequest,
-    VoiceAllowView,
     VoicePiece,
     VoiceStreamOpen,
     VoiceStreamView,
 )
-from dotagent.voice.desktopapp import AppState, DesktopApp, Opener, open_url, settings_url
 from dotagent.voice.helper import Ability, Transcriber
 
 log = get_logger(__name__)
@@ -73,21 +63,6 @@ async def _end_stream(transcriber: Transcriber, stream_id: str) -> TranscriptVie
 async def _drop_stream(transcriber: Transcriber, stream_id: str) -> None:
     """Drop the stream, writing nothing down."""
     await transcriber.drop(stream_id)
-
-
-async def _allow(app: DesktopApp, opener: Opener, request: Request, body: VoiceAllowRequest) -> VoiceAllowView:
-    """Show System Settings at the pane, from this Mac's own address alone and never for an old Dot.app."""
-    refuse_unless_on_this_mac(
-        request,
-        "System Settings opens on the Mac itself: ask for it at the Mac's own address, not from another device",
-    )
-    state: AppState = await asyncio.to_thread(app.state)
-    if state == "old":
-        log.info("voice_allow_old_app", pane=body.pane)
-        return VoiceAllowView(opened=False, app=state)
-    await asyncio.to_thread(opener, settings_url(body.pane))
-    log.info("voice_allow_opened", pane=body.pane, app=state)
-    return VoiceAllowView(opened=True, app=state)
 
 
 def _add_voice(router: APIRouter, transcriber: Transcriber) -> None:
@@ -142,29 +117,12 @@ def _add_drop_stream(router: APIRouter, transcriber: Transcriber) -> None:
         await _drop_stream(transcriber, stream_id)
 
 
-def _add_allow(router: APIRouter, app: DesktopApp, opener: Opener) -> None:
-    """Register ``POST /voice/allow``."""
-
-    @router.post("/voice/allow")
-    async def allow(request: Request, body: VoiceAllowRequest) -> VoiceAllowView:
-        """Show System Settings at the pane where Dot is allowed the microphone or speech recognition (item 636), for
-        the Dot.app that was refused it, unless that Dot.app was built before it asked macOS for either: then nothing is
-        shown and the answer says ``old``. Refused from any address but this Mac's own: a phone's key with the Mac-only
-        shape (403, item 3288), any other caller 422."""
-        return await _allow(app, opener, request, body)
-
-
-def voice_router(
-    transcriber: Transcriber, desktop_app: DesktopApp | None = None, opener: Opener = open_url
-) -> APIRouter:
-    """The voice routes. ``transcriber`` is the runtime's, which ``watch_video`` writes down with too (item 1212);
-    ``desktop_app`` reads the Dot.app that runs and ``opener`` shows System Settings; a test gives its own of each."""
+def voice_router(transcriber: Transcriber) -> APIRouter:
+    """The voice routes. ``transcriber`` is the runtime's, which ``watch_video`` writes down with too (item 1212)."""
     router: APIRouter = APIRouter(prefix="/api")
-    app: DesktopApp = DesktopApp() if desktop_app is None else desktop_app
     _add_voice(router, transcriber)
     _add_open_stream(router, transcriber)
     _add_feed_stream(router, transcriber)
     _add_end_stream(router, transcriber)
     _add_drop_stream(router, transcriber)
-    _add_allow(router, app, opener)
     return router

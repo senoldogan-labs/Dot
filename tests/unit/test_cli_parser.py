@@ -10,7 +10,6 @@ from dotagent.cli_commands import (
     EvalAblateCommand,
     EvalFromRunCommand,
     RunCommand,
-    ServiceInstallCommand,
     SkillsLintCommand,
     StatsCommand,
 )
@@ -53,15 +52,6 @@ def test_a_run_takes_no_campaign_flags(capsys: pytest.CaptureFixture[str]) -> No
     assert isinstance(parse_command(build_parser(), ["run", "tidy the downloads"]), RunCommand)
 
 
-def test_service_install_takes_the_launcher_the_desktop_app_carries() -> None:
-    """Item 575: ``--launcher`` names the prebuilt program for Dot.app; left out, it is none (and DOT_APP_LAUNCHER, or
-    clang, decides)."""
-    named = parse_command(build_parser(), ["service", "install", "--launcher", "/Applications/Dot.app/launcher"])
-    assert isinstance(named, ServiceInstallCommand) and named.launcher == "/Applications/Dot.app/launcher"
-    plain = parse_command(build_parser(), ["service", "install"])
-    assert isinstance(plain, ServiceInstallCommand) and plain.launcher is None
-
-
 def test_the_help_of_prune_names_everything_that_apply_deletes(capsys: pytest.CaptureFixture[str]) -> None:
     """An owner who reads ``--help`` to free screenshot space must see that the timelines of old runs and the journals
     that ``dotx undo`` takes changes back from go too."""
@@ -102,7 +92,7 @@ def test_every_command_help_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> Non
     collect(build_parser(), "")
     assert len(texts) == 116
     assert hashlib.sha256("\n".join(texts).encode()).hexdigest() == (
-        "6cb8d3b076089d08fde2fbc701a9e62cd1e9635e948b1282bd5b65bb2e7c9d38"
+        "6eabdacc4b23d4400d6fb1c1e927640d2599f994e5fbd02b8d7ac8cb631e80f6"
     )
 
 

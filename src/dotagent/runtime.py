@@ -459,11 +459,11 @@ def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
 def _own_code() -> tuple[Path, ...]:
     """The code Dot itself runs: the folder its package is imported from, the Python environment it runs in and the
     Python under that, the file of the launchd job that starts the daemon and that of its watchdog, which launchd runs
-    every minute outside the sandbox (item 2642), and the program the job starts it with
-    (Dot.app in Dot's home, and the folder it is built in; item 561), and the runtime folder the desktop app installs
-    Dot in (item 575): the programs, the cache and the marker the app runs and trusts at its own start, outside the
-    sandbox. A program a command put there would run outside the sandbox at the daemon's next start, which a command
-    can bring about itself by ending the daemon: launchd keeps its job."""
+    every minute outside the sandbox (item 2642), and the program the job starts it with (Dot.app in Dot's home, and the
+    folder it is built in; item 561), and the runtime folder the removed Mac app installed Dot in (item 575), which a
+    copy of the app that is still installed runs at its start. A program a command put there would run outside the
+    sandbox at the daemon's next start, which a command can bring about itself by ending the daemon: launchd keeps its
+    job."""
     return (
         Path(__file__).resolve().parent.parent,
         Path(sys.prefix),

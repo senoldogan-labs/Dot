@@ -1640,19 +1640,8 @@ dotx service uninstall   # stop the daemon and remove the job
   Screen Recording, Automation and the folders you allow go to Dot. Before, the job ran Python itself: macOS named
   `python3.13`, and a grant went to that Python binary alone, so the next one (a uv update, another version) had none.
   `service install` builds the app with clang (Xcode's Command Line Tools; `xcode-select --install` when it says they
-  are missing) and signs it ad hoc; given a program built and signed already (`--launcher PATH`, or `DOT_APP_LAUNCHER`:
-  the desktop app carries one, item 575) it copies that in place of the clang build, so that the Tools are not needed,
-  and signs the app ad hoc the same, and `DOT_APP_TOOLS` names a folder (the app's `rg` and `uv`) that the job's `PATH`
-  begins with. Only the desktop app's own steps set those two variables, so `dotx service install` (and `dotx setup`,
-  which installs the service) typed in a terminal on an install of the app, as the README tells, finds both in Dot's
-  home: the folder is `runtime/app-tools` when it is there, and the program is the one the app was made from, which
-  Dot.app keeps (`Contents/Resources/launcher.program`, with its hash) and makes the app again from when its Info.plist
-  has changed; so nothing asks for Homebrew's ripgrep or for Xcode's tools. A program that changed is the desktop app's
-  to bring, with `--launcher`; an app that keeps none (one built with clang) is built with clang as before, and when
-  clang is missing the error names the desktop app's program as the way. macOS knows such an app by the hash of its
-  code, so the app is built again only when its source or its Info.plist change (an app made from a prebuilt program
-  is not made from this package's source, so a change of it alone leaves that app as it is); otherwise it stays as it
-  is, with what you granted it. A run's commands cannot
+  are missing) and signs it ad hoc. macOS knows such an app by the hash of its code, so the app is built again only when
+  its source or its Info.plist change; otherwise it stays as it is, with what you granted it. A run's commands cannot
   change it: the sandbox closes `Dot.app` and the folder it is built in to their writes (item 561, see
   [Safety](safety.md#safety)). Moving from the Python job, grant the
   permissions to Dot once; the `python3.13` rows in System Settings can go. Settings › System in the
@@ -1789,7 +1778,6 @@ The REST API (all under `/api`; bodies and replies are JSON, event streams are s
 | `POST /channels/imessage/code` (`{"handle": "+358401234567"}`), `POST /channels/imessage/confirm` (`{"code": "482 913"}`), `POST /channels/imessage/remove` (`{"handle": …}`), `POST /channels/imessage/check`, `POST /channels/imessage/poll` | send a pairing code to a number (with its country code) or an address through Messages; pair it when the code is typed back (422 for a wrong one, with the tries left, and for one out of date or used up); forget a paired one; show macOS's question whether Dot may control Messages, a minute for the answer; look at Messages' database now (Check now, item 595): a poll like the loop's, never reading a row twice with it, when the channel is on and a number paired, else a look that reads no message |
 | `GET /snapshots`, `POST /snapshots/settings` (`{"key": "sound", "value": "pop"}`), `POST /snapshots/claim` | Snapshots (item 405): the settings as they stand, whether the Command key is watched and the captures waiting; a setting changed, live and in the config file; the captures a composer takes into its draft |
 | `GET /desktop/permissions`, `POST /desktop/permissions`, `POST /desktop/permissions/open` (`{"pane": "screen_recording"}`), `POST /system/restart`, `GET /system/restart/when-idle`, `POST /system/restart/when-idle` | the desktop permissions as macOS reports them, make macOS ask for the missing ones, show a pane, start the service's daemon again (item 409), read back whether a restart waits for Dot to be idle, and ask for one (item 3367) |
-| `POST /voice/allow` (`{"pane": "microphone"}` or `{"pane": "speech"}`)         | for the microphone of the Mac app that is gone (items 636 and 3851), so no page asks for it any more: show System Settings at the pane where Dot.app is allowed the microphone, or speech recognition, from this Mac's own address with the installation's token only (422 from any other address and for any other pane; a phone's key gets the Mac-only 403, item 3288). It reads the Dot.app that runs first and answers `{"opened", "app"}`: `ready`, it asks macOS for the microphone, and the pane is shown; `old`, it was built before it asked, so macOS gives it none whatever System Settings shows, and nothing is shown (`opened` false); `unknown`, none was found running, and the pane is shown all the same. A Dot.app or a `codesign` that cannot be read is an error (500), not an answer. It changes no setting: you switch Dot on |
 
 `POST /runs`, `POST /runs/{id}/steer` and `POST /threads/{id}/queue` take a `key` of the caller's own (16 to 64 letters,
 digits and dashes), which the pages send with each new message. The same message sent again with its key is not done

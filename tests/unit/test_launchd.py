@@ -18,7 +18,6 @@ from dotagent.core.errors import ServiceError
 from dotagent.launchd import (
     LABEL,
     SERVICE_PATH,
-    TOOLS_ENV,
     JobState,
     LaunchAgent,
     agent_plist,
@@ -29,7 +28,6 @@ from dotagent.launchd import (
     parse_job,
     render_launch_agent,
     restart_job_path,
-    service_path,
     service_runs,
     service_target,
 )
@@ -103,51 +101,6 @@ def test_the_home_and_the_log_directory_are_handed_on_only_when_the_environment_
     )
     assert set(plain.environment) == {"PATH", "MallocSpaceEfficient"}
     assert (relocated.environment["DOT_HOME"], relocated.environment["DOT_LOG_DIR"]) == ("/h", "/l")
-
-
-def test_the_tools_of_the_desktop_app_come_before_the_standard_path_in_the_jobs_path() -> None:
-    """Item 575: the app carries ripgrep and uv; the job's PATH names their folder first, so that Dot's search finds
-    ripgrep on a Mac with no Homebrew, and an environment that does not name one leaves the path as it was."""
-    tools: str = "/h/Dot/runtime/app-tools"
-    agent: LaunchAgent = build_launch_agent(LAUNCHER, "/p", Path("/h"), Path("/l"), {TOOLS_ENV: tools})
-    assert agent.environment == {"PATH": f"{tools}:{SERVICE_PATH}", "MallocSpaceEfficient": "1"}
-    assert plistlib.loads(render_launch_agent(agent))["EnvironmentVariables"] == {
-        "PATH": f"{tools}:{SERVICE_PATH}",
-        "MallocSpaceEfficient": "1",
-    }
-    assert service_path({}) == service_path({TOOLS_ENV: ""}) == SERVICE_PATH
-
-
-def test_the_jobs_path_has_the_tools_folder_of_dots_home_when_no_variable_names_one(tmp_path: Path) -> None:
-    """Item 575's review: only the desktop app's own steps set ``DOT_APP_TOOLS``. A ``dotx service install`` typed in a
-    terminal on an install of the app, as the README tells, found the job without ripgrep on its path: the folder the
-    app keeps in Dot's home is used when it is there, and the variable, when set, still wins."""
-    home: Path = tmp_path / "Dot"
-    tools: Path = home / "runtime" / "app-tools"
-    assert service_path({}, home) == SERVICE_PATH
-    tools.mkdir(parents=True)
-    assert service_path({}, home) == f"{tools}:{SERVICE_PATH}"
-    assert service_path({TOOLS_ENV: ""}, home) == f"{tools}:{SERVICE_PATH}"
-    agent: LaunchAgent = build_launch_agent(LAUNCHER, "/p", home, tmp_path / "logs", {})
-    assert agent.environment == {"PATH": f"{tools}:{SERVICE_PATH}", "MallocSpaceEfficient": "1"}
-    named: str = "/named/by/the/app/app-tools"
-    assert service_path({TOOLS_ENV: named}, home) == f"{named}:{SERVICE_PATH}"
-    assert service_path({}, tmp_path / "another-home") == SERVICE_PATH
-
-
-def test_a_tools_folder_of_dots_home_that_cannot_be_one_entry_of_a_path_is_left_out(tmp_path: Path) -> None:
-    """A colon would make it two folders; the job's path is not made wrong by a home that has one in its name."""
-    home: Path = tmp_path / "a:b"
-    (home / "runtime" / "app-tools").mkdir(parents=True)
-    assert service_path({}, home) == SERVICE_PATH
-
-
-@pytest.mark.parametrize("named", ["tools", "./tools", "/one:/two", "/a\n/b"])
-def test_a_tools_folder_that_is_not_one_full_path_is_refused(named: str) -> None:
-    """A relative path would follow the daemon's working directory; a colon would add a second folder to the PATH."""
-    with pytest.raises(ServiceError) as raised:
-        service_path({TOOLS_ENV: named})
-    assert TOOLS_ENV in raised.value.message
 
 
 def test_the_names_launchd_knows_the_job_by() -> None:

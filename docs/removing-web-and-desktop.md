@@ -14,7 +14,10 @@ checks of it. What it did besides showing the pages:
 - The menu bar item, the ⌘⇧Space shortcut and the window: dropped with it. The phone's notifications tell what waits.
 
 Its settings (`[desktop_app]`, `/api/desktop-app`, the phone's section) went with it; a `config.toml` that still has the
-table loads. The parts of the daemon that knew its window or its installer follow in the next slice.
+table loads. So did what the daemon knew of its window and its installer: `dotx service install --launcher`, the
+service job's `PATH` into the `runtime/` folder, `/api/voice/allow` and the app's sources in the pages' policy. The
+pages' own code for it goes with the pages (item 3853). A `runtime/` folder that is still there stays closed to a run's
+commands, since a copy of the app that is still installed runs what it holds.
 
 **The web interface goes next** (item 3853), once the gaps below are closed (item 3852). Each is built on the phone or
 in Dot Pair, left to the command line, or dropped by a decision written on its item. Measured at `be19636`

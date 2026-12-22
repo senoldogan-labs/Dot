@@ -121,7 +121,6 @@ async def test_a_phone_key_is_not_this_mac_whatever_host_it_writes(own_home: Pat
         mac_only: list[tuple[str, dict[str, str]]] = [
             ("/vault/connect", {}),
             ("/accounts/google/start", {}),
-            ("/voice/allow", {"pane": "microphone"}),
         ]
         for path, body in mac_only:
             answer: httpx.Response = await client.post(path, json=body, headers=phone)
