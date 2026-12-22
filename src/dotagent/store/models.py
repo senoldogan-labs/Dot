@@ -544,6 +544,15 @@ class AgentRecord(FrozenModel):
     hidden_at: float | None = None
 
 
+class SplitBot(FrozenModel):
+    """A bot a split of an agent makes (item 3676): its name, its role and the split agent's schedules it takes
+    over."""
+
+    name: str
+    role: str
+    schedule_ids: tuple[str, ...]
+
+
 class BotLoadRow(FrozenModel):
     """What one bot carries, counted from the store with no model (item 2067): its open work orders, its routines
     switched on (and all of them), ``objectives`` (kept on the wire at 0 since item 3502 dropped the table), and its
