@@ -97,6 +97,15 @@ def test_a_session_gets_no_key_that_bills_another_than_the_plan_and_throwaway_fo
     got: dict[str, str] = worker_env(env, Path("/tmp/scratch"))
     assert got["PATH"] == "/usr/bin" and got["HOME"] == "/Users/me"
     assert not {"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY", "SOME_SERVICE_PASSWORD_FILE"} & set(got)
+    # The rule of a run's commands for every other secret, but for the way out to the network (item 3837).
+    asks_a_password: str = "https://me:pw@proxy.example.com"
+    others: dict[str, str] = {
+        "GH_PAT": "x",
+        "DATABASE_URL": "x",
+        "MY_URL": asks_a_password,
+        "https_proxy": asks_a_password,
+    }
+    assert {name for name in others if name in worker_env(others, Path("/tmp/scratch"))} == {"https_proxy"}
     # No way to GitHub: no token, gh's sign-in in an empty folder, no credential helper, no prompt, no ssh.
     assert "GH_TOKEN" not in got and got["GH_CONFIG_DIR"] == "/tmp/scratch/gh"
     assert (got["GIT_CONFIG_KEY_0"], got["GIT_CONFIG_VALUE_0"], got["GIT_TERMINAL_PROMPT"]) == (

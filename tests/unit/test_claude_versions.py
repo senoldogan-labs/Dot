@@ -2,6 +2,7 @@
 refused on a broken one and an unmeasured one logged once. The ``claude`` here is a stand-in script; no model is
 called."""
 
+import asyncio
 import os
 import stat
 from pathlib import Path
@@ -49,6 +50,14 @@ def _program(folder: Path, said: str) -> Path:
     program.write_text(f"#!/bin/sh\necho '{said}'\n")
     program.chmod(program.stat().st_mode | stat.S_IXUSR)
     return program
+
+
+def test_the_program_is_asked_its_version_with_no_secret_in_its_environment(tmp_path: Path) -> None:
+    program: Path = tmp_path / "claude"
+    program.write_text('#!/bin/sh\necho "$GH_PAT|$DATABASE_URL|$PLAIN"\n')
+    program.chmod(0o755)
+    env: dict[str, str] = {"PATH": "/usr/bin:/bin", "GH_PAT": "made-up", "DATABASE_URL": "made-up", "PLAIN": "kept"}
+    assert asyncio.run(claude_version(program, env)) == "||kept"
 
 
 def _updated(program: Path) -> Path:
