@@ -22,6 +22,7 @@ struct OwnerLinesSection: View {
     @State private var section: OwnerSection?
     @State private var problem: SettingsFailure?
     @State private var busy: Bool = false
+    @State private var deleting: (index: Int, line: String)?
     @State private var editing: LineEdit?
     @State private var text: String = ""
 
@@ -40,19 +41,7 @@ struct OwnerLinesSection: View {
                         comment: "Memory: how Dot's and the owner's lines differ")
                 ) {
                     ForEach(Array(section.ownerLines.enumerated()), id: \.offset) { index, line in
-                        Button {
-                            text = line
-                            editing = .change(index)
-                        } label: {
-                            ListRow(systemImage: "person", title: line, description: nil, accessory: .chevron)
-                        }
-                        .buttonStyle(RowPressStyle())
-                        .accessibilityIdentifier("memory.ownerLine")
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                Task { await save(section.ownerLines.enumerated().filter { $0.offset != index }.map(\.element)) }
-                            } label: { AppMenuLabel(String(localized: "Delete", comment: "Browser: delete the profile"), systemImage: "trash") }
-                        }
+                        lineRow(index: index, line: line)
                     }
                     Button {
                         text = ""
@@ -76,7 +65,7 @@ struct OwnerLinesSection: View {
             Button(String(localized: "Cancel", comment: "Browser: close the profile form"), role: .cancel) {}
             if case .change(let index) = edit {
                 Button(String(localized: "Delete", comment: "Browser: delete the profile"), role: .destructive) {
-                    Task { await save((section?.ownerLines ?? []).enumerated().filter { $0.offset != index }.map(\.element)) }
+                    if let lines = section?.ownerLines, lines.indices.contains(index) { askOnceFormIsGone(index: index, line: lines[index]) }
                 }
             }
             Button(String(localized: "Save", comment: "Web search: saves the key")) {
@@ -93,6 +82,50 @@ struct OwnerLinesSection: View {
         } message: { _ in
             Text(String(localized: "Up to 300 characters.", comment: "Memory: the length limit of an owner's line"))
         }
+    }
+
+    /// One of the owner's lines. The question before it goes stands on its own row.
+    private func lineRow(index: Int, line: String) -> some View {
+        let asked: Binding<Bool> = Binding(get: { deleting?.index == index }, set: { if !$0 { deleting = nil } })
+        return Button {
+            text = line
+            editing = .change(index)
+        } label: {
+            ListRow(systemImage: "person", title: line, description: nil, accessory: .chevron)
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityIdentifier("memory.ownerLine")
+        .contextMenu {
+            Button(role: .destructive) {
+                requestDelete(index: index, line: line)
+            } label: { AppMenuLabel(String(localized: "Delete", comment: "Browser: delete the profile"), systemImage: "trash") }
+        }
+        .confirmationDialog(
+            String(localized: "Delete this line about you?", comment: "Memory: confirms removing an owner line"),
+            isPresented: asked,
+            titleVisibility: .visible, presenting: deleting
+        ) { target in
+            Button(String(localized: "Delete line", comment: "Memory: confirms removal of one owner line"), role: .destructive) {
+                guard var lines = section?.ownerLines, lines.indices.contains(target.index), lines[target.index] == target.line else { return }
+                lines.remove(at: target.index)
+                Task { await save(lines) }
+            }
+            Button(String(localized: "Cancel", comment: "Memory: keep the owner line"), role: .cancel) {}
+        } message: { target in
+            Text(String(localized: "The line “\(target.line)” will be removed. It will not go to Trash.", comment: "Memory: names the removed owner line and its consequence"))
+        }
+    }
+
+    /// Delete in the line's form asks once the form has gone: a question put while an alert leaves is never shown.
+    private func askOnceFormIsGone(index: Int, line: String) {
+        Task {
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            requestDelete(index: index, line: line)
+        }
+    }
+
+    private func requestDelete(index: Int, line: String) {
+        deleting = (index, line)
     }
 
     private func load() async {

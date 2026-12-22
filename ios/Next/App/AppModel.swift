@@ -310,10 +310,16 @@ final class AppModel {
         }
         showLink(linkLine(transport: next.transport, lastContact: next.lastContact))
         if next.lastContact != lastContact { lastContact = next.lastContact }
-        if next.online != online { online = next.online }
+        if next.online != online {
+            online = next.online
+            if !next.online { perf.timings = perf.timings.leftAll() }
+        }
         if next.savedAt != savedAt { savedAt = next.savedAt }
         if next.workingAt != workingAt { workingAt = next.workingAt }
-        if next.startedChats != startedChats { startedChats = next.startedChats }
+        if next.startedChats != startedChats {
+            startedChats = next.startedChats
+            for (key, thread) in next.startedChats { perf.timings = perf.timings.renamed(key, to: thread) }
+        }
         if next.refusedDeletes != refusedDeletes { refusedDeletes = next.refusedDeletes }
         if next.refusedDoings != refusedDoings { refusedDoings = next.refusedDoings }
         if next.reset != reset {
@@ -699,6 +705,7 @@ final class AppModel {
         Task { [weak self] in
             for await outcome in await engine.outbox.outcomes() {
                 guard let self else { return }
+                self.stopTiming(outcome)
                 if case .delivered(let item, let queue) = outcome, let thread = item.thread, let routed = queue.routed {
                     await self.heard(routed, from: thread)
                 }
@@ -1083,9 +1090,20 @@ final class AppModel {
             if engine == nil, fixtureMac != nil { return "fixture-" + UUID().uuidString }
         #endif
         guard let engine else { return nil }
+        // Read before the message goes out: after it, the chat holds this message too (item 3890).
+        let tapped: Double = ProcessInfo.processInfo.systemUptime
+        let held: ChatProjection? = chat(thread)
+        let timed: Bool = timesAnswer(in: held, steerInto: run, unsent: pending(in: thread), online: online)
+        let runsBefore: Set<String> = Set((held?.view?.runs.map(\.id) ?? []) + (held.map { Array($0.runs.keys) } ?? []))
         do {
-            if let run { return try await engine.steer(text, run: run, thread: thread, attachments: files) }
-            return try await engine.send(text, thread: thread, attachments: files, picks: picks)
+            let key: String
+            if let run {
+                key = try await engine.steer(text, run: run, thread: thread, attachments: files)
+            } else {
+                key = try await engine.send(text, thread: thread, attachments: files, picks: picks)
+            }
+            perf.timings = timed ? perf.timings.sent(key, thread: thread, at: tapped, runsBefore: runsBefore) : perf.timings.skipped()
+            return key
         } catch {
             // The message or its attachments could not be written to the outbox.
             logger.error("a message could not be kept thread=\(thread, privacy: .public) error=\(String(describing: error), privacy: .public)")
@@ -1098,13 +1116,40 @@ final class AppModel {
     /// the daemon names it; `nil` when the message could not be kept.
     func startChat(_ text: String, files: [OutgoingAttachment], start: ChatStart, agent: String?) async -> String? {
         guard let engine else { return nil }
+        let tapped: Double = ProcessInfo.processInfo.systemUptime
         do {
             let key: String = try await engine.startChat(text, attachments: files, start: start, agent: agent)
+            perf.timings = online ? perf.timings.sent(key, thread: key, at: tapped, runsBefore: []) : perf.timings.skipped()
             startingChats[key] = text
             return key
         } catch {
             logger.error("a new chat could not be kept error=\(String(describing: error), privacy: .public)")
             return nil
+        }
+    }
+
+    /// A row of the chat `thread` was drawn: the first words of a message's answer are timed by it (item 3890).
+    func drew(_ item: TranscriptItem, in thread: String) {
+        guard perf.timings.isWaiting, let chat: ChatProjection = chat(thread), let seen = seenRow(of: item, in: chat) else { return }
+        perf.timings = perf.timings.drew(seen.row, run: seen.run, thread: thread, at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// A row of the chat `thread` came while the owner was not looking at its end.
+    func missed(_ item: TranscriptItem, in thread: String) {
+        guard perf.timings.isWaiting, let chat: ChatProjection = chat(thread), let seen = seenRow(of: item, in: chat) else { return }
+        perf.timings = perf.timings.missed(run: seen.run, thread: thread)
+    }
+
+    /// The end of the chat went out of the owner's sight, or came back.
+    func leftSight(_ thread: String) { perf.timings = perf.timings.left(thread) }
+    func cameInSight(_ thread: String) { perf.timings = perf.timings.cameBack(thread) }
+
+    /// A message that was refused, or went elsewhere than the chat it was typed in, gets no time there.
+    private func stopTiming(_ outcome: OutboxOutcome) {
+        switch outcome {
+        case .refused(let item, _): perf.timings = perf.timings.dropped(item.id)
+        case .delivered(let item, let queue) where goesElsewhere(item, queue): perf.timings = perf.timings.dropped(item.id)
+        default: break
         }
     }
 

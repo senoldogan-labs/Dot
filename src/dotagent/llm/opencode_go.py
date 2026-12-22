@@ -10,6 +10,7 @@ import asyncio
 from collections.abc import Mapping
 
 import httpx
+from pydantic import JsonValue
 
 from dotagent import __version__
 from dotagent.config import GoRoute, OpenCodeGoConfig
@@ -24,7 +25,7 @@ from dotagent.llm.http import build_client, request_context
 from dotagent.llm.provider_errors import classify_opencode
 from dotagent.llm.traits import ModelTraits, info_from_traits
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
-from dotagent.llm.wire import get_float, get_obj, get_objects, get_scalar_text, get_str
+from dotagent.llm.wire import get_obj, get_objects, get_scalar_text, get_str
 
 _ANTHROPIC_VERSION: str = "2023-06-01"
 _USAGE_WINDOWS: tuple[str, ...] = ("rolling", "weekly", "monthly")
@@ -206,16 +207,29 @@ def route_headers(route: GoRoute, api_key: str, session_key: str) -> dict[str, s
 
 
 class GoUsageWindow(FrozenModel):
-    """One quota window of the subscription (``rolling``, ``weekly`` or ``monthly``)."""
+    """One quota window of the subscription (``rolling``, ``weekly`` or ``monthly``); ``None`` or an empty word for what
+    the gateway did not say."""
 
     name: str
     status: str
-    percent: float
+    percent: float | None
     resets_at: str
+
+    def described(self) -> str:
+        """The window in a line: a share that is not known is said so, never as 0%."""
+        share: str = "unknown" if self.percent is None else f"{self.percent:g}%"
+        said: list[str] = [self.status] if self.status else []
+        if self.resets_at:
+            said.append(f"resets {self.resets_at}")
+        return f"{self.name} {share}{f' ({", ".join(said)})' if said else ''}"
 
 
 class GoUsage(FrozenModel):
     windows: tuple[GoUsageWindow, ...]
+
+
+def _share(value: JsonValue) -> float | None:
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
 
 
 def parse_usage(payload: JsonObject) -> GoUsage:
@@ -228,7 +242,7 @@ def parse_usage(payload: JsonObject) -> GoUsage:
                 GoUsageWindow(
                     name=name,
                     status=get_str(entry, "status"),
-                    percent=get_float(entry, "percent"),
+                    percent=_share(entry.get("percent")),
                     resets_at=get_scalar_text(entry, "resetsAt"),
                 )
             )

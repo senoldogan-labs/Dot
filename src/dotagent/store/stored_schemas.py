@@ -75,6 +75,7 @@ from dotagent.proactive.watchers import Book as WatchersBook
 from dotagent.process_groups import GroupRecord
 from dotagent.repair.problems import Book
 from dotagent.restart_flag import RestartFlag
+from dotagent.scheduler.daily_slots import DailyWindow
 from dotagent.scheduler.failures import FiringFailures
 from dotagent.scheduler.idle import IdleState
 from dotagent.scheduler.notes import ScheduleNotes
@@ -152,6 +153,7 @@ STORED: tuple[Stored, ...] = (
         ContextParts,
     ),
     # The store's kv table, read back by the daemon.
+    Stored("daily_window", "DailyWindow", "the scheduler.daily.* maintenance windows in the kv table", DailyWindow),
     Stored("agent_look", "AgentLook", "the `look:dot` key of the store's kv table", AgentLook),
     Stored("team_review_state", "TeamReviewState", "the `team_review` key of the store's kv table", TeamReviewState),
     Stored("prompt_pin", "PromptPin", "the `prompt_pin:<thread id>` keys of the store's kv table", PromptPin),

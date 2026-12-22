@@ -4,14 +4,19 @@ what the process was doing and what it wrote. A stand-in program plays OpenCode:
 Mac."""
 
 import asyncio
+import os
+import signal
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from dotagent.config import OpenCodeConfig
 from dotagent.core.errors import OpenCodeStartTimedOut
+from dotagent.core.paths import process_groups_dir
 from dotagent.opencode.server import OpenCodeServer
+from dotagent.process_groups import process_seen
 
 pytestmark = pytest.mark.asyncio
 
@@ -105,3 +110,45 @@ async def test_a_second_start_that_hangs_fails_with_what_the_process_did_and_wro
     assert str(context["process"]).startswith("S"), context
     assert "loading config" in str(context["output"])
     assert len(str(context["load"]).split()) == 3
+
+
+# What the server started, in its group: one that takes no notice of SIGTERM, as a program that hangs does.
+_CHILD: str = """
+import subprocess
+child = subprocess.Popen(["/bin/sh", "-c", "trap '' TERM; while :; do sleep 1; done"])
+open({pid!r}, "w").write(str(child.pid))
+"""
+
+
+def _wait_gone(pid: int) -> None:
+    deadline: float = time.monotonic() + _ANSWERING_START_S
+    while process_seen(pid) is not None:
+        assert time.monotonic() < deadline, f"process {pid} is still there"
+        time.sleep(0.01)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="process groups are written down on macOS alone")
+@pytest.mark.parametrize("died", [False, True], ids=["stopped", "died by itself"])
+async def test_what_the_server_started_ends_with_it(
+    died: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await asyncio.to_thread(_stand_in, tmp_path, 0, monkeypatch)
+    program: Path = tmp_path / "opencode"
+    pid_file: Path = tmp_path / "child"
+    text: str = await asyncio.to_thread(program.read_text, encoding="utf-8")
+    text = text.replace("port = int(", _CHILD.format(pid=str(pid_file)) + "port = int(", 1)
+    await asyncio.to_thread(program.write_text, text, encoding="utf-8")
+    server: OpenCodeServer = _server(_ANSWERING_START_S)
+    try:
+        await server.drop_mcp(tmp_path, "dot_1a2b3c4d")
+        child: int = int(await asyncio.to_thread(pid_file.read_text))
+        assert process_seen(child) is not None
+        (written,) = await asyncio.to_thread(lambda: list(process_groups_dir().iterdir()))
+        if died:
+            os.kill(int(written.stem), signal.SIGKILL)
+            await asyncio.to_thread(_wait_gone, int(written.stem))
+            assert process_seen(child) is not None
+    finally:
+        await server.aclose()
+    await asyncio.to_thread(_wait_gone, child)
+    assert not await asyncio.to_thread(lambda: list(process_groups_dir().iterdir()))

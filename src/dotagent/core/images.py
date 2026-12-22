@@ -6,7 +6,7 @@ import struct
 import threading
 import zlib
 
-from PIL import ExifTags, Image, ImageOps
+from PIL import ExifTags, Image
 
 from dotagent.core.errors import ToolExecutionError
 from dotagent.core.types import FrozenModel
@@ -22,6 +22,19 @@ UNREADABLE_IMAGE: tuple[type[Exception], ...] = (OSError, ValueError, Image.Deco
 THUMBNAIL_SOURCE_PIXELS: int = 64_000_000
 # The largest canvas a picture for a model is read from: where Pillow itself refuses one, so a long screenshot goes.
 MODEL_SOURCE_PIXELS: int = 178_956_970
+
+
+# What turns a picture upright for each orientation a camera writes, and which of these swap its sides.
+_TURNS: dict[int, Image.Transpose] = {
+    2: Image.Transpose.FLIP_LEFT_RIGHT,
+    3: Image.Transpose.ROTATE_180,
+    4: Image.Transpose.FLIP_TOP_BOTTOM,
+    5: Image.Transpose.TRANSPOSE,
+    6: Image.Transpose.ROTATE_270,
+    7: Image.Transpose.TRANSVERSE,
+    8: Image.Transpose.ROTATE_90,
+}
+_SIDEWAYS: tuple[Image.Transpose, ...] = (_TURNS[5], _TURNS[6], _TURNS[7], _TURNS[8])
 
 
 class EncodedImage(FrozenModel):
@@ -72,12 +85,16 @@ def _shrink_for_preview(picture: Image.Image, max_edge: int) -> Image.Image:
 
 def _turned(picture: Image.Image) -> tuple[Image.Image, bool]:
     """``picture`` as its camera says it stands, and whether its sides changed places. A picture whose camera data
-    cannot be read is good all the same: it stays as it is."""
+    cannot be read is good all the same: it stays as it is. Pillow's own ``exif_transpose`` also writes the camera data
+    again, which can fail for data it read, and the turned picture is then lost."""
     try:
-        sideways: bool = picture.getexif().get(ExifTags.Base.Orientation) in (5, 6, 7, 8)
-        return ImageOps.exif_transpose(picture), sideways
+        turn: Image.Transpose | None = _TURNS.get(picture.getexif().get(ExifTags.Base.Orientation, 1))
     except (SyntaxError, struct.error, ValueError, TypeError, KeyError):
         return picture, False
+    if turn is None:
+        return picture, False
+    turned: Image.Image = picture.transpose(turn)
+    return turned, turn in _SIDEWAYS
 
 
 def encode_jpeg(data: bytes, max_edge: int, quality: int, most_pixels: int) -> JpegPreview:
