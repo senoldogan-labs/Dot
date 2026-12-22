@@ -193,7 +193,9 @@ class ActionInfo(FrozenModel):
     the review read it whole; every other action has none. ``reads`` are the files a step reads besides its target,
     which a run nobody started may not read where its sandbox seals them (item 2026). ``carried`` is what a command
     line's command is handed that deletes, writes or runs something (``ShellAssessment.carried``, item 3775), which a
-    rule that names the command alone does not let through."""
+    rule that names the command alone does not let through. ``bound`` is what the step was judged for that its
+    summary and target do not hold whole (a login's id and sites, a note's words and tags), which the tool compares
+    again as it runs (item 3711); it is neither shown nor recorded."""
 
     tool: str
     kind: ActionKind
@@ -209,6 +211,7 @@ class ActionInfo(FrozenModel):
     # tool's file sources; resolved, as the target of a read or a write is.
     reads: tuple[str, ...] = ()
     carried: tuple[str, ...] = ()
+    bound: str = ""
     # Whether the step is the lone click of one element of the page the browser tool judged (item 2965): the only
     # kind of payment the owner may let Dot make itself; set by the tool that judged it, false for every other step.
     lone_click: bool = False

@@ -184,6 +184,10 @@
         case emptyChat = "n2-empty-chat"
         /// A chat whose view has not arrived yet, the link up (item 3645): "Syncing…" stands until it loads.
         case loadingChat = "n2-loading-chat"
+        /// A sent message mentioning two bots and a team beside an unknown `@word` (item 3778): Scout, Writer and
+        /// Desk wear their faces and tag colours at the bubble's head, `@Nobody` stays plain; typing a mention in the
+        /// box raises its tag over the composer. Checked in Turkish, light and dark.
+        case mentions = "n2-mentions"
 
         /// What `n2-new-chat-kept` was handed as kept (item 3582), over the fixture daemon's Opus.
         static let keptChoices: ChatSettingsDraft = ChatSettingsDraft(
@@ -407,11 +411,20 @@
             """
         }
 
+        /// `n2-mentions` (item 3778): one sent message mentioning the fixture bots Scout and Writer and the team
+        /// Desk (`SettingsFixture`) beside an unknown `@Nobody`, done, its answer kept.
+        private func mentionsViewJSON(now: Double) -> String {
+            """
+            {"revision":1,"thread":{"id":"thr_fixture","title":"Mentions","source":"phone","created_at":\(now - 300),"updated_at":\(now),"agent_id":null},"summary":null,"runs":[{"id":"run_a","thread_id":"thr_fixture","goal":"@Scout and @Writer check the leads with @Desk, and @Nobody stays plain","mode":"task","model":"claude_code:opus","status":"done","created_at":\(now - 240),"finished_at":\(now - 180),"result":"Scout and the Desk team are on it.","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":1200,"output_tokens":240,"approvals":"auto"}],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,"queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},"asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[]}
+            """
+        }
+
         private func viewJSON(now: Double) -> String {
             if self == .emptyChat { return emptyChatViewJSON(now: now) }
             if self == .failedEnds { return failedEndsViewJSON(now: now) }
             if self == .runEnds { return runEndsViewJSON(now: now) }
             if self == .firstMessage { return firstMessageViewJSON(now: now) }
+            if self == .mentions { return mentionsViewJSON(now: now) }
             let queue: String =
                 panel == .queue || self == .editing || self == .work
                 ? #"[{"id":"q1","thread_id":"thr_fixture","position":1,"text":"Connect everything to real data, as a Grok-like assistant would, and keep the tool calls visible","created_at":1,"source":"phone","separate":true},{"id":"q2","thread_id":"thr_fixture","position":2,"text":"Then send me the screenshots of the new designs","created_at":2,"source":"phone"}]"#
@@ -464,6 +477,11 @@
             if self == .failedEnds { return failedEndsEventsJSON(now: now) }
             if self == .runEnds { return runEndsEventsJSON(now: now) }
             if self == .firstMessage { return firstMessageEventsJSON(now: now) }
+            if self == .mentions {
+                return """
+                [{"id":1,"run_id":"run_a","ts":\(now - 180),"kind":"run_finished","data":{"status":"done","result":"Scout and the Desk team are on it."}}]
+                """
+            }
             let a: Double = now - 3000
             let b: Double = now - 2475
             var events: [String] = [

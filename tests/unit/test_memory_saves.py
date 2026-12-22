@@ -102,7 +102,7 @@ async def test_a_note_deleted_while_its_rewrite_waits_on_the_embedding_leaves_no
     try:
         saved: SavedMemory = await save_memory(index, NOTE, ["finance"], "run_0", None, None, False)
         rewriting: asyncio.Task[MemoryRewrite] = asyncio.create_task(
-            rewrite_memory_note(index, saved.record.id, OTHER, ["receipts"], "run_1", False, None)
+            rewrite_memory_note(index, saved.record.id, OTHER, ["receipts"], "run_1", False, None, None)
         )
         # The rewrite found the note, and waits on the embedder; the owner deletes the note meanwhile.
         await asyncio.sleep(_EMBED_S / 2)
@@ -151,7 +151,7 @@ async def test_a_note_pinned_while_a_run_rewrites_it_for_a_while_keeps_its_time(
         saved: SavedMemory = await save_memory(index, NOTE, [], "run_1", None, None, False)
         embedder.memory_id = saved.record.id
         rewrite: MemoryRewrite = await rewrite_memory_note(
-            index, saved.record.id, OTHER, [], "run_1", False, time.time() + 86400.0
+            index, saved.record.id, OTHER, [], "run_1", False, time.time() + 86400.0, None
         )
     finally:
         await store.close()

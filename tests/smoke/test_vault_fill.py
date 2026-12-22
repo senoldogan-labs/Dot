@@ -12,6 +12,7 @@ import io
 import json
 import re
 import secrets
+import shutil
 import stat
 import sys
 import threading
@@ -31,7 +32,7 @@ from dotagent.agent.review import ReviewRequest, ReviewVerdict
 from dotagent.agent.verify import new_facts
 from dotagent.browser.types import Screenshot
 from dotagent.config import load_config
-from dotagent.core.errors import BrowserError, ForbiddenUrlError, ToolInputError
+from dotagent.core.errors import BrowserError, ForbiddenUrlError, ToolExecutionError, ToolInputError
 from dotagent.core.paths import env_file_path, workspace_dir
 from dotagent.core.types import JsonObject
 from dotagent.policy.types import ApprovalMode
@@ -525,6 +526,34 @@ async def test_in_auto_the_owner_answers_the_fill_and_not_the_review_model(runti
     await runtime.approvals.resolve(asked.id, True, UI_SOURCE, "", None)
     filled: ToolResult = await filling
     _unseen(filled.text)
+
+
+async def test_a_login_of_1password_given_another_website_while_a_fill_waits_is_not_filled(
+    runtime: Runtime, site: _Site
+) -> None:
+    """Item 3711: the login still fills on this page, but it is not the one that was asked about."""
+    ctx, gate = await _context(runtime, "yolo")
+    refs: dict[str, str] = await _form(ctx, gate, site)
+    prepared: PreparedCall = await runtime.registry.tools["browser_fill_login"].prepare(
+        {"login": "i1", "password": refs["pass"]}, ctx
+    )
+    await gate.authorize(prepared.action)
+    found: str | None = shutil.which("op")
+    assert found is not None
+    state: Path = Path(found).parent / "state.json"
+    kept: str = await asyncio.to_thread(state.read_text, encoding="utf-8")
+    changed: str = kept.replace('/login"}]', '/login"}, {"href": "https://example.net"}]', 1)
+    assert changed != kept
+    await asyncio.to_thread(state.write_text, changed, encoding="utf-8")
+    runtime.vault._listing = None  # as once the minute a listing is kept for is over
+    try:
+        with pytest.raises(ToolExecutionError, match="nothing was filled"):
+            await prepared.run(ctx)
+    finally:
+        await asyncio.to_thread(state.write_text, kept, encoding="utf-8")
+        runtime.vault._listing = None
+    page: Page = runtime.browser._threads[ctx.thread_id].tabs[0].page
+    assert await page.locator("[name=pass]").input_value() == ""
 
 
 @pytest.mark.parametrize("path", list(_BY_GET))
