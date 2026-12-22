@@ -2,10 +2,12 @@
 gives, and with no subject only when the words say a value was swapped. The older note rests and is kept; the owner's
 notes, pinned and corrected ones and a clean note a page-reading run would replace stay as they are."""
 
+import asyncio
 import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,6 +25,8 @@ from dotagent.memory.service import (
 from dotagent.memory.supersede import Replacing, normalize_subject, save_replacing, wording_replaces
 from dotagent.store.db import Store
 from dotagent.store.models import MemoryRecord
+from dotagent.tools.base import ToolResult
+from dotagent.tools.memory import build_memory_tools
 
 RUN: str = "run_supersede"
 OULU: str = "The user lives in Oulu."
@@ -62,7 +66,7 @@ async def _index(
 
 
 async def _save(index: MemoryIndex, text: str, subject: str | None, tainted: bool = False) -> Replacing:
-    return await save_replacing(index, text, [], RUN, None, tainted, subject)
+    return await save_replacing(index, text, [], RUN, None, tainted, subject, None)
 
 
 async def _awake(index: MemoryIndex, query: str) -> list[str]:
@@ -147,7 +151,7 @@ async def test_a_short_lived_fact_cannot_retire_a_lasting_note(tmp_path: Path, m
     async with _index(tmp_path, monkeypatch, None) as index:
         lasting: MemoryRecord = (await _save(index, OULU, CITY)).saved.record
         expires_at: float = time.time() + 3600
-        newer: Replacing = await save_replacing(index, HELSINKI, ["fact"], "run_new", expires_at, False, CITY)
+        newer: Replacing = await save_replacing(index, HELSINKI, ["fact"], "run_new", expires_at, False, CITY, None)
         assert newer.saved.record.expires_at == expires_at and newer.replaced == ()
         assert [note.id for note in newer.kept] == [lasting.id]
         held: MemoryRecord = await index.store.get_memory(lasting.id)
@@ -329,3 +333,68 @@ async def test_a_subject_with_no_word_refuses_the_save_and_no_note_is_written(
         with pytest.raises(InvalidValueError, match="no letter or digit"):
             await _save(index, OULU, "--")
         assert await index.store.count_memories() == 0
+
+
+@pytest.mark.parametrize(
+    ("statement", "runs_first"),
+    [("_insert_memory", True), ("_retire_memory_in", True), ("_set_memory_kind_in", False)],
+)
+async def test_a_save_cut_part_way_stores_nothing_and_the_same_call_again_does_all_of_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, statement: str, runs_first: bool
+) -> None:
+    """Item 3706: cancelled after the insert, after the first retirement or before the kind. The older notes are one of
+    the subject and one the words of the new note replace, which only the save that adds the note finds."""
+    room: str = "The standup is held in the big room."
+    old: str = "The daily standup is at 09:00."
+    new: str = "The daily standup is at 10:30."
+    near: Vector = (0.92, 0.39192, 0.0, 0.0)
+    embedder: _Embedder = _Embedder({room: (0.0, 0.0, 1.0, 0.0), old: (1.0, 0.0, 0.0, 0.0), new: near})
+    async with _index(tmp_path, monkeypatch, embedder) as index:
+        of_subject: str = (await _save(index, room, "standup-time")).saved.record.id
+        of_wording: str = (await _save(index, old, None)).saved.record.id
+        tool = next(tool for tool in build_memory_tools(600) if tool.spec.name == "memory")
+        ctx = SimpleNamespace(
+            runtime=SimpleNamespace(memory=index),
+            run_id=RUN,
+            agent_id=None,
+            mode="chat",
+            tainted=lambda: False,
+            ever_tainted=lambda: False,
+        )
+        call = {"action": "save", "content": new, "subject": "standup-time", "kind": "workflow"}
+
+        async def save() -> ToolResult:
+            prepared = await tool.prepare(call, ctx)  # type: ignore[arg-type]  # the parts of a context a save reads
+            return await prepared.run(ctx)  # type: ignore[arg-type]
+
+        async def stored() -> tuple[list[MemoryRecord], dict[str, Vector], list[tuple[str, str]]]:
+            async with index.store._db.execute("SELECT id, tags FROM memories_fts ORDER BY id") as cursor:
+                indexed: list[tuple[str, str]] = [(str(row["id"]), str(row["tags"])) for row in await cursor.fetchall()]
+            return (
+                await index.store.list_memories(10, 0),
+                dict(await index.store.all_memory_vectors()),
+                indexed,
+            )
+
+        before = await stored()
+        original = getattr(index.store, statement)
+
+        async def cut(*args: object) -> None:
+            if runs_first:
+                await original(*args)
+            raise asyncio.CancelledError
+
+        with monkeypatch.context() as patch:
+            patch.setattr(index.store, statement, cut)
+            with pytest.raises(asyncio.CancelledError):
+                await save()
+        assert await stored() == before
+
+        assert (await save()).is_error is False
+        notes, vectors, indexed = await stored()
+        by_id: dict[str, MemoryRecord] = {note.id: note for note in notes}
+        (saved,) = [note for note in notes if note.content == new]
+        assert (saved.subject, saved.kind, saved.kind_by) == ("standup-time", "workflow", "run")
+        for older in (of_subject, of_wording):
+            assert (by_id[older].replaced_by, REST_TAG in by_id[older].tags) == (saved.id, True)
+        assert saved.id in vectors and {note for note, tags in indexed if REST_TAG in tags} == {of_subject, of_wording}

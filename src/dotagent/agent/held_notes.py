@@ -68,7 +68,7 @@ async def save_held_note(runtime: Runtime, deciding: asyncio.Lock, run_id: str, 
         if note.state != "proposed":
             raise _decided(note)
         saved: Replacing = await save_replacing(
-            runtime.memory, note.content, list(note.tags), run_id, note.expires_at, False, note.subject
+            runtime.memory, note.content, list(note.tags), run_id, note.expires_at, False, note.subject, None
         )
         await runtime.bus.emit(run_id, HELD_NOTE_SAVED, {"index": index, "memory_id": saved.saved.record.id}, True)
     return saved

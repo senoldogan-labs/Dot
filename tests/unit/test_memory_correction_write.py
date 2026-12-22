@@ -22,7 +22,6 @@ from dotagent.memory.supersede import save_replacing
 from dotagent.store.correction_receipts import (
     CORRECTION_RETIRED_PREFIX,
     CorrectedMemoryResave,
-    CorrectionFollowupSkipped,
     OwnerUndoConfirmation,
     correction_request,
 )
@@ -474,22 +473,19 @@ async def test_two_connections_race_undo_against_a_fresh_chain(tmp_path):
         assert await _lookup(store, "editor", None) == [current]
 
 
-@pytest.mark.parametrize("phase", ["matched", "matched-tainted", "insert-conflict", "subject", "supersede", "target"])
+@pytest.mark.parametrize("phase", ["matched", "matched-tainted", "insert-conflict", "subject", "supersede"])
 async def test_exact_resave_cannot_change_a_correction_that_lands_during_it(tmp_path, monkeypatch, phase):
     async with _store(tmp_path) as first, _store(tmp_path) as second:
         text = "My default editor is Helix." if phase == "subject" else "My default editor is Vim."
         if phase == "subject":
             old = await second.add_memory(text, [], "run_old", None, None, False)
         else:
-            old = None if phase in ("insert-conflict", "target") else await _predecessor(second)
+            old = None if phase == "insert-conflict" else await _predecessor(second)
         other = await second.add_memory("My editor for travel is Nano.", [], "run_other", None, None, False)
         await second.set_memory_subject(other.id, "default-editor")
         found, proceed = asyncio.Event(), asyncio.Event()
-        operation = {"insert-conflict": "add_memory_once", "subject": "set_memory_subject"}.get(phase)
-        operation = operation or (
-            "memories_with_subject" if phase in ("supersede", "target") else "find_memory_by_content"
-        )
-        before_write = phase in ("insert-conflict", "subject")
+        before_write = not phase.startswith("matched")
+        operation = "save_run_memory" if before_write else "find_memory_by_content"
         original = getattr(first, operation)
 
         async def hold(*args):
@@ -499,48 +495,73 @@ async def test_exact_resave_cannot_change_a_correction_that_lands_during_it(tmp_
             return await original(*args) if before_write else result
 
         monkeypatch.setattr(first, operation, hold)
-
-        async def late_enrichment_failure(_limit):
-            raise sqlite3.OperationalError("synthetic failure after primary save")
-
-        if phase == "target":
-            monkeypatch.setattr(first, "memories_without_vectors", late_enrichment_failure)
-        embedder = (
-            ScriptedEmbedder({text: _VECTOR, other.content: _VECTOR})
-            if phase in ("insert-conflict", "target")
-            else None
-        )
+        embedder = ScriptedEmbedder({text: _VECTOR, other.content: _VECTOR}) if phase == "insert-conflict" else None
         index = MemoryIndex(store=first, config=_MEMORY, embedder=embedder)
         async with asyncio.timeout(5):
             pending = asyncio.create_task(
-                save_replacing(index, text, ["extra"], "run_repeat", None, phase == "matched-tainted", "default-editor")
+                save_replacing(
+                    index, text, ["extra"], "run_repeat", None, phase == "matched-tainted", "default-editor", None
+                )
             )
             try:
                 await found.wait()
                 if old is None:
-                    old = (
-                        await second.find_memory_by_content(text, None)
-                        if phase == "target"
-                        else await _predecessor(second)
-                    )
-                assert old is not None
-                target = other if phase == "target" else old
-                receipt = await _commit(second, _proof(await second.get_memory(target.id), _NEXT, "owner-correction"))
+                    old = await _predecessor(second)
+                receipt = await _commit(second, _proof(await second.get_memory(old.id), _NEXT, "owner-correction"))
                 snapshot = {row.id: row for row in await second.list_memories(10, 0)}
             finally:
                 proceed.set()
-            finished = phase in ("subject", "supersede", "target")
-            with pytest.raises(CorrectionFollowupSkipped if finished else CorrectedMemoryResave) as refused:
+            with pytest.raises(CorrectedMemoryResave):
                 await pending
-            assert bool(refused.value.context.get("save_completed")) is finished
         assert {row.id: row for row in await second.list_memories(10, 0)} == snapshot
         stale = snapshot[receipt.predecessor_id]
         assert stale.replaced_by == receipt.successor_id and REST_TAG in stale.tags
-        assert snapshot[other.id].replaced_by == (receipt.successor_id if phase == "target" else None)
+        assert snapshot[other.id].replaced_by is None
     async with _store(tmp_path) as reopened:
         assert {row.id: row for row in await reopened.list_memories(10, 0)} == snapshot
-        assert other.id not in dict(await reopened.all_memory_vectors())
-        assert await _lookup(reopened, text.split()[-1].rstrip("."), None) == ([old.id] if phase == "target" else [])
+        # A new note's near notes are looked for before it is written, so the pass over unembedded notes has run.
+        assert (other.id in dict(await reopened.all_memory_vectors())) is (phase == "insert-conflict")
+        assert await _lookup(reopened, text.split()[-1].rstrip("."), None) == []
+
+
+async def test_a_correction_of_an_older_note_that_lands_before_a_save_is_written_is_left_as_it_is(
+    tmp_path, monkeypatch
+):
+    async with _store(tmp_path) as first, _store(tmp_path) as second:
+        text = "My default editor is Vim."
+        other = await second.add_memory("My editor for travel is Nano.", [], "run_other", None, None, False)
+        await second.set_memory_subject(other.id, "default-editor")
+        found, proceed = asyncio.Event(), asyncio.Event()
+        original = first.save_run_memory
+
+        async def hold(*args):
+            found.set()
+            await proceed.wait()
+            return await original(*args)
+
+        async def enrichment_failure(_limit):
+            raise sqlite3.OperationalError("synthetic failure of the pass over unembedded notes")
+
+        monkeypatch.setattr(first, "save_run_memory", hold)
+        monkeypatch.setattr(first, "memories_without_vectors", enrichment_failure)
+        index = MemoryIndex(
+            store=first, config=_MEMORY, embedder=ScriptedEmbedder({text: _VECTOR, other.content: _VECTOR})
+        )
+        async with asyncio.timeout(5):
+            pending = asyncio.create_task(
+                save_replacing(index, text, [], "run_repeat", None, False, "default-editor", None)
+            )
+            try:
+                await found.wait()
+                receipt = await _commit(second, _proof(await second.get_memory(other.id), _NEXT, "owner-correction"))
+                corrected = await second.get_memory(other.id)
+            finally:
+                proceed.set()
+            saved = await pending
+        assert saved.saved.created and saved.replaced == ()
+        assert [note.id for note in saved.kept] == [receipt.successor_id]
+        assert await second.get_memory(other.id) == corrected
+        assert other.id not in dict(await second.all_memory_vectors())
 
 
 @pytest.mark.parametrize("state", ["forward", "undone", "legacy-before-index", "legacy-after-index"])

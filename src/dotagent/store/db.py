@@ -158,6 +158,7 @@ from dotagent.store.models import (
     RunMode,
     RunPicks,
     RunRecord,
+    RunSave,
     RunStatus,
     SavedOutput,
     SavedRevision,
@@ -173,6 +174,7 @@ from dotagent.store.models import (
     SplitBot,
     StepCount,
     StepRow,
+    Supersession,
     TeamRecord,
     ThreadRecord,
     ThreadRevision,
@@ -8112,12 +8114,13 @@ class Store:
     async def set_memory_kind(self, memory_id: str, kind: MemoryKind, by: KindBy) -> None:
         """Record ``kind`` as told by ``by`` (a run that saved the note, or the owner) on the note ``memory_id``,
         whatever kind it had. A note that is gone raises."""
-        cursor: aiosqlite.Cursor = await self._db.execute(
-            "UPDATE memories SET kind = ?, kind_by = ? WHERE id = ?", (kind, by, memory_id)
-        )
+        cursor: aiosqlite.Cursor = await self._set_memory_kind_in(memory_id, kind, by)
         await self._db.commit()
         if cursor.rowcount == 0:
             raise NotFoundError("memory not found", {"memory_id": memory_id})
+
+    async def _set_memory_kind_in(self, memory_id: str, kind: MemoryKind, by: KindBy) -> aiosqlite.Cursor:
+        return await self._db.execute("UPDATE memories SET kind = ?, kind_by = ? WHERE id = ?", (kind, by, memory_id))
 
     async def origin_of_run(self, run_id: str) -> MemoryOrigin | None:
         """The origin the notes run ``run_id`` saves now would have (item 1864): ``None`` for a run the store does not
@@ -8433,10 +8436,13 @@ class Store:
 
         async def statements() -> MemoryRecord:
             await self._require_resavable(memory_id, after_save=True)
-            await self._db.execute("UPDATE memories SET subject = ? WHERE id = ?", (subject, memory_id))
+            await self._set_memory_subject_in(memory_id, subject)
             return await self.get_memory(memory_id)
 
         return await self._unit(statements)
+
+    async def _set_memory_subject_in(self, memory_id: str, subject: str) -> None:
+        await self._db.execute("UPDATE memories SET subject = ? WHERE id = ?", (subject, memory_id))
 
     async def memories_with_subject(self, subject: str, agent_id: str | None) -> list[MemoryRecord]:
         """The notes of ``subject`` that a run of ``agent_id`` (``None`` for Dot) is handed, the oldest first:
@@ -8609,34 +8615,97 @@ class Store:
         row = await self._one(_SAME_TEXT, (content, agent_id))
         return None if row is None else _memory(row)
 
+    async def _correction_retired(self, memory_id: str) -> bool:
+        row = await self._one(f"SELECT 1 FROM memories WHERE id = ? AND {CORRECTION_RETIRED_SQL}", (memory_id,))
+        return row is not None
+
     async def _require_resavable(self, memory_id: str, *, after_save: bool) -> None:
-        if await self._one(f"SELECT 1 FROM memories WHERE id = ? AND {CORRECTION_RETIRED_SQL}", (memory_id,)):
+        if await self._correction_retired(memory_id):
             raise CorrectionFollowupSkipped() if after_save else CorrectedMemoryResave()
 
     async def resave_memory_match(
         self, content: str, agent_id: str | None, tags: tuple[str, ...], expires_at: float | None, tainted: bool
     ) -> MemoryRecord:
         """Re-read the exact current match and apply a legacy resave only if its retirement is not receipt-backed."""
-        from dotagent.memory.service import REST_TAG, merged_resave_tags
 
         async def statements() -> MemoryRecord:
-            note = await self.find_memory_by_content(content, agent_id)
-            if note is None:
-                raise RunConflict("the matching note changed while saving; try again", {})
+            return await self._resave_memory_in(content, agent_id, tags, expires_at, tainted)
+
+        return await self._unit(statements)
+
+    async def _resave_memory_in(
+        self, content: str, agent_id: str | None, tags: tuple[str, ...], expires_at: float | None, tainted: bool
+    ) -> MemoryRecord:
+        """The statements that save the note with this text again, in the caller's transaction."""
+        from dotagent.memory.service import REST_TAG, merged_resave_tags
+
+        note = await self.find_memory_by_content(content, agent_id)
+        if note is None:
+            raise RunConflict("the matching note changed while saving; try again", {})
+        await self._require_resavable(note.id, after_save=False)
+        if note.merged_into is not None:
+            note = next(iter(await self.get_memories([note.merged_into])), note)
             await self._require_resavable(note.id, after_save=False)
-            if note.merged_into is not None:
-                note = next(iter(await self.get_memories([note.merged_into])), note)
-                await self._require_resavable(note.id, after_save=False)
-            if tainted and not note.tainted:
-                return note
-            merged = merged_resave_tags(note.tags, tags)
-            expiry = note.expires_at if note.pinned_at is not None or note.source_run is None else expires_at
-            if REST_TAG in note.tags or note.expires_at != expiry:
-                awake = ",".join(tag for tag in merged if tag != REST_TAG)
-                await self._wake_memory_in(note.id, awake, time.time(), expiry)
-            elif merged != note.tags:
-                await self._retag_memory_in(note.id, ",".join(merged))
-            return await self.get_memory(note.id)
+        if tainted and not note.tainted:
+            return note
+        merged = merged_resave_tags(note.tags, tags)
+        expiry = note.expires_at if note.pinned_at is not None or note.source_run is None else expires_at
+        if REST_TAG in note.tags or note.expires_at != expiry:
+            awake = ",".join(tag for tag in merged if tag != REST_TAG)
+            await self._wake_memory_in(note.id, awake, time.time(), expiry)
+        elif merged != note.tags:
+            await self._retag_memory_in(note.id, ",".join(merged))
+        return await self.get_memory(note.id)
+
+    async def save_run_memory(
+        self,
+        content: str,
+        tags: tuple[str, ...],
+        source_run: str,
+        vector: Sequence[float] | None,
+        expires_at: float | None,
+        tainted: bool,
+        kind: MemoryKind | None,
+        near: Sequence[str],
+        subject_of: Callable[[MemoryRecord, bool], str | None],
+        supersede: Callable[[MemoryRecord, bool, Sequence[MemoryRecord], Sequence[MemoryRecord]], Supersession],
+    ) -> RunSave:
+        """Save a note of Dot's as a run saves it, all of it or nothing (item 3706): the note (added, or the one that
+        has the text already, saved again), its subject (``subject_of``), the notes it puts aside (``supersede``, told
+        the notes of its subject and those of ``near`` as they are now, without the ones a correction put aside) and,
+        on a new note, the ``kind`` its run named. Both are pure: a unit tried again after a lock asks them again."""
+
+        async def statements() -> RunSave:
+            created: bool = await self._one(_SAME_TEXT, (content, None)) is None
+            note: MemoryRecord = (
+                await self._insert_memory(content, tags, source_run, None, vector, expires_at, tainted)
+                if created
+                else await self._resave_memory_in(content, None, tags, expires_at, tainted)
+            )
+            subject: str | None = subject_of(note, created)
+            if subject is not None and subject != note.subject:
+                await self._set_memory_subject_in(note.id, subject)
+                note = await self.get_memory(note.id)
+            of_subject: list[MemoryRecord] = [] if subject is None else await self.memories_with_subject(subject, None)
+            near_notes: list[MemoryRecord] = await self.get_memories(near)
+            decided: Supersession = supersede(
+                note,
+                created,
+                [older for older in of_subject if not await self._correction_retired(older.id)],
+                [older for older in near_notes if not await self._correction_retired(older.id)],
+            )
+            resting: list[MemoryRecord] = []
+            for retirement in decided.replaced:
+                await self._put_aside_in(retirement.older.id, retirement.tags, note.id)
+                resting.append(await self.get_memory(retirement.older.id))
+            if created and kind is not None:
+                await self._set_memory_kind_in(note.id, kind, "run")
+            return RunSave(
+                record=await self.get_memory(note.id),
+                created=created,
+                resting=tuple(resting),
+                supersession=decided,
+            )
 
         return await self._unit(statements)
 
@@ -8894,12 +8963,16 @@ class Store:
         async def statements() -> MemoryRecord:
             await self._require_resavable(replaced_by, after_save=True)
             await self._require_resavable(memory_id, after_save=True)
-            # A note the owner woke can be put aside by legacy supersede again; its old proof does not authorize it.
-            await self._db.execute("DELETE FROM kv WHERE key = ?", (CORRECTION_RETIRED_PREFIX + memory_id,))
-            await self._retire_memory_in(memory_id, tags, replaced_by)
+            await self._put_aside_in(memory_id, tags, replaced_by)
             return await self.get_memory(memory_id)
 
         return await self._unit(statements)
+
+    async def _put_aside_in(self, memory_id: str, tags: Sequence[str], replaced_by: str) -> None:
+        """The statements that retire a note for a newer one of its fact, in the caller's transaction."""
+        # A note the owner woke can be put aside by legacy supersede again; its old proof does not authorize it.
+        await self._db.execute("DELETE FROM kv WHERE key = ?", (CORRECTION_RETIRED_PREFIX + memory_id,))
+        await self._retire_memory_in(memory_id, tags, replaced_by)
 
     async def _retire_memory_in(self, memory_id: str, tags: Sequence[str], replaced_by: str) -> None:
         tag_text: str = ",".join(tags)

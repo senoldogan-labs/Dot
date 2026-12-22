@@ -288,15 +288,13 @@ def _save_tool(max_chars: int) -> RegisteredTool:
             expires_at,
             ctx.ever_tainted(),
             args.subject,
+            args.kind,
         )
-        if args.kind is None:
-            return _saved_result(saved, render_saved(saved))
-        if not saved.saved.created:
-            # A note saved before keeps the kind it has: the owner's, or another run's.
+        # A note saved before keeps the kind it has: the owner's, or another run's.
+        if args.kind is not None and saved.saved.record.kind != args.kind:
             return _saved_result(
                 saved, f"{render_saved(saved)}\nThe kind you named was not taken: the note keeps the kind it had."
             )
-        await ctx.runtime.memory.store.set_memory_kind(saved.saved.record.id, args.kind, "run")
         return _saved_result(saved, render_saved(saved))
 
     return make_tool(

@@ -15,10 +15,15 @@ embedding service is down, or reworded into another sentence, waits for a subjec
 What a run changes is never what the owner wrote: a note the owner wrote, pinned or corrected, and a
 standing note stay as they are (a run's change of one is a proposal, item 1711), and a note saved while its run read
 outside content never replaces a note that was not (item 557).
+
+A run's save is written in one unit (:meth:`~dotagent.store.db.Store.save_run_memory`, item 3706): the note, its
+subject, the notes it puts aside and the kind the run named are all stored or none, so that a save cut part way leaves
+nothing and the same call again does all of it.
 """
 
 import re
 import time
+from collections.abc import Sequence
 from secrets import token_hex
 
 from dotagent.core.errors import InvalidValueError
@@ -28,16 +33,18 @@ from dotagent.memory.echo import recalled_echo
 from dotagent.memory.service import (
     JOURNAL_TAG,
     REST_TAG,
+    DraftedNote,
     MemoryIndex,
     SavedMemory,
+    draft_note,
     expired,
     normalize_tags,
-    save_memory,
     stands,
 )
 from dotagent.memory.words import lowercase
 from dotagent.secrets import mask_filled
-from dotagent.store.models import OWNER_EDIT, MemoryRecord
+from dotagent.store.kinds import NoteKind
+from dotagent.store.models import OWNER_EDIT, MemoryRecord, NoteRetirement, RunSave, Supersession
 
 log = get_logger("dotagent.memory")
 
@@ -167,6 +174,46 @@ class Replacing(FrozenModel):
     kept: tuple[MemoryRecord, ...]
 
 
+def taken_subject(note: MemoryRecord, created: bool, key: str | None, tainted: bool) -> str | None:
+    """The subject ``note`` has once saved: the one it has, else ``key``, the one this save names. A note saved again
+    takes none from a run that read outside content (``tainted``) when it did not, as with its tags (item 979): the
+    subject is shown to every later run."""
+    if note.subject is None and (created or note.tainted or not tainted):
+        return key
+    return note.subject
+
+
+def supersession(
+    newer: MemoryRecord,
+    created: bool,
+    tainted: bool,
+    of_subject: Sequence[MemoryRecord],
+    near: Sequence[MemoryRecord],
+    now: float,
+) -> Supersession:
+    """What ``newer``, saved at ``now`` by a run (``tainted``: it read outside content), does to the older notes of its
+    fact: those of its subject (``of_subject``) and, for a new note, those of the ``near`` ones whose words say the fact
+    changed (:func:`wording_replaces`)."""
+    said_at: float = newer.created_at if created else now
+    found: dict[str, tuple[MemoryRecord, str]] = {older.id: (older, "subject") for older in of_subject}
+    for older in near if created else ():
+        other_slot: bool = older.subject is not None and newer.subject is not None and older.subject != newer.subject
+        if not other_slot and wording_replaces(older.content, newer.content):
+            found.setdefault(older.id, (older, "wording"))
+    found.pop(newer.id, None)
+    matching: list[tuple[MemoryRecord, str]] = [
+        (older, why) for older, why in found.values() if holds(older, newer.agent_id, said_at, now)
+    ]
+    return Supersession(
+        replaced=tuple(
+            NoteRetirement(older=older, tags=tuple(dict.fromkeys((*normalize_tags(older.tags), REST_TAG))), why=why)
+            for older, why in matching
+            if replaceable(older, newer, tainted)
+        ),
+        kept=tuple(older for older, _ in matching if not replaceable(older, newer, tainted)),
+    )
+
+
 async def save_replacing(
     index: MemoryIndex,
     content: str,
@@ -175,53 +222,54 @@ async def save_replacing(
     expires_at: float | None,
     tainted: bool,
     subject: str | None,
+    kind: NoteKind | None,
 ) -> Replacing:
-    """Save a note as a run saves it (:func:`save_memory`, a note of Dot's) and put aside the notes it replaces: those
-    of its ``subject`` when it has one, and the near notes whose words say the fact changed
-    (:func:`wording_replaces`). A note saved again, with the text a note has already, is said now: it takes the subject
-    and puts aside the other notes of it (the city that was Oulu, then Helsinki, saved as Oulu again is Oulu), and no
-    near note by its wording."""
+    """Save a note as a run saves it (a note of Dot's, :func:`~dotagent.memory.service.save_memory`) and put aside the
+    notes it replaces: those of its ``subject`` when it has one, and the near notes whose words say the fact changed
+    (:func:`wording_replaces`); a new note takes ``kind``. All of it is stored or none. A note saved again, with the
+    text a note has already, is said now: it takes the subject and puts aside the other notes of it (the city that was
+    Oulu, then Helsinki, saved as Oulu again is Oulu), and no near note by its wording."""
     # Before anything is written: a subject that holds no word is refused with no note saved.
     key: str | None = None if subject is None else normalize_subject(subject)
-    saved: SavedMemory = await save_memory(index, content, tags, run_id, None, expires_at, tainted)
-    newer: MemoryRecord = saved.record
-    # A note saved again keeps the subject it has, and takes none from a run that read outside content when it did
-    # not, as with its tags (item 979): the subject is shown to every later run. The notes of the subject it holds are
-    # the ones it replaces.
-    if key is not None and newer.subject is None and (saved.created or newer.tainted or not tainted):
-        newer = await index.store.set_memory_subject(newer.id, key)
-    key = newer.subject
-    now: float = time.time()
-    said_at: float = newer.created_at if saved.created else now
-    found: dict[str, tuple[MemoryRecord, str]] = {}
-    if key is not None:
-        for older in await index.store.memories_with_subject(key, None):
-            found[older.id] = (older, "subject")
-    for hit in saved.similar:
-        other_slot: bool = hit.record.subject is not None and key is not None and hit.record.subject != key
-        if not other_slot and wording_replaces(hit.record.content, newer.content):
-            found.setdefault(hit.record.id, (hit.record, "wording"))
-    found.pop(newer.id, None)
-    matching: list[tuple[MemoryRecord, str]] = [
-        (older, why) for older, why in found.values() if holds(older, newer.agent_id, said_at, now)
-    ]
-    replaced: list[MemoryRecord] = []
-    kept: list[MemoryRecord] = []
-    for older, why in matching:
-        if not replaceable(older, newer, tainted):
-            kept.append(older)
-            continue
-        resting: MemoryRecord = await index.store.retire_memory(
-            older.id, tuple(dict.fromkeys((*normalize_tags(older.tags), REST_TAG))), newer.id
-        )
-        log.info("note_superseded", memory_id=older.id, replaced_by=newer.id, why=why, subject=key)
-        replaced.append(resting)
-    # A note named as replaced or kept is not offered again among the near notes to forget.
-    gone: set[str] = {record.id for record in (*replaced, *kept)}
-    shown: SavedMemory = saved.model_copy(
-        update={"record": newer, "similar": tuple(hit for hit in saved.similar if hit.record.id not in gone)}
+    draft: DraftedNote = await draft_note(index, content, tags)
+
+    def subject_of(note: MemoryRecord, created: bool) -> str | None:
+        return taken_subject(note, created, key, tainted)
+
+    def supersede(
+        newer: MemoryRecord, created: bool, of_subject: Sequence[MemoryRecord], near: Sequence[MemoryRecord]
+    ) -> Supersession:
+        return supersession(newer, created, tainted, of_subject, near, time.time())
+
+    written: RunSave = await index.store.save_run_memory(
+        draft.text,
+        draft.tags,
+        run_id,
+        draft.vector,
+        expires_at,
+        tainted,
+        kind,
+        [hit.record.id for hit in draft.similar],
+        subject_of,
+        supersede,
     )
-    return Replacing(saved=shown, replaced=tuple(replaced), kept=tuple(kept))
+    newer: MemoryRecord = written.record
+    for retirement in written.supersession.replaced:
+        log.info(
+            "note_superseded",
+            memory_id=retirement.older.id,
+            replaced_by=newer.id,
+            why=retirement.why,
+            subject=newer.subject,
+        )
+    # A note named as replaced or kept is not offered again among the near notes to forget.
+    gone: set[str] = {record.id for record in (*written.resting, *written.supersession.kept)}
+    shown: SavedMemory = SavedMemory(
+        record=newer,
+        created=written.created,
+        similar=tuple(hit for hit in draft.similar if written.created and hit.record.id not in gone),
+    )
+    return Replacing(saved=shown, replaced=written.resting, kept=written.supersession.kept)
 
 
 async def handed_echo(index: MemoryIndex, run_id: str, content: str) -> MemoryRecord | None:
