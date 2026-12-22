@@ -103,7 +103,7 @@ follow-ups), Unscheduled (read-only: Dot's list and the objectives, each saying 
 switch on each row; edit when a task or research schedule runs, its agent, mode, model, reasoning level and time zone (item 3446); run now, delete; + makes a new one (item 1911), and History lists its runs,
 each opening its chat), Rules (saved rules and their recent use, draft and preview a rule that asks or leaves the step
 to you, the starting approval mode and the switch to turn free mode off), Memory (the runs' proposed rewrites with Use and Drop, search, a new note, every note to read, edit, pin or
-forget, and the Trash to restore from), Agents (`Agents/`: the list, an agent's page, a chat with it, its model),
+forget, and the Trash to restore from), Agents (`Agents/`: the list, whose rows open each bot's one profile, `App/BotProfile.swift`, and the rows its Advanced section adds for an agent),
 Health and version (health checks and restart), Usage,
 From other apps and Installed plugins (Revert and Remove ask first),
 Maintenance (Dot's and the provider programs' versions, Continue after restart, Diagnostics and Browser). Diagnostics
@@ -358,7 +358,8 @@ choices), `settings-rules`, `settings-memory`, `settings-memory-trash`, `setting
 `settings-schedules`, `settings-schedule-edit`, `settings-rules`, `settings-memory`, `settings-memory-trash`, `settings-system`,
 `settings-stopped`, `settings-offline`, `settings-key-refused`, `settings-web`, `settings-browser` (the browser page; its Sign in row opens the sign-in sheet on the fixture's session, item 3646),
 `settings-connect-apps`, `settings-connect-apps-detail`, `settings-connect-apps-offline`, `settings-connect-apps-waiting`
-(a plugin's server waits for approval), `pairing`, `pairing-link`. `UITests/SettingsUITests.swift` runs on them, and `SettingsControlsUITests.swift` taps every row of
+(a plugin's server waits for approval), `pairing`, `pairing-link`,
+`bot-profile` (a bot's profile as Settings › Agents pushes it, on the same daemon). `UITests/SettingsUITests.swift` runs on them, and `SettingsControlsUITests.swift` taps every row of
 Settings and every control of each native page and fails on one after which nothing changed.
 `scripts/e2e_settings.sh <simulator udid> <derived data> [daemon checkout]` starts a throwaway daemon with a seeded
 proposal, pairs a phone, makes a schedule, runs `SettingsLiveUITests` (every page that writes) and reads on the

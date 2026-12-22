@@ -77,8 +77,8 @@ enum LaunchScene: Equatable, Sendable {
         case settingsFixture(SettingsFixture)
         /// The report-sent card on its own (item 3560), for the screenshot harness.
         case reportSent
-        /// An agent's long instructions under Advanced, folded or open (item 3565), for the screenshot harness.
-        case agentInstructions(open: Bool)
+        /// A bot's profile with its Advanced section (item 3647), on the Settings fixture's daemon, for the harness.
+        case botProfile
     #endif
     case home(HomeScene)
     /// The live chat list with its first chat open.
@@ -87,7 +87,7 @@ enum LaunchScene: Equatable, Sendable {
     /// Every scene name the harness knows.
     static var names: [String] {
         #if DEBUG
-            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "live-chat", "report-sent", "agent-instructions", "agent-instructions-open"]
+            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "live-chat", "report-sent", "bot-profile"]
                 + ChatFixture.allCases.map(\.rawValue) + SettingsFixture.allCases.map(\.rawValue)
         #else
             HomeScene.allCases.map(\.rawValue) + ["live-chat"]
@@ -104,8 +104,7 @@ enum LaunchScene: Equatable, Sendable {
             case "chat": return .sampleChat(nil)
             case "chat-agents": return .sampleChat(.agents)
             case "report-sent": return .reportSent
-            case "agent-instructions": return .agentInstructions(open: false)
-            case "agent-instructions-open": return .agentInstructions(open: true)
+            case "bot-profile": return .botProfile
             default: break
             }
         #endif
@@ -114,17 +113,6 @@ enum LaunchScene: Equatable, Sendable {
         return name == "live-chat" ? .liveChat : nil
     }
 }
-
-#if DEBUG
-    /// The long instructions of the `agent-instructions` scenes (item 3565): well past four lines at any text size.
-    private let longInstructionsSample: String =
-        "You keep the owner's reading list. When a link arrives, read the page whole before you answer, and say in "
-        + "two sentences what it argues and whether it is worth the owner's time. File it under the topic it belongs "
-        + "to, and name the topic in your answer so a wrong filing is easy to spot.\n\n"
-        + "Never delete a note. If two notes say the same thing, keep both and point at the older one. When the "
-        + "owner asks what to read next, offer the oldest unread piece first, unless a deadline the owner named "
-        + "says otherwise."
-#endif
 
 /// What the launch asks to show. Release builds read no argument.
 struct LaunchOptions: Equatable, Sendable {
@@ -136,6 +124,7 @@ struct LaunchOptions: Equatable, Sendable {
         #if DEBUG
             if case .chatFixture = scene { return true }
             if case .settingsFixture = scene { return true }
+            if case .botProfile = scene { return true }
         #endif
         return false
     }
@@ -260,21 +249,7 @@ struct RootView: View {
                             .padding(.vertical, Space.groupedGutter)
                     }
                     .background(Tone.ground)
-                case .agentInstructions(let open):
-                    // The Advanced section as an agent's page draws it (items 3565 and 3613): the approvals and
-                    // reasoning menus on a sample record, with instructions long enough to fold.
-                    ScrollView {
-                        AgentAdvancedSection(
-                            record: AgentRecordView(
-                                id: "ag_scout", name: "Scout", role: "Finds leads", instructions: longInstructionsSample,
-                                effort: "high", approvals: "ask", tools: ["web_fetch"], madeBy: "owner", pausedAt: nil,
-                                refuses: "", look: nil),
-                            saving: false, instructionsOpen: open
-                        ) { _, _ in }
-                        .padding(.horizontal, Space.gutter)
-                        .padding(.vertical, Space.groupedGutter)
-                    }
-                    .background(Tone.ground)
+                case .botProfile: paired(BotProfileScene()).onAppear { model.showSettingsFixture(.agents) }
             #endif
             case .home(.activity): paired(ActivityTab())
             case .home(let scene):
@@ -410,6 +385,22 @@ struct RootView: View {
             } else {
                 content
             }
+        }
+    }
+
+    /// The `bot-profile` scene: Scout's profile as a list pushes it (item 3647), from the Settings fixture's daemon.
+    struct BotProfileScene: View {
+        @Environment(AppModel.self) private var model: AppModel
+
+        var body: some View {
+            NavigationStack {
+                if model.bots.contains(where: { $0.id == "ag_scout" }) {
+                    PushedBotProfile(botId: "ag_scout", clearPushes: true)
+                } else {
+                    Tone.ground
+                }
+            }
+            .task { await model.loadAgents() }
         }
     }
 

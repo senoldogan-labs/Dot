@@ -867,10 +867,14 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   run, with the mode, model, reasoning, approvals and goal mode it was sent with, once the run before it has ended
   done or failed, one message after the other (item 3129). Your stop, the emergency stop, the model declining the
   task, a limit (of minutes, tokens or the plan), a stall or a crash of the daemon holds the queue until you resume
-  it; a shutdown of the daemon does not, and once the run it cut off is resumed and the new run ends done or
-  fails, the queue goes on (a run the daemon does not resume on its own leaves its queue held for you, as after a
-  crash). Whatever fails
-  in the steps after a run's end (the tabs, the front of the Mac) is logged and the queue moves on all the same.
+  it; a shutdown of the daemon does not, and once the run it cut off is resumed and the new run ends done or fails,
+  the queue goes on (a run the daemon does not resume on its own leaves its queue held for you, as after a crash). A
+  stop also holds what was about to start (item 3722): a message queued behind a run that has ended and is still
+  tidying up stays in the held queue, and a run still in its checks when you stop its chat, engage the emergency stop
+  or the daemon shuts down does not start (one being stored at that moment is stopped as soon as it is stored; after a
+  shutdown the message starts when Dot is back). The emergency stop holds the queue of every chat with a message
+  waiting. Whatever fails in the steps after a run's end (the tabs, the front of the Mac) is logged and the queue moves
+  on all the same.
   The daemon keeps the queue, so it goes on with no page open. A message whose run could not start (the database
   refused a write of its start) stays first in the held queue, and that run never works (item 2523). **Send now** on a queued message (item 2106,
   `POST /api/queue/{id}/now`) does not wait: the run at work on the chat stops, and that stop starts the message as the

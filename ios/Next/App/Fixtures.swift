@@ -393,7 +393,7 @@
 
         private func runEndsEventsJSON(now: Double) -> String {
             #"""
-            [{"id":1,"run_id":"run_c","ts":\#(now - 840),"kind":"run_finished","data":{"status":"failed","result":"[exit 1 in 5.3s]\nWARN check=dns_health attempt=1\nsocks=true dns=true ok=false\nWATCH FAIL: availability check failed"}},{"id":2,"run_id":"run_s","ts":\#(now - 580),"kind":"model_switched","data":{"from":"anthropic:claude-sonnet-5-6","to":"anthropic:claude-sonnet-5-5","reason":"rate limited"}},{"id":3,"run_id":"run_s","ts":\#(now - 540),"kind":"run_finished","data":{"status":"cancelled","result":"The run was stopped."}},{"id":4,"run_id":"run_b","ts":\#(now - 240),"kind":"run_finished","data":{"status":"failed","result":"provider answered HTTP 429: rate limited"}}]
+            [{"id":1,"run_id":"run_c","ts":\#(now - 840),"kind":"run_finished","data":{"status":"failed","result":"[exit 1 in 5.3s]\nWARN check=dns_health attempt=1\nsocks=true dns=true ok=false\nWATCH FAIL: availability check failed"}},{"id":2,"run_id":"run_s","ts":\#(now - 580),"kind":"model_switched","data":{"from":"anthropic:claude-sonnet-5-6","to":"anthropic:claude-sonnet-5-5","reason":"rate limited"}},{"id":5,"run_id":"run_s","ts":\#(now - 560),"kind":"scope_added","data":{"program":"Harbour Hotels","hosts":["harbour.example","api.harbour.example"],"created":true}},{"id":3,"run_id":"run_s","ts":\#(now - 540),"kind":"run_finished","data":{"status":"cancelled","result":"The run was stopped."}},{"id":4,"run_id":"run_b","ts":\#(now - 240),"kind":"run_finished","data":{"status":"failed","result":"provider answered HTTP 429: rate limited"}}]
             """#
         }
 

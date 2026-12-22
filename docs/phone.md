@@ -177,7 +177,8 @@ pauses and the last 300 lines of a selected log with secrets masked on the Mac. 
 **Access › Browser** chooses the Chrome and profile Dot uses, the window and page settings, and whether tasks can
 use the browser. Sign in opens the sign-in window cast to the phone, where taps, scrolls and typing finish it; Done closes it. The cast stands on black in either appearance, so the sheet's bar, address field and keyboard button draw in the dark look over it, each a 44 pt target (item 3646). Clear and Delete ask before removing a profile's sign-ins and site data. A phone's key is not held back from these settings, as it is not from yolo (item 678).
 In **Agents**, Dot stays first and your bots and group chats share one list, in the same order as Home. Bots keep their
-faces and roles; group chats keep their bots' faces, the group's name and purpose. A row opens its profile.
+faces and roles; group chats keep their bots' faces, the group's name and purpose. A row opens its profile, Dot's row
+Dot's.
 **Ready-made bots** are below the list. The daily handoff list is on the web, not in the phone’s Agents list.
 Its **Vault** (item 2118, Access › Passwords) is the web's
 Settings › Vault on the phone: the logins, cards and contact details grouped by kind with their counts, a search that
@@ -392,14 +393,14 @@ check from the simulator with no Google key. The same by hand:
    at work on it and says its name (a plain helper "Helper"), never its provider or model, and a work order's hand-back
    is one line with the bot's face whose words open as Markdown (item 2760), its profile (avatar, name and Edit for its name, role, instructions and avatar (item 3515), Library, Computer with what it does on the Mac,
    a ⋯ menu with Pause bot and Resume bot for an agent (`POST /api/agents/{id}/pause|resume`, item 465), then
-   Routines, Activity, and a Notifications switch that is the phone's own count of its unread chats and what waits
+   Routines, Manager review, Activity, an agent's approvals, reasoning effort, actions and instructions, and a Notifications switch that is the phone's own count of its unread chats and what waits
    on the owner on the home: the Mac has no push setting per bot; the bot and group profiles share a layout,
    `ProfileLayout` in `ios/Next/App/Profile.swift`, item 2289: the header (the face, a group's overlapping faces, the
    name, one line, a bot's role or a group's purpose or "Group chat · N bots", and Edit), Chats (Start fresh and Chats,
    at the top, items 2730 and 2983: every chat is behind its Chats row, the same list as the Chats button's sheet;
    no recent chats are listed on a profile, item 3505), the notices,
    Library and Computer, Configure and Notifications, in that order, with the
-   same rows, then what is one's alone (Dot's Mac); a group's Library is its latest chat's,
+   same rows; what is one's alone stands among them (Chat with a bot, an agent's settings and Dot's Mac below Configure); a group's Library is its latest chat's,
    its Computer follows its chats' runs (Dot's, leading the team, on the Mac), its Set up the group holds Bots (each opening its own profile),
    Routines (the schedules whose chat is one of the team's, by their `thread_id`; one is made by asking in a chat of
    it) and Activity (the runs of its chats and what its bots did for them,
@@ -478,11 +479,15 @@ titles only, a check on a done step, the count done, and **Hide** to put it away
 opens its page (General, Access › Vault, Channels, Devices, Connect apps; the last opens Dot's chat). Home reads
 `GET /api/assistant/first-steps` once when it appears and once on the return from Settings; no polling.
 
-A bot’s profile shows its face, role and status, and no recent chats, model, connected apps or skills (item 3505):
-its chats are behind its Chats row. Its role and instructions are edited from **Edit** on its profile; its
-approvals and reasoning effort are picked under **Advanced** on the bot’s page in Agents (item 3613), whose
-**Actions** row opens the actions it may use, All actions over a switch a row (item 3628), and where long
-instructions stand folded to their first four lines behind **Show all** (item 3565).
+A bot has one profile, the same from its chat's header, from Settings › Agents and from a team's Bots (item 3647).
+It shows its face, role and status, and no recent chats, model, connected apps or skills (item 3505): its chats are
+behind its Chats row. **Chat with** and the bot's name, the first row of Chats, opens its main chat; an agent that has
+no chat at all greets you in its first one, and after Start fresh the row waits for the next main chat. An agent's
+role and instructions are edited from **Edit**; below **Advanced** its approvals and reasoning effort are picked
+(item 3613), its **Actions** row opens the actions it may use, All actions over a switch a row (item 3628), and long
+instructions stand folded to their first four lines behind **Show all** (item 3565). Dot's profile has none of these
+settings and no Edit. A chat opened from a profile reached through Settings › Agents or a team's Bots stands under
+the bot's header.
 
    A chat opens from what the phone holds and catches up from its last event. Answers stream in. A file named in
    an answer opens in a preview sheet, an image zoomable, a PDF's pages, a video or a sound playing with the system's
@@ -497,10 +502,10 @@ instructions stand folded to their first four lines behind **Show all** (item 35
    view, the icons asked of a site only once the answer is whole; nothing is listed under the answer, items 1935 and 1961; a
    table's long cells wrap inside their rows and its columns fit the screen. Changing the chat's text size or typeface
    makes the table fit its columns again (item 3453). The chat shows what Dot needs from you
-   above the composer. What the chat says about itself has two shapes (items 3783 and 3806), both centred, with no icon,
+   above the composer. What the chat says about itself has two shapes (items 3783, 3806 and 3807), both centred, with no icon,
    no fill and no warning colour: a **notice** is a title with the lines that say why and small buttons under them, for a
-   run that failed, was stopped, was cut off, met a limit, waits on you, ended partly done or not verified, and for a
-   refused card; an **event** is one quiet line, for a changed model (by its name in the model list), a bot that was
+   run that failed, was stopped, was cut off, met a limit, waits on you, ended partly done or not verified, for a
+   refused card and for hosts a run added to a program's scope; an **event** is one quiet line, for a changed model (by its name in the model list), a bot that was
    stopped, a routine's replayed steps or a permission given. A scheduled command that worked shows what it printed; one that failed says
    "The command ended with exit code 1." with its output behind **Details**, never the raw `[exit 1 in 5.3s]`. The small marks that say
    something waits for you (the Experimental badge, a memory note from outside content) wear a trace of the theme's warning tone, never a fixed
@@ -1974,9 +1979,11 @@ The five `/api/desktop/…` routes in the table are inert: item 3499's guard che
 input yet. Each call needs the phone's own key; the main token is 403. Two take a Face ID signature from a registered
 key (a pending key or passkey is refused): turning control on and starting a hold. A challenge needs control turned
 on and input needs the phone's own signed hold; turning off and the stop need only the key, so stopping stays easy. A
-refused target is 409. No source reads secure event input or a system permission prompt yet, so those two refusals
-cannot fire until input posting lands. The stop stays reachable while a run holds the phone;
-a lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason, never the input.
+refused target is 409, and so are a start and an input while macOS asks for a permission, a password or Touch ID on
+the screen, while an application takes keys in secret (secure event input, as a password field does), and when Dot
+cannot read either (item 3771); all but the first also end a hold that is live. The stop stays reachable while a run
+holds the phone; a lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason,
+never the input.
 A sandboxed run cannot reach the daemon's own port (`[server] port`), in free mode too, so a command holding a phone
 key cannot call these routes (item 3514).
 

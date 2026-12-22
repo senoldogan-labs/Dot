@@ -68,7 +68,7 @@ scope_add(program="Bugcrowd · Klaviyo", source_url="https://bugcrowd.com/engage
 scope_list()                                                            # what is registered
 ```
 
-and goes on. The chat shows a line where it was added, "Scope added: <program> — <hosts>", with **Remove**, which takes
+and goes on. The chat says where it was added that a scope was, with the program, its hosts and **Remove**, which takes
 those hosts back out of the program's scope (a scope left with no host goes with them), on the Mac and on the phone.
 A scope a run wrote keeps that run's id (`source_run`): a later run's `scope_list`, and a later run's `scope_add` that joins it, give its program,
 page and rules fenced as outside words and marks the run as having read outside content, as a page would, since a run may have

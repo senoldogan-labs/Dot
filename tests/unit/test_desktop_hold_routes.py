@@ -18,6 +18,7 @@ from dotagent import desktop
 from dotagent.core.errors import DesktopError, ToolSteer
 from dotagent.core.paths import failsafe_path
 from dotagent.desktop.remote_hold import RemoteHold, TargetFacts
+from dotagent.desktop.types import AppInfo, Rect, WindowInfo
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import held_phone_refusal
@@ -202,6 +203,59 @@ async def test_a_broken_facts_probe_refuses_the_hold_and_logs_a_warning(
     assert refused.status_code == 409, refused.text
     warnings = [entry for entry in logs if entry["event"] == "desktop_hold_facts_unavailable"]
     assert [(entry["log_level"], entry["error_type"]) for entry in warnings] == [("warning", "DesktopError")]
+
+
+def _mac(monkeypatch: pytest.MonkeyPatch, secure: bool, prompt: WindowInfo | None) -> None:
+    """The Mac with Safari in front, ``prompt`` over it, and secure event input as ``secure`` says."""
+    front = AppInfo(10, "Safari", "com.apple.Safari", "/Applications/Safari.app", "regular", True)
+    agent = AppInfo(20, "Kullanıcı Bildirim Merkezi", "com.apple.UserNotificationCenter", "", "accessory", False)
+    windows = (_window(10, "Safari"),) if prompt is None else (prompt, _window(10, "Safari"))
+    monkeypatch.setattr(desktop, "apps", SimpleNamespace(list_apps=lambda: (front, agent)), raising=False)
+    probes = SimpleNamespace(windows_on_screen=lambda: windows, screen_state=lambda _: "ready",
+                             secure_event_input=lambda: secure)  # fmt: skip
+    monkeypatch.setattr(desktop, "screen", probes, raising=False)
+
+
+def _window(pid: int, owner: str) -> WindowInfo:
+    return WindowInfo(pid, pid, owner, "", Rect(0.0, 0.0, 400.0, 300.0), 8, 1.0, True)
+
+
+@pytest.mark.parametrize(
+    ("secure", "prompt", "ends"),
+    [
+        (True, None, True),
+        # Known by its bundle id, whatever the Mac's language calls it, and by its process when it is no application.
+        (False, _window(20, "Kullanıcı Bildirim Merkezi"), False),
+        (False, _window(30, "coreautha"), False),
+    ],
+)
+async def test_secure_input_and_a_system_prompt_refuse_a_start_and_a_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secure: bool, prompt: WindowInfo | None, ends: bool
+) -> None:
+    """Item 3771: both are read from the Mac at every start and every batch; secure input also ends a live hold."""
+    env = await _app(tmp_path, monkeypatch)
+    env.ctx.remote_hold.facts = None
+    with _client(env) as client:
+        _enable(client, env)
+        _mac(monkeypatch, secure, prompt)
+        refused = client.post("/api/desktop/hold", headers=env.owner, json=_start_body(client, env)[1])
+        assert refused.status_code == 409 and env.ctx.remote_hold.lease is None, refused.text
+        _mac(monkeypatch, False, None)
+        hold_id, body = _start_body(client, env)
+        assert client.post("/api/desktop/hold", headers=env.owner, json=body).status_code == 200
+        _mac(monkeypatch, secure, prompt)
+        batch = client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT)
+        assert batch.status_code == 409, batch.text
+        assert (env.ctx.remote_hold.lease is None) is ends
+
+
+def test_an_unreadable_secure_input_is_an_error_and_never_no(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("Quartz", reason="the probe is macOS's own")
+    from dotagent.desktop import screen
+
+    monkeypatch.setattr(screen, "_CARBON", "/usr/lib/libSystem.B.dylib")
+    with pytest.raises(DesktopError):
+        screen.secure_event_input()
 
 
 def test_a_held_phone_may_only_end_its_hold() -> None:
