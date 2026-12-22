@@ -69,7 +69,7 @@ def test_a_table_that_is_not_one_says_so(rows: tuple[str, ...]) -> None:
 def test_the_checked_in_scorecard_reads_and_holds_its_unproven_rows() -> None:
     rows = maturity.read_rows(maturity.SCORECARD.read_text(encoding="utf-8"))
     unproven: set[str] = {row.feature for row in rows if row.proven is None}
-    assert "The owner's iPhone (`phone_*` tools)" in unproven
+    assert "The iPhone app (DotNext)" in unproven
 
 
 def test_the_daily_check_exits_2_on_a_table_it_cannot_read_and_1_on_stale_rows(

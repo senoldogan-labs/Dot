@@ -657,11 +657,10 @@ Both modes share what follows.
   seconds past the limit (item 1406: a `browser_requests` call had run 102 s on a limit of 45).
 - WebDriverAgent on your iPhone is never reached by the browser or the web tools (item 2343): ports 8100 and 9100
   are refused at every host, for a page Dot's Chrome opens, a resource or a fetch a page makes, `web_fetch`
-  (whatever `[web] allow_private_hosts` says), a video's address and a scan's target. The WebDriverAgent
-  phone tools, with their handover and rules, drove the phone; they are off while `[phone]` is ignored (item 3331).
-  With `[browser]
+  (whatever `[web] allow_private_hosts` says), a video's address and a scan's target. With `[browser]
   debug_port` set (0, none, by default), a script of a run reaches Dot's Chrome over DevTools on this Mac, and what it
-  makes Chrome load outside the pages Dot intercepts is judged by nothing of this: leave it at 0 while the phone is on.
+  makes Chrome load outside the pages Dot intercepts is judged by nothing of this: leave it at 0 while WebDriverAgent
+  runs on your iPhone.
   Code mode reaches no network at all. What else is not judged, as Chrome itself runs outside the sandbox of a run's
   processes: the service worker of an extension installed in the profile (a run loads none since item 3242, and
   the code that loaded one is deleted, item 3256); the

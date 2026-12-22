@@ -429,12 +429,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
     alias a script takes pains to hide (a function of the page's handed to the script's own as a parameter and called
     there). Your rules and the policy still take every script as a step of medium risk,
     whatever its text;
-  - an input on the screen: a later look at the same screen, or such an act. The Mac's screen and the iPhone's are
-    two (item 2493): a look at one is no look at the other. A `phone_act` batch shows the iPhone's screen after its
-    steps with its result, so it is its own look; one whose screen could not be read or shown is proved by a later
-    `phone_snapshot`, `phone_screenshot` or such a batch. Verified here means the screen after the steps was shown
-    to the model with the result, not that Dot read the screen and found each step took effect: the model judges
-    that from the screen it was shown.
+  - an input on the screen: a later look at the same screen, or such an act.
   Every other successful call is its own evidence: a command with its exit status and output, a message, mail or post
   its tool recorded as sent, a commit, push or pull request by the command that made it, a value fetched, a schedule,
   a note or a memory saved, a change of Dot's own files
@@ -1175,7 +1170,6 @@ message that reaches the run too late to be read get none.
 | Recon           | `recon` (item 776): the addresses, TLS certificate, HTTP headers and technology of a site, and with `depth = "ports"` the open ports of a host in `[recon] owned_hosts` or a registered scope ([Recon](recon.md)) |
 | Security scan   | `security_scan` (item 781): the forms of a page on a host in `[recon] owned_hosts` or a registered scope, tried with benign SQLi, XSS, login-bypass and default-credential payloads, which submit the forms, so a research run only lists them (`depth = "forms"`, item 2536) ([Security scan](security.md)) |
 | Desktop         | `desktop_apps`, `desktop_open_app`, `desktop_snapshot`, `desktop_read`, `desktop_act`, `desktop_screenshot`, `desktop_clipboard_read`, `desktop_clipboard_write` |
-| Phone           | off (item 3331): `[phone]` is ignored, so a run is offered none of the WebDriverAgent tools (`phone_status`, `phone_snapshot`, `phone_screenshot`, `phone_act`) ([Dot and your iPhone](phone-control.md)) |
 | iPhone app      | while Dot Next is open on a paired phone as the run starts (items 2051 and 2127, tool group `phone_app`): `phone_calendar_events`, `phone_location`, `phone_contacts_search` (item 2621), done by Dot Next on the iPhone while it is open there ([Dot's asks to the phone](phone.md#dots-asks-to-the-phone-item-2051)) |
 | macOS           | `apple_script`; `code_fetch` (tool group `codes`, offered once `[policy] code_sources` names an application): the newest one-time code of Mail or Messages |
 | Memory, time    | `memory_search`, `memory` (`action`: `save`, `update` or `forget`, item 2775), `schedule_create`, `schedule_list`, `schedule_delete`, `schedule_watch`, `todo_add` (Dot's own list, item 715), `todo_drop` (item 821) |

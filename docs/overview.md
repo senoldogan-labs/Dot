@@ -148,7 +148,6 @@ a rebuild, a bug hunt and a launch (MIT, by Jake Schincariol).
 - [Safety and privacy](safety.md): what leaves this Mac, the policy, the sandbox
 - [The daemon and the web UI](daemon.md)
 - [Dot on the phone](phone.md)
-- [Dot and your iPhone](phone-control.md): the daemon keeps WebDriverAgent on the phone up and says how it stands
 - [Channels](channels.md): reach Dot from the phone's own Messages
 - [Browser and computer use](browser-and-computer-use.md)
 - [Memory and schedules](memory-and-schedules.md)

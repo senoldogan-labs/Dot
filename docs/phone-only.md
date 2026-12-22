@@ -62,7 +62,7 @@ Sizes: small is a row or a button on a route that exists, medium is a new screen
 The phone and the engine send the owner to pages of the web interface: `N/Activity/ActivityHome.swift:70`,
 `N/Settings/SettingsRoot.swift:166`, `N/Settings/AccessPage.swift:268`, `N/App/BotsModel.swift:333`,
 `S/routes_talk.py:89` and the place `S/guard.py:158` names. Each build above should reword its own; then one sweep
-of both languages, medium. The phone's "Passkeys for payments" (`N/Settings/PhoneHandover.swift:163`) lists the web's
+of both languages, medium. The phone's "Passkeys for payments" (`N/Settings/PaymentPasskeys.swift:20`) lists the web's
 passkeys only and goes with them.
 
 ## Drop, or `dotx` or `config.toml` is enough
