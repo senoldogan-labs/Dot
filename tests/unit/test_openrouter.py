@@ -48,6 +48,7 @@ from dotagent.llm.types import (
     empty_usage,
     user_message,
 )
+from dotagent.llm.wire import joined
 
 # Entries as OpenRouter's GET /models gives them (2026-10-17), cut to the fields Dot reads.
 _CLAUDE: JsonObject = {
@@ -173,8 +174,8 @@ def test_only_a_codec_that_sends_details_back_keeps_them() -> None:
     without: ChatOptions = _OPTIONS.model_copy(update={"replay_details": False})
     kept, _ = fold_chat_event(initial_chat_state("m"), chunk, {}, classify_generic, _OPTIONS)
     left, _ = fold_chat_event(initial_chat_state("m"), chunk, {}, classify_generic, without)
-    assert (kept.thinking, kept.details) == ("Plan.", (piece,))
-    assert (left.thinking, left.details) == ("", ())
+    assert (joined(kept.thinking), kept.details.pieces()) == ("Plan.", [piece])
+    assert (joined(left.thinking), left.details.pieces()) == ("", [])
 
 
 def test_a_variant_of_a_listed_model_can_do_what_the_model_can() -> None:

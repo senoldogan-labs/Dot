@@ -1,6 +1,7 @@
 """Small typed accessors for provider JSON and helpers shared by the wire-format codecs."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from pydantic import JsonValue
 
@@ -22,6 +23,33 @@ GEMINI_SAFETY_FINISHES: frozenset[str] = frozenset(
         "IMAGE_PROHIBITED_CONTENT",
     }
 )
+
+
+@dataclass(frozen=True, slots=True)
+class Gathered[T]:
+    """What a stream hands over a piece at a time, kept as its pieces and joined when read, so that a piece costs itself
+    and not all that came before it (item 3757). A value does not change: those made one from another share one list,
+    and each reads only its own first ``count`` entries."""
+
+    held: list[T]
+    count: int
+
+    def added(self, *pieces: T) -> "Gathered[T]":
+        held: list[T] = self.held if len(self.held) == self.count else self.held[: self.count]
+        held.extend(pieces)
+        return Gathered(held, self.count + len(pieces))
+
+    def pieces(self) -> list[T]:
+        return self.held[: self.count]
+
+
+def gathered_text(text: str) -> Gathered[str]:
+    """``text`` as the first of a text that arrives in pieces; an empty one holds none."""
+    return Gathered([text], 1) if text else Gathered([], 0)
+
+
+def joined(text: Gathered[str]) -> str:
+    return "".join(text.pieces())
 
 
 def get_str(obj: JsonObject, key: str) -> str:
