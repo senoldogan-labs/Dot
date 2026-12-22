@@ -805,8 +805,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   message that started a task of its own no longer waits there under *Starting…*, and leaves its task's view once
   that task's run is in it, though the phone heard none of its events. **Move** (`POST /api/queue/{id}/move`, and
   `POST /api/runs/{id}/move` for a task's run at work, which is stopped first) sends a message to another task of the
-  same chat, as the owner's own word, or to a new task (`to_thread_id: null`). It is checked as a queued message is
-  before anything moves, and goes back to its queue only when nobody got it (item 3729); a message with picks, for one
+  same chat, as the owner's own word, or to a new task (`to_thread_id: null`). A run that a `dotx` command drives is not
+  moved (409), nor is one already being stopped or one that finished before the stop reached it. A move is checked
+  as a queued message is before anything moves, and goes back to its queue only when nobody got it (item 3729); a message with picks, for one
   level, for another agent than the chat's own, following a reaction, or answering a question card stays where it is.
   A queued message that may start so says it (`separate` in the queue's view: a plain message of a chat with
   `chat_tasks` above 1 that is not a team's). To move it to a new task, choose **Start as a separate task** on the web
@@ -1773,8 +1774,9 @@ false starts the helper and returns at once, for a run that has other work or no
 for: it ends its turn, and the chat is woken when the helper ends, with no model call and no blocked tool call
 meanwhile. A chat lets at most eight helpers work in the background. Stop is not changed: a Stop of the run stops
 its helpers too, those it still waited for and those it stopped waiting for, and their ends are stored before its own;
-what a stop ended is told to nobody. A run that ends done leaves its helpers at work; one that fails or is stopped stops them. The
-reports not yet told are kept in the store (the key `detached_helpers`): when the daemon stops or crashes, a helper
+what a stop ended is told to nobody. A run that ends done leaves its helpers at work; one that fails or is stopped stops
+them. A helper the store cannot keep when its run lets it go is stopped, and the call that let it go fails with the
+store's error. The reports not yet told are kept in the store (the key `detached_helpers`): when the daemon stops or crashes, a helper
 ends with it as every run does (a run the daemon's stop cuts keeps the helpers it let go on, as it did not fail), and
 the next start resumes it (item 1668): a new helper run of the same parent in the helper's chat, with its goal and
 choices, whose first message is the resume note (how it was cut, the calls of its step and how each ended, its plan),
