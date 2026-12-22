@@ -133,6 +133,7 @@ from dotagent.vault.choices import LoginChoice, find_login, login_choices
 from dotagent.vault.hosts import elsewhere_advice, fills_on, same_site, site_key, site_label
 from dotagent.vault.items import MOST_NOTES_CHARS, LoginDraft, LoginFill
 from dotagent.vault.onepassword import Login, LoginSecret, VaultError, kept_token
+from dotagent.vault.secretstore import VaultStoreError
 
 _log = get_logger(__name__)
 
@@ -2238,9 +2239,10 @@ async def _undo_login(ctx: ToolContext, item_id: str, before: LoginDraft | None)
         else:
             await ctx.runtime.vault_items.update(item_id, before)
     except Exception as error:  # noqa: BLE001 - told with the fill's failure, which it may not replace
-        # Its kind alone: the words of a vault's error may quote what it was writing.
+        # Its kind alone, but for the vault's own refusal, whose words hold no value: another error may quote what was
+        # being written.
         _log.warning("login_undo_failed", run_id=ctx.run_id, login=item_id, error=type(error).__name__)
-        return error.message if isinstance(error, DotError) else type(error).__name__
+        return error.message if isinstance(error, VaultStoreError) else type(error).__name__
     return None
 
 

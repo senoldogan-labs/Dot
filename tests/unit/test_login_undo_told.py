@@ -14,6 +14,7 @@ from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.tools.base import PreparedCall, RegisteredTool
 from dotagent.tools.browser import build_browser_tools
 from dotagent.tools.context import ToolContext
+from dotagent.vault.secretstore import VaultStoreError
 
 _URL: str = "https://shop.example/signup"
 _CALL: JsonObject = {"password": "e2", "username": "ada@example.com"}
@@ -95,12 +96,20 @@ async def _create(browser: _Browser, vault: _Vault, workspace: Path) -> None:
 
 async def test_an_undo_that_fails_is_told_beside_the_fills_failure_and_its_warning(tmp_path: Path) -> None:
     browser: _Browser = _Browser(BrowserError("the field is gone", {}))
-    vault: _Vault = _Vault(0, BrowserError("the Keychain is locked", {}))
+    vault: _Vault = _Vault(0, VaultStoreError("the Keychain is locked", {}))
     with pytest.raises(ToolExecutionError) as told:
         await _create(browser, vault, tmp_path)
     said: str = told.value.message
     assert "the field is gone" in said and "could not be taken back either (the Keychain is locked)" in said
     assert "vlt_new) may stand in the vault" in said and "Do not send this form; tell the owner" in said
+
+
+async def test_the_words_of_another_error_of_the_undo_are_not_told(tmp_path: Path) -> None:
+    vault: _Vault = _Vault(0, ToolExecutionError("cannot write 'Sup3rSecretPass!'", {}))
+    with pytest.raises(ToolExecutionError) as told:
+        await _create(_Browser(BrowserError("the field is gone", {})), vault, tmp_path)
+    said: str = told.value.message
+    assert "could not be taken back either (ToolExecutionError)" in said and "Sup3rSecretPass" not in said
 
 
 async def test_an_undo_that_works_says_that_dot_did_not_keep_the_login(tmp_path: Path) -> None:
