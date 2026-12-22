@@ -430,7 +430,7 @@ struct ChatScreen: View {
     }
 
     /// Whether the header is Dot's own, with the mascot over its name: only that one stands on the chat with no band under
-    /// it. A chat opened from elsewhere has its title as bare text, which needs the band (item 3867).
+    /// it. Every other header is a pill, whose chat keeps the band (item 3867).
     private var wearsMascotHead: Bool { showsMascot && withDot && botChat != nil }
 
     /// Dot in the middle of Dot's own header (item 3009) while Settings › Chat › Show Dot in chats is on. A chat opened
@@ -517,15 +517,7 @@ struct ChatScreen: View {
         return content(drawn, placeholder: placeholder, work: work)
             .textArea(.chat)
             .background(Tone.chatGround)
-            .navigationTitle(view?.thread.title ?? model.list.rows.first { $0.summary.id == thread }?.summary.title ?? model.firstWords(of: thread) ?? model.startingChats[thread] ?? "")
-            // A view of its own, not `navigationSubtitle`: the system draws that one in its own grey, 3.36:1 on a light
-            // chat, whatever colour its words ask for (item 3895).
-            .toolbar {
-                if botChat == nil {
-                    // `.caption` is the size the system's subtitle had.
-                    ToolbarItem(placement: .subtitle) { Text(subtitle).font(.caption).foregroundStyle(Tone.secondary).lineLimit(1) }
-                }
-            }
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .modifier(HelperChats(thread: thread, helpers: helpers.map(\.threadId), opened: $openedHelper))
             .navigationDestination(item: $openedTask) { taskThread in
@@ -558,7 +550,7 @@ struct ChatScreen: View {
             .liveFollow(
                 thread: thread,
                 asks: LiveAsks(
-                    entries: dockWithChoices, actor: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
+                    entries: dockWithChoices, actor: actorName,
                     actions: askActions))
             .environment(\.galleryBubbleSave, GalleryBubbleSave(model: model, thread: thread, toast: $toast))
             .sheet(item: $panel) { panel in sheet(panel) }
@@ -1280,7 +1272,7 @@ struct ChatScreen: View {
             if !entries.isEmpty || hasCorrectionFixture {
                 AskDock(
                     entries: entries,
-                    actor: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
+                    actor: actorName,
                     actions: askActions,
                     folded: $dockFolded, placement: .floating)
             }
@@ -1348,7 +1340,7 @@ struct ChatScreen: View {
         let (next, news) = chatNews(before, picture: chatPicture(chat: chat, rows: built.items, asks: dockWithChoices), ear: ear)
         if next != before { heard[thread] = next }
         guard !news.isEmpty else { return }
-        let actor: String = botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle")
+        let actor: String = actorName
         AccessibilityNotification.Announcement(news.map { spokenWords($0, actor: actor) }.joined(separator: "\n")).post()
     }
 
@@ -1725,15 +1717,32 @@ struct ChatScreen: View {
             BotHeader(
                 chat: botChat,
                 alive: capsuleStatus == .working || capsuleStatus == .starting,
-                find: {
-                    findIndex = 0
-                    finding = ""
-                }, library: { panel = .files }, gallery: { panel = .gallery }, call: call, sendResult: sendResult, mascot: mascotHead(work, hero: hero),
+                find: { startFinding() }, panels: headerPanels, call: call, sendResult: sendResult, mascot: mascotHead(work, hero: hero),
                 atWork: mascotAtWork(work),
                 stopTask: activeRun != nil && !stopping ? { stop() } : nil)
         } else {
-            header
+            let who: String = view?.thread.agentId ?? dotAgentId
+            TaskHeader(
+                title: title, line: subtitle, faceId: who, look: lookOf(who, in: model.agents),
+                alive: capsuleStatus == .working || capsuleStatus == .starting,
+                find: { startFinding() }, panels: headerPanels, call: call, sendResult: sendResult,
+                stopTask: activeRun != nil && !stopping ? { stop() } : nil)
         }
+    }
+
+    /// The sheets the ⋯ menu opens, the same in every kind of chat (item 3909).
+    private var headerPanels: HeaderPanels {
+        HeaderPanels(gallery: { panel = .gallery }, files: { panel = .inspector }, helpers: { panel = .agents })
+    }
+
+    private func startFinding() {
+        findIndex = 0
+        finding = ""
+    }
+
+    /// The chat's title, from its own picture, else from the list, else from its first words.
+    private var title: String {
+        view?.thread.title ?? model.list.rows.first { $0.summary.id == thread }?.summary.title ?? model.firstWords(of: thread) ?? model.startingChats[thread] ?? ""
     }
 
     /// Call <name> beside the ⋯ menu (items 2744 and 3802): Talk in this chat, once the Mac has named it (a new chat has
@@ -1765,33 +1774,6 @@ struct ChatScreen: View {
         return CallPeer(name: String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"), botId: dotAgentId, look: nil, team: [])
     }
 
-    @ToolbarContentBuilder private var header: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Button { panel = .inspector } label: { AppLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder", textStyle: .body) }
-            Button { panel = .agents } label: { AppLabel(String(localized: "Helpers", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2", textStyle: .body) }
-            Menu {
-                if activeRun != nil && !stopping {
-                    Button { stop() } label: { AppMenuLabel(String(localized: "Stop the task", comment: "Chat menu: stops the whole task at work, keeping the draft in the composer"), systemImage: "stop.fill") }
-                        .accessibilityHint(String(localized: "Stops the whole task", comment: "VoiceOver hint of Stop: stops the whole task (ask dock and composer)"))
-                        .accessibilityIdentifier("chat.stopTask")
-                    Divider()
-                }
-                Button { panel = .gallery } label: { AppMenuLabel(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") }
-                if let call {
-                    Button(action: call) { AppMenuLabel(String(localized: "Call Dot", comment: "Chat menu: starts a spoken conversation with Dot on a call screen"), systemImage: "phone") }
-                        .accessibilityIdentifier("chat.call")
-                }
-                if let sendResult {
-                    Button(action: sendResult) { AppMenuLabel(String(localized: "Send to the chat", comment: "Chat menu of a task: sends the task's result to the chat it is a task of"), systemImage: "arrowshape.turn.up.left") }
-                        .accessibilityIdentifier("chat.sendResult")
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-            .accessibilityLabel(String(localized: "More", comment: "VoiceOver: the ⋯ menu of a bot's chat"))
-        }
-    }
-
     /// Whether the subtitle says the link: only a refused key or an old Dot, which no wait mends. Offline and an
     /// unreachable Mac are the capsule's once they last; syncing and reconnecting show nowhere (the owner's report of
     /// 2026-11-27).
@@ -1801,6 +1783,15 @@ struct ChatScreen: View {
         case .offline, .reconnecting, .connecting, .up: false
         }
     }
+
+    /// Who works in this chat: its bot, or Dot.
+    private var workerName: String {
+        let bot: String? = view?.thread.agentId.flatMap { id in model.agents.first { $0.record.id == id }?.record.name }
+        return bot ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle")
+    }
+
+    /// Who the chat's cards and VoiceOver say answers or asks.
+    private var actorName: String { botChat?.record.name ?? workerName }
 
     private var subtitle: String {
         if subtitleSaysTheLink, let chat, let line = freshnessLine(
@@ -1813,8 +1804,7 @@ struct ChatScreen: View {
         case .waitingOnYou:
             // An open ask card names the wait itself; the title keeps the bot and the Mac instead (item 3586).
             if asksOpen {
-                let who: String = view?.thread.agentId ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle")
-                return [who, model.macName].compactMap { $0 }.joined(separator: " · ")
+                return [workerName, model.macName].compactMap { $0 }.joined(separator: " · ")
             }
             return ChatStatus.waitingOnYou.word
         // The clock is the capsule's, which ticks on its own; a title drawn with the screen would freeze between events.
@@ -1822,8 +1812,7 @@ struct ChatScreen: View {
         case .starting: return ChatStatus.starting.word
         case .failed: return ChatStatus.failed.word
         default:
-            let who: String = view?.thread.agentId ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle")
-            return [who, model.macName].compactMap { $0 }.joined(separator: " · ")
+            return [workerName, model.macName].compactMap { $0 }.joined(separator: " · ")
         }
     }
 

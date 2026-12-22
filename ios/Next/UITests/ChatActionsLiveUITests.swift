@@ -146,7 +146,7 @@ final class ChatActionsLiveUITests: XCTestCase {
 
         // The inspector: the run, the model, the recap (written now), the cost, the change and its Undo.
         openChat(app, "write: e2e")
-        app.buttons["Changes and files"].tap()
+        openFromMenu(app, "chat.files")
         XCTAssertTrue(app.navigationBars["This chat"].waitForExistence(timeout: 10))
         // The sections start folded (item 2017): the cost, the changes and the recap are opened.
         for name in ["Cost", "Changes", "Recap"] { openSection(app, name) }
@@ -178,7 +178,7 @@ final class ChatActionsLiveUITests: XCTestCase {
 
         // A command in the background: Stop in the inspector.
         openChat(app, "bg: e2e")
-        app.buttons["Changes and files"].tap()
+        openFromMenu(app, "chat.files")
         openSection(app, "Working in the background")
         let stop: XCUIElement = app.buttons["inspector.stopCommand"]
         for _ in 0..<3 where !(stop.exists && stop.isHittable) { app.swipeUp() }
@@ -193,7 +193,7 @@ final class ChatActionsLiveUITests: XCTestCase {
 
         // A helper: the Helpers sheet opens its own chat, which names the chat it works for.
         openChat(app, "helper: e2e")
-        app.buttons["Helpers"].tap()
+        openFromMenu(app, "chat.helpers")
         let helper: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier == 'helper.row' AND label CONTAINS[c] %@", "wait for the test")).firstMatch
         XCTAssertTrue(helper.waitForExistence(timeout: 15))
         // The one helper row (owner 2026-11-28; item 2760): who works on it, never its engine, and a Stop of the row's
@@ -205,8 +205,18 @@ final class ChatActionsLiveUITests: XCTestCase {
         }
         helper.tap()
         // The helper's own chat, pushed in the sheet (item 1880): its title is the helper's goal.
-        XCTAssertTrue(app.navigationBars.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "wait for the test")).firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'botChat.pill' AND label BEGINSWITH[c] %@", "wait for the test")).firstMatch.waitForExistence(timeout: 15))
         shot(app, "helper-chat")
+    }
+
+    /// Opens a sheet of the chat from its ⋯ menu (item 3909).
+    private func openFromMenu(_ app: XCUIApplication, _ line: String) {
+        let menu: XCUIElement = app.buttons["botChat.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        let row: XCUIElement = app.buttons[line]
+        XCTAssertTrue(row.waitForExistence(timeout: 5), line)
+        row.tap()
     }
 
     /// Opens a folded section of This chat by its header ("Changes, 1"), scrolling to it when it is below.
