@@ -1849,8 +1849,9 @@ day's check the daemon looks again at every tick of the scheduler. Before an ins
 the Mac (where its command finds it, how it was installed, its version), and one that changed since the check installs
 nothing until the next check, nor does a version in the state file that is no release. One program is installed at a
 time; a task that starts during an install (a schedule's) may find the program half replaced for those seconds. After
-an install `--version` must say the new version, and Claude Code must also list the plan's models (no prompt, no model
-called). When the install or that check fails the previous version is put back (npm installs it again from its cache,
+an install `--version` must say the new version, and Claude Code must also list the plan's models and give a run nothing
+but Dot's tools (item 3894), as the first line it writes says with its model's address closed: a version that brings a
+plugin Dot does not know would end every run on the plan. No model is called. When the install or that check fails the previous version is put back (npm installs it again from its cache,
 Claude Code's installer keeps its versions, and the `firecrawl-local` program is copied to `updates/kept/` before
 `cargo install` and copied back). A version whose install or check failed, for any reason (`npm` or `cargo` missing
 from the login shell's `PATH` included), is not tried again until a newer one is out; deleting `updates/state.json`
