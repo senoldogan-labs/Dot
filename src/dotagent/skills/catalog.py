@@ -147,13 +147,6 @@ def _read_playbook(file: Path, stamp: FileStamp | None) -> Skill:
     return skill
 
 
-def read_skill(file: Path, source: str) -> Skill:
-    """The skill ``file`` holds, one the owner or a plugin brought, read as Claude Code reads it (item 1723: one without
-    a frontmatter loads, :func:`parse_others_skill`); one that cannot be read as UTF-8 text, or is no skill the loader
-    reads, raises :class:`SkillError`. A file unchanged since it was read is not read again (:func:`_remembered`)."""
-    return _read_skill(file, source, file_stamp(file))
-
-
 def read_playbook(file: Path) -> Skill:
     """The skill ``file`` holds, one of Dot's own playbooks (learned or taught), with its frontmatter
     (:func:`parse_skill`), and named as its folder is. A skill of another folder may go by a name its folder does not
