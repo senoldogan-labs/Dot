@@ -42,7 +42,6 @@ def registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ToolRegistry:
         update={
             "code": defaults.code.model_copy(update={"enabled": True}),
             "shell": defaults.shell.model_copy(update={"terminal_sessions": 2}),
-            "phone": defaults.phone.model_copy(update={"enabled": True}),
             "image_generation": defaults.image_generation.model_copy(update={"enabled": True}),
             "policy": defaults.policy.model_copy(update={"code_sources": ["Xcode"]}),
         }

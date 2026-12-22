@@ -32,7 +32,6 @@ async def _app(
     runtime.config.server.reach = ()
     runtime.config.server.hook_hosts = ()
     runtime.config.voice.live = False
-    runtime.phone = None
     runtime.memory.embedder = object() if active else None
     ctx: ServerContext = ServerContext(
         runtime=runtime,
@@ -78,17 +77,12 @@ async def test_paired_phone_reads_and_switches_memory_embeddings_with_restart_fl
 async def test_memory_embeddings_route_refuses_without_phone_access(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    app, _, phone, runtime = await _app(tmp_path, monkeypatch, active=False)
+    app, _, phone, _ = await _app(tmp_path, monkeypatch, active=False)
     mac_headers: dict[str, str] = {"Authorization": f"Bearer {TOKEN}"}
     with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as client:
         assert client.get("/api/memories/embeddings").status_code == 401
         assert client.put("/api/memories/embeddings", json={"embed_enabled": True}).status_code == 401
         assert client.get("/api/memories/embeddings", headers={"Authorization": "Bearer wrong"}).status_code == 401
-
-        runtime.phone = MagicMock()
-        runtime.phone.handover.leased_phone.return_value = True
-        assert client.put("/api/memories/embeddings", headers=phone, json={"embed_enabled": True}).status_code == 403
-        runtime.phone = None
 
         monkeypatch.delitem(PHONE_ROUTES, "GET /api/memories/embeddings")
         monkeypatch.delitem(PHONE_ROUTES, "PUT /api/memories/embeddings")

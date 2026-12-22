@@ -1,1 +1,2 @@
-"""The owner's iPhone, reached over WebDriverAgent (item 1196, docs/phone-control.md)."""
+"""The owner's iPhone: what Dot asks of the Dot Next app on it and the app's access report (docs/phone.md), the ports
+of WebDriverAgent that stay closed to runs, and the install script's choice of phone."""

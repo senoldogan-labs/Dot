@@ -115,7 +115,6 @@ async def test_a_paired_phone_sends_a_report_through_the_route(tmp_path: Path, m
     runtime = MagicMock()
     runtime.config.server.reach = ()
     runtime.config.voice.live = False
-    runtime.phone = None
     runtime.workspace = workspace
     ctx: ServerContext = ServerContext(
         runtime=runtime,

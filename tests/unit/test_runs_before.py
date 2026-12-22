@@ -189,7 +189,6 @@ async def test_the_route_reads_the_cursor_and_refuses_a_bad_one_with_a_422(
         runtime.store = store
         runtime.config.server.reach = ()
         runtime.config.voice.live = False
-        runtime.phone = None
         manager = MagicMock()
         manager.as_shown = lambda run: run
         ctx: ServerContext = ServerContext(

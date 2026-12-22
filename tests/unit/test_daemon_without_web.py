@@ -31,7 +31,6 @@ def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, static: Path) -> FastA
     runtime = MagicMock()
     runtime.config.server.reach = ()
     runtime.config.voice.live = False
-    runtime.phone = None
     runtime.store.get_shown_page = AsyncMock(
         return_value=ShownPage(id="page1", run_id="run1", title="Q3", html="<h1>Q3 report</h1>", created_at=0)
     )

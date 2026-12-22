@@ -63,7 +63,6 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[FastAPI
     runtime = MagicMock()
     runtime.config.server.reach = ()
     runtime.config.voice.live = False
-    runtime.phone = None
     ctx: ServerContext = ServerContext(
         runtime=runtime,
         manager=MagicMock(),

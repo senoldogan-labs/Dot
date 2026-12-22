@@ -95,7 +95,7 @@ from dotagent.core.outcomes import (
 from dotagent.core.paths import uploads_dir, workspace_dir
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData
-from dotagent.phone.ports import phone_ports
+from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.policy.elements import Element, StepAssessment, assessment_for, combine_assessments
 from dotagent.policy.pace import pace_class, paced_in_batch
 from dotagent.policy.paths import PathClass, classify_path, expand_path
@@ -237,7 +237,7 @@ def checked_url(raw: str, config: AppConfig) -> str:
         config.browser.allowed_hosts,
         config.browser.blocked_hosts,
         config.server,
-        phone_ports(config.phone.wda_urls),
+        DEFAULT_PHONE_PORTS,
     )
     if not verdict.allowed:
         raise ToolInputError(

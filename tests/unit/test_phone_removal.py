@@ -54,7 +54,6 @@ async def _paired(
     runtime = MagicMock()
     runtime.config.server.reach = ()
     runtime.config.voice.live = False
-    runtime.phone = None
     runtime.store = store
     ctx: ServerContext = ServerContext(
         runtime=runtime,

@@ -1,4 +1,4 @@
-"""Wrong pairing codes get one refusal and a bounded back-off; a held phone cannot redeem (item 3679)."""
+"""Wrong pairing codes get one refusal and a bounded back-off (item 3679)."""
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -10,6 +10,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from dotagent.server import routes_phone
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.phones import PairedPhones
@@ -25,7 +26,6 @@ def _app(
     runtime = MagicMock()
     runtime.config.server.reach = ()
     runtime.config.voice.live = False
-    runtime.phone = None
     runtime.bus = AsyncMock()
     context = ServerContext(
         runtime=runtime,
@@ -92,24 +92,6 @@ async def test_wrong_tries_back_off_the_source_then_everyone_and_tell_the_owner(
         assert len(phones.listed()) == 1
 
 
-async def test_a_held_phone_cannot_redeem_the_pairing_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    app, runtime, phones = _app(tmp_path, monkeypatch, SimpleNamespace(now=1_000_000.0))
-    _, held_key = await phones.pair("Held phone", 1_000_000.0)
-
-    async def no_pause(claim: Callable[[], Awaitable[object]]) -> object:
-        return await claim()
-
-    # The guard must refuse the held key on the public route even when the route itself does not pause.
-    runtime.phone = SimpleNamespace(handover=SimpleNamespace(leased_phone=lambda _: True, pair_when_free=no_pause))
-    async with _client(app) as client:
-        code = await _issue(client)
-        refused = await client.post(
-            "/api/phone/pair", json={"code": code}, headers={"Authorization": f"Bearer {held_key}"}
-        )
-    assert refused.status_code == 423 and "Pairing is paused" in refused.json()["message"]
-    assert len(phones.listed()) == 1
-
-
 async def test_the_owner_is_told_once_when_another_wrong_try_lands_between_claim_and_reply(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -119,21 +101,20 @@ async def test_the_owner_is_told_once_when_another_wrong_try_lands_between_claim
     claimed: list[str] = []
     both_claimed: asyncio.Event = asyncio.Event()
 
-    async def own_task(claim: Callable[[], Awaitable[object]]) -> object:
-        async def run() -> object:
-            try:
-                return await claim()
-            finally:
-                claimed.append("claimed")
-                if len(claimed) == 2:
-                    both_claimed.set()
+    real_claim: Callable[..., Awaitable[object]] = routes_phone._claim_pair
 
-        # As the real handover does, the claim runs as a task of its own; the reply waits for the gate.
-        task: asyncio.Task[object] = asyncio.create_task(run())
-        await gate.wait()
-        return await task
+    async def gated_claim(*args: object) -> object:
+        # Each claim is made, then its reply waits for the gate: the two wrong tries are both counted before either
+        # reply tells the owner.
+        try:
+            return await real_claim(*args)
+        finally:
+            claimed.append("claimed")
+            if len(claimed) == 2:
+                both_claimed.set()
+            await gate.wait()
 
-    runtime.phone = SimpleNamespace(handover=SimpleNamespace(leased_phone=lambda _: False, pair_when_free=own_task))
+    monkeypatch.setattr(routes_phone, "_claim_pair", gated_claim)
     async with _client(app, "203.0.113.5") as first, _client(app, "198.51.100.7") as second:
         await _issue(first)
         for _ in range(4):

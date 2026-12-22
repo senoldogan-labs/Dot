@@ -28,7 +28,6 @@ from dotagent.events import DAEMON_RESTARTED_EVENT, SYSTEM_RUN_ID, DaemonRestart
 from dotagent.notify.hosts import endpoint_host, push_host_problem, without_endpoint
 from dotagent.notify.keys import keys_problem
 from dotagent.notify.owner import OWNER_TOLD_EVENT, OwnerTold
-from dotagent.phone.handover import PHONE_TAKE_ASKED_EVENT
 from dotagent.scheduler import (
     SCHEDULE_FOLLOWS_EVENT,
     SCHEDULE_MISSED_EVENT,
@@ -66,8 +65,6 @@ _GONE: frozenset[int] = frozenset({404, 410})
 _ASKED_AGAIN: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 _AGAIN_AFTER_S: float = 1.0
 _ASKED_KINDS: frozenset[str] = frozenset({"approval_requested", QUESTION_LEFT_EVENT})
-# The question of the iPhone's handover (item 2334): it opens Dot Next on the question, which asks Face ID to allow.
-PHONE_TAKE_TITLE: str = "Dot asks to use your iPhone"
 _ASKING_TITLE: dict[str, str] = {"question": "Dot has a question", "handoff": "Dot needs your help"}
 # The title of the end of a run that is done as far as it can go and waits on the owner (item 2070).
 WAITING_TITLE: str = "Dot is waiting for you"
@@ -90,7 +87,6 @@ _GROUP_OF: dict[str, PushGroup] = {
     # A run waits on the owner: an approval, a question, a secret or a hand-off (each is a card of
     # ``approval_requested``, or of ``question_left`` once the run went on without an answer).
     **{kind: "needs_you" for kind in _ASKED_KINDS},
-    PHONE_TAKE_ASKED_EVENT: "needs_you",
     # Dot's own work broke, which the owner is to look at: a schedule that did not run or was switched off, a restart
     # after an unexpected stop. They remain in their own group so they can be switched
     # independently of task ends. DotNext's APNs topic takes only task alerts.
@@ -195,7 +191,6 @@ _TASK_NOTICE_TR: dict[str, str] = {
     WAITING_TITLE: "Dot sizi bekliyor",
     "A task is not verified": "Bir görev doğrulanmadı",
     "A task is partly done": "Bir görev kısmen bitti",
-    PHONE_TAKE_TITLE: "Dot iPhone'unuzu kullanmak istiyor",
 }
 _TASK_NOTICE_BODY: str = "Open Dot to see it."
 _TASK_NOTICE_BODY_TR: str = "Görmek için Dot'u açın."
@@ -256,8 +251,6 @@ def push_message(event: EventRecord, run: RunRecord) -> PushMessage | None:
     in its chat without a Done notice."""
     if run.source == REVIEW_SOURCE:
         return None
-    if event.kind == PHONE_TAKE_ASKED_EVENT:
-        return task_notice(PHONE_TAKE_TITLE, run.id, "waiting")
     if event.kind in _ASKED_KINDS:
         severity: object = event.data.get("severity")
         title: str = _ASKING_TITLE.get(str(severity), "Dot asks for approval")

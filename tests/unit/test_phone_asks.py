@@ -203,29 +203,6 @@ async def test_a_phone_that_left_the_screen_is_not_asked() -> None:
         await link.ask(LocationAsk(id="ask_c", kind="location"), 5.0)
 
 
-async def test_an_ask_to_a_phone_a_run_holds_fails_at_once_and_one_taken_before_says_why() -> None:
-    """Item 2370: the daemon refuses a held phone's answers (item 2338), so an ask to it waited out its time and failed
-    as though Dot Next had left the screen; it fails at once, saying the phone is held, and queues nothing."""
-    link = PhoneLink(_Clock())
-    holds: list[str] = []
-    link.hold_with(holds.__contains__)
-    poll = asyncio.ensure_future(link.next_ask("phone_a", 0.5, _never_gone))
-    await asyncio.sleep(0)
-    holds.append("phone_a")
-    with pytest.raises(PhoneUnreachable, match="held by a task"):
-        await link.ask(LocationAsk(id="ask_h", kind="location"), 5.0)
-    assert await poll is None, "nothing was queued for the held phone"
-    # Taken before the hold began, its answer is refused by the daemon: the wait ends saying why.
-    holds.clear()
-    poll = asyncio.ensure_future(link.next_ask("phone_a", 5.0, _never_gone))
-    await asyncio.sleep(0)
-    asking = asyncio.ensure_future(link.ask(LocationAsk(id="ask_t", kind="location"), 0.2))
-    await poll
-    holds.append("phone_a")
-    with pytest.raises(PhoneUnreachable, match="held by a task"):
-        await asking
-
-
 async def test_a_dropped_request_takes_no_ask() -> None:
     link = PhoneLink(_Clock())
 

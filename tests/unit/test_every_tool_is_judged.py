@@ -119,13 +119,12 @@ def _frameworks_stood_in() -> Iterator[None]:
 
 
 _DEFAULT: AppConfig = load_default_config()
-# Every built-in tool, the ones that exist only under a setting too: the Mac's desktop, the iPhone, code mode, the code
-# reader, making pictures and the typed judge's tools (as the freedom contract builds them).
+# Every built-in tool, the ones that exist only under a setting too: the Mac's desktop, code mode, the code reader,
+# making pictures and the typed judge's tools (as the freedom contract builds them).
 CONFIG: AppConfig = _DEFAULT.model_copy(
     update={
         "code": _DEFAULT.code.model_copy(update={"enabled": True}),
         "desktop": _DEFAULT.desktop.model_copy(update={"enabled": True}),
-        "phone": _DEFAULT.phone.model_copy(update={"enabled": True}),
         "image_generation": _DEFAULT.image_generation.model_copy(update={"enabled": True}),
         "policy": _DEFAULT.policy.model_copy(update={"code_sources": ["mail", "messages"], "free": False}),
     }
@@ -332,13 +331,6 @@ class _Terminals:
         )
 
 
-class _Phone:
-    config: Any = CONFIG.phone
-
-    def seen(self, run_id: str) -> None:
-        return None
-
-
 class _Items:
     """Dot's own vault, holding a login of one site."""
 
@@ -387,7 +379,6 @@ class World:
             vault=_Missing("vault"),
             vault_items=_Items(),
             desktop=_Desk(),
-            phone=_Phone(),
             terminals=_Terminals(),
             store=SimpleNamespace(get_schedule=_schedule),
             memory=SimpleNamespace(store=SimpleNamespace(get_memory=_memory)),

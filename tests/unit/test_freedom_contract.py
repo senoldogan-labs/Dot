@@ -102,13 +102,12 @@ ROOT: Path = Path(__file__).resolve().parents[2]
 WAIT_S: float = 15.0
 
 _DEFAULT: AppConfig = load_default_config()
-# Every built-in tool, the ones that exist only under a setting too: the Mac's desktop, the iPhone, code mode, the code
-# reader, making pictures and the typed judge's tools.
+# Every built-in tool, the ones that exist only under a setting too: the Mac's desktop, code mode, the code reader,
+# making pictures and the typed judge's tools.
 CONFIG: AppConfig = _DEFAULT.model_copy(
     update={
         "code": _DEFAULT.code.model_copy(update={"enabled": True}),
         "desktop": _DEFAULT.desktop.model_copy(update={"enabled": True}),
-        "phone": _DEFAULT.phone.model_copy(update={"enabled": True}),
         "image_generation": _DEFAULT.image_generation.model_copy(update={"enabled": True}),
         "policy": _DEFAULT.policy.model_copy(update={"code_sources": ["mail", "messages"], "free": False}),
     }
@@ -334,15 +333,6 @@ class _Terminals:
         return SimpleNamespace(id=session, command="python3", pending_line="", awaiting_secret=False, confinement=())
 
 
-class _Phone:
-    """The iPhone's desk, which has read no screen yet: a step is classified by its own words (item 2334)."""
-
-    config: Any = CONFIG.phone
-
-    def seen(self, run_id: str) -> None:
-        return None
-
-
 @dataclass(frozen=True)
 class World:
     """Where the table's calls happen: a workspace of their own, Dot's own folder, and the owner's real home folder only
@@ -366,7 +356,6 @@ class World:
             vault=_Missing("vault"),
             vault_items=_Items(),
             desktop=_Desk(),
-            phone=_Phone(),
             terminals=_Terminals(),
             store=SimpleNamespace(get_schedule=_schedule),
             memory=SimpleNamespace(store=SimpleNamespace(get_memory=_memory)),

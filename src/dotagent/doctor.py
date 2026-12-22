@@ -87,7 +87,7 @@ from dotagent.mcp.launch import referenced_secrets
 from dotagent.mcp.types import LeftOutTool
 from dotagent.memory.embedder import OpenAIEmbedder, build_openai_embedder
 from dotagent.opencode.server import find_program, program_version, refusal
-from dotagent.phone.ports import phone_ports
+from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.plugins.catalog import load_plugins
 from dotagent.plugins.types import PluginCatalog, PluginProblem
 from dotagent.policy.sandbox import SANDBOX_EXEC_PROBE_TIMEOUT_S, SandboxExecProbe, probe_sandbox_exec
@@ -471,7 +471,7 @@ async def _check_ollama_search(config: AppConfig) -> CheckResult:
     if key is None:
         return _result("ollama web search", False, True, f"{variable} is not set")
     client: WebClient = WebClient(
-        config.web, config.browser.allowed_hosts, config.browser.blocked_hosts, phone_ports(config.phone.wda_urls)
+        config.web, config.browser.allowed_hosts, config.browser.blocked_hosts, DEFAULT_PHONE_PORTS
     )
     try:
         hits: tuple[SearchHit, ...] = await search_ollama(client, key, _SEARCH_PROBE, 1)

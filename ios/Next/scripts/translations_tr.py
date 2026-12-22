@@ -2411,7 +2411,6 @@ TR.update(
         "Passkeys for payments": "Ödemeler için passkey'ler",
         "Dot Next could not read its key; open it once and try again.": "Dot Next anahtarını okuyamadı; bir kez açıp yeniden dene.",
         "Dot Next is not paired with a Mac.": "Dot Next bir Mac ile eşleşmemiş.",
-        "Dot asks to use your iPhone": "Dot iPhone'unu kullanmak istiyor",
         "Dot has a question": "Dot'un bir sorusu var",
         "Dot needs your help": "Dot'un yardımına ihtiyacı var",
         "Open Dot to see it.": "Görmek için Dot'u aç.",

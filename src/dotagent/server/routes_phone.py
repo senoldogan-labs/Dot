@@ -47,7 +47,6 @@ from dotagent.notify.private_preview import (
 )
 from dotagent.notify.settings import PushSettings, forget_push_settings, keep_push_settings, push_settings_of
 from dotagent.payments.keys import PaymentKeys
-from dotagent.phone.handover import PhoneHandover
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import PHONE_STATE, refuse_from_a_phone
 from dotagent.server.pairing import Attempts, PairingCode, Redeemed, new_code, redeem, shown_code, try_source
@@ -230,16 +229,10 @@ async def _tell_pairing_attempts(ctx: ServerContext) -> None:
 
 
 async def _pair(
-    ctx: ServerContext,
-    phones: PairedPhones,
-    pairing: _Pairing,
-    request: PairRequest,
-    http: Request,
-    handover: PhoneHandover | None,
+    ctx: ServerContext, phones: PairedPhones, pairing: _Pairing, request: PairRequest, http: Request
 ) -> PairedView:
-    claim = partial(_claim_pair, phones, pairing, request, http)
     try:
-        _, key = await (claim() if handover is None else handover.pair_when_free(claim))
+        _, key = await _claim_pair(phones, pairing, request, http)
     except _WrongTriesPiledUp:
         await _tell_pairing_attempts(ctx)
         raise
@@ -504,8 +497,7 @@ def _add_phone_pairing(router: APIRouter, ctx: ServerContext, phones: PairedPhon
         """A key of the phone's own (item 670), for the code that is good now; the code is used up by it. Needs no
         token. The room for one more phone is asked only of the right code, which stays good when there is none: a
         wrong one learns nothing of how many phones are paired."""
-        desk = ctx.runtime.phone
-        return await _pair(ctx, phones, pairing_code, request, http, None if desk is None else desk.handover)
+        return await _pair(ctx, phones, pairing_code, request, http)
 
     @router.get("/phone/phones")
     async def paired_phones() -> PhoneDevicesView:
