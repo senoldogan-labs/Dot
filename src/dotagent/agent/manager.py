@@ -2942,19 +2942,48 @@ class RunManager:
         except asyncio.QueueShutDown as exc:
             raise RunConflict("the run is not active", {"run_id": run_id}) from exc
 
-    def steer_at_work(
-        self, thread_id: str, text: str, files: tuple[StoredAttachment, ...], *, source: str = UI_SOURCE
+    async def steer_claimed(
+        self,
+        run_id: str,
+        text: str,
+        files: tuple[StoredAttachment, ...],
+        sent_claim: SentClaim | None,
+        *,
+        source: str = UI_SOURCE,
+    ) -> None:
+        """:meth:`steer` with a message that may carry a key (item 3642). Its receipt is kept first: a write that fails
+        after the run has the message, or a daemon that dies then, would have the same message steered twice when it is
+        sent again. A run that takes no more messages gives the receipt back."""
+        if sent_claim is None:
+            self.steer(run_id, text, files, source=source)
+            return
+        store: Store = self._runtime.store
+        try:
+            await store.settle_sent(sent_claim, run_id)
+            self.steer(run_id, text, files, source=source)
+        except BaseException:
+            await uncancelled(store.retract_sent(sent_claim))
+            raise
+
+    async def steer_at_work(
+        self,
+        thread_id: str,
+        text: str,
+        files: tuple[StoredAttachment, ...],
+        *,
+        source: str = UI_SOURCE,
+        sent_claim: SentClaim | None = None,
     ) -> str | None:
         """Steer the run of this process at work on ``thread_id`` with ``text`` and return its id (item 2441: a
         follow-up sent while the run works that the router left where it was sent);
         ``None`` when no run works there now, or its run ended while the message was routed, so that the caller queues
         the message, which then starts as the chat's next run. ``source`` goes with the message, for a run that reads
-        it too late (item 2737)."""
+        it too late (item 2737); ``sent_claim`` is settled with it (:meth:`steer_claimed`)."""
         holder: RunHandle | None = self._active_on(thread_id)
         if holder is None:
             return None
         try:
-            self.steer(holder.run_id, text, files, source=source)
+            await self.steer_claimed(holder.run_id, text, files, sent_claim, source=source)
         except RunConflict:
             log.info("steer_found_run_ended", thread_id=thread_id, run_id=holder.run_id)
             return None
@@ -3795,6 +3824,7 @@ class RunManager:
         source: str,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RoutedMessage | None:
         """Send ``text``, sent to the chat (or the lane) ``thread_id`` of a chat with several tasks (item 2012, slice 2
         of item 1982's design), where it belongs; ``None`` when it goes where it went before (the caller queues it
@@ -3816,6 +3846,7 @@ class RunManager:
            before.
 
         A task that would start while the chat has ``chat_tasks`` at work waits for a free one (:meth:`_queue_in_task`).
+        Wherever it goes, ``sent_claim`` is settled as it is stored there, or before a run is handed it or stopped.
         """
         if self._runtime.config.agent.chat_tasks <= 1:
             return None
@@ -3831,7 +3862,7 @@ class RunManager:
         split: SplitMessage = split_quote(text)
         named: str | None = None if split.quote is None else quoted_task(split.quote, _task_words(tasks))
         if is_stop_only(split.words) and any(task.at_work for task in tasks):
-            return await self._stop_routed(chat_id, named, tasks)
+            return await self._stop_routed(chat_id, named, tasks, sent_claim)
         if named is not None:
             return await self._send_quoted(
                 chat_id,
@@ -3846,6 +3877,7 @@ class RunManager:
                 goal_mode,
                 source,
                 mode_audit=mode_audit,
+                sent_claim=sent_claim,
             )
         words: str | None = new_task_words(split.words)
         if words is not None:
@@ -3862,6 +3894,7 @@ class RunManager:
                 goal_mode,
                 source,
                 mode_audit=mode_audit,
+                sent_claim=sent_claim,
             )
         open_tasks: list[ChatTask] = [task for task in tasks if task.at_work or task.asked is not None]
         if not open_tasks:
@@ -3895,26 +3928,11 @@ class RunManager:
                 goal_mode,
                 source,
                 mode_audit=mode_audit,
+                sent_claim=sent_claim,
             )
         chosen: ChatTask = open_tasks[verdict.task - 1]
         if chosen.thread_id == thread_id:
             return None
-        if chosen.at_work:
-            message: QueuedMessage = await self._queue_carried(
-                chat_id,
-                chosen,
-                text,
-                files,
-                mode,
-                model,
-                effort,
-                speed,
-                approvals,
-                goal_mode,
-                source,
-                mode_audit=mode_audit,
-            )
-            return RoutedMessage(kind="queued", thread_id=chosen.thread_id, run_id=None, message_id=message.id)
         return await self._continue_task(
             chat_id,
             chosen,
@@ -3928,6 +3946,7 @@ class RunManager:
             goal_mode,
             source,
             mode_audit=mode_audit,
+            sent_claim=sent_claim,
         )
 
     async def tasks_of_chat(self, thread_id: str) -> list[ChatTask]:
@@ -3988,9 +4007,25 @@ class RunManager:
         handle: RunHandle | None = self._handles.get(newest.id)
         return True if handle is None else handle.gate.tainted
 
-    async def _stop_routed(self, chat_id: str, named: str | None, tasks: list[ChatTask]) -> RoutedMessage:
-        """A stop sent as words (item 2012): of the task a quote names, which stops nothing when that task does not
-        work; with no quote that names one, of every task of the chat."""
+    async def _stop_routed(
+        self, chat_id: str, named: str | None, tasks: list[ChatTask], sent_claim: SentClaim | None
+    ) -> RoutedMessage:
+        """A stop sent as words (item 2012), as :meth:`_stop_said` does it. A message with a key is kept as done first:
+        a stop sent again later would stop what was started since. A stop that fails gives its receipt back, so that
+        the message sent again stops what still works (item 3642)."""
+        if sent_claim is None:
+            return await self._stop_said(chat_id, named, tasks)
+        store: Store = self._runtime.store
+        try:
+            await store.settle_sent(sent_claim, chat_id)
+            return await self._stop_said(chat_id, named, tasks)
+        except BaseException:
+            await uncancelled(store.retract_sent(sent_claim))
+            raise
+
+    async def _stop_said(self, chat_id: str, named: str | None, tasks: list[ChatTask]) -> RoutedMessage:
+        """Stop the task ``named`` by a quote, or nothing when that task does not work; with no quote that names one,
+        every task of the chat."""
         if named is None:
             await self.stop_chat(chat_id)
             return RoutedMessage(kind="stopped", thread_id=chat_id, run_id=None, message_id=None)
@@ -4017,6 +4052,7 @@ class RunManager:
         source: str,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RoutedMessage:
         """A message that quotes a task's message, the owner's own word for that task (item 2012): steered into its run
         at work, else its next message (:meth:`_queue_in_task`)."""
@@ -4027,7 +4063,7 @@ class RunManager:
             if source == VOICE_SOURCE:
                 await self._steered_by_voice(holder)
             try:
-                self.steer(holder.run_id, text, files, source=source)
+                await self.steer_claimed(holder.run_id, text, files, sent_claim, source=source)
             except RunConflict:
                 log.info("quoted_task_ended", thread_id=task_thread, run_id=holder.run_id)
             else:
@@ -4045,6 +4081,7 @@ class RunManager:
             goal_mode,
             source,
             mode_audit=mode_audit,
+            sent_claim=sent_claim,
         )
         started: RunHandle | None = self._active_on(task_thread)
         # A free task took the message at once and it left the queue: only its run can be moved, never its message.
@@ -4081,6 +4118,7 @@ class RunManager:
         source: str,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RoutedMessage:
         """A new task of the chat (item 2012); with ``chat_tasks`` at work, the message waits in the queue of the thread
         it was sent to until one ends."""
@@ -4096,6 +4134,7 @@ class RunManager:
             goal_mode,
             source,
             mode_audit=mode_audit,
+            sent_claim=sent_claim,
         )
         if run is not None:
             return RoutedMessage(kind="new", thread_id=run.thread_id, run_id=run.id, message_id=None)
@@ -4112,6 +4151,7 @@ class RunManager:
             goal_mode,
             source,
             mode_audit=mode_audit,
+            sent_claim=sent_claim,
         )
         return RoutedMessage(kind="queued", thread_id=thread_id, run_id=None, message_id=message.id)
 
@@ -4130,14 +4170,16 @@ class RunManager:
         source: str,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RoutedMessage:
-        """The main model's word that ``text`` belongs to ``task``, which ended asking the owner (item 2012): the task's
-        next run, its words carried from the task's last run, so that they clear nothing and the run starts as tainted
-        as that run ended. A task whose queue holds messages or is held, or a chat with ``chat_tasks`` at work, takes it
-        in its queue instead."""
+        """The main model's word that ``text`` belongs to ``task`` (item 2012). One that ended asking the owner gets it
+        as its next run, the words carried from its last run, so that they clear nothing and the run starts as tainted
+        as that run ended. A task at work, one whose queue holds messages or is held, and one of a chat with
+        ``chat_tasks`` at work take it in their queue instead."""
         store: Store = self._runtime.store
         busy: bool = (
-            self._active_on(task.thread_id) is not None
+            task.at_work
+            or self._active_on(task.thread_id) is not None
             or bool(await store.list_queued(task.thread_id))
             or await store.queue_held(task.thread_id)
             or await store.chat_tasks_at_work(chat_id) >= self._runtime.config.agent.chat_tasks
@@ -4156,6 +4198,7 @@ class RunManager:
                 goal_mode,
                 source,
                 mode_audit=mode_audit,
+                sent_claim=sent_claim,
             )
             return RoutedMessage(kind="queued", thread_id=task.thread_id, run_id=None, message_id=message.id)
         run, _ = await self._launch(
@@ -4180,6 +4223,7 @@ class RunManager:
                 mode_audit=mode_audit,
             ),
             None,
+            sent_claim=sent_claim,
         )
         return RoutedMessage(kind="continued", thread_id=task.thread_id, run_id=run.id, message_id=None)
 
@@ -4198,6 +4242,7 @@ class RunManager:
         source: str,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> QueuedMessage:
         """Put ``text`` in the queue of the task ``task_thread`` of the chat ``chat_id`` (item 2012): it starts as the
         task's next run, at once when the task is free, unless the chat has ``[agent] chat_tasks`` at work: then the
@@ -4218,6 +4263,7 @@ class RunManager:
             None,
             source,
             mode_audit=mode_audit,
+            sent_claim=sent_claim,
         )
 
     async def _queue_carried(
@@ -4235,6 +4281,7 @@ class RunManager:
         source: str,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> QueuedMessage:
         """Put ``text``, which the main model said belongs to ``task``, in that task's queue as words carried from its
         newest run (item 2012): it starts the task's next run with them carried (:meth:`_start_queued`), so that a
@@ -4257,6 +4304,7 @@ class RunManager:
             source,
             task.newest_run_id,
             mode_audit=mode_audit,
+            sent_claim=sent_claim,
         )
         await self._queue_changed(task.thread_id, None, None, None)
         holder: RunHandle | None = self._active_on(task.thread_id)

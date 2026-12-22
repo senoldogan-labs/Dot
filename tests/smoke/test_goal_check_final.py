@@ -41,7 +41,9 @@ class _WrittenToDuringTheFirstCheck(RecordingProvider):
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         if request.session_key.endswith(":goal") and not self.written and self.manager is not None:
             self.written = True
-            self.manager.steer_at_work(request.session_key.removesuffix(":goal"), "One more thing: add a title.", ())
+            await self.manager.steer_at_work(
+                request.session_key.removesuffix(":goal"), "One more thing: add a title.", ()
+            )
         return await super().complete(request, sink)
 
 
