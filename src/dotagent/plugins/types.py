@@ -46,7 +46,8 @@ class McpServersFile(FrozenModel):
 class PluginManifest(FrozenModel):
     """``.claude-plugin/plugin.json``: only ``name`` is required. ``skills`` adds skill directories (one path or a
     list) to ``skills/``; ``mcpServers`` adds servers (an object, or the path of a file like ``.mcp.json``) to those of
-    ``.mcp.json``. Hooks, commands, agents and the descriptive keys are not read."""
+    ``.mcp.json``. The paths are within the plugin's folder (:func:`dotagent.plugins.manifest.inside`). Hooks,
+    commands, agents and the descriptive keys are not read."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
