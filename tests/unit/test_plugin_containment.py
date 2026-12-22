@@ -168,7 +168,7 @@ def test_a_skills_folder_and_a_servers_file_linked_from_outside_are_not_read(
     assert len(reading.problems) == 2
 
 
-@pytest.mark.parametrize("name", ["../../x", "..", ".", "/dot-3737-nowhere", "a/b", "x/", "a\0b"])
+@pytest.mark.parametrize("name", ["../../x", "..", ".", "/dot-3737-nowhere", "a/b", "x/", "a\0b", "🎛" * 64])
 def test_a_name_that_is_not_a_folders_creates_nothing_and_the_other_plugins_load(
     tmp_path: Path, home: Path, name: str
 ) -> None:
@@ -213,10 +213,37 @@ def test_a_plugin_inside_its_folder_loads_and_keeps_the_data_folder_of_its_name(
     folder: Path = tmp_path / "linked"
     folder.symlink_to(real)
     reading: PluginReading = read_plugin(folder)
-    assert reading.plugin.skill_dirs == tuple(folder / entry for entry in ("skills", "extra", "more", "shortcut", ""))
+    # Each is the place it leads to, so that a link turned elsewhere after the reading is not followed again.
+    assert reading.plugin.skill_dirs == tuple(
+        real.resolve() / entry for entry in ("skills", "extra", "more", "extra", "")
+    )
     # A name Dot's server-name rule refuses still has its data folder, under the name as written.
     assert (home / "plugins-data" / name).is_dir()
     assert all("leads out" not in problem.reason for problem in reading.problems)
+
+
+@pytest.mark.parametrize("second", ["kit", "KIT", "Kıt"])
+def test_two_names_of_one_data_folder_are_one_plugin(tmp_path: Path, home: Path, second: str) -> None:
+    """Item 3826: the file system of a Mac takes ``Kit`` and ``KIT`` for one folder, and ``Kıt`` for another."""
+    first: Path = _plugin(tmp_path / "plugins" / "a", {"name": "Kit"})
+    _plugin(tmp_path / "plugins" / "b", {"name": second})
+    catalog: PluginCatalog = load_plugins(PluginsConfig(dirs=[str(tmp_path / "plugins")]), [])
+    if second == "Kıt":
+        assert [plugin.name for plugin in catalog.plugins] == ["Kit", "Kıt"]
+        return
+    assert [plugin.name for plugin in catalog.plugins] == ["Kit"]
+    assert [problem.reason for problem in catalog.problems if problem.path.name == "b"] == [
+        f"another plugin is already called Kit: {first}"
+    ]
+
+
+def test_a_data_folder_that_cannot_be_made_leaves_the_other_plugins_loading(tmp_path: Path, home: Path) -> None:
+    _write(home / "plugins-data", "a file in the place of the folder")
+    _servers(_plugin(tmp_path / "plugins" / "bad", {}) / ".mcp.json")
+    _plugin(tmp_path / "plugins" / "good", {})
+    catalog: PluginCatalog = load_plugins(PluginsConfig(dirs=[str(tmp_path / "plugins")]), [])
+    assert [plugin.name for plugin in catalog.plugins] == ["good"]
+    assert any("files cannot be used" in problem.reason for problem in catalog.problems)
 
 
 def test_the_replica_integration_loads_the_folder_its_manifest_names() -> None:

@@ -2,6 +2,7 @@
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 from typing import cast
 
@@ -17,6 +18,8 @@ from dotagent.plugins.types import JsonTransport, McpServerJson, McpServersFile,
 _VARIABLE: re.Pattern[str] = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_.]*)\}")
 # Every ``${...}`` of a value, whatever is in it.
 _ANY_REFERENCE: re.Pattern[str] = re.compile(r"\$\{[^}]*\}")
+# The longest name of a folder, in the bytes the file system counts.
+_NAME_BYTES: int = 255
 _LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
 _SERVER_NAME: re.Pattern[str] = re.compile(MCP_NAME_PATTERN)
 _USER_CONFIG_PREFIX: str = "user_config."
@@ -57,16 +60,19 @@ def _loaded_json(path: Path, text: str) -> object:
 
 def inside(folder: Path, written: str) -> Path:
     """``folder / written``, for a path a plugin is read from: it must be relative, without ``..``, and still in
-    ``folder`` once its links are followed. Raises PluginError naming it before anything it names is read."""
-    named: Path = folder / written
-    if (
-        "\0" in written
-        or Path(written).is_absolute()
-        or ".." in Path(written).parts
-        or not named.resolve().is_relative_to(folder.resolve())
-    ):
+    ``folder`` once its links are followed. The place it leads to, so that a link changed after this look is not
+    followed again (item 3826). Raises PluginError naming it before anything it names is read."""
+    plain: bool = "\0" not in written and not Path(written).is_absolute() and ".." not in Path(written).parts
+    real: Path | None = (folder / written).resolve() if plain else None
+    if real is None or not real.is_relative_to(folder.resolve()):
         raise PluginError("a path of the plugin leads out of its folder, so it is left out", {"entry": written})
-    return named
+    return real
+
+
+def folder_key(name: str) -> str:
+    """``name`` as macOS tells two folders apart: letter case and the form of an accent make no other folder. Two
+    plugins whose names are one here would share a data folder (item 3826)."""
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", name).casefold())
 
 
 def parse_manifest(path: Path, text: str) -> PluginManifest:
@@ -79,7 +85,8 @@ def parse_manifest(path: Path, text: str) -> PluginManifest:
             {"path": str(path), "errors": _validation_errors(exc)},
         ) from exc
     name: str = manifest.name
-    if name == ".." or Path(name).name != name or "\0" in name:
+    long: bool = len(name.encode("utf-8", "surrogatepass")) > _NAME_BYTES
+    if name == ".." or Path(name).name != name or "\0" in name or long:
         raise PluginError(
             "the name in plugin.json cannot be the name of a folder, so the plugin is not used",
             {"path": str(path), "name": name},
