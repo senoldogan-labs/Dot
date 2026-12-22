@@ -46,6 +46,7 @@ from dotagent.notify.settings import PushSettings
 from dotagent.payments.keys import KeysFile
 from dotagent.payments.proof import PaymentProof
 from dotagent.phone.access import KeptReports
+from dotagent.plugins.approval import PluginApprovals
 from dotagent.plugins.gallery import GalleryMarker
 from dotagent.plugins.scout_types import ScoutState
 from dotagent.pr_review.model import ReviewState
@@ -121,6 +122,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "OwnerSection": OwnerSection,
     "PaymentProof": PaymentProof,
     "PlanModels": PlanModels,
+    "PluginApprovals": PluginApprovals,
     "PriceBook": PriceBook,
     "PromptPin": PromptPin,
     "PushSettings": PushSettings,
