@@ -88,6 +88,7 @@ from dotagent.store.correction_receipts import (
 )
 from dotagent.store.costs import uses_by_day, uses_of_runs, uses_of_schedules
 from dotagent.store.daily import DailyMetric, read_day
+from dotagent.store.embedding_identity import MODEL_KEY, EmbeddingEpoch, MemoryEmbedding, StoreVector
 from dotagent.store.endings import RESULT_RESTARTED, Ending, classify_ending
 from dotagent.store.failed import failed_result_sql
 from dotagent.store.kinds import KindBy, MemoryKind, rule_kind
@@ -8124,7 +8125,7 @@ class Store:
         tags: Sequence[str],
         source_run: str | None,
         agent_id: str | None,
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         tainted: bool,
     ) -> MemoryRecord:
         """Add a note that holds until it is changed; ``tainted`` says its run had read content third parties can
@@ -8139,7 +8140,7 @@ class Store:
         tags: Sequence[str],
         source_run: str | None,
         agent_id: str | None,
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         expires_at: float | None,
         tainted: bool,
     ) -> tuple[MemoryRecord, bool]:
@@ -8255,7 +8256,7 @@ class Store:
         tags: Sequence[str],
         source_run: str | None,
         agent_id: str | None,
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         expires_at: float | None,
         tainted: bool,
     ) -> MemoryRecord:
@@ -8306,11 +8307,7 @@ class Store:
             (record.id, fold_search(content), fold_search(tag_text)),
         )
         if vector is not None:
-            blob: bytes = pack_vector(vector)
-            await self._db.execute(
-                "INSERT INTO memory_vectors(id, dim, vec) VALUES(?, ?, ?)", (record.id, len(vector), blob)
-            )
-            self._cache_memory_vector(record.id, blob)
+            await self._put_vector_in(record.id, vector, content)
         return record
 
     @_writing
@@ -8319,7 +8316,7 @@ class Store:
         memory_id: str,
         content: str,
         tags: Sequence[str],
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         source_run: str,
         tainted: bool,
         new_expiry: float | None,
@@ -8387,7 +8384,7 @@ class Store:
 
     @_writing
     async def take_proposed_change(
-        self, memory_id: str, content: str, tags: Sequence[str], vector: Sequence[float] | None, at: float
+        self, memory_id: str, content: str, tags: Sequence[str], vector: StoreVector | None, at: float
     ) -> MemoryRecord:
         """The owner takes the run's proposal of note ``memory_id`` made at ``at``: its words ``content`` and ``tags``
         (checked, and ``vector`` their embedding) become the note's as the owner's own correction
@@ -8454,7 +8451,7 @@ class Store:
         memory_id: str,
         content: str,
         tags: Sequence[str],
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         source_run: str | None,
         *,
         seen_at: float | None = None,
@@ -8472,7 +8469,7 @@ class Store:
         memory_id: str,
         content: str,
         tags: Sequence[str],
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         source_run: str | None,
         mark: Literal["MAX(tainted, ?)", "?"],
         tainted: int,
@@ -8489,6 +8486,15 @@ class Store:
         # A rewrite by another run makes the words that run's, and the note takes its origin (item 1864); the same
         # author's rewrite, the owner's correction among them, keeps the origin the note has.
         origin: MemoryOrigin | None = await self._note_origin(source_run)
+        # Acquire the SQLite write lock before reading the old words. A stale embedding for an unchanged
+        # note must not remove a valid replacement vector; a genuine edit must never retain the old words' vector.
+        if vector is not None:
+            await self._db.execute(
+                "DELETE FROM memory_vectors WHERE id = ? AND EXISTS"
+                " (SELECT 1 FROM memories WHERE id = ? AND content <> ?)",
+                (memory_id, memory_id, content),
+            )
+            self._memory_vector_cache = None
         updated = await self._db.execute(
             f"UPDATE memories SET content = ?, tags = ?, updated_at = ?, source_run = ?, tainted = {mark},"
             " edited_by = ?, expires_at = CASE WHEN pinned_at IS NOT NULL OR source_run IS NULL THEN expires_at"
@@ -8520,13 +8526,10 @@ class Store:
             "INSERT INTO memories_fts(id, content, tags) VALUES(?, ?, ?)",
             (memory_id, fold_search(content), fold_search(tag_text)),
         )
-        await self._delete_memory_vector(memory_id)
-        if vector is not None:
-            blob: bytes = pack_vector(vector)
-            await self._db.execute(
-                "INSERT INTO memory_vectors(id, dim, vec) VALUES(?, ?, ?)", (memory_id, len(vector), blob)
-            )
-            self._cache_memory_vector(memory_id, blob)
+        if vector is None:
+            await self._delete_memory_vector(memory_id)
+        else:
+            await self._put_vector_in(memory_id, vector, content)
         await self._db.commit()
         return await self.get_memory(memory_id)
 
@@ -8775,7 +8778,7 @@ class Store:
         content: str,
         tags: tuple[str, ...],
         source_run: str,
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         expires_at: float | None,
         tainted: bool,
         kind: MemoryKind | None,
@@ -8800,7 +8803,9 @@ class Store:
                 await self._set_memory_subject_in(note.id, subject)
                 note = await self.get_memory(note.id)
             of_subject: list[MemoryRecord] = [] if subject is None else await self.memories_with_subject(subject, None)
-            near_notes: list[MemoryRecord] = await self.get_memories(near)
+            # A draft ranked in another embedding generation supplies no semantic evidence for retiring a note.
+            valid_near = not isinstance(vector, MemoryEmbedding) or vector.epoch == await self.embedding_identity()
+            near_notes = await self.get_memories(near) if valid_near else []
             decided: Supersession = supersede(
                 note,
                 created,
@@ -8893,7 +8898,7 @@ class Store:
         self,
         confirmation: "OwnerConfirmation",
         facts: Sequence["ObservedFact"],
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         *,
         max_chars: int,
         run_tainted: bool,
@@ -8938,7 +8943,7 @@ class Store:
         self,
         confirmation: "OwnerConfirmation",
         facts: Sequence["ObservedFact"],
-        vector: Sequence[float] | None,
+        vector: StoreVector | None,
         max_chars: int,
         run_tainted: bool,
         guard: Callable[[], Awaitable[None]] | None,
@@ -9467,23 +9472,91 @@ class Store:
             for row in rows
         }
 
-    @_writing
-    async def take_embedding_model(self, key: str, model: str) -> None:
-        """Make ``model`` the one the notes' vectors are of (kept under ``key``), and drop every vector of the model
-        before, the trash's too, in one transaction (item 2641): no moment names the new model while the old vectors
-        are kept, and a process still embedding with the old model reads ``key`` before it keeps or compares one."""
-        await self._db.execute(
-            "INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, model),
+    async def embedding_identity(self) -> EmbeddingEpoch:
+        """One snapshot. Stores predating the width and generation keys start at generation zero."""
+        row = await self._one(
+            "SELECT (SELECT value FROM kv WHERE key = ?) AS model, (SELECT value FROM kv WHERE key = ?) AS width,"
+            " COALESCE((SELECT value FROM kv WHERE key = ?), 0) AS generation",
+            (MODEL_KEY, f"{MODEL_KEY}.dimension", f"{MODEL_KEY}.generation"),
         )
-        await self._clear_memory_vectors()
-        await self._db.commit()
+        assert row is not None
+        return EmbeddingEpoch(model=row["model"], width=row["width"], generation=row["generation"])
 
-    @_writing
+    async def _next_embedding_epoch(
+        self, model: str | None, width: int | None, previous: EmbeddingEpoch
+    ) -> EmbeddingEpoch:
+        epoch = EmbeddingEpoch(model=model, width=width, generation=previous.generation + 1)
+        await self._db.execute("DELETE FROM kv WHERE key IN (?,?)", (MODEL_KEY, f"{MODEL_KEY}.dimension"))
+        rows = [(f"{MODEL_KEY}.generation", str(epoch.generation))]
+        if model is not None:
+            rows.append((MODEL_KEY, model))
+        if width is not None:
+            rows.append((f"{MODEL_KEY}.dimension", str(width)))
+        await self._db.executemany("INSERT OR REPLACE INTO kv(key, value) VALUES(?, ?)", rows)
+        return epoch
+
+    async def take_embedding_model(self, model: str) -> EmbeddingEpoch:
+        async def change() -> EmbeddingEpoch:
+            current = await self.embedding_identity()
+            if current.model == model:
+                return current
+            await self._clear_memory_vectors()
+            return await self._next_embedding_epoch(model, None, current)
+
+        return await self._unit(change)
+
+    async def take_embedding_width(self, model: str, width: int, previous: EmbeddingEpoch) -> EmbeddingEpoch | None:
+        async def change() -> EmbeddingEpoch | None:
+            current = await self.embedding_identity()
+            if current != previous:
+                # A concurrent request from the same starting epoch may have made this exact transition.
+                if (
+                    previous.model in (None, model)
+                    and previous.width != width
+                    and current.model == model
+                    and current.width == width
+                    and current.generation == previous.generation + 1
+                ):
+                    return current
+                return None
+            if current.model not in (None, model):
+                return None
+            if current.width is not None:
+                await self._clear_memory_vectors()
+            return await self._next_embedding_epoch(model, width, current)
+
+        return await self._unit(change)
+
+    async def queue_vector_repairs(self, epoch: EmbeddingEpoch, bad: list[tuple[str, int]]) -> None:
+        async def discard() -> None:
+            if await self.embedding_identity() != epoch:
+                return
+            await self._db.executemany(
+                "DELETE FROM memory_vectors WHERE id = ? AND length(vec) = ?",
+                [(identifier, size * 4) for identifier, size in bad],
+            )
+            self._memory_vector_cache = None
+
+        await self._unit(discard)
+
+    async def clear_vectors_for_identity(self, previous: EmbeddingEpoch) -> EmbeddingEpoch | None:
+        """A reindex atomically invalidates all pending writes, even when the name and width are unchanged."""
+
+        async def clear() -> EmbeddingEpoch | None:
+            if await self.embedding_identity() != previous:
+                return None
+            await self._clear_memory_vectors()
+            return await self._next_embedding_epoch(previous.model, previous.width, previous)
+
+        return await self._unit(clear)
+
     async def clear_memory_vectors(self) -> None:
-        """Drop every note's vector, the trash's too, as the embedding model changed: each is embedded again."""
-        await self._clear_memory_vectors()
-        await self._db.commit()
+        async def clear() -> None:
+            previous = await self.embedding_identity()
+            await self._clear_memory_vectors()
+            await self._next_embedding_epoch(previous.model, previous.width, previous)
+
+        await self._unit(clear)
 
     async def _clear_memory_vectors(self) -> None:
         await self._db.execute("DELETE FROM memory_vectors")
@@ -9497,21 +9570,31 @@ class Store:
         )
         return [_memory(row) for row in rows]
 
-    @_writing
-    async def set_memory_vector(self, memory_id: str, vector: Sequence[float], content: str) -> None:
-        """Keep the vector of the note ``memory_id`` embedded from ``content``, only while the note is there with those
-        words (the review of 2026-11-01): one forgotten or rewritten while it was embedded gets no stale vector, nor
-        an orphan one that a restore of the note would then collide with."""
-        blob: bytes = pack_vector(vector)
+    async def _put_vector_in(self, memory_id: str, vector: StoreVector, content: str) -> bool:
+        """Called inside a SQLite write transaction. A late provider result cannot overwrite the winning epoch."""
+        current = await self.embedding_identity()
+        if isinstance(vector, MemoryEmbedding):
+            if vector.epoch != current or len(vector.values) != current.width:
+                return False
+            values: Sequence[float] = vector.values
+        elif current.model is None:
+            values = vector
+        else:
+            return False  # An unowned vector cannot enter a managed index, even if its width happens to match.
+        blob = pack_vector(values)
         changed = await self._db.execute(
             "INSERT INTO memory_vectors(id, dim, vec) SELECT ?, ?, ?"
             " WHERE EXISTS (SELECT 1 FROM memories WHERE id = ? AND content = ?)"
             " ON CONFLICT(id) DO UPDATE SET dim = excluded.dim, vec = excluded.vec",
-            (memory_id, len(vector), blob, memory_id, content),
+            (memory_id, len(values), blob, memory_id, content),
         )
         if changed.rowcount > 0:
             self._cache_memory_vector(memory_id, blob)
-        await self._db.commit()
+        return changed.rowcount > 0
+
+    async def set_memory_vector(self, memory_id: str, vector: StoreVector, content: str) -> bool:
+        """The note, text and embedding ownership are checked in the same transaction as the write."""
+        return await self._unit(lambda: self._put_vector_in(memory_id, vector, content))
 
     # ----- schedules -------------------------------------------------------------------------
 

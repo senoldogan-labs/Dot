@@ -15,6 +15,7 @@ import pytest_asyncio
 from dotagent.agent.manager import RunManager
 from dotagent.agent.resume import RESUMED_EVENT
 from dotagent.config import load_default_config
+from dotagent.core.errors import RunConflict
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
@@ -22,7 +23,7 @@ from dotagent.events import SYSTEM_RUN_ID
 from dotagent.llm.router import parse_model_ref
 from dotagent.notify.push import PushMessage, notice_message, run_message
 from dotagent.runtime import Runtime, close_runtime, open_runtime
-from dotagent.scheduler import SCHEDULE_RUN_ENDED_EVENT, SCHEDULE_SOURCE
+from dotagent.scheduler import SCHEDULE_FOLLOWS_EVENT, SCHEDULE_RUN_ENDED_EVENT, SCHEDULE_SOURCE
 from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule
 from dotagent.scheduler.runner import Scheduler
 from dotagent.server import UI_SOURCE
@@ -188,6 +189,39 @@ async def test_the_end_of_a_resumed_firing_is_told_once_at_its_schedules_level(
         ]
         assert len([message for message in told if message is not None]) == tells, events
         assert (await store.get_schedule(schedule.id)).last_status == "done"
+
+
+async def test_a_resumed_run_that_two_looks_find_at_once_is_taken_once(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3899: the tick and a press of Run now each took the run, marked it and told its end."""
+    async with _scheduling(login_env) as (runtime, manager, scheduler):
+        store = runtime.store
+        schedule, cut = await _cut_firing(runtime, SCHEDULE_SOURCE, "always")
+        find = scheduler._resumed_firing
+        both: asyncio.Barrier = asyncio.Barrier(2)
+
+        async def found_by_both(record: ScheduleRecord) -> RunRecord | None:
+            run: RunRecord | None = await find(record)
+            await both.wait()
+            return run
+
+        monkeypatch.setattr(scheduler, "_resumed_firing", found_by_both)
+        async with runtime.bus.subscribe_kinds(frozenset({SCHEDULE_RUN_ENDED_EVENT})) as feed:
+            resumed: RunRecord = await manager.resume(cut.id)
+            async with asyncio.timeout(WAIT_S):
+                ticked, pressed = await asyncio.gather(
+                    scheduler.tick(time.time()),
+                    scheduler.fire_by_hand(schedule.id, time.time()),
+                    return_exceptions=True,
+                )
+                await manager.wait(resumed.id)
+                await scheduler.drain()
+            assert feed.queue.qsize() == 1
+        assert ticked is None and isinstance(pressed, RunConflict), pressed
+        marks = [event for event in await store.list_events(resumed.id, 0, 500) if event.kind == SCHEDULE_FOLLOWS_EVENT]
+        assert len(marks) == 1
+        assert {run.id for run in await store.list_runs(10, None)} == {cut.id, resumed.id}
 
 
 async def test_a_store_error_as_a_resumed_run_is_taken_does_not_end_the_scheduler(

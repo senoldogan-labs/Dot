@@ -211,6 +211,10 @@ dotx memory reindex      # embed every note again, for example after changing [m
   search that comes meanwhile waits for one batch at most and no note is embedded twice (item 3796); each note is
   stored before the next batch, so a process that dies mid-way leaves what it wrote and the next pass takes the rest;
   a pass that finds nothing to embed makes no call.
+  If a stored vector has the wrong width, its note can still match by words. Dot logs the affected note IDs
+  and queues just those vectors for repair. The model name and observed width identify the index; a changed width
+  under the same name invalidates the previous vectors without sending a startup probe. Each reindex also marks a
+  new generation: an embedding already in flight cannot overwrite the new index, even after switching away and back.
   `dotx memory reindex` embeds every note at once. The word search does not mind case, accents or
   the Turkish dotted and dotless i (`toplanti` finds `Toplantı`), and a word of five letters or more also finds the
   words that start with its first five letters, so Turkish endings meet the root (`toplantıda`, `toplantılar`). The
@@ -267,7 +271,8 @@ dotx memory reindex      # embed every note again, for example after changing [m
   as the change proposed, as a task's change of your own note does. **Notes tasks proposed** on the Memory page
   (`GET /api/memories/waiting`) lists what waits from the last 30 days, each with Save (`POST
   /api/memories/waiting/<run>/<index>/save`) and Dismiss; a saved note is written as the task
-  would have written it, unmarked, since you read it. No other task is handed it before. Nothing is asked or refused
+  would have written it, unmarked, since you read it. A timed note keeps its original duration starting when
+  you approve it, not when the task proposed it. No other task is handed it before. Nothing is asked or refused
   that was not before: the calls are classified and approved as they were, in `yolo` and free mode too.
 - What recall gave a task is never saved back as a new note (item 1866). The store records every note a task was
   handed (at its start or by a search), and a memory save whose words are a handed
@@ -341,6 +346,13 @@ the measured pairs (no wrong note at 0.55; the same fact scored 0.85-0.94, diffe
 about 0.19 s with OpenAI against 0.04 s with the local model, because every search is a network round trip.
 
 ## Schedules
+
+Dot also has its own timed maintenance: the plugin scout, repair look, program updates and health report.
+On its first start after a job’s time, Dot waits for the next firing. It remembers that first start across restarts:
+if Dot opens at 08:00 two mornings in a row, a never-run 03:00 job is caught up once on the second morning.
+A manual success counts as before. Off means no automatic job; changing its time or time zone does not backfill
+slots from the old setting. A fresh start resets this timing history. Dot saves each attempt **before** dispatch:
+if the process dies between those steps, that slot can be missed, but restarting will not attempt it twice.
 
 ```bash
 dotx schedule add --name "Morning digest" --cron "0 9 * * 1-5" "Summarise what is new on the pages I follow and notify me"

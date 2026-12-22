@@ -112,6 +112,14 @@ final class PhonePush {
         defaults: .standard, pause: { try await Task.sleep(for: $0) })
     private var linkWatch: Task<Void, Never>?
     private var unlockWatch: Task<Void, Never>?
+    private enum StartChoice: Equatable, Sendable {
+        case register(PhonePushToken)
+        case forget
+    }
+
+    private var startRegistration: LiveRegistration<StartChoice>?
+    private var cardRegistration: LiveRegistration<PhonePushToken>?
+    private var retireCard: (@MainActor () -> Task<Void, Never>)?
     private var startWork: Task<Void, Never>?
     private var activityWork: Task<Void, Never>?
     private var activityStateWatch: Task<Void, Never>?
@@ -430,6 +438,7 @@ final class PhonePush {
             if api != nil { UIApplication.shared.registerForRemoteNotifications() }
         }
         registration.postAgain()
+        retryLiveTokens()
         refreshStartToken()
         refreshActivities()
     }
@@ -446,6 +455,11 @@ final class PhonePush {
         api = nil
         offeredRuns = []
         registration.disconnect()
+        startRegistration?.stop()
+        startRegistration = nil
+        cardRegistration?.stop()
+        cardRegistration = nil
+        retireCard = nil
         // A Mac that never heard of the switch may still push the chat's words: the widget keeps them off from here.
         UserDefaults(suiteName: nextAppGroup)?.set(false, forKey: DotFleetAttributes.detailAllowed)
         [linkWatch, unlockWatch, startWork, activityWatch, activityWork, activityStateWatch].forEach { $0?.cancel() }
@@ -535,7 +549,11 @@ final class PhonePush {
         let network: LinkWatcher = LinkWatcher.system()
         linkWatch?.cancel()
         linkWatch = Task { [weak self] in
-            for await link in network.updates() where link.online { self?.registration.retry() }
+            for await link in network.updates() where link.online {
+                guard !Task.isCancelled else { return }
+                self?.registration.retry()
+                self?.retryLiveTokens()
+            }
         }
         // The preview key can be read once the phone is unlocked, also with the app not in front.
         unlockWatch?.cancel()
@@ -546,8 +564,22 @@ final class PhonePush {
         }
     }
 
+    private func retryLiveTokens() {
+        startRegistration?.retry()
+        cardRegistration?.retry()
+    }
+
     private func refreshStartToken() {
         guard let api, startWork == nil else { return }
+        let registration = LiveRegistration<StartChoice>(pause: LiveRegistration<StartChoice>.sleep(for:)) { choice in
+            await Self.livePost("start token") { () async throws(DaemonRequestError) in
+                switch choice {
+                case .register(let token): try await api.registerLiveStart(token)
+                case .forget: try await api.forgetLiveStart()
+                }
+            }
+        }
+        startRegistration = registration
         startWork = Task {
             // A change of permission and a rotation are observed together. Each pass reads the current value so
             // a token emitted before Live Activities were switched off cannot register it again after deletion.
@@ -561,14 +593,13 @@ final class PhonePush {
                 continuation.onTermination = { _ in tokens.cancel(); permission.cancel() }
                 continuation.yield(ActivityAuthorizationInfo().areActivitiesEnabled)
             }
-            var sent: PhonePushToken?
             for await _ in changes {
                 if Task.isCancelled { return }
-                if !ActivityAuthorizationInfo().areActivitiesEnabled {
-                    _ = await Self.post("forget start token") { () async throws(DaemonRequestError) in try await api.forgetLiveStart() }
-                    sent = nil
-                } else if let token = Activity<DotFleetAttributes>.pushToStartToken.flatMap(PhonePushToken.init), sent != token {
-                    if await Self.post("start token", { () async throws(DaemonRequestError) in try await api.registerLiveStart(token) }) { sent = token }
+                if ActivityAuthorizationInfo().areActivitiesEnabled {
+                    let token = Activity<DotFleetAttributes>.pushToStartToken.flatMap(PhonePushToken.init)
+                    registration.set(token.map(StartChoice.register))
+                } else {
+                    registration.set(.forget)
                 }
             }
         }
@@ -601,38 +632,57 @@ final class PhonePush {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
             return
         }
-        let previous: Task<Void, Never>? = activityWork
-        previous?.cancel()
+        let previous = retireCard?()
         activityStateWatch?.cancel()
         activityID = activity.id
+        let history = CardTokenHistory()
+        let registration = LiveRegistration<PhonePushToken>(pause: LiveRegistration<PhonePushToken>.sleep(for:)) { token in
+            await history.post(token) {
+                await Self.livePost("activity token") { () async throws(DaemonRequestError) in
+                    try await api.registerFleetPush(token)
+                }
+            }
+        }
+        cardRegistration = registration
         let tokens: Task<Void, Never> = Task { @MainActor in
             await previous?.value
             guard !Task.isCancelled else { return }
-            await Self.sendActivityTokens(activity, api: api)
+            registration.set(activity.pushToken.flatMap(PhonePushToken.init))
+            for await bytes in activity.pushTokenUpdates {
+                guard !Task.isCancelled else { return }
+                if let token = PhonePushToken(bytes) { registration.set(token) }
+            }
         }
         activityWork = tokens
+        let retire: @MainActor () -> Task<Void, Never> = {
+            tokens.cancel()
+            let current = activity.pushToken.flatMap(PhonePushToken.init)
+            return history.end(previous: previous, post: registration.finish(), current: current) { token in
+                _ = await Self.post("forget activity token") { () async throws(DaemonRequestError) in
+                    try await api.forgetFleetPush(token)
+                }
+            }
+        }
+        retireCard = retire
         activityStateWatch = Task { @MainActor in
             if activity.activityState == .active || activity.activityState == .stale {
                 for await state in activity.activityStateUpdates where state == .ended || state == .dismissed { break }
             }
             guard !Task.isCancelled else { return }
-            tokens.cancel()
-            await tokens.value
-            if let token = activity.pushToken.flatMap(PhonePushToken.init) {
-                _ = await Self.post("forget activity token") { () async throws(DaemonRequestError) in try await api.forgetFleetPush(token) }
-            }
+            _ = retire()
         }
     }
 
-    private static func sendActivityTokens(_ activity: Activity<DotFleetAttributes>, api: DaemonAPI) async {
-        var sent: PhonePushToken?
-        if let token = activity.pushToken.flatMap(PhonePushToken.init),
-            await post("activity token", { () async throws(DaemonRequestError) in try await api.registerFleetPush(token) })
-        { sent = token }
-        for await bytes in activity.pushTokenUpdates {
-            if Task.isCancelled { return }
-            guard let token = PhonePushToken(bytes), token != sent else { continue }
-            if await post("activity token", { () async throws(DaemonRequestError) in try await api.registerFleetPush(token) }) { sent = token }
+    private static func livePost(
+        _ operation: String, _ send: @Sendable () async throws(DaemonRequestError) -> Void
+    ) async -> LivePostReply {
+        guard !Task.isCancelled else { return .refused }
+        do {
+            try await send()
+            return .accepted
+        } catch {
+            log.warning("Push registration failed operation=\(operation, privacy: .public) status=\(error.statusCode ?? 0) retry=\(error.isRetryable)")
+            return error.isRetryable ? .retry : .refused
         }
     }
 

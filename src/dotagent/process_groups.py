@@ -1,12 +1,13 @@
 """The process groups Dot starts for a run, written down while they work, so that a daemon that starts again after a
 crash stops the ones its dead self left behind (item 1670).
 
-A shell command, a terminal session, a Claude Code program and a code-mode script each start in a session and process
-group of their own (``start_new_session``), so that a Stop ends the whole group. When the process that started one dies
-without ending it (a crash, a ``kill -9``), the group lives on, adopted by ``launchd``: a ``claude -p`` keeps spending
-the owner's plan, a loop keeps writing, and no Stop reaches them. Each group is written down here as it starts, one file
-under :func:`~dotagent.core.paths.process_groups_dir` (its pgid, the start time of its leader, the run, what it runs,
-and the Dot process that started it with that process's own start time), and forgotten when Dot is done with it.
+A shell command, a terminal session, a Claude Code program, a code-mode script and OpenCode's server each start in a
+session and process group of their own (``start_new_session``), so that a Stop ends the whole group. When the process
+that started one dies without ending it (a crash, a ``kill -9``), the group lives on, adopted by ``launchd``: a ``claude
+-p`` keeps spending the owner's plan, a loop keeps writing, and no Stop reaches them. Each group is written down here as
+it starts, one file under :func:`~dotagent.core.paths.process_groups_dir` (its pgid, the start time of its leader, the
+run, what it runs, and the Dot process that started it with that process's own start time), and forgotten when Dot is
+done with it.
 
 :func:`stop_orphans` runs when the daemon starts (``RunManager.recover``): a group whose Dot process is gone and whose
 run no longer works is ended, SIGTERM and then SIGKILL after a grace, but only while it is still the group that was
@@ -36,7 +37,7 @@ from dotagent.core.types import FrozenModel
 
 log = get_logger(__name__)
 
-type GroupKind = Literal["shell", "terminal", "claude_code", "codemode"]
+type GroupKind = Literal["shell", "terminal", "claude_code", "codemode", "opencode"]
 type _RecordAction = Literal["keep", "unlink", "stop"]
 
 # How long an orphaned group is given to end on SIGTERM before it gets SIGKILL, and how often it is looked at meanwhile.
@@ -182,6 +183,17 @@ def forget_group(pid: int) -> None:
     """Forget the group the process ``pid`` leads, which :func:`record_group` wrote down: Dot ended it, or is done
     with it. Called once the process is reaped, before its pid can lead a group Dot starts again."""
     (process_groups_dir() / f"{pid}{_SUFFIX}").unlink(missing_ok=True)
+
+
+def end_group_left(pid: int) -> None:
+    """SIGKILL what is left of the group that the process ``pid``, which ended, led, and forget it. The leader may have
+    ended long ago and its pid be another's by now, so only the group :func:`record_group` wrote down is ended."""
+    path: Path = process_groups_dir() / f"{pid}{_SUFFIX}"
+    if sys.platform == "darwin" and path.exists():
+        record: GroupRecord | None = _read(path)
+        if record is not None and _still_there(record):
+            _signal(pid, signal.SIGKILL)
+    path.unlink(missing_ok=True)
 
 
 def is_orphan(record: GroupRecord, leader: ProcessSeen | None, members: Sequence[ProcessSeen]) -> bool:

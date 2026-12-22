@@ -10,21 +10,39 @@ private var proposalsOnTheMac: String {
     String(localized: "Settings › Plugins", comment: "Where on the Mac: installed plugins")
 }
 
-/// The section, above what is in motion; it reads again when `wake` changes (a run or a lifecycle event heard).
+/// What makes the section read again: a run or a lifecycle event heard, the connection back, the page read again.
+struct PluginProposalsWake: Equatable {
+    let heard: Int
+    let live: Bool
+    let readAgain: Int
+}
+
+/// The section, above what is in motion; it reads again when `wake` changes.
 struct PluginProposalsSection: View {
-    let wake: Int
+    let wake: PluginProposalsWake
+    /// What the page above already says of the connection to the Mac: the same is not said again here.
+    let saidByThePage: SettingsFailure?
     let say: (_ words: String, _ symbol: String) -> Void
     @Environment(AppModel.self) private var model: AppModel
     @State private var proposals: Loadable<ScoutProposals> = .loading
     @State private var servers: Loadable<McpServersView> = .loading
     @State private var plugin: PluginProposal?
+    @State private var failures: [ActivityPart: SettingsFailure] = [:]
+    @State private var latest: [ActivityPart: UUID] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.groupedGutter) {
-            if let failure = proposals.failure ?? servers.failure {
-                FailureBanner(failure: failure, macPlace: proposalsOnTheMac, retry: { Task { await load() } })
+            if case .loading = proposals {
+                ProgressView().frame(maxWidth: .infinity, minHeight: Metric.hit)
+                    .accessibilityLabel(ActivityPart.proposals.title)
+            }
+            if let failure = failures[.servers], failure != saidByThePage {
+                ActivityReadIssueCard(part: .servers, failure: failure) { Task { await readServers() } }
             }
             WaitingPluginServers(servers: servers.value?.waiting ?? []) { await load() }
+            if let failure = failures[.proposals], failure != saidByThePage {
+                ActivityReadIssueCard(part: .proposals, failure: failure) { Task { await readProposals() } }
+            }
             if !(proposals.value?.proposals.isEmpty ?? true) {
                 GroupedSection(
                     header: String(localized: "Plugins", comment: "Activity: the plugin proposals"),
@@ -50,12 +68,27 @@ struct PluginProposalsSection: View {
     }
 
     private func load() async {
-        async let proposed: Loadable<ScoutProposals> = model.read { api throws(DaemonRequestError) in try await api.pluginProposals() }
-        async let listed: Loadable<McpServersView> = model.read { api throws(DaemonRequestError) in try await api.mcpServers() }
-        let fresh: (Loadable<ScoutProposals>, Loadable<McpServersView>) = (await proposed, await listed)
-        guard !Task.isCancelled else { return }
-        proposals = proposals.keeping(fresh.0)
-        servers = servers.keeping(fresh.1)
+        async let proposed: Void = readProposals()
+        async let listed: Void = readServers()
+        _ = await (proposed, listed)
+    }
+
+    private func readProposals() async {
+        let request = UUID()
+        latest[.proposals] = request
+        let result = await model.read { api throws(DaemonRequestError) in try await api.pluginProposals() }
+        guard !Task.isCancelled, latest[.proposals] == request else { return }
+        failures[.proposals] = result.failure
+        proposals = proposals.keeping(result)
+    }
+
+    private func readServers() async {
+        let request = UUID()
+        latest[.servers] = request
+        let result = await model.read { api throws(DaemonRequestError) in try await api.mcpServers() }
+        guard !Task.isCancelled, latest[.servers] == request else { return }
+        failures[.servers] = result.failure
+        servers = servers.keeping(result)
     }
 }
 

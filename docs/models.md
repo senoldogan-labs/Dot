@@ -425,8 +425,9 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   loopback port behind a password the server makes and prints to Dot alone, so no other program reads it from the
   server's environment, when a run needs it (about 2 s), starts it afresh once when it has not
   answered in `start_timeout_s` (60 s; item 1092: a start can hang after reading its config, and the error of a second
-  one says what the process was doing and what it wrote), and stops it after `[providers.opencode] idle_stop_s` (600 s)
-  with nothing to do. The menu lists every free model that calls tools, with its reasoning levels, as the server lists
+  one says what the process was doing and what it wrote), and stops it, with what is left in its process group, after
+  `[providers.opencode] idle_stop_s` (600 s) with nothing to do. The menu lists every free model that calls tools, with
+  its reasoning levels, as the server lists
   them, kept for an hour (`models_ttl_s`); a server that does not list a run's model is started again once, so that a
   model Zen has just added is there. The server keeps to its
   own folders in Dot's home (`opencode/`) and reads none of your own OpenCode setup: no key, plugin, skill, command,
