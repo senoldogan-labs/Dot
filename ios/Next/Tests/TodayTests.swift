@@ -9,13 +9,14 @@ import XCTest
 final class TodayTests: XCTestCase {
     private func row(
         _ id: String, status: String = "done", asks: Int = 0, updated: Double, source: String = "phone",
-        hidden: Bool = false, helpers: Int = 0
+        hidden: Bool = false, helpers: Int = 0, background: String? = nil
     ) throws -> ThreadRow {
+        let work: String = background.map { #"[{"kind":"command","id":"bg","title":"\#($0)","started_at":1}]"# } ?? "[]"
         let json: String = """
             {"summary":{"id":"\(id)","title":"\(id)","source":"\(source)","created_at":1,"updated_at":\(updated),
             "pinned_at":null,"hidden_at":\(hidden ? "\(updated)" : "null"),"run_count":1,"latest_run_id":"run_\(id)",
             "latest_status":"\(status)","latest_created_at":\(updated),"unread":false,"actor_id":null,
-            "last_message":"last \(id)","last_role":"assistant"},"revision":1,"asks":\(asks),"helpers":\(helpers)}
+            "last_message":"last \(id)","last_role":"assistant"},"revision":1,"asks":\(asks),"helpers":\(helpers),"background":\(work)}
             """
         return try JSONDecoder().decode(ThreadRow.self, from: Data(json.utf8))
     }
@@ -90,4 +91,17 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(day.working.last?.ownerName, "Scout")
     }
 
+    /// Item 3891: Tasks and the Working filter count one list. A chat with only background work, or only helpers, is at
+    /// work in both and stands once in Tasks; one two owners hold counts once in both.
+    func testTasksAndTheWorkingFilterCountTheSameChats() throws {
+        let background: ThreadRow = try row("background", updated: 90, background: "npm run dev")
+        let helped: ThreadRow = try row("helped", updated: 80, helpers: 1)
+        let bots: [Bot] = [bot("dot", "Dot", [background, helped, try row("rest", updated: 70)])]
+        let groups: [GroupChat] = [try group([background])]
+        let day: TodayDay = todayDay(bots: bots, groups: groups)
+        XCTAssertEqual(day.working.map(\.id), ["background", "helped"])
+        XCTAssertEqual(day.working.count, homeFilterCount(.working, bots: bots, groups: groups, muted: []))
+        XCTAssertEqual(homeFilteredChats(.working, bots: bots, groups: groups, muted: [])?.map(\.id), day.working.map(\.id))
+        XCTAssertEqual((day.working + day.recent).map(\.id), ["background", "helped", "rest"], "each chat once")
+    }
 }
