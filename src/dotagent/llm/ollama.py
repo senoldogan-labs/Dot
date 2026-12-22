@@ -35,7 +35,7 @@ from dotagent.llm.http import (
     transport_error_types,
     wrap_transport_error,
 )
-from dotagent.llm.provider_errors import WireError, classify_ollama, error_from_stream, wire_error_from_object
+from dotagent.llm.provider_errors import WireError, classify_ollama, error_from_ollama_stream, wire_error_from_object
 from dotagent.llm.traits import effort_ladder, is_known_label, label_rank
 from dotagent.llm.types import (
     ChatRequest,
@@ -315,15 +315,12 @@ def apply_chunk(
     state: StreamState, chunk: JsonObject, context: JsonObject
 ) -> tuple[StreamState, tuple[StreamDelta, ...]]:
     """Fold one NDJSON object into the state and report the incremental text it carried. An error Ollama reports
-    inside the stream is raised with its words, and with the status the table of stream errors gives it
-    (:func:`error_from_stream`)."""
+    inside the stream is raised with its words, as the kind of error they name (:func:`error_from_ollama_stream`)."""
     error: JsonValue = chunk.get("error")
     if error is not None:
         wire: WireError | None = wire_error_from_object(chunk)
-        raise error_from_stream(
-            wire if wire is not None else WireError(kind="", code="", message=str(error), limit_name=""),
-            context,
-            classify_ollama,
+        raise error_from_ollama_stream(
+            wire if wire is not None else WireError(kind="", code="", message=str(error), limit_name=""), context
         )
     deltas: list[StreamDelta] = []
     text: str = state.text

@@ -4,10 +4,18 @@ another 429 stays a rate limit to retry; and the pause of a model names which it
 runner broke off is retried as a broken connection is (item 256). OpenRouter's 404 for a model the account's privacy
 settings leave no provider of is a refused access that says why and where to change it (item 361), and its 402 for
 credits that do not pay for the longest answer a request allows says so and how long an answer they do pay for, while
-its 402 for credits held by requests still running is a rate limit that is retried (item 1267)."""
+its 402 for credits held by requests still running is a rate limit that is retried (item 1267). What an error says
+is kept (item 3755): Google's refused key and daily quota, the wait a server names, and Ollama's words."""
 
+from collections.abc import Callable
+
+import httpx
+import pytest
+
+from dotagent.config import GoogleConfig, load_default_config
 from dotagent.core.errors import (
     ProviderAccessError,
+    ProviderAuthError,
     ProviderCreditError,
     ProviderHttpError,
     ProviderQuotaError,
@@ -15,7 +23,13 @@ from dotagent.core.errors import (
     ProviderRunnerError,
     ProviderWindowError,
 )
-from dotagent.llm.http import is_retryable_provider_error
+from dotagent.core.retry import RetryPolicy
+from dotagent.core.types import JsonObject
+from dotagent.llm.connector import post_json
+from dotagent.llm.decisions import DecisionsClient, NoulQuestion
+from dotagent.llm.google import GoogleProvider
+from dotagent.llm.http import is_retryable_provider_error, raise_for_provider_status
+from dotagent.llm.ollama import apply_chunk, initial_state
 from dotagent.llm.provider_errors import (
     WireError,
     classify_anthropic,
@@ -186,3 +200,105 @@ def test_googles_error_in_an_array_is_read_so_a_404_names_the_missing_model() ->
     assert str(error).startswith("provider answered HTTP 404: models/gemini-does-not-exist-1 is not found")
     assert parse_wire_error("[]") is None
     assert parse_wire_error('[{"error": "a"}, {"error": "b"}]') is None
+
+
+def _client(answer: Callable[[], httpx.Response], asked: list[str]) -> httpx.AsyncClient:
+    def handle(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return answer()
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handle))
+
+
+def _google_refusal(status: int, *details: JsonObject) -> httpx.Response:
+    error: JsonObject = {"code": status, "message": "refused", "details": list(details)}
+    return httpx.Response(status, json=[{"error": error}])
+
+
+def _quota(quota_id: str) -> tuple[JsonObject, JsonObject]:
+    return {"violations": [{"quotaId": quota_id}]}, {"retryDelay": "38s"}
+
+
+@pytest.mark.parametrize(
+    ("answer", "kind", "wait_s"),
+    [
+        (_google_refusal(400, {"reason": "API_KEY_INVALID"}), ProviderAuthError, None),
+        (_google_refusal(429, *_quota("GenerateRequestsPerDayPerProjectPerModel-FreeTier")), ProviderWindowError, None),
+        (_google_refusal(429, *_quota("GenerateRequestsPerMinutePerProjectPerModel")), ProviderRateLimitError, 38.0),
+    ],
+    ids=["bad-key", "daily-quota", "per-minute"],
+)
+async def test_googles_refusals_are_told_apart(
+    answer: httpx.Response, kind: type[ProviderHttpError], wait_s: float | None
+) -> None:
+    config: GoogleConfig = load_default_config().providers.google.model_copy(update={"attempts": 2})
+    provider: GoogleProvider = GoogleProvider(config, "key")
+    await provider.aclose()
+    asked: list[str] = []
+    provider._client = _client(lambda: answer, asked)
+    try:
+        with pytest.raises(ProviderHttpError) as refused:
+            await provider.list_models()
+    finally:
+        await provider.aclose()
+    assert type(refused.value) is kind and len(asked) == 1
+    assert getattr(refused.value, "retry_after_s", None) == wait_s
+
+
+@pytest.mark.parametrize(
+    ("headers", "wait_s"),
+    [
+        ({"retry-after": "Fri, 01 Jan 2100 00:00:00 GMT"}, 1_000_000.0),
+        ({"retry-after-ms": "soon", "retry-after": "7"}, 7.0),
+        ({"retry-after-ms": "1500", "retry-after": "7"}, 1.5),
+    ],
+    ids=["date", "bad-ms", "both"],
+)
+async def test_a_retry_after_is_read_as_a_date_and_past_a_bad_milliseconds_one(
+    headers: dict[str, str], wait_s: float
+) -> None:
+    with pytest.raises(ProviderRateLimitError) as limited:
+        await raise_for_provider_status(httpx.Response(429, headers=headers), {}, classify_generic)
+    named: float | None = limited.value.retry_after_s
+    # A date is far off; the others are the header's own number.
+    assert named is not None and (named > wait_s if "GMT" in headers["retry-after"] else named == wait_s)
+
+
+async def test_an_overloaded_server_that_names_a_long_wait_is_not_asked_again_at_once() -> None:
+    asked: list[str] = []
+    client: httpx.AsyncClient = _client(lambda: httpx.Response(529, headers={"retry-after": "600"}), asked)
+    policy: RetryPolicy = RetryPolicy(attempts=3, base_delay_s=0.0, max_delay_s=30.0)
+    async with client:
+        with pytest.raises(ProviderHttpError) as busy:
+            await post_json(client, "https://model.test/chat", {}, {}, classify_generic, policy, "t")
+    assert len(asked) == 1 and getattr(busy.value, "retry_after_s", None) == 600.0
+    assert is_retryable_provider_error(busy.value), "the run still waits for it"
+
+
+async def test_a_judged_click_does_not_retry_before_the_wait_the_service_names() -> None:
+    asked: list[str] = []
+    client: DecisionsClient = DecisionsClient(load_default_config().judge, "key")
+    await client.aclose()
+    client._client = _client(lambda: httpx.Response(429, headers={"retry-after": "20"}), asked)
+    try:
+        with pytest.raises(ProviderRateLimitError):
+            await client.nouls("state", (NoulQuestion(id="q", instructions="Is it?"),))
+    finally:
+        await client.aclose()
+    assert len(asked) == 1
+
+
+@pytest.mark.parametrize(
+    ("words", "kind", "status"),
+    [
+        ("You used all included Pro usage", ProviderQuotaError, 429),
+        ("you have reached your weekly usage limit", ProviderWindowError, 429),
+        ("unauthorized", ProviderAuthError, 401),
+        ("minimax-m2.7 was retired on November 9", ProviderHttpError, 410),
+    ],
+    ids=["spent", "window", "unauthorized", "retired"],
+)
+def test_ollamas_words_inside_a_stream_say_what_failed(words: str, kind: type[ProviderHttpError], status: int) -> None:
+    with pytest.raises(ProviderHttpError) as failed:
+        apply_chunk(initial_state("m"), {"error": words}, {})
+    assert type(failed.value) is kind and failed.value.status == status

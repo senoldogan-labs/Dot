@@ -1640,9 +1640,9 @@ refused only when both answers are below `target_threshold`, and a disagreement 
 paid service: one request per judged click or claim, two with a second opinion, at most `timeout_s` (5 s) each. The
 thresholds were set on answers of `gemini-decision-2`, the model `[judge] model` names (item 3191: 39 click labels and
 9 goal claims, each asked three times; at 0.19 every positive label passes except LinkedIn's "Compartir" at 0.05-0.07,
-and true claims scored at least 0.336 against false ones at most 0.008); move them together. A missing or refused key, a spent quota or a failed request turns
-it off for `[models] helper_cooldown_s`, with a note in the timeline, and meanwhile the patterns and the goal checker
-decide alone; a key saved in Settings turns it on again at once. `dotx doctor` shows whether it is on and has its key.
+and true claims scored at least 0.336 against false ones at most 0.008); move them together. A missing or refused key, a
+spent quota or a failed request turns it off for the wait Google names, else `[models] helper_cooldown_s`, with a note in
+the timeline, and meanwhile the patterns and the goal checker decide alone; a key saved in Settings turns it on again at once. `dotx doctor` shows whether it is on and has its key.
 The click questions are asked in every mode, `yolo` too, where the payment, message or post they find is the run's
 (item 443) and the step's record keeps the flags they raised
 (item 429). Two more checks run before a model call when the judge is on. A `browser_act` that names what it expects to
@@ -1672,8 +1672,8 @@ about Python packaging?"); with two to ten ordered levels every item gets its ex
 Each item's question is its own, so the ids stay in the code and the question carries the whole meaning; a list longer
 than `items_per_request` (100) goes in several requests, each bounded by `timeout_s`. The ranking is a probability, not
 a fact: the decision stays with the model. The tool and the judge share one connection and one pause: an outage pauses
-both for `helper_cooldown_s`; a request Gemini rejects (HTTP 400) or an answer outside its reference is an error of
-Dot's code or of the model, logged with the request and shown in the timeline as `judge_error`, and pauses nothing.
+both for the wait Google names, else `helper_cooldown_s`; a request Gemini rejects (HTTP 400) or an answer outside its
+reference is an error of Dot's code or of the model, logged with the request and shown in the timeline as `judge_error`, and pauses nothing.
 
 **Pace on social platforms.** A click whose label posts, replies, reposts, quotes or sends ("Post", "Reply", "Repost",
 "Quote", "Yeniden gönder", "Lähetä"…) is a public action; one that follows, likes or subscribes ("Follow", "Like",
