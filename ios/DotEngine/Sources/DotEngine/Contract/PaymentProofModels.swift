@@ -11,12 +11,6 @@ public func paymentMessage(approval: String) -> Data { Data("dot-payment:\(appro
 /// The message this phone signs to confirm the passkey `passkey`, which then approves payments in the web UI.
 public func passkeyMessage(passkey: String) -> Data { Data("dot-passkey:\(passkey)".utf8) }
 
-/// What a registered phone's Face ID signs to hand this phone over to the question `ask` (item 2342).
-public func handoverMessage(ask: String) -> Data { Data("dot-handover:\(ask)".utf8) }
-
-/// What a registered phone's Face ID signs to set `[phone] take` to `rule` at the Unix second `at` (item 2342).
-public func takeMessage(rule: String, at: Int) -> Data { Data("dot-take:\(rule):\(at)".utf8) }
-
 /// What a registered phone's Face ID signs to approve the waiting key `publicKey` (base64) of the phone `phone`.
 public func keyMessage(phone: String, publicKey: String) -> Data {
     let digest: String = SHA256.hash(data: Data(publicKey.utf8)).map { String(format: "%02x", $0) }.joined()

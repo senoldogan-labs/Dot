@@ -3,14 +3,12 @@
 // offering what does it (Tailscale from the App Store or opened to sign in, Dot served to the tailnet, the daemon started
 // again to take its name), and the switch that keeps the Mac awake. Under it the phone's own steps, with the QR codes its
 // camera opens, and the code that signs in the app added to its home screen, which iOS keeps apart from Safari. Under
-// that the phones paired with a code, each holding a key of its own, with Remove (item 670). While `[phone]` is on, a
-// card at the very head says how Dot's own link to the owner's iPhone stands (item 1196), where a tap on the daemon's
-// notice of a phone out of reach, or one that does not say whether it is locked, lands (a locked one is not told,
-// item 1197).
+// that the phones paired with a code, each holding a key of its own, with Remove (item 670). At the head, the passkeys
+// that approve payments.
 
 import { api, blobUrl, holdsPhoneKey, unreachable } from "../api.js";
 import { addPasskey, passkeysWork } from "../paymentproof.js";
-import { copyText, duration, el } from "../dom.js";
+import { copyText, el } from "../dom.js";
 import { experimentalBadge } from "../experimental.js";
 import { icon } from "../icons.js";
 import { emptyPanel, errorPanel, inlineLoading, loadingPanel, segmented, setCard, setRow, setSection, switchRowSetting } from "../panels.js";
@@ -43,13 +41,6 @@ const QR_CHOICES = [
 const CODE_GROUPS = 2;
 const CODE_GROUP_CHARS = 4;
 const CODE_HIDDEN = t("views.phone.hiddenUntilYouShowIt");
-// Dot's link to the owner's iPhone over WebDriverAgent (item 1196, `GET /api/iphone`): each state, and what to do.
-const IPHONE_STATES = {
-  up: t("views.phone.reachableAndUnlocked"),
-  locked: t("views.phone.reachableButLockedUnlockIt"),
-  unclear: t("views.phone.answeringButNotSayingWhether"),
-  unreachable: t("views.phone.outOfReachBringIt"),
-};
 
 // How the page's link to the Mac's Dot stands, and the words that say it. A page served from the offline copy, or one whose
 // last read or stream could not reach Dot, is not connected, whatever the page itself shows.
@@ -102,69 +93,6 @@ function addressRow(address) {
       t("views.phone.copy"),
     ),
   );
-}
-
-/** A span of whole seconds, as the card of the iPhone's link says it: "12 s", "4m 05s", "1h 05m". */
-function lasted(seconds) {
-  return seconds < 60 ? `${seconds} s` : duration(seconds);
-}
-
-/** The card of Dot's link to the owner's iPhone, as the keeper's last look left it. */
-function iphoneSection(view) {
-  const lead =
-    view.state === null ? t("views.phone.notCheckedYet") : t("views.phone.valueForLastedCheckedLasted2", { value: IPHONE_STATES[view.state], lasted: lasted(view.since_s), lasted2: lasted(view.checked_s) });
-  const row = setRow({ title: "iPhone", lead });
-  row.dataset.iphone = view.state ?? "unchecked";
-  // Driving the iPhone is experimental (docs/maturity.md): no tap, type or screen of the phone is on record yet.
-  return setSection({
-    title: [t("views.phone.dotSLinkToYour"), " ", experimentalBadge()],
-    lead: t("views.phone.webdriveragentOnThePhoneWhich"),
-    body: setCard(row),
-  });
-}
-
-const TAKE_RULES = {
-  ask: t("views.phone.takeAsk"),
-  idle_then_ask: t("views.phone.takeIdleThenAsk"),
-  idle_only: t("views.phone.takeIdleOnly"),
-};
-
-/**
- * The card of the iPhone's handover (item 2334, `GET /api/phone/lease`): the owner's `[phone] take`, which only Dot
- * Next changes, and who holds the phone or asks for it, with Take back; `reload` draws it again after.
- */
-function handoverSection(lease, reload) {
-  const rule = setRow({ title: TAKE_RULES[lease.take], lead: t("views.phone.takeChangeOnPhone") });
-  let lead = t("views.phone.nobodyHoldsIt");
-  if (lease.held !== null) {
-    lead = t("views.phone.heldByATask", { left: lasted(lease.held.left_s) });
-  } else if (lease.asked !== null) {
-    lead = t("views.phone.askedForTheIphone", { minutes: lease.asked.minutes });
-  }
-  const back =
-    lease.held === null && lease.asked === null
-      ? null
-      : el(
-          "button",
-          {
-            class: "btn sm",
-            type: "button",
-            onclick: () =>
-              attempt(async () => {
-                await api.del("/phone/lease");
-                toast("ok", t("views.phone.takenBack"));
-                await reload();
-              }),
-          },
-          t("views.phone.takeBack"),
-        );
-  const holder = setRow({ title: "iPhone", lead, control: back });
-  holder.dataset.phoneLease = lease.held !== null ? "held" : lease.asked !== null ? "asked" : "free";
-  return setSection({
-    title: [t("views.phone.handover"), " ", experimentalBadge()],
-    lead: t("views.phone.handoverLead"),
-    body: setCard(rule, holder),
-  });
 }
 
 /**
@@ -688,12 +616,8 @@ export function mount(root, ctx) {
   }
   const reachSlot = el("div", null);
   const setupSlot = el("div", null);
-  // Dot's link to the owner's iPhone and its handover, drawn only while [phone] is on, and the passkeys of payments.
-  const linkSlot = el("div", null);
-  const leaseSlot = el("div", null);
   const paymentsSlot = el("div", null);
-  const iphoneSlot = el("div", { class: "set-sections" }, linkSlot, leaseSlot, paymentsSlot);
-  const sections = el("div", { class: "set-sections" }, iphoneSlot, mac, paired, reachSlot, setupSlot, signIn);
+  const sections = el("div", { class: "set-sections" }, paymentsSlot, mac, paired, reachSlot, setupSlot, signIn);
 
   /**
    * Read one card from `path` and draw it in `slot` with `draw`; a read that fails shows its error with Retry in that
@@ -721,12 +645,8 @@ export function mount(root, ctx) {
     }
   }
 
-  async function loadIphone() {
-    await Promise.all([
-      loadCard(linkSlot, "/iphone", (view) => (view.enabled ? [iphoneSection(view)] : [])),
-      loadCard(leaseSlot, "/phone/lease", (lease) => (lease.enabled ? [handoverSection(lease, loadIphone)] : [])),
-      loadCard(paymentsSlot, "/payments/keys", (keys) => [paymentsSection(keys, loadIphone)]),
-    ]);
+  async function loadPayments() {
+    await loadCard(paymentsSlot, "/payments/keys", (keys) => [paymentsSection(keys, loadPayments)]);
   }
 
   /** Read Tailscale again a moment from now while a step is left: the guide follows an install, a sign-in or a start. */
@@ -813,13 +733,13 @@ export function mount(root, ctx) {
   root.append(holder);
   attempt(load);
   attempt(loadPhones);
-  attempt(loadIphone);
-  // A phone that pairs while this page is open shows up when the page is looked at again, and the iPhone's link is read
+  attempt(loadPayments);
+  // A phone that pairs while this page is open shows up when the page is looked at again, and the passkeys are read
   // again then.
   const relist = () => {
     if (document.visibilityState === "visible") {
       attempt(loadPhones);
-      attempt(loadIphone);
+      attempt(loadPayments);
     }
   };
   window.addEventListener("focus", relist);

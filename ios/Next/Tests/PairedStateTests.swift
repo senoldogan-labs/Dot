@@ -84,8 +84,6 @@ final class PairedStateTests: XCTestCase {
         model.rememberLoop(AppModel.MadeLoop(run: "run_old", typed: "/loop"), in: "thr_old")
         let file: ComposerAttachment = try XCTUnwrap(ComposerAttachment.restored(OutgoingAttachment(name: "note.txt", mediaType: "text/plain", data: Data([1]))))
         model.keepSentFiles("key_old", [file])
-        model.phoneLease = try decoded(#"{"enabled":true,"lease":null,"asked":null}"#)
-        model.phoneQuestion = try decoded(#"{"ask_id":"ask_old","run_id":"run_old","thread_id":"thr_old","chat":"Old","minutes":5,"tainted":false}"#)
         model.homeFilter = .working
         model.developerMode = true
         model.pinnedBots = ["agt_old"]
@@ -121,8 +119,6 @@ final class PairedStateTests: XCTestCase {
         XCTAssertNil(model.madeLoop(in: "thr_old"))
         XCTAssertTrue(model.sentFiles.isEmpty)
         XCTAssertTrue(model.steeringQueued.isEmpty)
-        XCTAssertNil(model.phoneLease)
-        XCTAssertNil(model.phoneQuestion)
         XCTAssertEqual(model.homeFilter, .all)
         XCTAssertNil(UserDefaults.standard.object(forKey: PrefKey.firstStepsHidden))
         // What is kept between launches is gone too: a model made now reads none of it.

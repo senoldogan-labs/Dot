@@ -7,14 +7,13 @@ import json
 import threading
 import time
 from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, BrowserContext, Locator, Page, Route, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig, load_default_config
@@ -29,10 +28,6 @@ from dotagent.phone.keeper import keep_once
 from dotagent.phone.types import LeaseEnd, PhoneState, TakeAsk
 from dotagent.phone.wda import WdaClient
 from dotagent.runtime import Runtime, close_runtime, open_runtime
-from dotagent.server.app import create_app
-from dotagent.server.context import ServerContext
-from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import EventRecord, RunRecord
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.phone import render_status
@@ -45,8 +40,6 @@ _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _UDID: str = "00008110-0001"
 _RUNNER: str = "dev.dotagent.wda.xctrunner"
 _WAIT_S: float = 60.0
-_TOKEN: str = "iphone-link-test-token"
-_OWNERS_PHONE: str = "iPhone 17 Pro Max"
 
 
 @dataclass
@@ -422,110 +415,3 @@ async def test_a_failing_listing_still_reaches_the_owner(standin: PhoneStandIn) 
         assert state.kind == "unreachable" and len(told) == 1
     finally:
         await broken.aclose()
-
-
-@asynccontextmanager
-async def _served(config: AppConfig, login_env: dict[str, str]) -> AsyncIterator[tuple[Runtime, str]]:
-    """Dot's pages served on this Mac from a throw-away home: the runtime, and the address they are served on."""
-    with _home(config) as (_, home_config):
-        runtime: Runtime = await open_runtime(home_config, login_env)
-        manager: RunManager = RunManager(runtime)
-        try:
-            stopping: asyncio.Event = asyncio.Event()
-            listener = bind_listener("127.0.0.1", 0)
-            port: int = listener.getsockname()[1]
-            context: ServerContext = ServerContext(
-                runtime=runtime,
-                manager=manager,
-                scheduler=None,
-                token=_TOKEN,
-                host="127.0.0.1",
-                port=port,
-                started_at=time.time(),
-                stopping=stopping,
-            )
-            server: DotServer = DotServer(serving_config(create_app(context)), stopping)
-            serving: asyncio.Task[None] = asyncio.create_task(server.serve(sockets=[listener]))
-            while not server.started:
-                assert not serving.done(), "the server stopped while starting"
-                await asyncio.sleep(0.05)
-            try:
-                yield runtime, f"http://127.0.0.1:{port}"
-            finally:
-                server.should_exit = True
-                stopping.set()
-                await serving
-        finally:
-            await manager.shutdown()
-            await close_runtime(runtime)
-
-
-async def _refused(route: Route) -> None:
-    await route.fulfill(status=500, json={"message": "the passkeys could not be read"})
-
-
-@pytest.mark.browser
-async def test_settings_phone_shows_the_link_to_the_iphone_where_its_notice_lands(
-    login_env: dict[str, str], standin: PhoneStandIn, tmp_path: Path
-) -> None:
-    """The pre-push review of item 1196: the keeper's notice opens Settings › Devices, which says the link's state."""
-    standin.up, standin.locked = True, True
-    async with (
-        _served(_config(load_default_config(), standin), login_env) as (runtime, address),
-        async_playwright() as playwright,
-    ):
-        assert runtime.phone is not None
-        await runtime.phone.check()
-        chromium: Browser = await playwright.chromium.launch(headless=True)
-        webkit: Browser = await playwright.webkit.launch(headless=True)
-        try:
-            for name, browser, phone in (("wide", chromium, False), ("phone", webkit, True)):
-                context: BrowserContext = await browser.new_context(
-                    **(
-                        {**playwright.devices[_OWNERS_PHONE], "reduced_motion": "reduce"}
-                        if phone
-                        else {"viewport": {"width": 1280, "height": 900}, "reduced_motion": "reduce"}
-                    ),
-                    # The page's own requests, which the service worker would make out of `page.route`'s sight.
-                    service_workers="block",
-                )
-                page: Page = await context.new_page()
-                await page.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), _TOKEN))
-                await page.goto(f"{address}/#/settings/phone")
-                link: Locator = page.locator('[data-iphone="locked"]')
-                await expect(link).to_contain_text("Reachable but locked: unlock it, and Dot reaches it again.")
-                await expect(page.get_by_role("heading", name="Dot's link to your iPhone")).to_be_visible()
-                # The handover (item 2334): the owner's rule, and that no task holds the phone.
-                await expect(page.get_by_role("heading", name="Handing over your iPhone")).to_be_visible()
-                await expect(page.locator('[data-phone-lease="free"]')).to_contain_text("No task holds it")
-                await expect(page.get_by_text("Taken unasked while it charges")).to_be_visible()
-                # Driving the iPhone is experimental (docs/maturity.md, item 2492): both its sections say so.
-                for heading in ("Dot's link to your iPhone", "Handing over your iPhone"):
-                    badge: Locator = page.get_by_role("heading", name=heading).locator("[data-experimental]")
-                    await expect(badge).to_have_text("Experimental")
-                await page.screenshot(path=tmp_path / f"iphone-link-{name}.png", full_page=True)
-                # Item 2497: a card whose read fails shows its error in its own place, and hides none of the others.
-                await page.route("**/api/payments/keys", _refused)
-                await page.reload()
-                await expect(link).to_contain_text("Reachable but locked: unlock it, and Dot reaches it again.")
-                await expect(page.locator('[data-phone-lease="free"]')).to_contain_text("No task holds it")
-                await expect(page.get_by_text("This could not be loaded")).to_be_visible()
-                await expect(page.locator(".toast")).to_have_count(0)
-                await context.close()
-            # The owner reads Turkish: the same badge says "Deneysel" there.
-            turkish: BrowserContext = await chromium.new_context(viewport={"width": 1280, "height": 900})
-            await turkish.add_init_script(
-                "sessionStorage.setItem('dot.opened', '1'); localStorage.setItem('dot.uiLanguage', 'tr')"
-            )
-            page = await turkish.new_page()
-            await page.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), _TOKEN))
-            await page.goto(f"{address}/#/settings/phone")
-            for heading in ("Dot'un iPhone'unuza bağlantısı", "iPhone'unuzu teslim etmek"):
-                await expect(page.get_by_role("heading", name=heading).locator("[data-experimental]")).to_have_text(
-                    "Deneysel"
-                )
-            await page.screenshot(path=tmp_path / "iphone-link-tr.png", full_page=True)
-            await turkish.close()
-        finally:
-            await chromium.close()
-            await webkit.close()

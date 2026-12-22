@@ -200,7 +200,6 @@ struct MacPage: View {
                 }
             }
             if let awakeProblem { FailureBanner(failure: awakeProblem, macPlace: String(localized: "config.toml ([server] keep_awake)", comment: "Mac configuration for keeping the Mac awake"), retry: nil) }
-            PhoneHandoverSection()
             PendingPaymentKeysSection()
             PaymentPasskeysSection()
         }
@@ -214,7 +213,6 @@ struct MacPage: View {
             await diagnoseNow()
             setup = await model.read { api throws(DaemonRequestError) in try await api.phoneSetup() }
             health = await model.read { api throws(DaemonRequestError) in try await api.health() }.value
-            await model.lookAtPhoneLease()
         }
         .toastHost($toast, seconds: 2) { _ in }
     }
