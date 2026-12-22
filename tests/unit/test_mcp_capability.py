@@ -88,6 +88,7 @@ def home(tmp_path_factory: pytest.TempPathFactory) -> Path:
             f"command = {json.dumps(sys.executable)}",
             f"args = [{json.dumps(str(FIXTURE))}]",
             "call_timeout_s = 10",
+            'read_only = ["read_mail", "search_mail"]',
         ]
     )
     (root / "config.toml").write_text(table + "\n", encoding="utf-8")
@@ -232,7 +233,7 @@ async def test_a_read_that_asks_for_a_confirmation_is_still_declined_and_names_w
     after: list[DraftRecord] = await session.runtime.store.list_drafts("waiting", 50)
     assert "read: decline" in result.text
     assert _READ_NEED in result.text
-    assert "declares read-only" in result.text
+    assert "takes as read-only" in result.text
     assert "Dot confirmed" not in result.text
     assert [draft.id for draft in after] == [draft.id for draft in before]
 
