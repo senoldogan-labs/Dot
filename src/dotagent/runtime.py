@@ -10,7 +10,7 @@ from contextlib import AsyncExitStack, ExitStack
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from threading import Thread
+from threading import Event, Lock, Thread
 from typing import TYPE_CHECKING, Literal
 from zoneinfo import ZoneInfo
 
@@ -144,7 +144,7 @@ from dotagent.tools.scope import build_scope_add_tool, build_scope_list_tool
 from dotagent.tools.search_chats import build_search_chats_tools
 from dotagent.tools.security import build_security_tool
 from dotagent.tools.shell import build_shell_tool, child_env, program_env, read_login_env
-from dotagent.tools.shell_journal import RestartProof, Retirement, capture_restart, observe_restart
+from dotagent.tools.shell_journal import RestartProof, Retirement, capture_restart, observe_restart, retire
 from dotagent.tools.skill import build_skill_tool
 from dotagent.tools.skill_save import build_skill_save_tool
 from dotagent.tools.team import build_team_tools
@@ -639,6 +639,7 @@ async def _wait_shell_recovery() -> None:
 
 
 _SHELL_DRAIN_S = 1.0
+_SHELL_STALL_S = 10.0  # a receipt is a few bytes: a read still out after this is stuck
 _SHELL_NOTICE_POLLS = 12
 
 
@@ -667,6 +668,9 @@ async def _shell_observation[T](work: Callable[[], T], cleanup: ExitStack, retir
     worker = _shell_reader(work)
     result = asyncio.wrap_future(worker)
     try:
+        done, _ = await asyncio.wait((result,), timeout=_SHELL_STALL_S)
+        if not done:
+            log.warning("managed_shell_restart_reader_waiting", wait_seconds=_SHELL_STALL_S)
         return await asyncio.shield(result)
     except asyncio.CancelledError:
         if retiring is not None:
@@ -716,12 +720,12 @@ async def _watch_shell_restart(hold: RemoteHold, ready: asyncio.Future[None]) ->
     cleanup = ExitStack()
     cleanup.callback(_release_shell_proofs, proofs)
     retired: list[RestartProof] = []
-    retiring = Retirement()
+    retiring = Retirement(Event(), Lock())
     cleanup.callback(_release_shell_proofs, retired)
     try:
         opaque = await _shell_observation(partial(capture_restart, proofs, retired), cleanup, None)
         if retired and hold.shell_restart_warning is None:
-            opaque |= not await _shell_observation(lambda: all(retiring.commit(p) for p in retired), cleanup, retiring)
+            opaque |= not await _shell_observation(lambda: all(retire(retiring, p) for p in retired), cleanup, retiring)
         _release_shell_proofs(retired)
         retired.clear()
         with hold.mutex:
@@ -754,6 +758,9 @@ async def reconcile_shell_startup(hold: RemoteHold) -> None:
         # Close may be awaiting the very same task. It cannot reset a later owner's ready flag.
         hold.forget_shell_recovery(task)
         task = hold.shell_recovery_task
+    if hold.shell_recovery_closed:
+        hold.fence_shell_restart()  # No watcher may start now, so nothing could confirm the shell groups clear.
+        return
     ready = hold.shell_recovery_ready
     if ready is None or (task is not None and task.done()):
         if hold.shell_restart_warning is not None:

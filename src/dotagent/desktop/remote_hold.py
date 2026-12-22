@@ -177,6 +177,7 @@ class RemoteHold:
         self.shell_recovery_again = False
         self.shell_recovery_ready: asyncio.Future[None] | None = None
         self.shell_recovery_task: asyncio.Task[None] | None = None
+        self.shell_recovery_closed = False
         self._writers = 0  # scripts and page actions: admissions without a worker handover deadline
         self._shells: dict[threading.Event, threading.Event] = {}
         self._workers: dict[object, _WorkerAdmission] = {}
@@ -539,6 +540,8 @@ class RemoteHold:
             self.shell_recovery_again = False
 
     async def close_shell_recovery(self) -> None:
+        """For good: no watcher starts after this, as nothing would own it."""
+        self.shell_recovery_closed = True
         if (task := self.shell_recovery_task) is not None:
             if not task.cancelling():
                 task.cancel()
