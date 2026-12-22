@@ -16,8 +16,8 @@ enum PaymentFaceError: Error, Equatable {
 
 /// This phone's Secure Enclave key, which iOS uses only after Face ID or Touch ID (`biometryCurrentSet`: a face or a
 /// finger added later makes a new key necessary) and never lets out of the phone. The daemon takes a payment's yes only
-/// with its signature over the card's own message, so neither a tap that WebDriverAgent makes nor a run that holds the
-/// phone's key approves one.
+/// with its signature over the card's own message, so neither a tap that a program makes on the screen nor a run that
+/// holds the phone's key approves one.
 enum PaymentFace {
     static let tag: Data = Data("dev.dotagent.phone.next.payment-face".utf8)
     nonisolated static let log: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "payment-face")

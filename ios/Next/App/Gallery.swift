@@ -157,9 +157,9 @@ private struct RowsGallery: View {
             ListRow(systemImage: "info.circle", title: String(localized: "Version", comment: "Component gallery (debug builds): a heading or sample text"), description: nil, accessory: .detail("0.1.0 (1)"))
             ListRow(systemImage: nil, title: String(localized: "A row with no glyph", comment: "Component gallery (debug builds): a heading or sample text"), description: nil, accessory: .none)
         }
-        // A section that offers an experimental feature (item 2492), as This Mac's handover section draws it.
-        GroupedSection(header: String(localized: "Dot on this iPhone", comment: "This Mac section: the phone's handover"), footer: nil, experimental: true) {
-            ListRow(systemImage: "iphone", title: String(localized: "Ask me each time", comment: "Handover rule: ask"), description: nil, accessory: .none)
+        // A section that offers an experimental feature (item 2492).
+        GroupedSection(header: String(localized: "This Mac", comment: "Component gallery (debug builds): a heading or sample text"), footer: nil, experimental: true) {
+            ListRow(systemImage: "iphone", title: String(localized: "A row with no glyph", comment: "Component gallery (debug builds): a heading or sample text"), description: nil, accessory: .none)
         }
         GroupedSection(header: String(localized: "Toggles", comment: "Component gallery (debug builds): a heading or sample text"), footer: nil) {
             ToggleRow(systemImage: "bell.badge", title: String(localized: "Needs you", comment: "Component gallery (debug builds): a heading or sample text"), description: String(localized: "An approval or a question waits.", comment: "Component gallery (debug builds): a heading or sample text"), isOn: $notify, footnote: nil)

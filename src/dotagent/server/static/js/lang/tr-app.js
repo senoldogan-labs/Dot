@@ -445,7 +445,6 @@ export const TR_APP = {
   "computer.workingElsewhere": "Başka yerde çalışıyor",
   "computer.thisTaskWasStartedFrom": "Bu görev Terminal'den başlatıldı; tarayıcısı burada gösterilmez.",
   "computer.thePageOfDotS": "Dot'un tarayıcısının sayfası",
-  "computer.iphone": "iPhone · {app}",
   "payments.noPasskeysHere": "Bu tarayıcı burada passkey yapmıyor: ödemeyi iPhone'unuzdaki Dot Next'te Face ID ile onaylayın.",
   "payments.noConfirmedPasskey": "Bu cihazın ödemeleri onaylayan bir passkey'i yok: Ayarlar › Cihazlar'dan ekleyip iPhone'unuzda onaylayın ya da ödemeyi Dot Next'te onaylayın.",
   "payments.passkeyUser": "Dot ödemeleri",

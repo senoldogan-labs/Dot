@@ -16,8 +16,8 @@ enum AskDotFailure: Error, CustomLocalizedStringResourceConvertible {
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .askAgain: LocalizedStringResource("What do you want to ask Dot?", comment: "Ask Dot intent: asks for the words")
-        case .notPaired: LocalizedStringResource("Dot Next is not paired with a Mac.", comment: "Take back intent: no pairing")
-        case .keychain: LocalizedStringResource("Dot Next could not read its key; open it once and try again.", comment: "Take back intent: the key could not be read")
+        case .notPaired: LocalizedStringResource("Dot Next is not paired with a Mac.", comment: "Ask Dot intent: no pairing")
+        case .keychain: LocalizedStringResource("Dot Next could not read its key; open it once and try again.", comment: "Ask Dot intent: the key could not be read")
         case .noStorage: LocalizedStringResource("Dot Next's storage is not there. Reinstall Dot Next.", comment: "Share sheet: the app group is missing")
         case .notKept: LocalizedStringResource("This iPhone could not keep the message. Free some space, then try again.", comment: "Share sheet: writing the message failed")
         }
