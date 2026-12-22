@@ -419,3 +419,16 @@ async def test_an_idle_report_cannot_hide_a_failed_permission_reply(room: Room, 
     follow.decided(task)
     with pytest.raises(OpenCodeError, match="permission reply refused"):
         await follow.follow()
+
+
+async def test_a_message_no_step_took_is_back_in_the_inbox_when_the_run_ends(room: Room, tmp_path: Path) -> None:
+    """Item 3728: the pump moves a message from the inbox to the event queue; a stop before a step takes it left it
+    there, and the run's end, which keeps what its inbox holds, did not see it."""
+    follow: _Follow = _follow(room, _Server(), None, 1.0, tmp_path)
+    sent: UserInput = UserInput(text="and the totals too", files=(), question_id=None, vouches=True, said="")
+    follow.agent.inbox.put_nowait(sent)
+    pump: asyncio.Task[None] = asyncio.create_task(follow.pump_inbox())
+    await asyncio.sleep(0)
+    assert follow.agent.inbox.empty() and follow.queue.qsize() == 1
+    await follow.end_pumps((pump,))
+    assert follow.agent.inbox.get_nowait() == sent

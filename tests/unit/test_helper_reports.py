@@ -1,7 +1,16 @@
 """The words and the record of a helper a run stopped waiting for (item 1351), the pure part: what the delegate call
 reads back, what the late report says, and how the kept list reads."""
 
-from dotagent.agent.helper_reports import DetachedHelper, kept_from, late_report_note, reports_as_agent
+from dotagent.agent.helper_reports import (
+    DetachedHelper,
+    cut_report_note,
+    kept_from,
+    late_report_note,
+    report_in,
+    reports_as_agent,
+    unread_reports,
+)
+from dotagent.llm.types import Message, assistant_message, user_message
 from dotagent.store.models import AgentRecord, RunRecord, RunStatus
 from dotagent.tools.base import ToolResult
 from dotagent.tools.context import DelegateOutcome
@@ -147,3 +156,28 @@ def test_only_a_message_to_an_agent_is_reported_as_the_agents_reply() -> None:
     assert not reports_as_agent(plain)
     assert not reports_as_agent(delegated_by_agent)
     assert reports_as_agent(messaged)
+
+
+def test_a_report_is_unread_while_its_note_is_in_the_inbox_or_in_no_message() -> None:
+    bot = AgentRecord(
+        id="agt_1", name="Scout", role="Finds leads", instructions="", effort=None, approvals=None, tools=(),
+        created_at=1.0, updated_at=1.0, made_by=None, look=None, paused_at=None,
+    )  # fmt: skip
+    outcome: DelegateOutcome = DelegateOutcome(run=_run("done"), tainted=False)
+    notes: tuple[str, ...] = (
+        late_report_note(outcome, _entry(None), None),
+        late_report_note(outcome, _entry(None), bot),
+        cut_report_note(outcome, _entry(None), "resuming is off"),
+    )
+    # Every wording of a report is found as one, and only as a note of Dot's to the model.
+    for note in notes:
+        stored: list[Message] = [user_message(note, ())]
+        assert report_in(stored, "run_helper") and not report_in(stored, "run_help")
+        assert not report_in([assistant_message(note, None, ())], "run_helper")
+    entry: DetachedHelper = _entry(None)
+    read: list[Message] = [user_message(notes[0], ())]
+    assert unread_reports([entry], {None}, read, False) == []
+    assert unread_reports([entry], {"run_helper"}, read, True) == [entry]
+    assert unread_reports([entry], set(), [], False) == [entry]
+    # A run that ended done read what it did not leave in its inbox, whatever a summary made of its history since.
+    assert unread_reports([entry], set(), [], True) == []
