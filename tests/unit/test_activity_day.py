@@ -85,6 +85,9 @@ async def test_the_day_the_clocks_change_runs_from_midnight_to_midnight(
         thread: ThreadRecord = await store.create_thread("Work", "test")
         await _ended(store, thread, "The day before", _at(month, day - 1, 23, 0), _at(month, day - 1, 23, 59))
         first: RunRecord = await _ended(store, thread, "First", _at(month, day, 0, 0), _at(month, day, 0, 5))
+        for hour, minute in ((0, 0), (0, 30)):
+            ended: float = _at(month, day + 1, hour, minute)
+            await _ended(store, thread, "The day after", ended - 60, ended)
         options: ScheduleOptions = ScheduleOptions(
             model=None,
             effort=None,
