@@ -68,6 +68,7 @@ from dotagent.scheduler.plans import (
     enable_schedule,
     remove_schedule,
 )
+from dotagent.scheduler.precheck import CheckVerdict
 from dotagent.scheduler.recovery import (
     SCHEDULE_RETRIES_KEY,
     PendingRetry,
@@ -2348,7 +2349,8 @@ async def test_unreadable_records_of_failures_and_tries_are_set_aside_and_every_
 
 async def test_the_failures_and_tries_of_a_schedule_go_with_it(runtime: Runtime) -> None:
     """Item 3660: what was kept of a deleted schedule stayed for good. Removing one drops it, and a start drops what an
-    earlier process left of schedules that are gone."""
+    earlier process left of schedules that are gone. A try still waiting stays for the scheduler to tell of at its time
+    (item 3685), which then drops it."""
     removed: ScheduleRecord = await _schedule(runtime, _cron("Removed", "0 9 * * *"))
     stays: ScheduleRecord = await _schedule(runtime, _cron("Stays", "0 10 * * *"))
     waiting: PendingRetry = PendingRetry(from_run_id="run_1", why="stalled", due_at=time.time() + 3600, ended_at=0.0)
@@ -2366,9 +2368,58 @@ async def test_the_failures_and_tries_of_a_schedule_go_with_it(runtime: Runtime)
     for schedule_id in (removed.id, stays.id):
         await keep(schedule_id)
     await remove_schedule(runtime.store, removed.id)
-    assert await kept() == ({stays.id}, {stays.id})
+    assert await kept() == ({stays.id}, {stays.id, removed.id})
     await keep("sch_gone")
     scheduler: Scheduler = Scheduler(runtime, _Starts(runtime))
     await scheduler.start()
     await scheduler.stop()
-    assert await kept() == ({stays.id}, {stays.id})
+    assert await kept() == ({stays.id}, {stays.id, removed.id, "sch_gone"})
+    await scheduler.tick(time.time() + 3601)
+    assert removed.id not in (await kept())[1] and "sch_gone" not in (await kept())[1]
+
+
+async def test_a_firing_after_a_slow_check_is_judged_at_its_own_time(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3685: the due schedules fired one after another with the tick's time read once, so one behind a slow check
+    took an old time: its next run was already past, and it fired again at once."""
+    slow: ScheduleRecord = await _schedule(runtime, _cron("Slow check", "*/5 * * * *"))
+    behind: ScheduleRecord = await _schedule(runtime, _cron("Behind it", "*/5 * * * *"))
+    checked: ScheduleOptions = slow.options.model_copy(update={"precheck": "slow.sh"})
+    await runtime.store.update_schedule(slow.id, slow.name, slow.cron, None, slow.goal, slow.mode, checked, True, None)
+    real: Callable[[], float] = time.time
+    passed: list[float] = [0.0]
+    monkeypatch.setattr(time, "time", lambda: real() + passed[0])
+
+    async def takes_ten_minutes(*args: object) -> CheckVerdict:
+        passed[0] += 600.0
+        return CheckVerdict(wake=True, output="", took_s=600.0)
+
+    monkeypatch.setattr("dotagent.scheduler.runner.run_check", takes_ten_minutes)
+    began: float = real()
+    await runtime.store.set_schedule_enabled(slow.id, True, began - 2)
+    await runtime.store.set_schedule_enabled(behind.id, True, began - 1)
+    manager: _Starts = _Starts(runtime)
+    scheduler: Scheduler = Scheduler(runtime, manager)
+    try:
+        with capture_logs() as logs:
+            await scheduler.tick(began)
+        for record in (slow, behind):
+            fired: ScheduleRecord = await runtime.store.get_schedule(record.id)
+            assert fired.last_run_at is not None and fired.last_run_at >= began + 600, fired
+            assert _planned(fired) > began + 600, fired
+        # The second one's window is of the later time too: it takes the newest slot due by then, not the one the tick
+        # found due.
+        taken: list[float] = [
+            entry["newest_due_at"]
+            for entry in logs
+            if entry["event"] == "schedule_missed" and entry["schedule_id"] == behind.id
+        ]
+        assert len(taken) == 1 and taken[0] > began, logs
+        await _until_over(runtime, slow.id)
+        await _until_over(runtime, behind.id)
+        await scheduler.drain()
+        await scheduler.tick(time.time())
+        assert len(manager.started) == 2, manager.started
+    finally:
+        await scheduler.drain()

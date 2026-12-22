@@ -1,6 +1,7 @@
 """What the scheduler's records of the store's key/value table share (item 3660): one that cannot be read is moved aside
 and begun again, so that an unreadable row never stops the schedules, and the entries of schedules that no longer exist
-are dropped. It imports nothing that starts runs, so that :mod:`dotagent.scheduler.plans` can use it.
+are dropped, but for a try still waiting, of which the scheduler tells the owner (item 3685). It imports nothing that
+starts runs, so that :mod:`dotagent.scheduler.plans` can use it.
 """
 
 from collections.abc import Callable
@@ -16,6 +17,9 @@ log = get_logger(__name__)
 
 SCHEDULE_FAILURES_KEY: str = "schedule_failures"
 SCHEDULE_RETRIES_KEY: str = "schedule_retries"
+
+# The tries waiting (``ScheduleRetries.pending``): kept when their schedule is gone, until the scheduler says so.
+_WAITING_FIELD: str = "pending"
 
 # Both records: each field maps a schedule's id to what is kept of it.
 type _ById = dict[str, dict[str, JsonValue]]
@@ -43,22 +47,23 @@ async def read_record[Record: FrozenModel](
 
 
 def without_gone(raw: str, schedule_ids: frozenset[str]) -> str:
-    """The record ``raw`` without the entries of schedules not in ``schedule_ids``. ``raw`` itself when none is such,
-    or when it is not of a record's shape: its reader moves that one aside (:func:`read_record`)."""
+    """The record ``raw`` without the entries of schedules not in ``schedule_ids``, its waiting tries kept. ``raw``
+    itself when none is such, or when it is not of a record's shape: its reader moves that one aside
+    (:func:`read_record`)."""
     try:
         record: _ById = _BY_ID.validate_json(raw)
     except ValidationError:
         return raw
     kept: _ById = {
-        field: {key: value for key, value in entries.items() if key in schedule_ids}
+        field: {key: value for key, value in entries.items() if key in schedule_ids or field == _WAITING_FIELD}
         for field, entries in record.items()
     }
     return raw if kept == record else _BY_ID.dump_json(kept).decode()
 
 
 async def drop_gone_entries(store: Store) -> None:
-    """Drop the failed firings and the tries of schedules that no longer exist; nothing is written while there are
-    none."""
+    """Drop the failed firings and the started tries of schedules that no longer exist; nothing is written while there
+    are none."""
     existing: frozenset[str] = frozenset(record.id for record in await store.list_schedules())
     for key in (SCHEDULE_FAILURES_KEY, SCHEDULE_RETRIES_KEY):
         raw: str | None = await store.kv_get(key)
