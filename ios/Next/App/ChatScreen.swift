@@ -683,6 +683,9 @@ struct ChatScreen: View {
                         case .steps(let rows): StepRun(rows: rows)
                         }
                     }
+                    // A message wears its time and ticks inside its bubble, and the last of a side's run its tail (item 3801).
+                    .environment(\.messageStamp, stamp(of: block))
+                    .environment(\.bubbleTail, drawn.places[block.id]?.tail ?? true)
                     // A find of the home search rings its message for a moment (item 3577), as the web's `.find-hit`.
                     .overlay {
                         if findGlow == block.id {
@@ -695,6 +698,8 @@ struct ChatScreen: View {
                     }
                     // A drag of the chat to the left shows when each message was written (item 2450).
                     .modifier(TimeColumn(id: block.id, thread: thread, reveal: timeReveal))
+                    // The bubbles of one side's run stand close together.
+                    .padding(.top, block.id != blocks.first?.id && drawn.places[block.id]?.joined == true ? Space.xxs - Space.m : 0)
                     // Each message row keeps a geometry observer, which writes nothing (item 2748). Without it the lazy stack
                     // made every drawn block again on each drawing of the screen: the big chat's later opens made 240 to
                     // 540 row views against main's 184 to 261, over `testTheBigChatOpensWithItsNewestBlocks`'s bound of
@@ -989,8 +994,9 @@ struct ChatScreen: View {
                     SentFilesView(files: sent.files, shares: uploadShares(of: model.outbox.first { $0.id == key }, count: sent.files.count, online: model.online))
                 }
                 OwnerMessage(text: text, thread: thread).modifier(OwnerMessageActions(item: id, text: text, thread: thread, toComposer: toComposer, quote: quoteMessage, tell: { toast = $0 }))
-                // "Pending" (or why it was refused) until the Mac took the message; nothing once it did (item 1927).
-                if let delivery, delivery != .delivered { deliveryLine(id: id, delivery: delivery) }
+                // The ticks in the bubble say how far it came (item 3801); a line says what they cannot: why it waits, or
+                // why it was refused, with what the owner can do.
+                if let delivery, saysMore(delivery) || uploads(id) { deliveryLine(id: id, delivery: delivery) }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .swipeToQuote(text, quote: quoteMessage)
@@ -1083,19 +1089,41 @@ struct ChatScreen: View {
         }
     }
 
+    /// The time and the ticks of a block that is a message; `nil` for any other. A message still on the phone has the time
+    /// the phone sent it.
+    private func stamp(of block: TranscriptBlock) -> MessageStamp? {
+        guard case .item(let item) = block else { return nil }
+        let held: ChatProjection = chat ?? ChatProjection(threadId: thread)
+        switch item {
+        case .owner(let id, _, let delivery, _):
+            let time: Double? =
+                id.hasPrefix("p:")
+                ? model.pending(in: thread).first { $0.key == String(id.dropFirst(2)) }?.at : messageTime(of: id, in: held)
+            return MessageStamp(time: time, ticks: messageTicks(of: id, delivery: delivery, in: held))
+        case .answer(let id, _, _, _), .firstWords(let id, _), .helperReport(let id, _):
+            return messageTime(of: id, in: held).map { MessageStamp(time: $0, ticks: nil) }
+        default:
+            return nil
+        }
+    }
+
+    /// Whether the message's files are still going to the Mac.
+    private func uploads(_ id: String) -> Bool {
+        id.hasPrefix("p:") && model.outbox.first { $0.id == String(id.dropFirst(2)) }?.attachmentUpload != nil
+    }
+
     @ViewBuilder private func deliveryLine(id: String, delivery: Delivery) -> some View {
-        let key: String = String(id.dropFirst(2))
-        if model.outbox.first(where: { $0.id == key })?.attachmentUpload != nil {
-            AttachmentTransferLine(key: key)
+        if uploads(id) {
+            AttachmentTransferLine(key: String(id.dropFirst(2)))
         } else {
-            deliveryStatus(key: key, delivery: delivery)
+            deliveryStatus(key: String(id.dropFirst(2)), delivery: delivery)
         }
     }
 
     private func deliveryStatus(key: String, delivery: Delivery) -> some View {
         HStack(spacing: Space.xs) {
             Text(deliveryWords(delivery)).textRole(.label).foregroundStyle(isRejected(delivery) ? Tone.failure : Tone.tertiary)
-                .accessibilityIdentifier(delivery == .seen ? "owner.seen" : "owner.delivery")
+                .accessibilityIdentifier("owner.delivery")
             if case .rejected(let failure) = delivery {
                 if case .runEnded = failure {
                     Button(String(localized: "Send as a new message", comment: "Under a steer refused because its run ended")) { model.sendAsMessage(key) }.textRole(.label)

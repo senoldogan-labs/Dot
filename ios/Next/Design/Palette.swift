@@ -180,6 +180,13 @@ extension Palette {
     /// The owner's bubble: the ink itself, black in light and white in dark, with `chatGround` for words (`onOwnerBubble`).
     var ownerBubble: RGB { text }
     var onOwnerBubble: RGB { chatGround }
+
+    /// The time and the ticks on the owner's bubble (item 3801): its words' colour, quieter.
+    var ownerStamp: RGB { onOwnerBubble.over(ownerBubble, alpha: 0.7) }
+
+    /// The ticks of a message that was read: `live`'s blue of the opposite look, since the bubble is dark in light and light
+    /// in dark.
+    var ownerSeen: RGB { isDark ? Palette.light.live : Palette.dark.live }
 }
 
 extension Palette {
