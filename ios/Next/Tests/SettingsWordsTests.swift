@@ -280,6 +280,23 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(watchedSources(" https://a.example/x \n\nmail\n"), ["https://a.example/x", "mail"])
     }
 
+    /// Item 3765: the phone was sent how full the Claude plan is and never said it.
+    func testAWindowOfTheClaudePlanSaysHowFullItIsAndWhenItResets() {
+        let locale: Locale = Locale(identifier: "en_US")
+        let now: Date = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_798_000_000)).addingTimeInterval(9 * 3600)
+        func words(_ kind: String, _ status: String, _ used: Double?, resetsIn: TimeInterval?) -> PlanWindowWords {
+            planWindowWords(
+                UsageWindow(kind: kind, status: status, utilization: used, resetsAt: resetsIn.map { now.timeIntervalSince1970 + $0 }), now: now, format: .twentyFour,
+                locale: locale)
+        }
+        XCTAssertEqual(words("five_hour", "allowed", 0.624, resetsIn: 5400), PlanWindowWords(title: "5 hours", used: "62% used", line: "Resets: 10:30", share: 0.624))
+        let week: PlanWindowWords = words("seven_day", "rejected", 1.2, resetsIn: 3 * 86400)
+        XCTAssertEqual(week.used, "100% used")
+        XCTAssertTrue(week.line?.hasPrefix("Tasks on the plan cannot run until it resets. Resets: ") == true && week.line?.hasSuffix(" 09:00") == true, week.line ?? "")
+        XCTAssertEqual(words("five_hour", "allowed", 0.9, resetsIn: -60), PlanWindowWords(title: "5 hours", used: nil, line: "It has reset since then.", share: nil))
+        XCTAssertEqual(words("seven_day_haiku", "allowed", nil, resetsIn: nil), PlanWindowWords(title: "seven day haiku", used: "Not known", line: nil, share: nil))
+    }
+
     func testAnOfferToWatchASourceSaysWhatTheRunsFoundAndWhatItWouldRead() {
         let mail: IdleSchedule = IdleSchedule(scheduleId: "sch_1", name: "Inbox check", quiet: 5, looked: 6, sources: ["mail"], kind: "mail")
         XCTAssertEqual(idleOfferWords(mail), "This routine found nothing new in 5 of its last 6 tasks; run it only when something changes?")

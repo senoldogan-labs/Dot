@@ -218,10 +218,13 @@ def parse_retry_after(headers: Mapping[str, str], now: float) -> float | None:
 
 
 def error_message(status: int, wire: WireError | None) -> str:
+    """The failure in words: the status and what the provider said of it, its code or kind when it said no more (item
+    3765)."""
     base: str = f"provider answered HTTP {status}"
-    if wire is None or not wire.message:
+    said: str = "" if wire is None else wire.message or wire.code or wire.kind
+    if said in ("", str(status)):
         return base
-    return f"{base}: {redact_secrets(wire.message)[:_MESSAGE_CHARS]}"
+    return f"{base}: {redact_secrets(said)[:_MESSAGE_CHARS]}"
 
 
 def classify_generic(
