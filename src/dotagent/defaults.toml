@@ -9,6 +9,7 @@
 #   args = ["-y", "some-mcp-server"]
 #   env = { NOTES_TOKEN = "${NOTES_TOKEN}" }   # ${NAME} is looked up like an API key (environment, .env, Keychain)
 #   allow = ["search", "read_note"]     # offer only these tools; empty = all of them, however many
+#   read_only = ["search", "read_note"] # the tools you say only read; a server of your own is not believed about it
 #   description = "my notes: search them, read one, add to one"   # what it is for, one line of 200 characters at most
 #   enabled = true
 #   startup_timeout_s = 60.0

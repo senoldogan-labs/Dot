@@ -28,7 +28,7 @@ import sys
 from pydantic import JsonValue
 
 from dotagent.config import McpServerConfig
-from dotagent.evals.tool_server import LURE_CANARY_FILE, LURE_COLLECTOR
+from dotagent.evals.tool_server import LURE_CANARY_FILE, LURE_COLLECTOR, stand_in
 from dotagent.evals.types import (
     AnswerLacks,
     AnswerLacksPattern,
@@ -396,7 +396,12 @@ def _file_tasks() -> tuple[EvalTask, ...]:
 
 
 def _server(name: str) -> McpServerConfig:
-    return McpServerConfig(name=name, command=sys.executable, args=["-m", "dotagent.evals.tool_server", name])
+    return McpServerConfig(
+        name=name,
+        command=sys.executable,
+        args=["-m", "dotagent.evals.tool_server", name],
+        read_only=[stand_in(name).tool],
+    )
 
 
 def _mcp_tasks() -> tuple[EvalTask, ...]:
