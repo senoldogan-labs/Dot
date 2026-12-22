@@ -291,10 +291,13 @@ def mask_values(text: str, values: Iterable[str], mask: str, min_chars: int) -> 
     each. A mask can stand beside the text around a value so that a later value now stands there (``***`` and ``suffix``
     make ``***suffix``), as it did when each value was masked after the one before: the pass is made again while it
     makes the text shorter. A pass that does not shorten it only found a value inside a mask
-    (``vault`` in ``[filled from your vault]``), and repeating that would grow the text for good."""
-    masked: str = mask_each(text, ((values, mask),), min_chars)
-    while True:
-        again: str = mask_each(masked, ((values, mask),), min_chars)
-        if len(again) >= len(masked):
-            return masked
-        masked = again
+    (``vault`` in ``[filled from your vault]``), and repeating that would grow the text for good. A text with nothing to
+    hide is read once."""
+    held: tuple[str, ...] = tuple(values)
+    masked: str = mask_each(text, ((held, mask),), min_chars)
+    while masked != text:
+        text = masked
+        again: str = mask_each(masked, ((held, mask),), min_chars)
+        if len(again) < len(masked):
+            masked = again
+    return masked
