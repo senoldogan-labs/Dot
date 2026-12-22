@@ -20,7 +20,7 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.llm.types import ModelInfo
 from dotagent.opencode import run as opencode_run
 from dotagent.opencode.bridge import ToolBridge
-from dotagent.opencode.run import _chat_path
+from dotagent.opencode.run import _chat_path, _Follow
 from dotagent.opencode.server import PromptFile
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.store.models import RunRecord
@@ -99,9 +99,9 @@ async def _run(manager: RunManager, goal: str, thread_id: str | None) -> RunReco
         return await manager.wait(started.id)
 
 
-async def test_a_run_that_failed_in_the_chats_session_lets_it_go_and_the_next_is_told_the_goal_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@asynccontextmanager
+async def _in_a_kept_session(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[tuple[RunManager, _Server, str]]:
+    """The manager, the stand-in server and a chat whose OpenCode session ``ses-kept`` stands."""
     config: AppConfig = eval_config(load_default_config())
     login_env: dict[str, str] = await read_login_env(config.shell.login_env_timeout_s, ())
     with scratch_home() as home, eval_environment(home, {}):
@@ -119,13 +119,45 @@ async def test_a_run_that_failed_in_the_chats_session_lets_it_go_and_the_next_is
             kept: ChatSession = ChatSession(session_id="ses-kept", seen=0, stopped=False, tainted=False)
             await asyncio.to_thread(_chat_path(thread_id).parent.mkdir, parents=True, exist_ok=True)
             await asyncio.to_thread(write_chat, _chat_path(thread_id), kept)
-            failed: RunRecord = await _run(manager, "Sort the files by date.", thread_id)
-            assert failed.status == "failed", failed.result
-            assert provider.server.prompts[0][0] == "ses-kept"
-            assert await asyncio.to_thread(read_chat, _chat_path(thread_id)) is None
-            await _run(manager, "Go on.", thread_id)
-            session, told = provider.server.prompts[1]
-            assert session == "ses-new-1" and told.count("Sort the files by date.") == 1
+            yield manager, provider.server, thread_id
         finally:
             await manager.shutdown()
             await close_runtime(runtime)
+
+
+async def test_a_run_that_failed_in_the_chats_session_lets_it_go_and_the_next_is_told_the_goal_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _in_a_kept_session(monkeypatch) as (manager, server, thread_id):
+        failed: RunRecord = await _run(manager, "Sort the files by date.", thread_id)
+        assert failed.status == "failed", failed.result
+        assert server.prompts[0][0] == "ses-kept"
+        assert await asyncio.to_thread(read_chat, _chat_path(thread_id)) is None
+        await _run(manager, "Go on.", thread_id)
+        session, told = server.prompts[1]
+        assert session == "ses-new-1" and told.count("Sort the files by date.") == 1
+
+
+async def test_a_run_whose_answer_could_not_be_kept_lets_the_session_go(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def answered(_: _Follow) -> str:
+        return "Sorted."
+
+    async def full(*_: object) -> None:
+        raise OSError("no space left on device")
+
+    async with _in_a_kept_session(monkeypatch) as (manager, _, thread_id):
+        monkeypatch.setattr(_Follow, "follow", answered)
+        monkeypatch.setattr(opencode_run, "_keep_session", full)
+        failed: RunRecord = await _run(manager, "Sort the files by date.", thread_id)
+        assert failed.status == "failed", failed.result
+        assert await asyncio.to_thread(read_chat, _chat_path(thread_id)) is None
+
+
+async def test_a_session_that_cannot_be_forgotten_leaves_the_runs_own_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    def locked(_: str) -> None:
+        raise PermissionError("the folder is locked")
+
+    async with _in_a_kept_session(monkeypatch) as (manager, _, thread_id):
+        monkeypatch.setattr(opencode_run, "forget_chat", locked)
+        failed: RunRecord = await _run(manager, "Sort the files by date.", thread_id)
+        assert failed.status == "failed" and failed.result is not None and "OpenCode" in failed.result, failed.result
