@@ -98,8 +98,8 @@ final class ChatUITests: XCTestCase {
     private let stepsShipped: [(String, String)] = [("-showSteps", "YES"), ("-stepsOverrides", "{}")]
 
     /// Swipe to quote (item 1972), on the fixtures: the owner's message pulled to the right puts its first line in the
-    /// composer as a chip with a cross; a short pull, or one that starts at the screen's edge, quotes nothing; the cross drops
-    /// the chip. At the largest accessibility size too.
+    /// composer as a card with a cross over the row; a short pull, or one that starts at the screen's edge, quotes nothing; the cross drops
+    /// the card. At the largest accessibility size too.
     @MainActor
     func testASwipeOnAMessageQuotesItAndTheCrossDropsTheQuote() {
         for extra in [[String](), ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXLarge"]] {

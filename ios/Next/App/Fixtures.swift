@@ -44,6 +44,9 @@
         case editing = "n2-editing"
         /// The composer after an edit: the message's words and its file back in the box (item 3535).
         case editedFile = "n2-edited-file"
+        /// A sent answer to Dot's message with that message in its bubble, one to the owner's own, and a third being
+        /// written, its quote over the writing row (item 3863).
+        case quote = "n2-quote"
         /// A run that failed, then one the usage limit stopped.
         case failed = "n2-failed"
         /// A service failure and a result nothing verified side by side (item 3594): plain line + Details fold, and advice.
@@ -364,7 +367,7 @@
             switch self {
             case .failed, .failedEnds, .runEnds: "failed"
             case .stoppedAsk: "cancelled"
-            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle, .editedFile, .recovered, .lines, .notices:
+            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle, .editedFile, .recovered, .lines, .notices, .quote:
                 "done"
             default: "running"
             }
@@ -426,6 +429,19 @@
             """
         }
 
+        /// `n2-quote` (item 3863): two of the owner's messages that each answer one, a short and a long.
+        private func quoteViewJSON(now: Double) -> String {
+            #"""
+            {"revision":1,"thread":{"id":"thr_fixture","title":"Oulu trip","source":"phone","created_at":\#(now - 900),"updated_at":\#(now),"agent_id":null},"summary":null,"runs":[{"id":"run_a","thread_id":"thr_fixture","goal":"Find a train to Oulu for Friday","mode":"task","model":"claude_code:opus","status":"done","created_at":\#(now - 840),"finished_at":\#(now - 780),"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":1200,"output_tokens":240,"approvals":"auto"},{"id":"run_b","thread_id":"thr_fixture","goal":"> There are **four trains** on Friday. The 13:22 is the fastest, with one change in Tampere; the 7:19 has none but takes an hour longer.\n\nThe 7:19","mode":"task","model":"claude_code:opus","status":"done","created_at":\#(now - 600),"finished_at":\#(now - 540),"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":1200,"output_tokens":240,"approvals":"auto"},{"id":"run_c","thread_id":"thr_fixture","goal":"> Find a train to Oulu for Friday\n\nAnd one back on Sunday evening, not after nine, with a seat by the window.","mode":"task","model":"claude_code:opus","status":"done","created_at":\#(now - 300),"finished_at":\#(now - 240),"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":1200,"output_tokens":240,"approvals":"auto"}],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,"queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},"asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[]}
+            """#
+        }
+
+        private func quoteEventsJSON(now: Double) -> String {
+            #"""
+            [{"id":1,"run_id":"run_a","ts":\#(now - 780),"kind":"run_finished","data":{"status":"done","result":"There are **four trains** on Friday. The 13:22 is the fastest, with one change in Tampere; the 7:19 has none but takes an hour longer."}},{"id":2,"run_id":"run_b","ts":\#(now - 540),"kind":"run_finished","data":{"status":"done","result":"The 7:19 it is: carriage 4, seat 21."}},{"id":3,"run_id":"run_c","ts":\#(now - 240),"kind":"run_finished","data":{"status":"done","result":"Sunday 18:05, home at 23:10. Shall I book both?"}}]
+            """#
+        }
+
         /// `n2-ticks` (item 3801): one run at work, begun with a message and sent three more.
         private func ticksViewJSON(now: Double) -> String {
             """
@@ -455,6 +471,7 @@
             if self == .runEnds { return runEndsViewJSON(now: now) }
             if self == .firstMessage { return firstMessageViewJSON(now: now) }
             if self == .mentions { return mentionsViewJSON(now: now) }
+            if self == .quote { return quoteViewJSON(now: now) }
             let queue: String =
                 panel == .queue || self == .editing || self == .work
                 ? #"[{"id":"q1","thread_id":"thr_fixture","position":1,"text":"Connect everything to real data, as a Grok-like assistant would, and keep the tool calls visible","created_at":1,"source":"phone","separate":true},{"id":"q2","thread_id":"thr_fixture","position":2,"text":"Then send me the screenshots of the new designs","created_at":2,"source":"phone"}]"#
@@ -511,6 +528,7 @@
             if self == .runEnds { return runEndsEventsJSON(now: now) }
             if self == .firstMessage { return firstMessageEventsJSON(now: now) }
             if self == .ticks { return ticksEventsJSON(now: now) }
+            if self == .quote { return quoteEventsJSON(now: now) }
             if self == .mentions {
                 return """
                 [{"id":1,"run_id":"run_a","ts":\(now - 180),"kind":"run_finished","data":{"status":"done","result":"Scout and the Desk team are on it."}}]

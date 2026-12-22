@@ -526,7 +526,10 @@ the bot's header.
    its reactions and its time are the hold and the drag; under Dot's answer only the reactions that stand on it show, a
    tap taking one back. A drag of the chat to the left (item 2450) slides
    its rows and shows when each message was written in a column at the right, springing back as the finger lifts; the
-   scroll, the swipe to the right that quotes and the edge swipe back stay theirs. Live Activity taps and task
+   scroll, the swipe to the right that quotes and the edge swipe back stay theirs. A quoted message stands in a card of its
+   own over the writing row (item 3863): a bar and the sender's name in the sender's colour (blue for you, a bot's own),
+   the first two lines of its words and a round cross that drops it; the box keeps its size. In the sent message it
+   stands inside the bubble, over your words, with no name when the phone no longer holds the message it was taken from. Live Activity taps and task
    notifications open the linked run's chat. The latest link or notification tap wins, including during launch
    and when both name the same run. If a notification's chat cannot open, the current chat stays on screen. A tap is
    never carried to another pairing (item 3739): one made while not paired is not opened, and the pairing screen says so;

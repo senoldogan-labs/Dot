@@ -199,6 +199,7 @@ struct RootView: View {
                                         thread: ChatFixture.thread, initialPanel: fixture.panel,
                                         editsFirstQueued: fixture == .editing, find: nil,
                                         showsEditedFile: fixture == .editedFile, showsRecoveredWords: fixture == .recovered,
+                                        showsQuote: fixture == .quote,
                                         // `n2-waiting` shows its opened detail at launch (item 3569); `-DotNextWaitingOpen NO`
                                         // keeps the line folded until a tap, as the UI test's first launch checks.
                                         waitingStartsOpen: fixture == .waiting
