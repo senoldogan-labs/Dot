@@ -1158,7 +1158,8 @@ live, in a browser on the Mac or on a paired phone, whether a task works or not 
 it at up to 1920 pixels on its longest side and 60 frames a second, the Mac's hardware encoder makes it H.264
 (VideoToolbox), and the page's own decoder (WebCodecs: Safari 16.4 or later, Chrome) draws it. Measured on a MacBook: 57
 frames a second, about 15 ms to encode a frame, 8% of one core and 1 to 1.5 Mbit/s for an ordinary desktop, the first
-picture within a third of a second.
+picture within a third of a second. Those were measured before every frame also read the window list, to hide what must
+be hidden (item 3770), which takes about 2 ms more a frame.
 
 - It only watches: the mouse and the keyboard stay the Mac's. The Mac's screen section of a chat's side panel (hidden until you turn it on in Show in details) shows the same stream
   while it is on screen (item 1322), so a phone with that tab open is a viewer too.
@@ -1176,7 +1177,13 @@ picture within a third of a second.
   whole so a cursor counts), or blank/suspended ones, tell a viewer that asked (`?notices=1`, as the phone does) why —
   locked, display asleep, screen saver, no Screen Recording grant, hidden, or plainly unknown — and the phone shows that
   instead of "Live" until a real frame clears it.
-- The windows a screenshot hides — password-manager windows and Dot's own window while the vault shows a secret —
-  are left out of the live capture too (item 3798): the filter is refreshed in place within about a third of a second when
-  a window opens, closes or changes title, without restarting the stream or adding work to a frame. The rest of the
-  screen goes: what it shows, passwords typed in the open included, is seen by whoever holds a key.
+- What a screenshot hides is hidden in the stream too: password-manager windows, and Dot's own window while the vault
+  shows a secret. Every frame has their places painted black before it is encoded, from a window list read for that
+  frame (item 3770), and a place stays black for half a second after its window left it. A frame whose window list
+  cannot be read, or of a main display that changed, is not sent: the stream ends and says so. The windows are also left
+  out of the capture itself (item 3798), which covers an animation that draws one outside its bounds once the capture's
+  filter has taken it, within about half a second of its opening. A window that opens and closes again while one frame
+  is on its way can still show. The rest of the screen goes: what it shows, passwords typed in the open included, is
+  seen by whoever holds a key.
+- While one phone holds the Mac (or its signed hold waits), another phone is refused the stream and one it has open
+  ends (item 3770). Removing a phone ends its open stream (item 670).

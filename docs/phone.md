@@ -1437,7 +1437,7 @@ paired`) and nothing is kept for it.
 | `GET /api/threads/stream` | any token | 1686 | the list's event stream |
 | `GET /api/threads/{id}/view?tail=&before=` | any token | 1686 | 200, the chat at its revision |
 | `GET /api/threads/{id}/stream?cursors=` | any token | 1686 | the chat's event stream |
-| `GET /api/screen/live?quality=hd\|light&notices=1` | any token | 1264, 1837, 3779 | the Mac's screen, H.264 frames and black notices |
+| `GET /api/screen/live?quality=hd\|light&notices=1` | any token; not a phone's while another phone holds the Mac | 1264, 1837, 3770, 3779 | the Mac's screen, H.264 frames and black notices |
 | `GET /api/runs/{id}/screencast` | any token | 1838 | the run's browser tab, JPEG frames |
 | `POST /api/runs/{id}/takeover/screen` | any token | 470, 1840 | 202, the run held for this screen |
 | `POST /api/runs/{id}/input` | any token | 470, 1840 | 200, what the page took |

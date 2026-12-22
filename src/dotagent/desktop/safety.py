@@ -244,10 +244,13 @@ def _key(text: str) -> str:
 
 
 def is_secrets_app(name: str, bundle_id: str | None) -> bool:
-    """Whether the application holds passwords or keys: password managers and the keychain."""
+    """Whether the application holds passwords or keys: password managers and the keychain, with their helpers, whose
+    bundle ids go on from the application's (``com.apple.passwords.helper``)."""
     folded: str = _key(name)
+    bundle: str = _key(bundle_id or "")
     return (
-        _key(bundle_id or "") in _SECRETS_BUNDLES
+        bundle in _SECRETS_BUNDLES
+        or any(bundle.startswith(f"{known}.") for known in _SECRETS_BUNDLES)
         or folded in _SECRETS_NAMES
         or any(part in folded for part in _SECRETS_NAME_PARTS)
     )

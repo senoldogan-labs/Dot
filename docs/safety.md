@@ -1036,11 +1036,12 @@ checks hold for such a run, and neither asks you:
   the capture as well as before it, so that one opened while the picture was taken is covered (item 1299), and Dot's own windows for thirty
   seconds after the eye of Settings › Vault showed a secret (item 621), which `desktop_snapshot` and `desktop_read`
   read no more than a password manager's then; their secure fields are not masked. Watch's live screen (`GET
-  /api/screen/live`, on the Mac and the phone) builds its ScreenCaptureKit content filter with the same rule and
-  excludes those windows from the stream too (item 3798): a watcher thread checks the window list four times a second
-  without touching the encoded frames, and changes the running stream's filter in place when a hidden window opens,
-  closes or changes title, or the eye of Settings › Vault shows or hides a secret, instead of restarting the stream. A
-  filter that cannot be refreshed fails the capture instead of continuing unfiltered.
+  /api/screen/live`, on the Mac and the phone) hides the same windows twice. Every frame has their places painted black
+  before it is encoded, from a window list read for that frame (item 3770). And they are left out of the capture (item
+  3798): a watcher thread reads the window list four times a second and changes the running stream's filter in place, so
+  that an animation that draws a window outside its bounds shows none of it. A frame whose window list cannot be read
+  is not sent, and a filter that cannot be refreshed ends the capture. While one phone holds the Mac, no other phone
+  may watch.
 - A login of your 1Password is filled by Dot, never by the run's model (item 493). Once you connect 1Password
   (Settings › Connect apps › 1Password: a vault "Shared with Dot" and a service account that only reads it, or a service
   account token of yours), a run sees the logins' titles and websites (`browser_logins`) and names one with the refs

@@ -7,7 +7,8 @@ fails (a Mac that slept), ends its viewers, whose page says so and offers to try
 capture is still starting leaves it to be stopped once it has started. A viewer that falls behind loses frames until
 the next key frame, which is then asked of the encoder, so a slow phone sees the screen as it is now rather than a
 growing delay. Measured on the owner's MacBook (1920 x 1248 at 60 fps): 57 frames a second, about 15 ms to encode a
-frame, 8% of one core and 1 to 1.5 Mbit/s for an ordinary desktop.
+frame, 8% of one core and 1 to 1.5 Mbit/s for an ordinary desktop, before each frame also read the window list (item
+3770: about 2 ms more a frame).
 
 A frame on the wire is a header of 13 bytes, its kind (``KEY`` or ``DELTA``), the length of what follows and its time in
 microseconds, all big-endian, then the frame in AVCC form (NAL units, each after its 4-byte length). A key frame's
@@ -17,9 +18,11 @@ payload starts with the decoder's configuration (the ``avcC`` record, after its 
 A black picture is never sent as if it were the screen (item 3779): sampled luma and blank/suspended frames tell
 viewers that asked (``?notices=1``) a ``NOTICE`` on the same header, its payload the reason or ``clear``.
 
-The live capture excludes the windows a screenshot hides (item 3798): password managers' windows, and Dot's own while
-the vault shows a secret. A watcher thread checks the window list off the frame path and updates the stream's filter
-in place when the hidden set changes.
+What a screenshot hides is hidden here too: password managers' windows, and Dot's own while the vault shows a secret.
+Every frame has their regions painted black before the encoder has it, from a window list read for that frame (item
+3770), and a frame whose list cannot be read ends the capture instead of being sent. The capture also leaves those
+windows out (item 3798; a watcher thread updates the stream's filter), which hides them where an animation draws them
+away from the bounds the list gives.
 """
 
 import asyncio
@@ -41,7 +44,7 @@ from dotagent.core.errors import DesktopError, DesktopPermissionError
 from dotagent.core.logs import get_logger
 from dotagent.desktop import apps, screen
 from dotagent.desktop.blackframe import BlackReason, BlackWatch, is_black, reason_of
-from dotagent.desktop.live_filter import HiddenWatch
+from dotagent.desktop.live_filter import FrameMask, HiddenWatch, PixelBox, pixel_boxes
 from dotagent.vault import shown
 
 log = get_logger(__name__)
@@ -60,10 +63,14 @@ _CONFIG_LENGTH: struct.Struct = struct.Struct(">H")
 _USER_DECLINED: int = -3801  # SCStreamErrorUserDeclined: Screen Recording is not granted
 _PIXEL_FORMAT_420V: int = 875704438  # '420v', what the hardware encoder takes without a conversion
 _ANSWER_S: float = 5.0
-# How often the hidden-window watcher reads the window list: about 0.2 ms a read, and no work in the frame path.
+# How often the hidden-window watcher reads the window list, for the capture's filter.
 _HIDDEN_POLL_S: float = 0.25
 # Frames a viewer may have waiting before it is behind: half a second at 60 frames a second.
 _BACKLOG: int = 30
+# How often a viewer with no frame coming is asked whether it may still watch.
+_ALLOWED_POLL_S: float = 0.25
+# Black in each plane of a video-range ``420v`` buffer: the luma, then the interleaved chroma.
+_BLACK_PLANES: tuple[bytes, bytes] = (b"\x10", b"\x80")
 
 # PyObjC knows the session only as an opaque pointer, which VideoToolbox's property calls refuse (kVTParameterErr):
 # registered as the Core Foundation type it is, the session is passed as one.
@@ -150,6 +157,9 @@ class _Capture:
         self._hidden: HiddenWatch = HiddenWatch()
         self._hidden_stop: threading.Event = threading.Event()
         self._hidden_thread: threading.Thread | None = None
+        self._mask: FrameMask = FrameMask()
+        # The main display the frames are scaled from: another one, or another size, moves every region.
+        self._main: tuple[int, float, float] = _main_display()
         display, shareable = _main_content()
         self._display: object = display
         hidden_ids: frozenset[int] = (
@@ -217,8 +227,7 @@ class _Capture:
             try:
                 self._refresh_hidden()
             except Exception as error:  # noqa: BLE001 - a filter that cannot be refreshed must fail the capture closed
-                message: str = error.message if isinstance(error, DesktopError) else str(error)
-                self._fail(f"the hidden-window filter could not be refreshed: {message}", 0)
+                self._fail(f"the hidden-window filter could not be refreshed: {_why(error)}", 0)
                 return
 
     def _refresh_hidden(self) -> None:
@@ -254,6 +263,11 @@ class _Capture:
         pixels = CM.CMSampleBufferGetImageBuffer(sample)
         if pixels is None:
             return
+        try:
+            covered: object = self._covered(pixels)
+        except Exception as error:  # noqa: BLE001 - a frame whose hidden regions are not known is never sent
+            self._fail(f"what the screen must hide could not be painted out: {_why(error)}", 0)
+            return
         options: dict[object, object] | None = None
         if self._key_wanted.is_set():
             self._key_wanted.clear()
@@ -261,7 +275,7 @@ class _Capture:
         encoded: int = int(
             VT.VTCompressionSessionEncodeFrameWithOutputHandler(
                 self._session,
-                pixels,
+                covered,
                 CM.CMSampleBufferGetPresentationTimeStamp(sample),
                 CM.kCMTimeInvalid,
                 options,
@@ -275,6 +289,26 @@ class _Capture:
         # Looked at after the encoder has it, so a look never holds a frame back.
         self._unlooked = pixels
         self._look()
+
+    def _covered(self, pixels: object) -> object:
+        """``pixels`` with what a screenshot would hide now painted black: itself when nothing is."""
+        main: tuple[int, float, float] = _main_display()
+        if main != self._main:
+            raise DesktopError(
+                "the main display changed while it was watched", {"was": str(self._main), "is": str(main)}
+            )
+        regions = self._mask.read(screen.windows_on_screen(), shown.on_screen(), apps.bundle_ids, time.monotonic())
+        size: tuple[int, int] = (
+            int(Quartz.CVPixelBufferGetWidth(pixels)),
+            int(Quartz.CVPixelBufferGetHeight(pixels)),
+        )
+        if size != self.size:
+            # The regions are scaled to the size asked for: on a frame of another they would cover the wrong place.
+            raise DesktopError(
+                "a frame came in another size than was asked", {"asked": list(self.size), "came": list(size)}
+            )
+        boxes: tuple[PixelBox, ...] = pixel_boxes(regions, main[1:], self.size)
+        return _blacked(pixels, boxes) if boxes else pixels
 
     def _no_new_picture(self, status: int) -> None:
         """A frame without new pixels: blank/suspended is the capture saying there is no picture, told at once; idle
@@ -354,21 +388,79 @@ class _Capture:
         self._on_failure(self, f"{reason} (status {status})" if status != 0 else reason)
 
 
+def _why(error: Exception) -> str:
+    return error.message if isinstance(error, DesktopError) else f"{type(error).__name__}: {error}"
+
+
+def _main_display() -> tuple[int, float, float]:
+    """The main display's id and its size in points, which the window list's bounds are in."""
+    display_id: int = int(Quartz.CGMainDisplayID())
+    size = Quartz.CGDisplayBounds(display_id).size
+    return display_id, float(size.width), float(size.height)
+
+
+def _blacked(pixels: object, boxes: Sequence[PixelBox]) -> object:
+    """A copy of the ``420v`` buffer ``pixels`` with ``boxes`` black. The capture's own surface is not written: macOS
+    owns it, and the black check reads it."""
+    width: int = int(Quartz.CVPixelBufferGetWidth(pixels))
+    height: int = int(Quartz.CVPixelBufferGetHeight(pixels))
+    backed: dict[object, object] = {Quartz.kCVPixelBufferIOSurfacePropertiesKey: {}}  # for the hardware encoder
+    created, copy = Quartz.CVPixelBufferCreate(None, width, height, _PIXEL_FORMAT_420V, backed, None)
+    if created != 0:
+        raise DesktopError("no pixel buffer for the painted frame", {"status": created})
+    _lock(pixels, _LOCK_READ_ONLY)
+    try:
+        _lock(copy, 0)
+        try:
+            for plane, black in enumerate(_BLACK_PLANES):
+                _paint_plane(pixels, copy, plane, black, boxes)
+        finally:
+            Quartz.CVPixelBufferUnlockBaseAddress(copy, 0)
+    finally:
+        Quartz.CVPixelBufferUnlockBaseAddress(pixels, _LOCK_READ_ONLY)
+    Quartz.CVBufferPropagateAttachments(pixels, copy)  # the colour matrix the encoder reads
+    return copy
+
+
+def _paint_plane(source: object, copy: object, plane: int, black: bytes, boxes: Sequence[PixelBox]) -> None:
+    """Copy one locked plane and paint ``boxes``. The chroma plane has half the rows and as many bytes a row."""
+    rows: int = int(Quartz.CVPixelBufferGetHeightOfPlane(source, plane))
+    source_stride: int = int(Quartz.CVPixelBufferGetBytesPerRowOfPlane(source, plane))
+    stride: int = int(Quartz.CVPixelBufferGetBytesPerRowOfPlane(copy, plane))
+    read: memoryview = _plane(source, plane, source_stride * rows)
+    written: memoryview = _plane(copy, plane, stride * rows)
+    length: int = min(stride, source_stride)  # a capture's rows may be padded otherwise than the copy's
+    for row in range(rows):
+        written[row * stride : row * stride + length] = read[row * source_stride : row * source_stride + length]
+    for left, top, right, bottom in boxes:
+        line: bytes = black * (right - left)
+        for row in range(top >> plane, bottom >> plane):
+            written[row * stride + left : row * stride + right] = line
+
+
+def _lock(pixels: object, flags: int) -> None:
+    locked: int = int(Quartz.CVPixelBufferLockBaseAddress(pixels, flags))
+    if locked != 0:
+        raise DesktopError("the frame's pixels could not be locked", {"status": locked, "flags": flags})
+
+
+def _plane(pixels: object, plane: int, length: int) -> memoryview:
+    """A view of a locked buffer's plane, no copy: valid only while the lock is held."""
+    base = Quartz.CVPixelBufferGetBaseAddressOfPlane(pixels, plane)  # an objc.varlist, or None
+    if base is None:
+        raise DesktopError("a plane of the frame has no address", {"plane": plane, "bytes": length})
+    view: memoryview = base.as_buffer(length)
+    return view
+
+
 def _luma_is_black(pixels: object) -> bool:
     """Whether plane 0 (the luma) of a ``420v`` pixel buffer is a black picture, read under a read-only lock."""
-    locked: int = int(Quartz.CVPixelBufferLockBaseAddress(pixels, _LOCK_READ_ONLY))
-    if locked != 0:
-        raise DesktopError("the frame's pixels could not be locked to look at them", {"status": locked})
+    _lock(pixels, _LOCK_READ_ONLY)
     try:
         width: int = int(Quartz.CVPixelBufferGetWidthOfPlane(pixels, 0))
         height: int = int(Quartz.CVPixelBufferGetHeightOfPlane(pixels, 0))
         stride: int = int(Quartz.CVPixelBufferGetBytesPerRowOfPlane(pixels, 0))
-        base = Quartz.CVPixelBufferGetBaseAddressOfPlane(pixels, 0)  # an objc.varlist, or None
-        if base is None:
-            raise DesktopError("the frame's luma plane has no address", {"width": width, "height": height})
-        # A view of the plane, no copy: only valid while locked, so it is read before the unlock.
-        luma: memoryview = base.as_buffer(stride * height)
-        return is_black(luma, width, height, stride)
+        return is_black(_plane(pixels, 0, stride * height), width, height, stride)
     finally:
         Quartz.CVPixelBufferUnlockBaseAddress(pixels, _LOCK_READ_ONLY)
 
@@ -531,20 +623,25 @@ class LiveScreen:
         if not Quartz.CGPreflightScreenCaptureAccess():
             raise DesktopPermissionError("macOS has not granted Screen Recording to the app that runs Dot", {})
 
-    async def frames(self, notices: bool) -> AsyncGenerator[bytes]:
-        """The frames of the screen from the next key frame on, until the capture fails, :meth:`end_all` or the reader
-        goes. The capture starts with its first viewer. Leaving takes no ``await``: a stream whose client went is
-        cancelled again at every one, and its viewer would stay. ``notices`` viewers also get ``NOTICE`` messages
-        (module docstring); the rest never see kind 3."""
+    async def frames(self, notices: bool, allowed: Callable[[], bool]) -> AsyncGenerator[bytes]:
+        """The frames of the screen from the next key frame on, until the capture fails, :meth:`end_all`, the reader
+        goes or ``allowed`` says no, which is asked before each message and while none comes. The capture starts with
+        its first viewer. Leaving takes no ``await``: a stream whose client went is cancelled again at every one, and
+        its viewer would stay. ``notices`` viewers also get ``NOTICE`` messages (module docstring); the rest never see
+        kind 3."""
         viewer: Viewer = Viewer(notices=notices)
         self._viewers.add(viewer)
         try:
             await self._ensure_capture()
             if notices and self._notice is not None:
                 viewer.frames.put_nowait(self._notice)
-            while True:
-                message: bytes | None = await viewer.frames.get()
-                if message is None:
+            while allowed():
+                try:
+                    async with asyncio.timeout(_ALLOWED_POLL_S):
+                        message: bytes | None = await viewer.frames.get()
+                except TimeoutError:
+                    continue
+                if message is None or not allowed():
                     return
                 yield message
         finally:

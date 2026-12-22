@@ -4,7 +4,7 @@ own key. A real daemon in a throw-away home and a phone paired as the app pairs;
 a stand-in that sends one frame telling the settings it was made with."""
 
 import json
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
 
 import httpx
@@ -21,7 +21,7 @@ def _settings_told(monkeypatch: pytest.MonkeyPatch) -> None:
     """The capture says what it was made with and whether the viewer takes black notices (item 3779), in one frame,
     and the screen counts as allowed."""
 
-    async def frames(self: live.LiveScreen, notices: bool) -> AsyncGenerator[bytes]:
+    async def frames(self: live.LiveScreen, notices: bool, allowed: Callable[[], bool]) -> AsyncGenerator[bytes]:
         settings: live.LiveSettings = self._settings
         yield json.dumps(
             {

@@ -37,6 +37,7 @@ def _window(pid: int, owner: str, on_screen: bool = True) -> WindowInfo:
         ("Passwörter", "com.apple.passwords"),
         ("Mots de passe", "com.apple.passwords"),
         ("Contraseñas", "com.apple.passwords"),
+        ("Kennwort", "com.apple.passwords.helper"),
         ("Vault", "com.1password.1password"),
     ],
 )

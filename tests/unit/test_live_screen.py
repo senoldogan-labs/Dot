@@ -1,10 +1,18 @@
 """Watch's stream (item 1264): the size of a frame and a frame as it goes on the wire, which views/watch.js reads."""
 
+import asyncio
 import struct
+import threading
+import time
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
+from unittest.mock import MagicMock
 
+import httpx
 import pytest
+from starlette.types import ASGIApp, Message, Scope
+from tests.unit.test_desktop_hold_routes import PORT, TOKEN, _app
 
 from dotagent.core.errors import DesktopError
 from dotagent.desktop import apps, live, screen
@@ -22,6 +30,8 @@ from dotagent.desktop.live import (
     frame_size,
     notice_message,
 )
+from dotagent.desktop.remote_hold import Lease
+from dotagent.desktop.remote_hold import Scope as HoldScope
 from dotagent.desktop.types import Rect, WindowInfo
 from dotagent.vault import shown
 
@@ -239,3 +249,252 @@ def test_the_live_filter_excludes_hidden_windows_and_refreshes_in_place(monkeypa
     with pytest.raises(DesktopError, match="screenshot rule hides"):
         _Capture(LiveSettings(1920, 60, 8_000_000, 4), noop, noop, noop)
     assert encoders == []
+
+
+_MANAGER = WindowInfo(1, 10, "Schlüsselbundverwaltung", "", Rect(10, 10, 20, 20), 0, 1.0, True)
+_NOTES = WindowInfo(2, 30, "Notes", "", Rect(60, 40, 40, 40), 0, 1.0, True)
+_DOT = WindowInfo(3, 20, "Dot", "Dot", Rect(100, 60, 20, 20), 0, 1.0, True)
+_OPEN: tuple[int, int, int] = (200, 90, 90)  # the stand-in screen's luma and chroma
+_BLACK: tuple[int, int, int] = (16, 128, 128)
+_WAIT_S: float = 30.0  # only bounds a failure: a loaded Mac takes seconds to answer a first request
+
+
+def _screen_frame() -> object:
+    """A 320x200 ``420v`` frame of one colour, the stand-in for what macOS delivers."""
+    import Quartz
+
+    padded = {Quartz.kCVPixelBufferBytesPerRowAlignmentKey: 512}  # not as the painted copy's rows are
+    created, pixels = Quartz.CVPixelBufferCreate(None, 320, 200, _420V, padded, None)
+    assert created == 0 and Quartz.CVPixelBufferGetBytesPerRowOfPlane(pixels, 0) == 512
+    Quartz.CVPixelBufferLockBaseAddress(pixels, 0)
+    for plane, colour, rows in ((0, _OPEN[:1], 200), (1, _OPEN[1:], 100)):
+        length: int = int(Quartz.CVPixelBufferGetBytesPerRowOfPlane(pixels, plane)) * rows
+        view: memoryview = Quartz.CVPixelBufferGetBaseAddressOfPlane(pixels, plane).as_buffer(length)
+        view[:] = bytes(colour) * (length // len(colour))
+    Quartz.CVPixelBufferUnlockBaseAddress(pixels, 0)
+    return pixels
+
+
+def _colour(pixels: object, window: WindowInfo) -> tuple[int, int, int]:
+    """Luma and chroma at the middle of ``window`` (points; the frame has two pixels a point)."""
+    import Quartz
+
+    x: int = int(window.bounds.x * 2 + window.bounds.width) // 2 * 2
+    y: int = int(window.bounds.y * 2 + window.bounds.height) // 2 * 2
+    Quartz.CVPixelBufferLockBaseAddress(pixels, 1)
+    found: list[int] = []
+    for plane, row, width in ((0, y, 1), (1, y // 2, 2)):
+        stride: int = int(Quartz.CVPixelBufferGetBytesPerRowOfPlane(pixels, plane))
+        view: memoryview = Quartz.CVPixelBufferGetBaseAddressOfPlane(pixels, plane).as_buffer(stride * (row + 1))
+        found.extend(view[row * stride + x : row * stride + x + width])
+    Quartz.CVPixelBufferUnlockBaseAddress(pixels, 1)
+    return found[0], found[1], found[2]
+
+
+class _Rig:
+    """A capture made as the daemon makes it, over a stand-in ScreenCaptureKit, encoder, clock and window list."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.windows: list[WindowInfo] = [_NOTES]
+        self.own: bool = False
+        self.now: float = 100.0
+        self.main: tuple[int, float, float] = (1, 160.0, 100.0)
+        self.encoded: list[object] = []
+        self.failures: list[str] = []
+        sck = MagicMock()
+        stream = sck.SCStream.alloc.return_value.initWithFilter_configuration_delegate_.return_value
+        stream.addStreamOutput_type_sampleHandlerQueue_error_.return_value = (True, None)
+        display = SimpleNamespace(width=lambda: 160.0, height=lambda: 100.0, displayID=lambda: 1)
+        monkeypatch.setattr(live, "SCK", sck)
+        monkeypatch.setattr(live, "_main_content", lambda: (display, ()))
+        monkeypatch.setattr(live, "_main_display", lambda: self.main)
+        monkeypatch.setattr(live, "_display_pixels", lambda _display_id: (320, 200))
+        monkeypatch.setattr(live, "_encoder", lambda _width, _height, _settings: object())
+        monkeypatch.setattr(live, "_excluded_windows", lambda _windows, _ids: [])
+        monkeypatch.setattr(
+            live,
+            "CM",
+            SimpleNamespace(
+                CMSampleBufferGetSampleAttachmentsArray=lambda _sample, _make: None,
+                CMSampleBufferGetImageBuffer=lambda sample: sample,
+                CMSampleBufferGetPresentationTimeStamp=lambda _sample: None,
+                CMTimeMake=lambda _value, _scale: None,
+                kCMTimeInvalid=None,
+            ),
+        )
+
+        def encode(_session: object, pixels: object, *_rest: object) -> tuple[int, None]:
+            self.encoded.append(pixels)
+            return 0, None
+
+        monkeypatch.setattr(live, "VT", SimpleNamespace(VTCompressionSessionEncodeFrameWithOutputHandler=encode))
+        monkeypatch.setattr(live, "time", SimpleNamespace(monotonic=lambda: self.now))
+        monkeypatch.setattr(screen, "windows_on_screen", lambda: tuple(self.windows))
+        monkeypatch.setattr(apps, "bundle_ids", lambda: {10: "com.apple.keychainaccess", 20: "dev.dot.desktop"})
+        monkeypatch.setattr(shown, "on_screen", lambda: self.own)
+        self.capture: _Capture = _Capture(
+            LiveSettings(320, 60, 8_000_000, 4),
+            lambda *_: None,
+            lambda _capture, reason: self.failures.append(reason),
+            lambda *_: None,
+        )
+
+    def frame(self) -> object:
+        """What the encoder is given for one captured frame."""
+        source: object = _screen_frame()
+        self.capture.encode(source)
+        assert _colour(source, _MANAGER) == _OPEN, "the capture's own surface was written"
+        return self.encoded[-1]
+
+
+def test_every_frame_has_what_a_screenshot_hides_painted_black(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = _Rig(monkeypatch)
+    rig.windows = [_NOTES, _DOT]
+    before = rig.frame()
+    assert _colour(before, _MANAGER) == _colour(before, _DOT) == _OPEN
+    # A password manager that opens after the stream began is black in the very next frame, with no watcher run.
+    rig.windows = [_MANAGER, _NOTES, _DOT]
+    opened = rig.frame()
+    assert _colour(opened, _MANAGER) == _BLACK
+    assert _colour(opened, _NOTES) == _colour(opened, _DOT) == _OPEN
+    rig.own = True  # the vault shows a secret in Dot's window
+    showing = rig.frame()
+    assert _colour(showing, _MANAGER) == _colour(showing, _DOT) == _BLACK
+    assert _colour(showing, _NOTES) == _OPEN
+
+
+def test_a_place_stays_black_for_a_moment_after_its_window_left_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = _Rig(monkeypatch)
+    moved = WindowInfo(1, 10, _MANAGER.owner, "", _NOTES.bounds, 0, 1.0, True)
+    rig.windows = [_MANAGER]
+    rig.frame()
+    rig.windows, rig.now = [moved], 109.0  # the screen stood still for long: the reading before still counts
+    both = rig.frame()
+    assert _colour(both, _MANAGER) == _colour(both, moved) == _BLACK
+    rig.windows, rig.now = [_DOT], 109.1
+    closed = rig.frame()
+    assert _colour(closed, _MANAGER) == _OPEN and _colour(closed, moved) == _BLACK
+    rig.now = 109.4
+    assert _colour(rig.frame(), moved) == _BLACK
+    rig.now = 110.0
+    assert _colour(rig.frame(), moved) == _OPEN
+
+
+def test_a_password_manager_listed_a_moment_after_its_window_is_painted_then(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = _Rig(monkeypatch)
+    listed: list[dict[int, str | None]] = [{}, {}, {11: "com.apple.Passwords.helper"}, {}]
+    monkeypatch.setattr(apps, "bundle_ids", lambda: listed.pop(0))
+    late = WindowInfo(4, 11, "Kennwort", "", _MANAGER.bounds, 0, 1.0, True)
+    rig.windows = [late]
+    rig.frame()
+    rig.now = 100.3
+    assert _colour(rig.frame(), late) == _OPEN
+    rig.now = 100.6
+    assert _colour(rig.frame(), late) == _BLACK
+    # Once every window's process is listed, or after a while, no frame lists them again.
+    rig.now = 101.0
+    assert _colour(rig.frame(), late) == _BLACK and len(listed) == 1
+
+
+@pytest.mark.parametrize("fault", ["the window list is refused", "the window list is empty", "the display changed"])
+def test_a_frame_whose_hidden_regions_are_not_known_is_not_encoded(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    rig = _Rig(monkeypatch)
+    rig.frame()
+
+    def refused() -> tuple[WindowInfo, ...]:
+        raise DesktopError("the window server returned no window list", {})
+
+    if fault == "the display changed":
+        rig.main = (1, 200.0, 125.0)
+    elif fault == "the window list is empty":
+        rig.windows = []
+    else:
+        monkeypatch.setattr(screen, "windows_on_screen", refused)
+    rig.capture.encode(_screen_frame())
+    assert len(rig.encoded) == 1
+    assert len(rig.failures) == 1 and "could not be painted out" in rig.failures[0]
+
+
+class _Watching:
+    """One ``GET /api/screen/live`` read as a server reads it, for as long as the app answers."""
+
+    def __init__(self, app: ASGIApp, key: str) -> None:
+        self.sent: list[Message] = []
+        asked: list[Message] = [{"type": "http.request", "body": b"", "more_body": False}]
+        headers = [(b"host", f"127.0.0.1:{PORT}".encode()), (b"authorization", f"Bearer {key}".encode())]
+        scope: Scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},  # what uvicorn says
+            "method": "GET",
+            "path": "/api/screen/live",
+            "raw_path": b"/api/screen/live",
+            "root_path": "",
+            "scheme": "http",
+            "query_string": b"",
+            "headers": headers,
+            "client": ("127.0.0.1", 1),
+            "server": ("127.0.0.1", PORT),
+        }
+
+        async def receive() -> Message:
+            if asked:
+                return asked.pop()
+            await asyncio.Event().wait()  # the client stays
+            raise AssertionError("unreachable")
+
+        async def send(message: Message) -> None:
+            self.sent.append(message)
+
+        self.task: asyncio.Task[None] = asyncio.ensure_future(app(scope, receive, send))
+
+    async def frame_from(self, encoders: list[Any]) -> int:
+        """The answer's status, once a frame the capture made has reached the reader (or the answer ended)."""
+        async with asyncio.timeout(_WAIT_S):
+            while not self.task.done() and not any(m.get("body") == b"a frame" for m in self.sent):
+                for on_frame, capture in encoders:
+                    on_frame(capture, True, b"a frame")
+                await asyncio.sleep(0.01)
+        return int(self.sent[0]["status"])
+
+
+@pytest.mark.parametrize("cause", ["another phone takes the Mac", "the phone is removed"])
+async def test_an_open_stream_ends_for_a_phone_that_may_no_longer_watch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    env = await _app(tmp_path, monkeypatch)
+    encoders: list[Any] = []
+
+    def opened(_settings: object, on_frame: object, *_rest: object) -> object:
+        capture = SimpleNamespace(failed=threading.Event(), size=(2, 2), want_key=lambda: None, close=lambda: None)
+        encoders.append((on_frame, capture))
+        return capture
+
+    monkeypatch.setattr(live, "_open", opened)
+    monkeypatch.setattr(LiveScreen, "check_allowed", lambda _self: None)
+    owner_key: str = env.owner["Authorization"].removeprefix("Bearer ")
+    other_key: str = env.other["Authorization"].removeprefix("Bearer ")
+    watching = _Watching(env.app, owner_key)
+    assert await watching.frame_from(encoders) == 200 and not watching.task.done()
+
+    if cause == "the phone is removed":
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(env.app), base_url=f"http://127.0.0.1:{PORT}"
+        ) as mac:
+            removed = await mac.delete(
+                f"/api/phone/phones/{env.owner_id}", headers={"Authorization": f"Bearer {TOKEN}"}
+            )
+            assert removed.status_code == 204, removed.text
+        await asyncio.wait_for(watching.task, _WAIT_S)
+        return
+    scope = HoldScope("main", frozenset({"pointer"}), 60)
+    env.ctx.remote_hold.lease = Lease(env.other_id, "held", scope, time.time(), time.time() + 60)
+    await asyncio.wait_for(watching.task, _WAIT_S)  # no frame comes: the stream ends all the same
+    refused = _Watching(env.app, owner_key)
+    assert await refused.frame_from(encoders) == 403
+    await asyncio.wait_for(refused.task, _WAIT_S)
+    # The phone that holds the Mac watches it, and so does the Mac's own page.
+    for key in (other_key, TOKEN):
+        held = _Watching(env.app, key)
+        assert await held.frame_from(encoders) == 200 and not held.task.done()
+        held.task.cancel()
+        await asyncio.gather(held.task, return_exceptions=True)
