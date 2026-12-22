@@ -144,7 +144,8 @@ async def render_call_result(
     parts: list[str] = []
     images: list[ImageData] = []
     pictures: int = 0
-    for block in masked_mcp_result(result):
+    # Off the event loop: a server's answer has no limit of its own, and one of a megabyte takes about a second.
+    for block in await asyncio.to_thread(masked_mcp_result, result):
         if not isinstance(block, ImageContent):
             parts.append(_describe_block(block))
             continue

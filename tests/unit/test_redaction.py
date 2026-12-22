@@ -173,7 +173,7 @@ def test_a_value_dot_holds_is_masked_wherever_it_stands_the_longest_first() -> N
 
 
 def test_a_list_or_an_object_under_a_field_named_for_a_secret_is_masked_whole() -> None:
-    """Item 690: the value of such a field is masked whatever shape it has; before, only a string was."""
+    """Item 690: the value of such a field is masked whatever shape it has; a number and a flag too (item 3701)."""
     assert redact_json(
         {
             "token": ["abcdef123456", "second-value"],
@@ -182,6 +182,8 @@ def test_a_list_or_an_object_under_a_field_named_for_a_secret_is_masked_whole() 
             "max_tokens": [1, 2],
             "secret": "",
             "api_key": 12,
+            "pin_token": {"pin": 1234, "on": False, "none": None},
+            "token_count": 7,
         }
     ) == {
         "token": ["***", "***"],
@@ -189,7 +191,9 @@ def test_a_list_or_an_object_under_a_field_named_for_a_secret_is_masked_whole() 
         "passwords": {"main": "hunter2"},
         "max_tokens": [1, 2],
         "secret": "",
-        "api_key": 12,
+        "api_key": "***",
+        "pin_token": {"pin": "***", "on": "***", "none": None},
+        "token_count": 7,
     }
 
 
