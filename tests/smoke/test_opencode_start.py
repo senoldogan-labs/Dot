@@ -147,7 +147,8 @@ async def test_what_the_server_started_ends_with_it(
         if died:
             os.kill(int(written.stem), signal.SIGKILL)
             await asyncio.to_thread(_wait_gone, int(written.stem))
-            assert process_seen(child) is not None
+            # Nobody asks the server for anything more, nor closes it.
+            await asyncio.to_thread(_wait_gone, child)
     finally:
         await server.aclose()
     await asyncio.to_thread(_wait_gone, child)

@@ -441,7 +441,7 @@ class OpenCodeServer:
         self._live: _Live | None = None
         self._holds: int = 0
         self._last_used: float = time.monotonic()
-        self._idle: asyncio.Task[None] | None = None
+        self._watch: asyncio.Task[None] | None = None
         # The program file, as it stood, whose version was found good: a changed file is asked again.
         self._checked: tuple[str, int] | None = None
 
@@ -607,21 +607,28 @@ class OpenCodeServer:
                 self._live = None
             started: _Live = await self._start()
             self._live = started
-            if self._idle is None or self._idle.done():
-                self._idle = asyncio.create_task(self._stop_when_idle(), name="opencode-idle")
+            self._watch = asyncio.create_task(self._end_with(started), name="opencode-watch")
             return started.client
 
-    async def _stop_when_idle(self) -> None:
+    async def _end_with(self, live: _Live) -> None:
+        """Release the server ``live`` once it has ended by itself, a run at work or not, so that nothing it started
+        outlives it, or once no run has used it for ``idle_stop_s``."""
         while True:
-            await asyncio.sleep(_IDLE_CHECK_S)
+            with suppress(TimeoutError):
+                await asyncio.wait_for(live.process.wait(), timeout=_IDLE_CHECK_S)
             async with self._lock:
-                if self._live is None:
+                if self._live is not live:
                     return
-                if self._holds == 0 and time.monotonic() - self._last_used > self._config.idle_stop_s:
-                    log.info("opencode_server_idle_stop", idle_s=round(time.monotonic() - self._last_used))
-                    await self._release(self._live)
-                    self._live = None
-                    return
+                idle_s: float = time.monotonic() - self._last_used
+                if live.process.returncode is not None:
+                    log.warning("opencode_server_died", exit=live.process.returncode)
+                elif self._holds == 0 and idle_s > self._config.idle_stop_s:
+                    log.info("opencode_server_idle_stop", idle_s=round(idle_s))
+                else:
+                    continue
+                await self._release(live)
+                self._live = None
+                return
 
     @asynccontextmanager
     async def hold(self) -> AsyncIterator[None]:
@@ -853,10 +860,10 @@ class OpenCodeServer:
     async def aclose(self) -> None:
         for server in self._confined.values():
             await server.aclose()
-        if self._idle is not None:
-            self._idle.cancel()
+        if self._watch is not None:
+            self._watch.cancel()
             with suppress(asyncio.CancelledError):
-                await self._idle
+                await self._watch
         async with self._lock:
             if self._live is not None:
                 await self._release(self._live)
