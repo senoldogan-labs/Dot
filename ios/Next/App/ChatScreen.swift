@@ -1236,6 +1236,9 @@ struct ChatScreen: View {
                 }
             }
         }
+        // Under a refused message the words that act answer 44 pt around them: the line takes that room itself, or its top
+        // would lie over the message's own bubble (item 3911).
+        .frame(minHeight: isRejected(delivery) ? Metric.hit : nil)
     }
 
     // MARK: The bottom: capsule, dock or composer
