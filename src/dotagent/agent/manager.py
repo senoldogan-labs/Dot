@@ -5249,8 +5249,11 @@ class RunManager:
         # the moment the run is held, so that an end that comes meanwhile ends it.
         self._holds[run_id] = _Hold(hold=ScreenHold(False), browser=browser)
         try:
-            await self._clean_for_owner(run_id, browser, handle.thread_id)
-            url: str | None = await browser.focus(handle.thread_id)
+            # Together: a tab that may not come to the front is not opened again from its address either, which would
+            # lose what the run had on the page.
+            with browser.handing_over():
+                await self._clean_for_owner(run_id, browser, handle.thread_id)
+                url: str | None = await browser.focus(handle.thread_id)
         except BaseException:
             # No tab came to the front for the user: the run goes on.
             self._end_hold(run_id, handle.thread_id)
@@ -5275,7 +5278,8 @@ class RunManager:
         handle.gate.hold()
         self._holds[run_id] = _Hold(hold=ScreenHold(True), browser=browser)
         try:
-            await self._clean_for_owner(run_id, browser, handle.thread_id)
+            with browser.handing_over():
+                await self._clean_for_owner(run_id, browser, handle.thread_id)
         except BaseException:
             # The owner can use no page of the run: the run goes on.
             self._end_hold(run_id, handle.thread_id)

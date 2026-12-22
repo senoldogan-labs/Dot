@@ -2,7 +2,6 @@
 
 import asyncio
 import threading
-import time
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
@@ -15,7 +14,7 @@ from dotagent.tools import owned_shell
 
 @pytest.mark.parametrize("event", ["retry", "scope", "expiry", "blocked target"])
 def test_pending_take_survives_only_credential_rejection(monkeypatch, event):
-    monkeypatch.setattr(time, "time", lambda: NOW)
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: NOW)
     verify = Mock(return_value=True)
     hold = RemoteHold(verify)
     _enabled(hold)

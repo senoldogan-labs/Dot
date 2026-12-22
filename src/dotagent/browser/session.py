@@ -28,7 +28,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from contextlib import asynccontextmanager, suppress
+from contextlib import AbstractContextManager, asynccontextmanager, suppress
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -3940,13 +3940,21 @@ class BrowserSession:
         finally:
             thread.lock.release()
 
+    def handing_over(self) -> AbstractContextManager[None]:
+        """Around all of a takeover: the page made clean (:meth:`clean_for_owner`) and, on the Mac, its tab brought to
+        the front (:meth:`focus`). It is refused as a whole while the owner holds the Mac from the phone, so none of it
+        is done halfway; a hold asked for meanwhile waits for it."""
+        return self._owner_hold.unless_held()
+
     async def focus(self, thread_id: str) -> str | None:
         """Bring the thread's current tab to the front of its window, for the user to take over; returns its address,
-        ``None`` when the thread has no tab."""
+        ``None`` when the thread has no tab. Refused while the owner holds the Mac from the phone, as no window moves
+        under their hand."""
         tab: Tab | None = self._tab_of(thread_id)
         if tab is None:
             return None
-        await bring_to_front(tab.page)
+        with self._owner_hold.unless_held():
+            await bring_to_front(tab.page)
         return tab.page.url
 
     async def clean_for_owner(self, thread_id: str) -> bool:
@@ -4002,30 +4010,34 @@ class BrowserSession:
         async with self._teach_lock:
             if self._teaching is not None:
                 raise RunConflict("a task is being recorded already", {"thread_id": self._teaching.thread_id})
+            # Chrome is not connected to, no tab opened, no page touched and no window raised while the owner holds the
+            # Mac from the phone. Connecting may wait for the owner's Allow, and a hold asked for meanwhile does not.
+            self._owner_hold.refuse_while_held()
             async with self._locked(thread_id, opens=True) as thread:
-                tab: Tab = await self._current_tab(thread)
-                if tab.page.url in _BLANK_URLS or tab.page.url.startswith("about:blank"):
+                with self._owner_hold.unless_held():
+                    tab: Tab = await self._current_tab(thread)
+                    if tab.page.url in _BLANK_URLS or tab.page.url.startswith("about:blank"):
+                        try:
+                            await tab.page.goto(_TEACH_START_PAGE, wait_until="commit")
+                        except PlaywrightError as error:
+                            raise BrowserError(
+                                "the blank tab could not open the page a task starts from: open the page yourself, "
+                                "then start again",
+                                {"url": _TEACH_START_PAGE, "error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)},
+                            ) from error
+                    recording: Recording = Recording(thread_id=thread_id, page=tab.page, tab_index=thread.active + 1)
+                    # In place before the script goes in: the page it is put into reports itself at once, and a step
+                    # that comes before the recording would be dropped.
+                    self._teaching = recording
                     try:
-                        await tab.page.goto(_TEACH_START_PAGE, wait_until="commit")
-                    except PlaywrightError as error:
-                        raise BrowserError(
-                            "the blank tab could not open the page a task starts from: open the page yourself, then "
-                            "start again",
-                            {"url": _TEACH_START_PAGE, "error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)},
-                        ) from error
-                recording: Recording = Recording(thread_id=thread_id, page=tab.page, tab_index=thread.active + 1)
-                # In place before the script goes in: the page it is put into reports itself at once, and a step that
-                # comes before the recording would be dropped.
-                self._teaching = recording
-                try:
-                    await self._arm_teaching(tab.page)
-                except Exception:
-                    # Nothing is recorded, and the next start must not meet a recording that was never one.
-                    self._teaching = None
-                    raise
-                recording.opened(tab.page.url)
-                await bring_to_front(tab.page)
-                return recording
+                        await self._arm_teaching(tab.page)
+                    except Exception:
+                        # Nothing is recorded, and the next start must not meet a recording that was never one.
+                        self._teaching = None
+                        raise
+                    recording.opened(tab.page.url)
+                    await bring_to_front(tab.page)
+                    return recording
 
     def stop_teaching(self) -> Recording | None:
         """End the recording and return it: its steps are what the owner showed. The page keeps the script that reported

@@ -29,7 +29,7 @@ EndReason = Literal["drop", "expiry", "revoke", "setting_off", "unpair", "locked
 TTL_S = CHALLENGE_WINDOW_S = 60.0
 _DRAIN_WINDOW_S = 120.0  # one request; covers the 110 s script cap plus cleanup
 _WORKER_HANDOVER_S = 5.0  # from the first verified busy take, regardless of worker age
-_worker_now = time.monotonic
+_worker_now = time.monotonic  # time awake: a worker gets none of its five seconds while the Mac sleeps
 HARD_CAP_S = 15 * 60.0
 _NONCE_BYTES: int = 16  # 128 bits
 _LOCKED_APPS: frozenset[str] = frozenset({"loginwindow", "securityagent"})
@@ -42,6 +42,33 @@ class HoldRefused(Exception):
         super().__init__(reason)
         self.status: int = status
         self.reason: str = reason
+
+
+class _StillDraining(HoldRefused):
+    """The signed take is waiting, not refused: the same request is to be sent again."""
+
+
+def hold_clock() -> float:
+    """What a lease, a challenge and a drain are measured on: never the wall clock, which may be set at any time. On
+    macOS this one goes on while the Mac sleeps (``time.monotonic`` does not), so a span that ran out during a sleep is
+    over at the wake and none lasts longer than the phone was told."""
+    return time.clock_gettime(time.CLOCK_MONOTONIC_RAW)
+
+
+def told_at(deadline: float, now: float, wall: float) -> int:
+    """``deadline``, a reading of :func:`hold_clock`, as the wall time the phone is told."""
+    return int(wall + deadline - now)
+
+
+@contextmanager
+def _refusals_logged(phone_id: str) -> Iterator[None]:
+    try:
+        yield
+    except _StillDraining:
+        raise
+    except HoldRefused as error:
+        log.info("desktop_hold_refused", phone=phone_id, reason=error.reason)
+        raise
 
 
 @dataclass(frozen=True)
@@ -106,13 +133,21 @@ class Receipt:
 class Challenge:
     hold_id: str
     nonce: str
-    expires_at: int
+    expires_at: int  # wall time: what the phone is told and signs
+    deadline: float  # the hold's clock: what the take is judged by
     scope_hash: str
 
     def message(self, phone_id: str) -> bytes:
         return (
             f"dot-desktop-hold:v1:{phone_id}:{self.hold_id}:{self.nonce}:{self.expires_at}:{self.scope_hash}".encode()
         )
+
+
+@dataclass(frozen=True)
+class _EnableChallenge:
+    nonce: str
+    expires_at: int
+    deadline: float
 
 
 @dataclass
@@ -170,6 +205,8 @@ def _serialized[**P, T](fn: Callable[Concatenate["RemoteHold", P], T]) -> Callab
 
 
 class RemoteHold:
+    """Every ``now``, and every time kept here but a challenge's ``expires_at``, is a reading of :func:`hold_clock`."""
+
     def __init__(self, verify: Verify) -> None:
         self.mutex = threading.RLock()
         self._pending: PendingHold | None = None
@@ -186,8 +223,8 @@ class RemoteHold:
         self._planned: ContextVar[_Plan | None] = ContextVar("desktop_input_plan", default=None)
         self._verify: Verify = verify
         self._enabled: set[str] = set()
-        self._spent: set[str] = set()
-        self._enable_challenges: dict[str, tuple[str, int]] = {}
+        self._spent: dict[str, float] = {}  # nonce -> until when it is remembered
+        self._enable_challenges: dict[str, _EnableChallenge] = {}
         self._challenges: dict[str, Challenge] = {}
         self.lease: Lease | None = None
         self.facts: Callable[[], TargetFacts] | None = None  # a caller's own reader (tests); None reads the Mac
@@ -225,14 +262,20 @@ class RemoteHold:
             with self.mutex:
                 self._writers -= 1
 
+    def refuse_while_held(self) -> None:
+        """Refuse what must not even begin under a live hold and may take minutes before it changes anything (a Chrome
+        that waits for the owner's Allow): no admission is taken, so a hold asked for meanwhile is given at once."""
+        with self.mutex:
+            self._expire(hold_clock())
+            if self.lease is not None:
+                raise DesktopInputPaused()
+
     @contextmanager
     def unless_held(self) -> Iterator[None]:
         """Refuse only what would be done under a live hold, and keep a hold from being given until it is done. For what
         a rule of Dot's own does to a page, which is no action of a call and goes on while a hold waits."""
         with self.mutex:
-            self._expire(time.time())
-            if self.lease is not None:
-                raise DesktopInputPaused()
+            self.refuse_while_held()
             self._writers += 1
         try:
             yield
@@ -275,6 +318,7 @@ class RemoteHold:
         if flag is not None and not flag.is_set():
             flag.set()
             self._epoch += 1
+            log.warning("desktop_hold_quarantined", reason="shell_group_unconfirmed")
 
     @contextmanager
     def working(self, epoch: int, stop: WorkerStop) -> Iterator[None]:
@@ -303,14 +347,16 @@ class RemoteHold:
         active = [worker for worker in self._workers.values() if not worker.quarantined]
         if self._pending is None or _worker_now() < self._pending.worker_deadline:
             return bool(active) or not all(q.is_set() for q in self._shells.values())
-        for quarantine in self._shells.values():
+        shells: list[threading.Event] = [q for q in self._shells.values() if not q.is_set()]
+        for quarantine in shells:
             quarantine.set()
         for worker in active:
             worker.quarantined = True
             self._epoch += 1
             if (retire := worker.stop.retire_driver) is not None:
                 threading.Thread(target=self._close_driver, args=(retire(),), daemon=True).start()
-            log.warning("desktop_worker_quarantined", handover_s=_WORKER_HANDOVER_S)
+        if active or shells:
+            log.warning("desktop_hold_quarantined", reason="handover_deadline", workers=len(active), shells=len(shells))
         return False
 
     def _close_driver(self, close: Callable[[], None]) -> None:
@@ -322,6 +368,7 @@ class RemoteHold:
     def quarantine_script(self, group_id: int, is_gone: Callable[[], bool]) -> None:
         self._script_quarantine[group_id] = is_gone
         self._epoch += 1  # Managed plans become stale; the owner's already-authenticated pending proof is unchanged.
+        log.warning("desktop_hold_quarantined", reason="script_group_unconfirmed")
 
     def _script_may_be_live(self) -> bool:
         for group_id, is_gone in tuple(self._script_quarantine.items()):
@@ -332,23 +379,46 @@ class RemoteHold:
     def set_verify(self, verify: Verify) -> None:
         self._verify = verify
 
+    def now(self) -> float:
+        return hold_clock()
+
     # Enable: only a phone's own signed enable creates its allowlist entry (H6).
     @_serialized
     def enable_challenge(self, phone_id: str, now: float) -> tuple[str, int, bytes]:
+        self._prune(now)
         nonce: str = token_hex(_NONCE_BYTES)
-        expires_at: int = int(now + CHALLENGE_WINDOW_S)
-        self._enable_challenges[phone_id] = (nonce, expires_at)
+        expires_at: int = int(time.time() + CHALLENGE_WINDOW_S)
+        self._enable_challenges[phone_id] = _EnableChallenge(nonce, expires_at, now + CHALLENGE_WINDOW_S)
         return nonce, expires_at, f"dot-desktop-enable:v1:{phone_id}:{nonce}:{expires_at}".encode()
 
     @_serialized
     def enable(self, phone_id: str, nonce: str, expires_at: int, signature: str, now: float) -> None:
-        issued: tuple[str, int] | None = self._enable_challenges.pop(phone_id, None)
-        if issued != (nonce, expires_at) or now > expires_at or nonce in self._spent:
-            raise HoldRefused(403, "the enable challenge is stale or spent")
-        self._spent.add(nonce)  # claimed before the signature is judged, as the take rule claims
-        if not self._verify(phone_id, f"dot-desktop-enable:v1:{phone_id}:{nonce}:{expires_at}".encode(), signature):
-            raise HoldRefused(403, "the enable signature does not hold")
-        self._enabled.add(phone_id)
+        with _refusals_logged(phone_id):
+            issued: _EnableChallenge | None = self._enable_challenges.pop(phone_id, None)
+            if (
+                issued is None
+                or (issued.nonce, issued.expires_at) != (nonce, expires_at)
+                or now > issued.deadline
+                or nonce in self._spent
+            ):
+                raise HoldRefused(403, "the enable challenge is stale or spent")
+            self._spend(nonce, now)  # claimed before the signature is judged, as the take rule claims
+            message: bytes = f"dot-desktop-enable:v1:{phone_id}:{nonce}:{expires_at}".encode()
+            if not self._verify(phone_id, message, signature):
+                raise HoldRefused(403, "the enable signature does not hold")
+            self._enabled.add(phone_id)
+
+    def _spend(self, nonce: str, now: float) -> None:
+        # No challenge and no waiting hold can still be taken one drain window from now.
+        self._spent[nonce] = now + _DRAIN_WINDOW_S
+
+    def _prune(self, now: float) -> None:
+        """Drop what no request can use any more, so that a long uptime does not pile it up. The waiting hold's
+        challenge stays for as long as the hold waits."""
+        waiting: str | None = None if self._pending is None else self._pending.hold_id
+        self._challenges = {k: c for k, c in self._challenges.items() if k == waiting or now <= c.deadline}
+        self._enable_challenges = {k: e for k, e in self._enable_challenges.items() if now <= e.deadline}
+        self._spent = {nonce: until for nonce, until in self._spent.items() if now <= until}
 
     def disable(self, phone_id: str) -> None:
         self._forget(phone_id, "setting_off")  # switching off ends any live hold
@@ -362,13 +432,21 @@ class RemoteHold:
         if self.lease is not None and self.lease.phone_id == phone_id:
             self._end(reason)
         if self._pending is not None and self._pending.phone_id == phone_id:
-            self._clear_pending()
+            self._release_pending(reason)
 
     @_serialized
     def challenge(self, phone_id: str, scope: Scope, now: float) -> Challenge:
-        if phone_id not in self._enabled:
-            raise HoldRefused(403, "remote input is not enabled for this phone")
-        challenge = Challenge(token_hex(8), token_hex(_NONCE_BYTES), int(now + CHALLENGE_WINDOW_S), scope.hash)
+        with _refusals_logged(phone_id):
+            if phone_id not in self._enabled:
+                raise HoldRefused(403, "remote input is not enabled for this phone")
+        self._prune(now)
+        challenge = Challenge(
+            token_hex(8),
+            token_hex(_NONCE_BYTES),
+            int(time.time() + CHALLENGE_WINDOW_S),
+            now + CHALLENGE_WINDOW_S,
+            scope.hash,
+        )
         self._challenges[challenge.hold_id] = challenge
         return challenge
 
@@ -377,7 +455,7 @@ class RemoteHold:
         if pending is not None and (pending.phone_id, pending.hold_id) != (phone_id, hold_id):
             raise HoldRefused(409, "a signed hold request is already waiting")
         challenge = self._challenges.get(hold_id) if pending is not None else self._challenges.pop(hold_id, None)
-        if challenge is None or challenge.nonce in self._spent or (pending is None and now > challenge.expires_at):
+        if challenge is None or challenge.nonce in self._spent or (pending is None and now > challenge.deadline):
             raise HoldRefused(403, "the hold challenge is stale or spent")
         return challenge
 
@@ -389,26 +467,30 @@ class RemoteHold:
         return None
 
     def _check_take(
-        self, phone_id: str, challenge: Challenge, scope: Scope, signature: str, facts: TargetFacts
+        self, phone_id: str, challenge: Challenge, scope: Scope, signature: str, facts: TargetFacts, now: float
     ) -> None:
         if (reason := self._refused_proof(phone_id, challenge, scope, signature)) is not None:
             if self._pending is None:  # First attempts remain one-use. A rejected retry never owns the reservation.
-                self._spent.add(challenge.nonce)
+                self._spend(challenge.nonce, now)
             raise HoldRefused(403, reason)
         if (reason := refused_reason(facts)) is not None:
-            self._spent.add(challenge.nonce)
+            self._spend(challenge.nonce, now)
             self._clear_pending()
             raise HoldRefused(409, reason)
 
     @_serialized
     def start(self, phone_id: str, hold_id: str, scope: Scope, signature: str, facts: TargetFacts, now: float) -> Lease:
+        with _refusals_logged(phone_id):
+            return self._take(phone_id, hold_id, scope, signature, facts, now)
+
+    def _take(self, phone_id: str, hold_id: str, scope: Scope, signature: str, facts: TargetFacts, now: float) -> Lease:
         self._expire(now)
         if self.lease is not None:
             raise HoldRefused(409, "a hold is already live")
         if phone_id not in self._enabled:
             raise HoldRefused(403, "remote input is not enabled for this phone")
         challenge = self._take_challenge(phone_id, hold_id, now)
-        self._check_take(phone_id, challenge, scope, signature, facts)
+        self._check_take(phone_id, challenge, scope, signature, facts, now)
         if self._workers_still_draining() or self._writers:
             if self._pending is None:
                 self._pending = PendingHold(
@@ -419,15 +501,17 @@ class RemoteHold:
                     shell.set()
                 for worker in self._workers.values():
                     worker.stop.set()
+                log.info("desktop_hold_pending", phone=phone_id, reason="desktop_work_still_running")
             self._challenges[hold_id] = challenge
-            raise HoldRefused(
+            raise _StillDraining(
                 409,
                 "desktop work is finishing; check Mac jobs, then retry this signed hold within two minutes",
             )
         self._clear_pending()
-        self._spent.add(challenge.nonce)
+        self._spend(challenge.nonce, now)
         self._epoch += 1
         self.lease = Lease(phone_id, hold_id, scope, now, min(now + TTL_S, now + scope.max_duration_s))
+        log.info("desktop_hold_granted", phone=phone_id, reason="signed_take")
         return self.lease
 
     def _live(self, phone_id: str, hold_id: str, now: float) -> Lease:
@@ -476,7 +560,7 @@ class RemoteHold:
         if self._pending is not None and self._pending.hold_id == hold_id:
             if self._pending.phone_id != phone_id:
                 raise HoldRefused(403, "another phone requested this hold")
-            self._clear_pending()
+            self._release_pending(reason)
             return None
         lease = self._live(phone_id, hold_id, now)
         self._end(reason)
@@ -495,7 +579,7 @@ class RemoteHold:
     @_serialized
     def holds(self, lease: Lease) -> bool:
         """Whether ``lease`` is still the live one; a lease past its time ends here."""
-        self._expire(time.time())
+        self._expire(hold_clock())
         return self.lease is lease
 
     @_serialized
@@ -507,7 +591,7 @@ class RemoteHold:
     @_serialized
     def held_by_another(self, phone_id: str) -> bool:
         """Whether a phone other than ``phone_id`` holds the Mac, or has a signed hold waiting for it (item 3770)."""
-        self._expire(time.time())
+        self._expire(hold_clock())
         holder: Lease | PendingHold | None = self.lease or self._pending
         return holder is not None and holder.phone_id != phone_id
 
@@ -549,7 +633,7 @@ class RemoteHold:
             await asyncio.shield(asyncio.gather(task, return_exceptions=True))
 
     def _agent_pause_reason(self) -> str | None:
-        self._expire(time.time())
+        self._expire(hold_clock())
         if self._shell_restart is not None:
             return "until managed shell clearance after restart is confirmed"
         if self.lease is not None or self._pending is not None:
@@ -567,22 +651,27 @@ class RemoteHold:
             self._challenges.pop(self._pending.hold_id, None)
             self._pending = None
 
+    def _release_pending(self, reason: EndReason) -> None:
+        if self._pending is not None:
+            log.info("desktop_hold_ended", phone=self._pending.phone_id, reason=reason, stage="pending")
+            self._clear_pending()
+
     def _expire(self, now: float) -> None:
         if self._pending is not None and now >= self._pending.deadline:
-            self._clear_pending()
+            self._release_pending("expiry")
         if self.lease is not None and now >= min(self.lease.expires_at, self.lease.hard_end):
             self._end("expiry")
 
     @_serialized
     def _end(self, reason: EndReason) -> None:
-        self._clear_pending()
+        self._release_pending(reason)
         lease: Lease | None = self.lease
         if lease is None or lease.ended is not None:
             return
         lease.ended, self.lease = reason, None
         # The audit line: who held, how much of each class, how long, why it ended; never what was pressed.
-        log.info("desktop_hold_ended", phone=lease.phone_id, reason=reason, duration_s=time.time() - lease.started_at,
-                 pointer=sum(r.count for r in lease.receipts if r.action_class == "pointer"),
+        log.info("desktop_hold_ended", phone=lease.phone_id, reason=reason, duration_s=hold_clock() - lease.started_at,
+                 stage="live", pointer=sum(r.count for r in lease.receipts if r.action_class == "pointer"),
                  keyboard=sum(r.count for r in lease.receipts if r.action_class == "keyboard"))  # fmt: skip
         # Release only what this session pressed, in reverse order, exactly once (H2).
         for pressed in reversed(lease.pressed):

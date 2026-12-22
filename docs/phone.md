@@ -2010,8 +2010,9 @@ web uses:
   its own scale, a press held drags, two fingers move the picture, and the keyboard button types on the page (Return is
   Enter, ⌫ Backspace), sent as `POST /input` batches as the web's `control.js` does. Hand back is `POST /handback`. A
   409 is said as the daemon means it: `remote_input` off (with where to switch it on), a step still going ("Dot is
-  finishing a step; try again in a moment."), or a hold that ended elsewhere (the controls go back to Take over). A
-  run held from the Mac or the web shows Hand back on the phone too.
+  finishing a step; try again in a moment."), or a hold that ended elsewhere (the controls go back to Take over). While
+  the Mac is held from a phone, this one too, `POST /takeover/screen` answers 422 with "Desktop input paused" and leaves
+  the run and its page as they were (item 3544). A run held from the Mac or the web shows Hand back on the phone too.
 
 ### Live Mac control routes (item 3501)
 
@@ -2023,6 +2024,12 @@ refused target is 409, and so are a start and an input while macOS asks for a pe
 whether to open a downloaded program on the screen, while an application takes keys in secret (secure event input, as a
 password field does), and when Dot cannot read either (item 3771); all but the first also end a hold that is live. A
 lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason, never the input.
+
+A hold's minute and hard cap, a challenge's minute and a waiting hold's two minutes are measured on a clock that a
+change of the Mac's date or time does not move and that goes on while the Mac sleeps, so none lasts longer than the
+phone was told: one that ran out during a sleep is over at the wake (item 3544). The wall time is only what the phone is
+told and signs. The log has one line each time a hold starts to wait, is given, has work quarantined, ends or is refused,
+with the reason and never a signature, a challenge's nonce or a key.
 
 **Your own hand ends a hold (item 3774).** While a hold is live, Dot listens to the Mac's input: a key, a button, a
 pointer move or a scroll of the Mac's own keyboard, mouse or trackpad ends it at once, and the phone's next call of it is

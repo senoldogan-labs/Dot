@@ -728,7 +728,8 @@ Both modes share what follows.
 - `remote_input = true` (the default) lets you use the page of a run you hold from the screen that shows it, a phone's
   too (item 470): the run is held as for Take over, nothing comes to the front of the Mac, and your taps, scrolls and
   keys go to the page while the run waits. Nothing of what you type is kept. A tab a tap opens is not the one the
-  picture shows. Settings › Browser switches it. Taking a run over, on the Mac or from the screen, first gives you a
+  picture shows. Settings › Browser switches it. While you hold the Mac from the phone, taking a run over from the
+  screen is refused with "Desktop input paused" (item 3544), for the phone that holds it too. Taking a run over, on the Mac or from the screen, first gives you a
   page no script of the run is in, when one (`browser_eval`) ran in the chat's tabs: it could have left a listener that
   copies what you type, so the chat's other tabs close and the current page is opened again from its address (a form
   it was the answer of is not sent again), and the run's next view says so (item 554).
@@ -925,8 +926,10 @@ a lease; its expiry still applies. These routes never send phone input.
 shown gets the desktop's "Desktop input paused" answer and does nothing: opening, going back, a batch, a script, a
 scroll, a resize, a tab switch or close, an upload, a login fill, a human check, a replayed site action, a page a crawl
 renders in the run's tab, and a sign-in opened from Settings › Connect apps. A call prepared, or a card answered, before
-the hold has to be made again after it. A hold asked for while such a call is at work is given once the step under way
-has ended, however long the page keeps it waiting (a control that is not ready, a page that loads slowly): a press Dot
+the hold has to be made again after it. **Take over** and **Teach a task**, which bring a tab to the front of the Mac,
+are refused with the same answer while the hold is live (item 3544), before a tab is opened or a page opened again, so
+no window of Dot's browser is raised under your hand and the run's page stays as it was. A hold asked for while such a
+call is at work is given once the step under way has ended, however long the page keeps it waiting (a control that is not ready, a page that loads slowly): a press Dot
 handed to Chrome cannot be called back, and it must not land under your hand. The steps a batch has left are not sent, a
 value not yet typed stays untyped, and a human check gets no further press. A call that waits for a card of yours holds
 nobody up, and does not go on if a hold came meanwhile. A payment refused at that last moment is counted as one that may have
