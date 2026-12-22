@@ -14,7 +14,9 @@ import pytest
 from structlog.testing import capture_logs
 
 from dotagent.desktop.remote_hold import RemoteHold
+from dotagent.runtime import reconcile_shell_startup
 from dotagent.tools import owned_shell
+from dotagent.tools import shell_journal as journal
 from dotagent.tools.owned_shell import Ending
 
 real_killpg = os.killpg
@@ -75,6 +77,42 @@ async def test_a_timed_out_group_is_reported_killed_only_once_it_is_gone(
     finished.assert_called_once()
     with pytest.raises(ProcessLookupError):
         real_killpg(pid, 0)
+
+
+def _bound_receipts(home: Path) -> bool:
+    """Whether a command's receipt names its group: the owner, a letter and ten digits."""
+    return any(path.stat().st_size == journal._MAX_STATE for path in home.glob(".managed-shell-*"))
+
+
+@pytest.mark.macos
+@pytest.mark.skipif(sys.platform != "darwin", reason="the managed shell records and reads its group on macOS")
+@pytest.mark.parametrize(
+    ("script", "left"), [("/bin/sleep 60 > /dev/null 2>&1 & echo up", True), ("echo up; sleep 60", False)]
+)
+async def test_a_server_a_command_left_running_does_not_hold_up_the_next_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str, left: bool
+) -> None:
+    """Item 3913: a restart paused the shell and the desktop for as long as such a server lived. A command still at work
+    when Dot ends is waited for as before."""
+    monkeypatch.setenv("DOT_HOME", str(tmp_path))
+    before, up = RemoteHold(Mock(return_value=False)), asyncio.Event()
+    argv = ("/bin/sh", "-c", script)
+    call = asyncio.create_task(owned_shell.managed_command(argv, tmp_path, {}, "run", 30, lambda _: up.set(), before))
+    await (call if left else up.wait())
+    assert _bound_receipts(tmp_path) is not left
+    monkeypatch.setattr(journal, "_active", {})  # Another Dot, which did not start the command.
+    after = RemoteHold(Mock(return_value=False))
+    await reconcile_shell_startup(after)
+    assert after.agent_may_send_input is left and (after.shell_restart_warning is None) is left
+    await after.close_shell_recovery()
+    if left:
+        assert call.result() == (0, Ending.EXITED)
+        (stop,) = before._shells  # Still watched by the Dot that started it: a take of the owner's stops it.
+        stop.set()
+    else:
+        call.cancel()
+    await asyncio.wait_for(asyncio.gather(*owned_shell._tasks), 10)
+    assert not before._shells
 
 
 async def test_a_denied_stop_warns_once_per_call_and_later_tries_at_debug(monkeypatch: pytest.MonkeyPatch) -> None:

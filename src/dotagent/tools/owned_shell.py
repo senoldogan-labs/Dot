@@ -186,10 +186,14 @@ async def _watch(
 
     @cache
     def forget() -> None:
+        """Before the pin is released: the call has its own result, or its stop is confirmed. What the command left
+        running on purpose, with its output elsewhere, is watched on but is no unfinished call for a restart to wait for
+        (item 3913)."""
         try:
-            forget_group(child.pid)  # Remove ordinary results or confirmed stops before releasing the pin.
+            forget_group(child.pid)
         except OSError as exc:
             log.warning("managed_shell_record_not_removed", pid=child.pid, error=str(exc))
+        receipt.retire()
 
     while True:
         try:
@@ -198,7 +202,6 @@ async def _watch(
             _settle(reply, pending, clear, t)
             if clear and reply.done():
                 forget()
-                receipt.retire()
                 child.wait(timeout=0)
                 return
         except ChildProcessError:
