@@ -74,7 +74,7 @@ from dotagent.notify.apns_watch import (
 from dotagent.notify.live_now import LiveNow, tool_now
 from dotagent.notify.live_start import keep_live_start_token, live_start_token_of
 from dotagent.notify.owner import OWNER_TOLD_EVENT
-from dotagent.notify.private_preview import PreviewKeys, keep_opt_in
+from dotagent.notify.private_preview import PreviewKeys, keep_opt_in, opted_in
 from dotagent.notify.push import push_event, read_or_create_keys
 from dotagent.notify.settings import PushSettings, keep_push_settings
 from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE, UNWATCHED_SOURCES
@@ -360,6 +360,30 @@ async def test_a_helpers_or_a_schedules_run_has_no_live_activity_and_a_gone_toke
         assert apple.posted == []
         await watch.on_event(_event(parent.id, "run_finished", {"status": "done", "result": "x"}), _NOW)
         assert await store.list_apns_devices() == []
+    finally:
+        await store.close()
+
+
+async def test_a_token_registered_as_the_old_one_is_refused_stays_with_its_choice(tmp_path: Path) -> None:
+    """Item 3725: APNs says the old token is gone after the phone registered a new one with its preview key."""
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        keys = PreviewKeys()
+
+        class _Rotates(_Apple):
+            async def post(self, url: str, headers: Mapping[str, str], body: bytes) -> ApnsReply:
+                await keep_opt_in(store, "p1")
+                await store.set_apns_device("p1", _OTHER_DEVICE, None, "sandbox", _NOW)
+                keys.set("p1", _OTHER_DEVICE, base64.b64encode(bytes(32)).decode())
+                return await super().post(url, headers, body)
+
+        apple = _Rotates({_DEVICE: ApnsReply(status=410, reason="Unregistered")})
+        watch = ApnsWatch(store, ApnsSender(_CONFIG, ec.generate_private_key(ec.SECP256R1()), apple), preview_keys=keys)
+        await store.set_apns_device("p1", _DEVICE, None, "sandbox", _NOW)
+        run: RunRecord = await _run(store, "chat", None)
+        await watch.on_event(_event(run.id, "run_finished", {"status": "done", "result": "x"}), _NOW)
+        assert [device.device_token for device in await store.list_apns_devices()] == [_OTHER_DEVICE]
+        assert await opted_in(store, "p1") and keys.key_for("p1", _OTHER_DEVICE) is not None
     finally:
         await store.close()
 

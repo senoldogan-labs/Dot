@@ -102,10 +102,10 @@ final class PhonePush {
     }()
 
     private var api: DaemonAPI?
-    private var deviceToken: PhonePushToken?
-    private var postedDevice: PhonePushToken?
-    private var previewRevision = 0
-    private var deviceWork: Task<Void, Never>?
+    private let registration: DeviceRegistration = DeviceRegistration(
+        defaults: .standard, pause: { try await Task.sleep(for: $0) })
+    private var linkWatch: Task<Void, Never>?
+    private var unlockWatch: Task<Void, Never>?
     private var startWork: Task<Void, Never>?
     private var activityWork: Task<Void, Never>?
     private var activityStateWatch: Task<Void, Never>?
@@ -359,18 +359,21 @@ final class PhonePush {
 
     func connect(to api: DaemonAPI) {
         self.api = api
+        applyCardPrivacy()
         guard !Self.isSimulator else { return }
+        register(with: api)
         refreshStartToken()
         refreshActivities()
+        // Needs no permission, and a launch in the background may be the only one for long (item 3725).
+        UIApplication.shared.registerForRemoteNotifications()
         if UIApplication.shared.applicationState == .active { foreground() }
     }
 
     func foreground() {
         guard !Self.isSimulator else { return }
-        if UserDefaults.standard.bool(forKey: PreviewKeyStore.revocationPending) {
-            PreviewKeyStore.changePreference(false)
-        }
+        // Only while paired: after forgetting the Mac the widget keeps drawing generic (`disconnect`).
         guard api != nil else { return }
+        applyCardPrivacy()
         Task {
             do {
                 _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
@@ -379,8 +382,7 @@ final class PhonePush {
             }
             if api != nil { UIApplication.shared.registerForRemoteNotifications() }
         }
-        postedDevice = nil
-        postDevice()
+        registration.postAgain()
         refreshStartToken()
         refreshActivities()
     }
@@ -392,24 +394,27 @@ final class PhonePush {
     /// Each cancelled task checks `Task.isCancelled` after its next wake and writes nothing more here; a request already
     /// on its way when it was cancelled may still reach the Mac, with the old key.
     func disconnect() {
-        PreviewKeyStore.changePreference(false)
+        PreviewKeyStore.forgetMac(defaults: .standard, revoke: PreviewKeyStore.revoke)
         let paired: DaemonAPI? = api
         api = nil
-        postedDevice = nil
         offeredRuns = []
-        [deviceWork, startWork, activityWatch, activityWork, activityStateWatch].forEach { $0?.cancel() }
-        deviceWork = nil
+        registration.disconnect()
+        // A Mac that never heard of the switch may still push the chat's words: the widget keeps them off from here.
+        UserDefaults(suiteName: nextAppGroup)?.set(false, forKey: DotFleetAttributes.detailAllowed)
+        [linkWatch, unlockWatch, startWork, activityWatch, activityWork, activityStateWatch].forEach { $0?.cancel() }
+        linkWatch = nil
+        unlockWatch = nil
         startWork = nil
         activityWatch = nil
         activityWork = nil
         activityStateWatch = nil
         activityID = nil
-        guard let paired else { return }
         let activities: [Activity<DotFleetAttributes>] = Activity<DotFleetAttributes>.activities
         let tokens: [PhonePushToken] = activities.compactMap { $0.pushToken.flatMap(PhonePushToken.init) }
         // The cleanup captures the old paired API. Removing the local key can finish even if the Mac is offline.
         Task {
             for activity in activities { await activity.end(nil, dismissalPolicy: .immediate) }
+            guard let paired else { return }
             async let start: Bool = Self.post("forget start token", { () async throws(DaemonRequestError) in try await paired.forgetLiveStart() })
             for token in tokens {
                 _ = await Self.post("forget activity token") { () async throws(DaemonRequestError) in try await paired.forgetFleetPush(token) }
@@ -423,47 +428,78 @@ final class PhonePush {
             Self.log.error("APNs returned a device token of unexpected length")
             return
         }
-        deviceToken = token
-        postDevice()
+        registration.received(token)
     }
 
     func previewSettingChanged() {
-        previewRevision += 1
-        postedDevice = nil
-        postDevice()
+        applyCardPrivacy()
+        registration.choiceChanged()
     }
 
-    private func previewKey(for api: DaemonAPI) -> Data? {
-        guard PreviewKeyStore.wantsEnrollment, api.host.origin.scheme == "https",
-            let phone = phoneId(ofKey: api.key)
-        else { return nil }
-        return PreviewKeyStore.enroll(phone)?.key
+    /// Tells the widget whether it may draw what a card carries, and with the switch on makes the cards the phone holds
+    /// generic at once, whatever the Mac knows (item 3725).
+    private func applyCardPrivacy() {
+        let hidden: Bool = PreviewKeyStore.readsOn(.standard)
+        UserDefaults(suiteName: nextAppGroup)?.set(!hidden, forKey: DotFleetAttributes.detailAllowed)
+        guard hidden else { return }
+        let cards: [Activity<DotFleetAttributes>] = Activity<DotFleetAttributes>.activities
+        guard !cards.isEmpty else { return }
+        // The owner may lock the phone right after the switch: iOS is asked for the time the cards take.
+        let hold: BackgroundHold = BackgroundHold(name: "generic cards")
+        Task {
+            for card in cards { await Self.hideWords(of: card) }
+            hold.end()
+        }
     }
 
-    private func postDevice() {
-        guard let api, let deviceToken, deviceToken != postedDevice, deviceWork == nil else { return }
+    /// Makes a card generic. One that ended is drawn no more by an update, so it is taken off the lock screen.
+    private static func hideWords(of card: Activity<DotFleetAttributes>) async {
+        switch card.activityState {
+        case .ended: await card.end(nil, dismissalPolicy: .immediate)
+        case .dismissed: break
+        default:
+            await card.update(
+                ActivityContent(state: card.content.state.generic, staleDate: card.content.staleDate))
+        }
+    }
+
+    /// The card the phone starts itself: generic while the switch is on.
+    nonisolated static func ownCard(
+        _ state: DotFleetAttributes.ContentState, defaults: UserDefaults
+    ) -> DotFleetAttributes.ContentState {
+        PreviewKeyStore.readsOn(defaults) ? state.generic : state
+    }
+
+    private func register(with api: DaemonAPI) {
         guard let entitlement = Bundle.main.object(forInfoDictionaryKey: "DotApsEnvironment") as? String,
             let environment = PhonePushEnvironment(entitlement: entitlement)
         else {
             Self.log.error("The build has no recognized APNs environment")
             return
         }
-        deviceWork = Task { [weak self] in
-            guard let self else { return }
-            var next: PhonePushToken? = deviceToken
-            // Serialize rotations so a retry of the old token cannot overwrite the new one.
-            while let token = next, !Task.isCancelled {
-                let revision = previewRevision
-                let previewKey = previewKey(for: api)
-                let posted: Bool = await Self.post("device token") { () async throws(DaemonRequestError) in
-                    try await api.registerDevicePush(token, environment: environment, previewKey: previewKey)
-                }
-                // Cancelled by `disconnect()`, which does not wait: the state belongs to the next link now (item 2187).
-                if Task.isCancelled { return }
-                if posted && revision == previewRevision { postedDevice = token }
-                next = self.deviceToken == token && revision == previewRevision ? nil : self.deviceToken
-            }
-            if !Task.isCancelled { deviceWork = nil }
+        registration.connect(
+            DeviceRegistration.Link(
+                claim: {
+                    PreviewClaim.of(
+                        shownOn: PreviewKeyStore.readsOn(.standard), enrolls: PreviewKeyStore.wantsEnrollment,
+                        https: api.host.origin.scheme == "https",
+                        readable: UIApplication.shared.isProtectedDataAvailable,
+                        key: { phoneId(ofKey: api.key).flatMap { PreviewKeyStore.enroll($0)?.key } })
+                },
+                send: { token, key, order async throws(DaemonRequestError) in
+                    try await api.registerDevicePush(token, environment: environment, previewKey: key, order: order)
+                }))
+        let network: LinkWatcher = LinkWatcher.system()
+        linkWatch?.cancel()
+        linkWatch = Task { [weak self] in
+            for await link in network.updates() where link.online { self?.registration.retry() }
+        }
+        // The preview key can be read once the phone is unlocked, also with the app not in front.
+        unlockWatch?.cancel()
+        unlockWatch = Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(
+                named: UIApplication.protectedDataDidBecomeAvailableNotification
+            ).map({ _ in true }) { self?.registration.retry() }
         }
     }
 
@@ -576,14 +612,16 @@ final class PhonePush {
             let rows: [DotFleetAttributes.Row] = running.prefix(4).map { row in
                 let summary: ThreadSummary = row.summary
                 let waiting: Bool = summary.latestStatus == "blocked"
-                // The lock screen shows this card. A phone that turned Private task previews on keeps the chat's title off it.
                 return DotFleetAttributes.Row(
-                    runId: summary.latestRunId, title: PreviewKeyStore.wantsEnrollment ? "Dot" : summary.title, agent: "", status: waiting ? "waiting" : "working",
+                    runId: summary.latestRunId, title: summary.title, agent: "", status: waiting ? "waiting" : "working",
                     kind: waiting ? "waiting" : "working", line: waiting ? "Waiting for you" : "Working", startedAt: summary.latestCreatedAt)
             }
+            // The lock screen shows this card. A phone that turned Private task previews on keeps the chat's title off it.
+            let state: DotFleetAttributes.ContentState = Self.ownCard(
+                DotFleetAttributes.ContentState(active: running.count, rows: rows), defaults: .standard)
             let activity: Activity<DotFleetAttributes> = try Activity.request(
                 attributes: DotFleetAttributes(fleetId: fleetActivityId),
-                content: ActivityContent(state: DotFleetAttributes.ContentState(active: running.count, rows: rows), staleDate: nil),
+                content: ActivityContent(state: state, staleDate: nil),
                 pushType: .token)
             observe(activity)
         } catch {
@@ -619,5 +657,23 @@ final class PhonePush {
             }
         }
         return false
+    }
+}
+
+/// Time asked of iOS to finish something as the app leaves the front; given back at `end`, or when iOS wants it back.
+@MainActor
+private final class BackgroundHold {
+    private var id: UIBackgroundTaskIdentifier = .invalid
+
+    init(name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

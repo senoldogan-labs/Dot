@@ -205,6 +205,12 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    # The widget reads from the app group whether it may draw a card's words (item 3725).
+    entitlements:
+      path: NextLiveActivity/DotNextLiveActivity.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.dev.dotagent.phone.next
 
   # Dot Next in the share sheet (item 2143): what another app shares goes to Dot as a new chat or into a chat, kept in
   # the app group's share inbox and sent with the app's host and key; the app sends what the sheet could not.

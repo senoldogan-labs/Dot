@@ -62,7 +62,6 @@ from dotagent.notify.private_preview import (
     PreviewKeys,
     ShownStep,
     TaskPreview,
-    forget_opt_in,
     opted_in,
     private_alert,
 )
@@ -382,10 +381,10 @@ class ApnsWatch:
         self._end_failed_at: float | None = None
 
     async def _forget_if_gone(self, device: ApnsDevice, reply: ApnsReply) -> None:
-        if gone(reply):
-            self._preview_keys.forget(device.phone_id)
-            await forget_opt_in(self._store, device.phone_id)
-            await self._store.delete_apns_device(device.phone_id)
+        # The opt-in stays: it holds nothing private, and a phone that registers as its old token is refused must not
+        # lose the choice it has just sent (item 3725).
+        if gone(reply) and await self._store.delete_gone_apns_device(device.phone_id, device.device_token):
+            self._preview_keys.forget_device(device.phone_id, device.device_token)
             log.info("apns_device_gone", phone=device.phone_id, status=reply.status, reason=reply.reason)
 
     async def alert(self, message: PushMessage, kind: str, *, run: RunRecord | None = None) -> None:

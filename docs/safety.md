@@ -100,7 +100,9 @@ run needs, sent where the configuration points:
   and "Open Dot to see it."; the phone's one Live Activity carries, for each of up to four runs (those at work, and
   those that ended in the last 15 minutes), up to 40 characters of its chat's title, its agent's name, its state and a
   fixed line of what it does now ("Browsing the web", "Using Gmail": a connected app by its server's name alone; items
-  997, 1004 and 1093, see [Dot on the phone](phone.md#dot-on-the-phone)). An approval's alert carries its id
+  997, 1004 and 1093, see [Dot on the phone](phone.md#dot-on-the-phone)). A phone that turned Private task previews on
+  is sent generic rows once the Mac has heard of it; until then the text still passes Apple, and the phone draws the
+  rows generic (item 3725). An approval's alert carries its id
   and the app's category, never what it asks in words Apple can read. The lock screen answers only a step of low or
   medium risk, with the phone unlocked (item 1008): it can refuse it, and it allows it only from a notification that
   shows the step's summary, which travels sealed to a phone that turned Private task previews on and is opened on that

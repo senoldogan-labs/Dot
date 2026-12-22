@@ -64,6 +64,15 @@ public enum DaemonRequestError: Error, CustomStringConvertible, Equatable {
         return answer.context?.reason
     }
 
+    /// The place of the device post the daemon keeps (`context.kept` of the 409 to one with a lower place, item 3725);
+    /// `nil` for any other answer.
+    public var keptOrder: Int? {
+        guard case .status(_, 409, let body) = self, let data: Data = body.data(using: .utf8),
+            let answer: ErrorBody = try? JSONDecoder().decode(ErrorBody.self, from: data)
+        else { return nil }
+        return answer.context?.kept
+    }
+
     /// Whether the daemon refused this because the caller is a phone (`PhoneRefused`: 403 with `context.phone`).
     public var refusedToAPhone: Bool {
         guard case .status(_, 403, let body) = self, let data: Data = body.data(using: .utf8),
@@ -93,10 +102,12 @@ private struct ErrorContext: Decodable {
     let phone: Bool?
     let triesLeft: Int?
     let reason: String?
+    let kept: Int?
 
     enum CodingKeys: String, CodingKey {
         case phone
         case triesLeft = "tries_left"
         case reason
+        case kept
     }
 }

@@ -48,13 +48,14 @@ final class ActivityTests: XCTestCase {
         ]
         for route in routes { ActivityDaemon.answer(route, 204, "") }
         let daemon: DaemonAPI = api()
-        try await daemon.registerDevicePush(device, environment: .sandbox)
+        try await daemon.registerDevicePush(device, environment: .sandbox, previewKey: nil, order: 7)
         try await daemon.registerLiveStart(activity)
         try await daemon.registerFleetPush(activity)
         try await daemon.forgetFleetPush(activity)
         try await daemon.forgetLiveStart()
         let requests: [ActivityDaemon.Seen] = ActivityDaemon.seen
         XCTAssertEqual(requests.map(\.line), routes)
+        XCTAssertEqual(requests.map(\.postOrder), ["7", nil, nil, nil, nil])
         let deviceBody: [String: JSONValue] = try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap(requests.first?.body))
         XCTAssertEqual(deviceBody, ["device_token": .string(String(repeating: "ab", count: 32)), "start_token": .null, "environment": .string("sandbox")])
         let fleetBody: [String: String] = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(requests.dropFirst(2).first?.body))
@@ -193,6 +194,8 @@ final class ActivityDaemon: URLProtocol, @unchecked Sendable {
         let line: String
         let query: String?
         let body: Data?
+        /// The place a device registration carries (item 3725).
+        let postOrder: String?
     }
 
     private static let lock: NSLock = NSLock()
@@ -222,7 +225,7 @@ final class ActivityDaemon: URLProtocol, @unchecked Sendable {
         let line: String = "\(request.httpMethod ?? "GET") \(url.path())"
         let body: Data? = request.httpBody ?? request.httpBodyStream.map(Self.read)
         let (code, text): (Int, String) = Self.lock.withLock {
-            Self.log.append(Seen(line: line, query: url.query(), body: body))
+            Self.log.append(Seen(line: line, query: url.query(), body: body, postOrder: request.value(forHTTPHeaderField: "X-Dot-Post-Order")))
             return Self.answers[line] ?? (404, #"{"detail":"Not Found"}"#)
         }
         let response: HTTPURLResponse = HTTPURLResponse(url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!

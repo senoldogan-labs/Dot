@@ -25,15 +25,16 @@ public struct PhonePushToken: Equatable, Sendable {
 
 extension DaemonAPI {
     public func registerDevicePush(
-        _ token: PhonePushToken, environment: PhonePushEnvironment, previewKey: Data? = nil
+        _ token: PhonePushToken, environment: PhonePushEnvironment, previewKey: Data?, order: Int
     ) async throws(DaemonRequestError) {
         let body = DevicePushBody(deviceToken: token.hex, environment: environment)
         let path = "/api/phone/apns"
+        var built = request(method: "POST", path: path, query: [], body: Self.json(body))
+        built.setValue(String(order), forHTTPHeaderField: "X-Dot-Post-Order")
         guard let previewKey, host.origin.scheme == "https" else {
-            try await sendVoid("POST", path, body: Self.json(body))
+            _ = try await data(built, path: path)
             return
         }
-        var built = request(method: "POST", path: path, query: [], body: Self.json(body))
         built.setValue(previewKey.base64EncodedString(), forHTTPHeaderField: "X-Dot-Preview-V1")
         _ = try await data(built, path: path, delegate: PreviewNoRedirect())
     }

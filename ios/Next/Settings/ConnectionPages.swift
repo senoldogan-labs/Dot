@@ -436,6 +436,8 @@ struct NotificationsPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @AppStorage(PreviewKeyStore.setting) private var privatePreviews = false
     @AppStorage(PreviewKeyStore.revocationPending) private var previewRevocationPending = false
+    @AppStorage(PreviewKeyStore.confirmed) private var previewsConfirmed = false
+    @AppStorage(PreviewKeyStore.keyFailed) private var previewKeyFailed = false
     @AppStorage(PrefKey.tellEvenInOpenChat) private var tellEvenInOpenChat = false
 
     private var privatePreviewBinding: Binding<Bool> {
@@ -482,7 +484,18 @@ struct NotificationsPage: View {
                         systemImage: "lock.shield",
                         title: String(localized: "Private task previews", comment: "Notifications: display a private preview"),
                         description: String(localized: "Show the bot and a short outcome when iPhone previews are set to When Unlocked. A notification that arrives while the phone is locked stays generic, and the Live Activity shows no names.", comment: "Notifications: requirement for private previews"),
-                        isOn: privatePreviewBinding, footnote: nil)
+                        isOn: privatePreviewBinding,
+                        footnote: PreviewKeyStore.stillSending(
+                            on: privatePreviews, revocationPending: previewRevocationPending, keyFailed: previewKeyFailed,
+                            confirmed: previewsConfirmed)
+                            ? String(localized: "Still being sent to your Mac.", comment: "Notifications: the Mac has not confirmed Private task previews yet")
+                            : nil)
+                    if previewKeyFailed {
+                        Notice(
+                            tone: .warn,
+                            message: String(localized: "Dot could not make the key for private previews, so your Mac was not told of them. Turn this off for plain notifications.", comment: "Notifications: the keychain kept no private preview key"),
+                            dismiss: nil)
+                    }
                     if previewRevocationPending {
                         Notice(
                             tone: .warn,
