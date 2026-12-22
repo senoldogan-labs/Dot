@@ -15,7 +15,7 @@ final class BotProfileRowsTests: XCTestCase {
     }
 
     private func chat() throws -> ThreadRow {
-        let json: String = #"{"id":"thr_a","title":"Leads","source":"phone","created_at":1,"updated_at":1,"pinned_at":null,"run_count":1,"latest_run_id":"run_a","latest_status":"done","latest_created_at":1,"unread":false,"actor_id":"ag_scout","last_message":"","last_role":"assistant","revision":1,"asks":0}"#
+        let json: String = #"{"summary":{"id":"thr_a","title":"Leads","source":"phone","created_at":1,"updated_at":1,"pinned_at":null,"run_count":1,"latest_run_id":"run_a","latest_status":"done","latest_created_at":1,"unread":false,"actor_id":"ag_scout","last_message":"","last_role":"assistant"},"revision":1,"asks":0}"#
         return try JSONDecoder().decode(ThreadRow.self, from: Data(json.utf8))
     }
 

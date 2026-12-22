@@ -478,8 +478,7 @@ final class ChatUITests: XCTestCase {
         let app: XCUIApplication = launch("n2-mentions")
         let sent: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "@Scout and @Writer")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 10), "the sent message stands")
-        XCTAssertFalse(
-            app.descendants(matching: .any)["mention.@Scout"].exists, "VoiceOver reads the names in the words, not again as tags (item 3801)")
+        XCTAssertTrue(app.descendants(matching: .any)["mention.@Scout"].exists, "its tags stand; VoiceOver skips them (`MentionVoiceOverTests`)")
         let field: XCUIElement = app.descendants(matching: .any)["composer.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
