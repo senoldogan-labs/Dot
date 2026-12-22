@@ -129,6 +129,9 @@ def encode_messages(messages: Sequence[Message], options: ChatOptions, origin: s
 
 def _reasoning_object(traits: ModelTraits, label: str | None, request: ChatRequest) -> JsonObject | None:
     """OpenRouter's ``reasoning`` object: the level's label, the switch of a model that offers no levels, or none."""
+    if label == "off":
+        # Dot's own word for a model whose reasoning may be left out: OpenRouter has the switch for it.
+        return {"enabled": False}
     if label is not None:
         return {"effort": label}
     if traits.thinking_toggle:

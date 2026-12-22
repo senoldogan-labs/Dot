@@ -219,7 +219,9 @@ def build_messages_body(request: ChatRequest, traits: ModelTraits, origin: str, 
     instructions, conversation = split_instructions(request.messages)
     adaptive: bool = options.adaptive_thinking and traits.reasoning
     label: str | None = choose_effort(traits.efforts, request.effort) if adaptive else None
-    thinking_off: bool = label is not None and label_rank(label) == 0
+    thinking_off: bool = (
+        request.effort == "off" if traits.thinking_toggle else label is not None and label_rank(label) == 0
+    )
     replayed: list[Message] = [_without_thinking(message) for message in conversation] if thinking_off else conversation
     body: JsonObject = {"model": request.model, "max_tokens": _max_tokens(request, traits, options)}
     mark: JsonObject = cache_mark(request.cache_ttl if options.long_ttl else "5m")
@@ -233,7 +235,7 @@ def build_messages_body(request: ChatRequest, traits: ModelTraits, origin: str, 
     if request.tools:
         body["tools"] = list(encode_tools(request.tools))
     if traits.thinking_toggle:
-        body["thinking"] = {"type": "disabled" if request.effort == "off" else "adaptive"}
+        body["thinking"] = {"type": "disabled" if thinking_off else "adaptive"}
     elif thinking_off:
         body["thinking"] = {"type": "disabled"}
     elif adaptive:

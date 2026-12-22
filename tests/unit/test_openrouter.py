@@ -37,6 +37,7 @@ from dotagent.llm.provider_errors import (
     parse_wire_error,
     status_for_stream_error,
 )
+from dotagent.llm.traits import efforts_of
 from dotagent.llm.types import (
     ChatRequest,
     Effort,
@@ -120,6 +121,21 @@ def test_a_listed_model_says_what_it_can_do() -> None:
     always = listed_model(_ALWAYS)
     assert (always.traits.reasoning, always.traits.thinking_toggle, always.traits.efforts) == (True, False, ())
     assert writes_text(_CLAUDE) and not writes_text(_PICTURES)
+
+
+def test_a_model_of_several_levels_that_may_leave_its_reasoning_out_can_be_told_to() -> None:
+    entry: JsonObject = {**_CLAUDE, "reasoning": {"mandatory": False, "supported_efforts": ["high", "low"]}}
+    traits = listed_model(entry).traits
+    assert efforts_of(traits) == ("off", "low", "high")
+
+    def reasoning(effort: Effort) -> object:
+        request = _request("c", (user_message("Hello", ()),), effort)
+        return build_chat_body(request, traits, _OPTIONS, "openrouter:c")["reasoning"]
+
+    assert (reasoning("off"), reasoning("low")) == ({"enabled": False}, {"effort": "low"})
+    # One that lists its own word for it keeps that word.
+    own: JsonObject = {**_CLAUDE, "reasoning": {"mandatory": False, "supported_efforts": ["high", "none"]}}
+    assert listed_model(own).traits.efforts == ("high", "none")
 
 
 def test_the_level_goes_as_the_reasoning_object() -> None:

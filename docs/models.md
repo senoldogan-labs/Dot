@@ -334,7 +334,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   `openrouter:anthropic/claude-sonnet-5.5` or `openrouter:openai/gpt-5.6-luna` for example. What each model can do comes
   from OpenRouter's own list of its models, read when a model is first asked about and kept for `[providers.openrouter]
   models_ttl_s` (an hour): whether it reads images and calls tools (the model picker offers only those that do), its
-  output limit, whether it takes a temperature, and its reasoning levels, the ones OpenRouter lists for it.
+  output limit, whether it takes a temperature, and its reasoning levels, the ones OpenRouter lists for it, with `off`
+  below them where OpenRouter says that its reasoning is not mandatory.
   A variant OpenRouter does not list (`:nitro`, `:floor` or `:online` after the id) can do what its model can.
   One read of the list runs at a time, and a model call waits for it only while Dot has no list yet, at most 20 seconds.
   A read that fails keeps the list Dot has and is tried again after a minute; with none read yet, a call takes its model
