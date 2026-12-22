@@ -16,6 +16,9 @@ final class ThemeUITests: XCTestCase {
     /// (launch arguments keep nothing).
     private var restoresTheChoices: Bool = false
 
+    /// The room kept under an element dragged on screen, clear of the home indicator.
+    private static let footRoom: CGFloat = 60
+
     override func tearDown() {
         if restoresTheChoices { chooseGraphiteAndTheBubble() }
         super.tearDown()
@@ -50,6 +53,9 @@ final class ThemeUITests: XCTestCase {
 
     private func assertGround(_ app: XCUIApplication, _ key: String, y: CGFloat, file: StaticString = #filePath, line: UInt = #line) {
         guard let expected = grounds[key] else { return XCTFail("no ground for \(key)", file: file, line: line) }
+        let height: CGFloat = app.windows.firstMatch.frame.height
+        // A pixel read off the screen crashes the whole test runner.
+        guard y >= 0, y < height else { return XCTFail("\(key): y \(y) is off the screen, \(height) tall", file: file, line: line) }
         let shown: (Int, Int, Int) = ground(app, y: y)
         let distance: Int = abs(shown.0 - expected.0) + abs(shown.1 - expected.1) + abs(shown.2 - expected.2)
         XCTAssertLessThanOrEqual(distance, 6, "\(key): the page is \(shown), the theme's ground \(expected)", file: file, line: line)
@@ -64,6 +70,17 @@ final class ThemeUITests: XCTestCase {
 
     private func scrolledTo(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<10 where !element.isHittable { app.swipeUp() }
+    }
+
+    /// Drags Appearance up with no fling until the middle of `element` is well on screen: its rows of Dot's messages open
+    /// below the screen since the dark theme's slider (item 3552), and a swipe can throw one past the top.
+    private func draggedOnScreen(_ element: XCUIElement, in app: XCUIApplication) {
+        let window: CGRect = app.windows.firstMatch.frame
+        for _ in 0..<8 where element.frame.midY > window.maxY - Self.footRoom {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(
+                forDuration: 0, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)), withVelocity: .slow,
+                thenHoldForDuration: 0.1)
+        }
     }
 
     /// Whether `card` stands wholly inside the window.
@@ -193,10 +210,14 @@ final class ThemeUITests: XCTestCase {
         sepia.tap()
         XCTAssertTrue(sepia.isSelected, "the tapped theme is the chosen one")
         sleep(1)
-        assertGround(app, "sepia-light", y: app.buttons["dot-messages-bubble"].frame.midY)
         shoot(app, "appearance-sepia-picked")
+        // Beside a row under the sliders, which run to the edge.
+        let bubble: XCUIElement = app.buttons["dot-messages-bubble"]
+        draggedOnScreen(bubble, in: app)
+        sleep(1)
+        assertGround(app, "sepia-light", y: bubble.frame.midY)
         let plain: XCUIElement = app.buttons["dot-messages-plain"]
-        scrolledTo(plain, in: app)
+        draggedOnScreen(plain, in: app)
         XCTAssertTrue(plain.waitForExistence(timeout: 5))
         plain.tap()
         XCTAssertTrue(plain.isSelected)
@@ -219,7 +240,7 @@ final class ThemeUITests: XCTestCase {
         graphite.tap()
         XCTAssertTrue(graphite.isSelected)
         let bubble: XCUIElement = app.buttons["dot-messages-bubble"]
-        scrolledTo(bubble, in: app)
+        draggedOnScreen(bubble, in: app)
         bubble.tap()
         XCTAssertTrue(bubble.isSelected)
         app.terminate()
