@@ -7972,13 +7972,23 @@ class Store:
     async def set_apns_device(
         self, phone_id: str, device_token: str, start_token: str | None, environment: ApnsEnvironment, now: float
     ) -> ApnsDevice:
-        """Keep what the app of the phone ``phone_id`` got from APNs; the same phone again takes the new tokens."""
+        """Keep what the app of the phone ``phone_id`` got from APNs; the same phone again takes the new tokens. A
+        device token is one app on one iPhone: another pairing that held it is the same iPhone's old one, whose row goes
+        with its Live Activities, so that a push does not come twice (item 3657)."""
         record: ApnsDevice = ApnsDevice(
             phone_id=phone_id,
             device_token=device_token,
             start_token=start_token,
             environment=environment,
             updated_at=now,
+        )
+        await self._db.execute(
+            "DELETE FROM live_activities WHERE phone_id IN"
+            " (SELECT phone_id FROM apns_devices WHERE device_token = ? AND phone_id <> ?)",
+            (device_token, phone_id),
+        )
+        await self._db.execute(
+            "DELETE FROM apns_devices WHERE device_token = ? AND phone_id <> ?", (device_token, phone_id)
         )
         await self._db.execute(
             "INSERT INTO apns_devices (phone_id, device_token, start_token, environment, updated_at)"

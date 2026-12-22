@@ -115,7 +115,7 @@ final class DeviceRegistration {
 
     /// A higher number for each post, so that the Mac refuses one given up here and delivered after a later one. Taken
     /// from the clock, since an app installed anew starts with no last place while the Mac may still know this phone.
-    private func nextOrder() -> Int {
+    func nextOrder() -> Int {
         let order: Int = max(defaults.integer(forKey: Self.lastOrder) + 1, Int(Date().timeIntervalSince1970 * 1_000))
         defaults.set(order, forKey: Self.lastOrder)
         return order

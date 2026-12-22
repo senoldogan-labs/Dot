@@ -16384,6 +16384,17 @@
         }
       }
     },
+    "Open Dot on that Mac to answer it.": {
+      "comment": "Approval notification: the step is of a Mac this phone left",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yanıtlamak için o Mac'te Dot'u aç."
+          }
+        }
+      }
+    },
     "Open Dot to see it.": {
       "comment": "Approval notification: opens the chat\nRemote notification: fixed words shown by iOS",
       "extractionState": "manual",
@@ -23774,6 +23785,17 @@
         }
       }
     },
+    "That step is on another Mac.": {
+      "comment": "Approval notification: the answer was not sent, as this phone is no longer paired with the Mac that asked",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O adım başka bir Mac'te."
+          }
+        }
+      }
+    },
     "That step was not allowed.": {
       "comment": "Approval notification: Allow once was not sent, as the notification did not show the step",
       "localizations": {
@@ -25479,6 +25501,17 @@
         }
       }
     },
+    "This is for a different Mac than the one paired with this phone.": {
+      "comment": "Toast: a chat link or a notification opened on the phone belongs to a Mac this phone is not paired with",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu, bu telefonla eşlenmiş Mac için değil, başka bir Mac için."
+          }
+        }
+      }
+    },
     "This is what Dot remembers. At the start of a conversation, Dot looks here for what fits. A nightly tidy sets aside exact copies and old expired notes. You can edit anything below or ask Dot to forget it.": {
       "comment": "Memory: explanation at the top of the document",
       "localizations": {
@@ -25486,17 +25519,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot bunları hatırlıyor. Her konuşmanın başında konuyla ilgili notlara bakıyor. Gece, birebir kopyaları ve süresi çoktan dolmuş notları ayırıyor. Aşağıdaki notları düzenleyebilir veya Dot’tan unutmasını isteyebilirsin."
-          }
-        }
-      }
-    },
-    "This link is for a different Mac than the one paired with this phone.": {
-      "comment": "Toast: a chat link opened on the phone belongs to a Mac this phone is not paired with",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu bağlantı, bu telefonla eşlenmiş Mac için değil, başka bir Mac için."
           }
         }
       }

@@ -211,11 +211,11 @@ def test_a_value_is_masked_with_the_word_it_is_given_and_an_error_names_it_in_ev
     refused: ForbiddenUrlError = ForbiddenUrlError(
         "the address may not be opened", "http://localhost:1/?c=tok%2Fen%2Bvalue%3D%3D12345", "blocked", "document"
     )
-    mask_error(refused, ["tok/en+value==12345"], "[hidden]")
+    mask_error(refused, ((["tok/en+value==12345"], "[hidden]"),))
     assert "tok" not in refused.message and refused.url == "http://localhost:1/?c=[hidden]"
     assert refused.context["url"] == "http://localhost:1/?c=[hidden]" and "12345" not in str(refused)
     plain: BrowserError = BrowserError("it said tok/en+value==12345", {"nested": {"list": ["tok/en+value==12345"]}})
-    mask_error(plain, ["tok/en+value==12345"])
+    mask_error(plain, ((["tok/en+value==12345"], MASK),))
     assert str(plain) == f'it said {MASK} | context={{"nested": {{"list": ["{MASK}"]}}}}'
 
 
@@ -249,6 +249,21 @@ def test_what_a_chat_holds_back_is_taken_out_of_every_text_error_and_address_the
     assert str(error) == 'saw [hidden] | context={"url": "https://x.test/?c=[hidden]"}'
     # The log names an address without the cookies of any chat.
     assert session._shown("https://x.test/?c=abcdef0123456789") == "https://x.test/?c=[hidden]"
+
+
+def test_a_filled_value_inside_a_cookie_leaves_no_part_of_the_cookie(tmp_path: Path) -> None:
+    """A short code the owner's vault filled may stand inside a session cookie by chance (item 3842)."""
+    session: BrowserSession = _session(tmp_path)
+    cookie: str = "abc12xyz-session-token-999"
+    session._vault_values["chat"] = {"12": float("inf")}
+    session._cookie_values["chat"] = {cookie}
+    assert session.held_back("chat", f"code 12, session {cookie}") == f"code {MASK}, session [hidden]"
+    error: BrowserError = BrowserError(f"saw {cookie}", {"url": f"https://x.test/?c={cookie}"})
+    session.mask_held("chat", error)
+    assert str(error) == 'saw [hidden] | context={"url": "https://x.test/?c=[hidden]"}'
+    assert session._words_of(f"https://x.test/?c={cookie}", ("12",), (cookie,)) == "https://x.test/?c=[hidden]"
+    kept: str = session._held_back_cut("chat", "a" * 200_000 + cookie[:20], 1_000_000)
+    assert set(kept) == {"a"}
 
 
 def test_a_value_is_masked_as_an_address_and_a_json_string_write_it_too() -> None:
@@ -301,16 +316,16 @@ def test_a_short_value_is_carried_only_as_a_whole_part_of_an_address(address: st
     assert in_address(address, ["123"]) == carries
 
 
-def test_an_address_that_carries_a_value_is_named_by_its_host_its_scheme_or_alone() -> None:
+def test_an_address_that_carries_a_value_is_named_by_its_host_its_scheme_or_alone(tmp_path: Path) -> None:
     live: tuple[str, ...] = ("secret-value",)
-    assert BrowserSession._named("https://example.com/x?p=secret-value", live, True) == (
+    assert BrowserSession._named("https://example.com/x?p=secret-value", live) == (
         "https://example.com/[an address that carries a filled value]"
     )
-    assert BrowserSession._named("https://secret-value.example/x", live, True) == (
+    assert BrowserSession._named("https://secret-value.example/x", live) == (
         "https://[a host that carries a filled value]"
     )
-    assert BrowserSession._named("http://[secret-value/x", live, True) == "[an address that carries a filled value]"
-    assert BrowserSession._named("https://example.com/x", live, False) == "https://example.com/x"
+    assert BrowserSession._named("http://[secret-value/x", live) == "[an address that carries a filled value]"
+    assert _session(tmp_path)._words_of("https://example.com/x", live, ()) == "https://example.com/x"
 
 
 class _Shown:

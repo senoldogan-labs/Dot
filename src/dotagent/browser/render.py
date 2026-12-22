@@ -196,7 +196,7 @@ def render_script_run(run: ScriptRun, waited_s: float, nonce: str, body_budget: 
         case "value":
             header: str = f"The script returned after {run.seconds:.1f} s: {len(run.text)} characters of JSON{cut}"
             if run.cut:
-                header = f"{header}\nThe value was longer than Dot reads of one and was cut in the page: return less."
+                header = f"{header}\nThe value was longer than Dot reads of one and was cut: return less."
         case "error":
             header = f"The script threw an error after {run.seconds:.1f} s"
         case "timeout":

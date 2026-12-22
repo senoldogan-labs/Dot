@@ -741,6 +741,13 @@ final class AppModel {
         requestRun(run, source: .notification)
     }
 
+    /// A notification of a Mac this phone left was tapped (item 3657): its run is not on the paired Mac, so nothing opens
+    /// and Home says so. An unpaired phone shows its pairing screen alone.
+    func openAnotherMacsNotification() {
+        guard phase != .unpaired else { return }
+        runNavigation = .anotherMac(UUID())
+    }
+
     func requestRun(_ run: String, source: RunRequest.Source) {
         hold(.requested(RunRequest(run: run, source: source)))
     }

@@ -91,8 +91,8 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
   first line of the morning brief goes the same way (item 570): the model wrote it from what the run read, mail of
   others among it, so it may repeat what a sender wrote.
 - **To Dot's iPhone app through Apple's push service (APNs), once you set `[apns]`: titles.** Apple reads what APNs
-  carries, unlike Web Push: an alert carries one of Dot's fixed titles ("A task is done", "Dot has a message for you")
-  and "Open Dot to see it."; the phone's one Live Activity carries, for each of up to four runs (those at work, and
+  carries, unlike Web Push: an alert carries one of Dot's fixed titles ("A task is done", "Dot has a message for you"),
+  "Open Dot to see it." and the id of the phone's pairing; the phone's one Live Activity carries, for each of up to four runs (those at work, and
   those that ended in the last 15 minutes), up to 40 characters of its chat's title, its agent's name, its state and a
   fixed line of what it does now ("Browsing the web", "Using Gmail": a connected app by its server's name alone; items
   997, 1004 and 1093, see [Dot on the phone](phone.md#dot-on-the-phone)). A phone that turned Private task previews on

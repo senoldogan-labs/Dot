@@ -4,6 +4,7 @@ opted in, which is kept across a restart (item 3024)."""
 import asyncio
 import base64
 import binascii
+import hashlib
 import os
 import struct
 from dataclasses import dataclass
@@ -50,6 +51,8 @@ class _Enrollment:
 # asked for nothing detailed on its lock screen, which must hold after a restart until the phone enrolls again.
 _OPT_IN_PREFIX: str = "phone.private_preview."
 _ORDER_PREFIX: str = "phone.post_order."
+# The same by the push address (its hash): one app on one iPhone, whatever pairing it posts under (item 3657).
+_ADDRESS_ORDER_PREFIX: str = "phone.address_order."
 
 
 async def keep_opt_in(store: Store, phone: str) -> None:
@@ -75,6 +78,20 @@ async def take_order(store: Store, phone: str, sent: str | None) -> None:
     if last is not None and int(sent) <= int(last):
         raise RegistrationOutrun("a later registration of this phone is kept", {"order": int(sent), "kept": int(last)})
     await store.kv_set(f"{_ORDER_PREFIX}{phone}", sent)
+
+
+async def take_address_order(store: Store, device_token: str, sent: str | None) -> None:
+    """Hold a device post to its place ``sent`` among those of the push address ``device_token``, whatever pairing made
+    them (item 3657): the address is one app on one iPhone, which numbers its posts across the pairings it had, so an
+    earlier one is its old pairing's, late, and would take the address from the pairing in use or bring it back after
+    the iPhone let go of this Mac. Called as :func:`take_order` is, which has checked ``sent``."""
+    if sent is None:
+        return
+    key: str = f"{_ADDRESS_ORDER_PREFIX}{hashlib.sha256(device_token.encode()).hexdigest()}"
+    last: str | None = await store.kv_get(key)
+    if last is not None and int(sent) <= int(last):
+        raise RegistrationOutrun("a later post of this iPhone is kept", {"order": int(sent), "kept": int(last)})
+    await store.kv_set(key, sent)
 
 
 async def forget_order(store: Store, phone: str) -> bool:

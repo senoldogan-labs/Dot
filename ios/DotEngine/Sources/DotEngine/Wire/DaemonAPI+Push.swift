@@ -39,6 +39,15 @@ extension DaemonAPI {
         _ = try await data(built, path: path, delegate: PreviewNoRedirect())
     }
 
+    /// The phone lets go of this Mac (item 3657): it forgets the device, its start token and its cards' tokens. `order` is
+    /// the place among the device posts, so that one still on its way does not bring the device back.
+    public func forgetDevicePush(order: Int) async throws(DaemonRequestError) {
+        let path = "/api/phone/apns"
+        var built = request(method: "DELETE", path: path, query: [], body: nil)
+        built.setValue(String(order), forHTTPHeaderField: "X-Dot-Post-Order")
+        _ = try await data(built, path: path)
+    }
+
     public func registerLiveStart(_ token: PhonePushToken) async throws(DaemonRequestError) {
         try await sendVoid("POST", "/api/phone/live-start-token", body: Self.json(StartPushBody(token: token.hex)))
     }

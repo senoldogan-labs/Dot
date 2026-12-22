@@ -524,6 +524,7 @@ def test_a_held_phone_still_keeps_its_alert_tokens_and_answers_dots_asks_but_not
         ("POST", "/api/phone/apns"),
         ("POST", "/api/phone/apns/activity"),
         ("DELETE", "/api/phone/apns/activity"),
+        ("DELETE", "/api/phone/apns"),
         ("POST", "/api/phone/live-start-token"),
         ("DELETE", "/api/phone/live-start-token"),
         ("POST", "/api/phone/asks/ask_1a2b"),

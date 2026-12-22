@@ -4,13 +4,13 @@ value, an error that quotes a field. Every value of two characters or more is ma
 three-digit PIN is a secret as a password is, and a word it cuts is the lesser cost (item 2194)."""
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from urllib.parse import unquote
 
 from pydantic import JsonValue
 
 from dotagent.core.errors import DotError, ForbiddenUrlError
-from dotagent.core.secret_forms import forms_of, held_forms, mask_values
+from dotagent.core.secret_forms import forms_of, held_forms, mask_each, mask_values
 
 # What stands where a value was.
 MASK: str = "[filled from your vault]"
@@ -28,6 +28,8 @@ _CARRIED_INSIDE_FROM_CHARS: int = 4
 _ADDRESS_MARKS: re.Pattern[str] = re.compile(r"[/?&=#;:@,+ ]")
 # How many times over the escapes of an address are read back, for a value escaped again and again.
 _READ_BACK_TIMES: int = 3
+# Groups of values held back, each with the mask that stands for its values.
+type Held = tuple[tuple[Collection[str], str], ...]
 
 
 def masked(text: str, values: Iterable[str], mask: str = MASK) -> str:
@@ -82,23 +84,26 @@ def in_address(address: str, values: Iterable[str]) -> bool:
     )
 
 
-def masked_json(value: JsonValue, values: Iterable[str], mask: str = MASK) -> JsonValue:
-    """``value`` with each of its strings masked as :func:`masked` masks text, its keys among them, all the way down."""
-    kept: tuple[str, ...] = tuple(values)
+def masked_each(text: str, held: Held) -> str:
+    """:func:`masked` for the values of each group of ``held``, all at once (:func:`mask_each`)."""
+    return mask_each(text, held, _MASKED_FROM_CHARS)
+
+
+def masked_json(value: JsonValue, held: Held) -> JsonValue:
+    """``value`` with each of its strings masked by :func:`masked_each`, its keys among them, all the way down."""
     if isinstance(value, str):
-        return masked(value, kept, mask)
+        return masked_each(value, held)
     if isinstance(value, list):
-        return [masked_json(item, kept, mask) for item in value]
+        return [masked_json(item, held) for item in value]
     if isinstance(value, dict):
-        return {masked(key, kept, mask): masked_json(item, kept, mask) for key, item in value.items()}
+        return {masked_each(key, held): masked_json(item, held) for key, item in value.items()}
     return value
 
 
-def mask_error(error: DotError, values: Iterable[str], mask: str = MASK) -> None:
-    """Mask ``values`` in ``error``'s words and in its context, which the model reads as well (``str`` of the error),
-    and in the address a refused one names."""
-    kept: tuple[str, ...] = tuple(values)
-    error.message = masked(error.message, kept, mask)
-    error.context = {key: masked_json(item, kept, mask) for key, item in error.context.items()}
+def mask_error(error: DotError, held: Held) -> None:
+    """Mask the values of ``held`` in ``error``'s words and in its context, which the model reads as well (``str`` of
+    the error), and in the address a refused one names."""
+    error.message = masked_each(error.message, held)
+    error.context = {key: masked_json(item, held) for key, item in error.context.items()}
     if isinstance(error, ForbiddenUrlError):
-        error.url = masked(error.url, kept, mask)
+        error.url = masked_each(error.url, held)

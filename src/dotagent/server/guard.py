@@ -356,6 +356,7 @@ PHONE_LEASE_PATH: str = "/api/phone/lease"
 _HELD_PHONE_PLUMBING: frozenset[tuple[str, str]] = frozenset(
     {
         ("POST", "/api/phone/apns"),
+        ("DELETE", "/api/phone/apns"),
         ("POST", "/api/phone/apns/activity"),
         ("DELETE", "/api/phone/apns/activity"),
         ("POST", "/api/phone/live-start-token"),
