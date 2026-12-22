@@ -374,7 +374,10 @@ async def test_a_kept_payment_that_cannot_be_delivered_is_answered_again_and_del
         assert (await runtime.store.get_approval(kept.id)).status == "approved"
         assert await runtime.store.payment_proof(kept.id) is not None
         assert await runtime.store.last_event(run_id, "approval_decided") is not None
-        assert len(await runtime.store.list_runs(10, thread_id)) == 3
+        # The first run and the one the yes started. That one has no model to answer it and fails at once, and Dot may
+        # go on from it by itself in a run of its own (its source is "resume").
+        started: list[str] = [run.source for run in await runtime.store.list_runs(10, thread_id)]
+        assert started.count("ui") == 2, started
 
 
 async def test_a_kept_payment_that_loses_its_chat_to_another_start_stays_open(own_home: Path) -> None:
