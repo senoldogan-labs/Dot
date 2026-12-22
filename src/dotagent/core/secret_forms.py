@@ -12,7 +12,7 @@ import json
 import re
 import string
 from bisect import bisect_left
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 from urllib.parse import quote, quote_plus
@@ -153,69 +153,84 @@ def forget_forms() -> None:
     forms_of.cache_clear()
     _ordered.cache_clear()
     _word_patterns.cache_clear()
+    _read_back_forms.cache_clear()
     re.purge()
 
 
-# An escape with letters in its digits, which a text may write in either case.
-_HEX_ESCAPE: re.Pattern[str] = re.compile(r"%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}")
-# A character as HTML writes it: by its number, or one of the names an escaping uses.
-_ENTITY: re.Pattern[str] = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|amp|lt|gt|quot|apos);")
+# A character as HTML writes it: by its number or by a name.
+_ENTITY: re.Pattern[str] = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
+# One character as an address writes it, the bytes of its UTF-8, or as JSON does, two halves for one past U+FFFF.
+_ESCAPED_CHARACTER: re.Pattern[str] = re.compile(
+    r"%[0-7][0-9A-Fa-f]|%[C-Dc-d][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ee][0-9A-Fa-f](?:%[89ABab][0-9A-Fa-f]){2}"
+    r"|%[Ff][0-4](?:%[89ABab][0-9A-Fa-f]){3}"
+    r"|\\u[Dd][89ABab][0-9A-Fa-f]{2}\\u[Dd][C-Fc-f][0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}"
+)
 
 
 @dataclass(frozen=True)
 class _Reading:
-    """A text read one way, and where its characters stand in the text itself: each place of ``joins`` (a character of
-    the reading that several of the text's were read as) moves what comes after it on by ``shifts`` in all."""
+    """A text read one way, and where its characters stand in ``of``, the reading it was made from (None: the text
+    itself): each place of ``joins`` (a character that several of ``of``'s were read as) moves what comes after it on by
+    ``shifts`` in all."""
 
     text: str
     joins: tuple[int, ...]
     shifts: tuple[int, ...]
+    of: "_Reading | None"
 
     def place(self, at: int) -> int:
-        """Where the reading's character ``at`` begins in the text; for the end of a run of characters, where it
+        """Where the reading's character ``at`` begins in the text itself; for the end of a run of characters, where it
         ends."""
         before: int = bisect_left(self.joins, at)
-        return at + (self.shifts[before - 1] if before else 0)
+        there: int = at + (self.shifts[before - 1] if before else 0)
+        return there if self.of is None else self.of.place(there)
 
 
-def _one_case(text: str) -> str:
-    """``text``, of the same length, with the digits of its escapes in the case :func:`forms_of` writes them in."""
-    return _HEX_ESCAPE.sub(
-        lambda found: found.group().upper() if found.group()[0] == "%" else found.group().lower(), text
-    )
+def _escaped_character(escape: str) -> str:
+    """The character ``escape`` (of :data:`_ESCAPED_CHARACTER`) writes; an escape of none is given back as it is."""
+    try:
+        if escape[0] == "%":
+            return bytes.fromhex(escape.replace("%", "")).decode("utf-8")
+        return bytes.fromhex(escape.replace("\\u", "")).decode("utf-16-be")
+    except UnicodeDecodeError:
+        return escape
 
 
-def _without_entities(text: str) -> _Reading:
-    """``text`` with each character HTML wrote as an entity read back."""
+def _read_back(reading: _Reading, written: re.Pattern[str], character_of: Callable[[str], str]) -> _Reading:
+    """``reading`` with each character that ``written`` finds read back by ``character_of``."""
     parts: list[str] = []
     joins: list[int] = []
     shifts: list[int] = []
     done: int = 0
     length: int = 0
-    for found in _ENTITY.finditer(text):
-        character: str = html.unescape(found.group())
+    for found in written.finditer(reading.text):
+        character: str = character_of(found.group())
         if len(character) != 1:
             continue
-        parts += (text[done : found.start()], character)
+        parts += (reading.text[done : found.start()], character)
         length += found.start() - done + 1
         done = found.end()
         joins.append(length - 1)
         shifts.append(done - length)
-    return _Reading("".join((*parts, text[done:])), tuple(joins), tuple(shifts))
+    return _Reading("".join((*parts, reading.text[done:])), tuple(joins), tuple(shifts), reading)
 
 
-def _readings(text: str) -> Iterator[_Reading]:
-    """``text`` as it is and, where it holds such an escape, with its escapes in one case and with its entities read
-    back: a page may mix the ways it writes a value's characters, so that no list of forms holds them all."""
-    yield _Reading(text, (), ())
-    if "%" in text or "\\u" in text:
-        one_case: str = _one_case(text)
-        if one_case != text:
-            yield _Reading(one_case, (), ())
+def _unescaped(text: str) -> _Reading:
+    """``text`` with its HTML entities read back, then its ``%41`` and ``\\u0041`` escapes."""
+    reading: _Reading = _Reading(text, (), (), None)
     if "&" in text:
-        read: _Reading = _without_entities(text)
-        if read.joins:
-            yield read
+        reading = _read_back(reading, _ENTITY, html.unescape)
+    if "%" in reading.text or "\\u" in reading.text:
+        reading = _read_back(reading, _ESCAPED_CHARACTER, _escaped_character)
+    return reading
+
+
+@lru_cache(maxsize=_SETS_KEPT)
+def _read_back_forms(values: frozenset[str], min_chars: int) -> tuple[str, ...]:
+    """The forms of ``values``, each read back as a text is (:func:`_unescaped`), so that the two meet whatever way the
+    text wrote each character in. One that is then shorter than ``min_chars`` is left out."""
+    forms: set[str] = {_unescaped(form).text for form in _ordered(values, min_chars)}
+    return tuple(sorted((form for form in forms if len(form) >= min_chars), key=lambda form: (-len(form), form)))
 
 
 def _found(text: str, form: str) -> Iterator[tuple[int, int]]:
@@ -233,15 +248,22 @@ def _found(text: str, form: str) -> Iterator[tuple[int, int]]:
 
 def mask_each(text: str, held: Iterable[tuple[Iterable[str], str]], min_chars: int) -> str:
     """:func:`mask_values` for values of more than one mask, each group of ``held`` with its own. Every form is looked
-    for in ``text`` as it was, in each way of reading it (:func:`_readings`), and places that overlap become one, under
-    the mask of the longest: masked one group after the other, a value that stands inside a longer one would break it,
-    and what is left of the longer one would be found by no mask (item 3842)."""
-    forms: list[tuple[str, str]] = [(form, mask) for values, mask in held for form in held_forms(values, min_chars)]
+    for in ``text`` as it was, and in the text with its escapes read back, as a page may mix the ways it writes a
+    value's characters and no list of forms holds them all (item 3850). Places that overlap become one, under the mask
+    of the longest: masked one group after the other, a value that stands inside a longer one would break it, and what
+    is left of the longer one would be found by no mask (item 3842)."""
+    groups: list[tuple[frozenset[str], str]] = [(frozenset(values), mask) for values, mask in held]
+    plain: _Reading = _Reading(text, (), (), None)
+    searched: list[tuple[_Reading, str, str]] = [
+        (plain, form, mask) for values, mask in groups for form in _ordered(values, min_chars)
+    ]
+    read: _Reading = _unescaped(text)
+    if read.text != text:
+        searched += [(read, form, mask) for values, mask in groups for form in _read_back_forms(values, min_chars)]
     # A place, the length of the form found there (a run of places that overlap is longer), and its mask.
     places: list[tuple[int, int, int, str]] = sorted(
         (reading.place(start), reading.place(end), len(form), mask)
-        for reading in _readings(text)
-        for form, mask in forms
+        for reading, form, mask in searched
         if form in reading.text
         for start, end in _found(reading.text, form)
     )
