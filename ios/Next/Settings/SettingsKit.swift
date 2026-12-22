@@ -91,7 +91,15 @@ extension AppModel {
 
     /// Reads developer mode from the Mac (item 3020): at the start and whenever Settings reads the names.
     func readDeveloperMode() async {
-        if case .loaded(let assistant) = await read({ api throws(DaemonRequestError) in try await api.assistant() }) { keep(assistant) }
+        if case .loaded(let assistant) = await readPaired({ api throws(DaemonRequestError) in try await api.assistant() }) { keep(assistant) }
+    }
+
+    /// A read whose answer is kept in the app's own state: `.loading` when the phone let the Mac go while it was on its
+    /// way (item 3738), so nothing of that Mac is kept for the next.
+    func readPaired<Value: Sendable>(_ call: (DaemonAPI) async throws(DaemonRequestError) -> Value) async -> Loadable<Value> {
+        let asked: UUID = pairedEpoch
+        let answer: Loadable<Value> = await read(call)
+        return asked == pairedEpoch ? answer : .loading
     }
 
     /// One read of a settings page.

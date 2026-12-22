@@ -912,6 +912,7 @@ filled, and a star; tap the star to save the model on this phone without changin
 only where the lane's heading does not: in favourites, recent, free and the search results, not in a provider's own
 lane. The search at the foot searches across providers while retaining a favourites or free filter. Its menu also
 opens recent picks.
+The app reads the models and the Mac's defaults again when this sheet opens and when it comes back to the front.
 The panel fills the sheet's height above one Options card and the search at the foot; the sheet's head keeps its
 grabber, Cancel, title and Done, and a pick is kept only when Done is tapped. Below the list, the Options card offers
 Reasoning and Approvals as inline menu rows (a tap opens the menu in place; Approvals names the Mac's own mode under
@@ -1084,7 +1085,10 @@ warning rows from `GET /api/doctor`, when they were checked, and **Recheck**, or
 these quick checks do not launch the browser) and the number of paired
 phones when the count is available. The list of other phones and revoking their access remain Mac-only.
 **Disconnect this iPhone** asks for confirmation, then forgets the address and key on this iPhone and returns to
-pairing. The Mac still lists this phone. To revoke access, choose **Remove** in Dot Pair on the Mac.
+pairing. The Mac still lists this phone. To revoke access, choose **Remove** in Dot Pair on the Mac. What the app kept
+of that Mac goes too (item 3738): the bots and teams, pinned and muted bots, Show steps choices, developer mode, the
+models and their defaults, and drafts. Pairing again starts from nothing, and a list the new Mac cannot give yet is
+empty with what is wrong, never the old Mac's.
 The old web Phone address opens the same Devices page.
 
 In Dot Next, every banner that says the Mac refused the phone's key (the home, Settings, Settings › Devices) has **Pair
