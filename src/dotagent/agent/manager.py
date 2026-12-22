@@ -4535,8 +4535,9 @@ class RunManager:
         the thread, of ``source`` and with the mode, model, effort, approvals and goal mode of the run that asked; so
         that run's goal check, the task its continuity note pins and its title keep the task. A run of another process
         (``dotx run``) working on the thread cannot be steered from here, so the answer is refused until it has ended.
-        The answer is delivered before the question is decided, so an answer that cannot be delivered leaves the
-        question open; an empty answer is refused. Skipping such a question only denies it.
+        The answer to a card left for the owner is stored first, and only the call that stored it delivers it, so that
+        no failure after a delivery delivers it again (item 3730, :meth:`_carry_stored`); an empty answer is refused.
+        Skipping such a question only denies it.
         """
         async with self._answering:
             record: ApprovalRecord = await self._runtime.store.get_approval(approval_id)
@@ -4547,15 +4548,52 @@ class RunManager:
                     "a step kept for you is done by you: allow a payment on its card while it waits",
                     {"approval_id": approval_id},
                 )
+            # A request cancelled between the store and the delivery must not leave the answer with nobody.
+            entered: StopMarks = self._entered_marks()
+            return await _uncancelled(self._decide_left(entered, record, approve, source, note, proof))
+
+    async def _decide_left(
+        self,
+        entered: StopMarks,
+        record: ApprovalRecord,
+        approve: bool,
+        source: str,
+        note: str,
+        proof: PaymentProof | None,
+    ) -> ApprovalRecord:
+        """The answer to the ``left`` card ``record``, as :meth:`decide` says. It runs in a task of its own, so it is
+        given ``entered``, the stops as :meth:`decide` read them (item 3722)."""
+        with self._entering(entered):
             if record.kept_until is not None:
                 return await self._decide_kept(record, approve, source, note, proof)
-            if approve and note.strip() == "":
-                raise InvalidValueError("the answer to the question is empty", {"approval_id": approval_id})
+            carry: Callable[[], Awaitable[str | None]]
             if approve:
-                await self._carry_on(record, source, note)
+                if note.strip() == "":
+                    raise InvalidValueError("the answer to the question is empty", {"approval_id": record.id})
+                carry = partial(self._carry_on, record, source, note)
             elif record.args.get(MID_RUN_KEY) is True:
-                await self._tell_dismissed(record)
-            return await self._runtime.approvals.resolve(approval_id, approve, source, note, proof)
+                carry = partial(self._tell_dismissed, record)
+            else:
+                return await self._runtime.approvals.resolve(record.id, False, source, note, proof)
+            answered: ApprovalRecord = await self._runtime.approvals.take_answer(record, approve, source, note, proof)
+            return await self._carry_stored(answered, carry, Exception)
+
+    async def _carry_stored(
+        self, stored: ApprovalRecord, carry: Callable[[], Awaitable[str | None]], undelivered: type[Exception]
+    ) -> ApprovalRecord:
+        """Deliver with ``carry`` the answer stored on the card ``stored``, then tell the pages. ``carry`` returns the
+        chat in whose queue the answer waits, if it waits there, and raises only with the answer delivered to nobody:
+        an ``undelivered`` error opens the card again for another answer. Any other leaves it decided."""
+        try:
+            queued_in: str | None = await carry()
+        except undelivered:
+            await self._runtime.approvals.reopen(stored)
+            raise
+        await self._runtime.approvals.announce(stored)
+        if queued_in is not None:
+            # After the delivery: a failure here must not open the card again, which would queue the answer twice.
+            await self._queue_changed(queued_in, None, None, None)
+        return stored
 
     async def _delivered_from_queue(self, message: QueuedMessage) -> None:
         """A typed message delivered from a chat's queue answers that chat's open cards, as one sent into the run at
@@ -5198,12 +5236,11 @@ class RunManager:
     async def _decide_kept(
         self, record: ApprovalRecord, approve: bool, source: str, note: str, proof: PaymentProof | None
     ) -> ApprovalRecord:
-        """The owner's answer to a step a run kept for them (items 482, 483). "I did it" carries the work on in the
-        step's chat (:meth:`_carry_kept`), delivered before the step is decided, so one that cannot be delivered leaves
-        it open; a payment's yes is stored first instead (:meth:`_answer_kept_payment`). "Allow once" stores the yes
-        first, unused and told to no page, so that the step the run does again finds it; it is told once the work was
-        carried on, and taken back when it could not be, the card as it was. Skip only closes it. A step past its time
-        has lapsed, and is closed so."""
+        """The owner's answer to a step a run kept for them (items 482, 483). "I did it" and the yes to a kept send
+        carry the work on in the step's chat (:meth:`_carry_kept`). "Allow once" stores the yes unused, so that the
+        step the run does again finds it. Either is stored first, told once the work was carried on, and taken back
+        when it could not be, the card as it was (:meth:`_carry_stored`). Skip only closes it. A step past its time has
+        lapsed, and is closed so."""
         now: float = time.time()
         if record.kept_until is not None and record.kept_until <= now:
             await self._runtime.approvals.lapse(record)
@@ -5216,46 +5253,24 @@ class RunManager:
         """Decide a kept step as :meth:`_decide_kept` says, at ``now``."""
         if not approve:
             return await self._runtime.approvals.resolve(record.id, False, source, note, None)
+        carry: Callable[[], Awaitable[str | None]] = partial(self._carry_kept, record, source, note)
         if record.severity == "handoff" or is_kept_send(record.args):
             # A send of a chat of Dot's own initiative (item 922): no yes is stored for any run of the chat to find. The
             # run it reaches may do the step exactly as its card showed it, once; any other asks the owner again.
             if is_payment(record):
-                return await self._answer_kept_payment(record, source, note, proof)
-            await self._carry_kept(record, source, note)
-            return await self._runtime.approvals.resolve(record.id, True, source, note, proof)
+                # A payment's proof is judged once, as the yes is stored (item 2498), and its card opens again only on
+                # the refusal that names why nothing was delivered: a lost yes over a second payment (item 3724).
+                approved: ApprovalRecord = await self._runtime.approvals.approve_kept_payment(
+                    record, source, note, proof
+                )
+                return await self._carry_stored(approved, carry, RunConflict)
+            answered: ApprovalRecord = await self._runtime.approvals.take_answer(record, True, source, note, proof)
+            return await self._carry_stored(answered, carry, Exception)
         hours: float = self._runtime.config.policy.permit_hours
         granted: ApprovalRecord = await self._runtime.approvals.grant(record, source, note, now + hours * 3600.0, proof)
-        delivered: bool = False
-        try:
-            await self._carry_kept(record, source, note)
-            delivered = True
-        finally:
-            if not delivered:
-                # Whatever stopped it, a yes that did not reach the conversation is taken back.
-                await self._runtime.approvals.reopen(granted)
-        await self._runtime.approvals.announce(granted)
-        return granted
+        return await self._carry_stored(granted, carry, Exception)
 
-    async def _answer_kept_payment(
-        self, record: ApprovalRecord, source: str, note: str, proof: PaymentProof | None
-    ) -> ApprovalRecord:
-        """The owner's yes to a payment kept for them whose answer carries the work on. It is stored, its proof judged
-        once, before the work is carried on (item 2498): one without the owner's proof starts nothing, no proof judged
-        twice can pass the first time and fail the second after the work went on, and a daemon that stops in between
-        leaves the card decided, never one to answer again after its work went on. A carry refused with
-        ``RunConflict`` delivered nothing (:meth:`_carry_kept`), so the card is opened again for another answer (item
-        3724); any other failure leaves it decided, as it does not say whether the work went on. The pages are told
-        once the work was carried on."""
-        approved: ApprovalRecord = await self._runtime.approvals.approve_kept_payment(record, source, note, proof)
-        try:
-            await self._carry_kept(record, source, note)
-        except RunConflict:
-            await self._runtime.approvals.reopen(approved)
-            raise
-        await self._runtime.approvals.announce(approved)
-        return approved
-
-    async def _carry_kept(self, record: ApprovalRecord, source: str, note: str) -> None:
+    async def _carry_kept(self, record: ApprovalRecord, source: str, note: str) -> str | None:
         """Tell the step's chat what the owner answered to a step kept for them (items 482, 483), in Dot's words
         (:func:`kept_answer_words`): the run working there reads them as the next thing it is told when it takes the
         answers of the run that kept it (:meth:`_takes_answers_of`), and otherwise a new run goes on from the goal of
@@ -5265,9 +5280,8 @@ class RunManager:
         ``note`` the owner wrote is their instruction, which is all the new run's goal adds to the goal it goes on
         from.
 
-        A ``RunConflict`` out of it means the answer reached nobody: no run was told or started and no answer waits
-        in the queue. :meth:`_answer_kept_payment` opens a payment's card again on that alone (item 3724), so nothing
-        after a delivery here may raise it."""
+        Returns the thread in whose queue the answer waits, ``None`` when a run took it. Whatever it raises, the answer
+        reached nobody, and :meth:`_carry_stored` opens the card again, so nothing after a delivery here may raise."""
         # A step a delegated run kept is answered to the run at the top, which delegated it (item 485).
         asked: RunRecord = await self._root_of(record.run_id)
         said: str = note.strip()
@@ -5282,7 +5296,6 @@ class RunManager:
             # thread's queue and starts that task's continuation once the run at work has ended (:meth:`_start_answer`),
             # as the answer to one of its questions does (item 1984); the run that goes on with the task takes it.
             waiting: QueuedMessage = await self._runtime.store.add_queued_answer(asked, record.id, said, source)
-            await self._queue_changed(asked.thread_id, None, None, None)
             log.info(
                 "kept_step_handed_back",
                 approval_id=record.id,
@@ -5290,16 +5303,15 @@ class RunManager:
                 delivered="queue",
                 message_id=waiting.id,
             )
-            return
+            return asked.thread_id
         if active is not None:
             try:
                 self._hand_kept(active, record, said, source)
             except asyncio.QueueShutDown:
                 await active.finished.wait()
-                await self._carry_kept(record, source, note)
-                return
+                return await self._carry_kept(record, source, note)
             log.info("kept_step_handed_back", approval_id=record.id, run_id=active.run_id, delivered="steer")
-            return
+            return None
         newest: RunRecord = (await self._runtime.store.list_runs(1, asked.thread_id))[0]
         if newest.status in WORKING_STATUSES:
             raise RunConflict(
@@ -5308,6 +5320,7 @@ class RunManager:
             )
         run: RunRecord = await self._launch_kept(record, asked, newest, source, said)
         log.info("kept_step_handed_back", approval_id=record.id, run_id=run.id, delivered="run")
+        return None
 
     def _hand_kept(self, handle: RunHandle, record: ApprovalRecord, said: str, source: str) -> None:
         """Give the run at work ``handle`` the owner's answer to the step ``record`` kept for them, with their words
@@ -5337,7 +5350,7 @@ class RunManager:
         # The goal, which the main model reads as the owner's, is theirs alone; the run reads Dot's words too.
         goal: str = asked.goal if said == "" else f"{asked.goal}\n\n{said}"
         opening: str = f"{asked.goal}\n\n{text}"
-        run, _ = await self._launch(
+        run, handle = await self._launch(
             goal,
             asked.mode,
             model_to_go_on_with(asked.model),
@@ -5362,8 +5375,8 @@ class RunManager:
             asked.agent_id,
         )
         if send_once is not None:
-            # Before its first step, which the run's start awaits nothing of yet.
-            self._handles[run.id].gate.allow_send_once(send_once)
+            # Given to the handle: a run that ended while starting is no longer listed, and a delivery must not fail.
+            handle.gate.allow_send_once(send_once)
         return run
 
     async def _root_of(self, run_id: str) -> RunRecord:
@@ -5382,23 +5395,25 @@ class RunManager:
                 await self._runtime.approvals.lapse(record)
         return len(due)
 
-    async def _tell_dismissed(self, question: ApprovalRecord) -> None:
+    async def _tell_dismissed(self, question: ApprovalRecord) -> str | None:
         """Tell the run at work that asked ``question`` while it worked that the owner dismissed it (item 2457), so it
         picks itself and goes on instead of holding back what depends on it. A run that has ended is told nothing: the
-        dismissal only closes the question, as a skip does."""
+        dismissal only closes the question, as a skip does. Returns None, as no dismissal waits in a queue."""
         asked: RunRecord = await self._runtime.store.get_run(question.run_id)
         active: RunHandle | None = self._active_on(asked.thread_id)
         if active is None or active.run_id != question.run_id:
-            return
+            return None
         try:
             active.inbox.put_nowait(_dismissed_input(question))
         except asyncio.QueueShutDown:
-            return
+            return None
         log.info("question_dismissed", approval_id=question.id, run_id=active.run_id)
+        return None
 
-    async def _carry_on(self, question: ApprovalRecord, source: str, answer: str) -> None:
+    async def _carry_on(self, question: ApprovalRecord, source: str, answer: str) -> str | None:
         """Deliver the answer to a question a run left (see :meth:`decide`). A run whose end is being recorded reads
-        nothing more: the answer waits until it has ended and then goes on as one that came after."""
+        nothing more: the answer waits until it has ended and then goes on as one that came after. It returns and raises
+        as :meth:`_carry_kept` does."""
         asked: RunRecord = await self._runtime.store.get_run(question.run_id)
         if question.args.get(HOP_CARD_KEY) is not None and answer.strip().casefold() == HOP_CARD_ALLOW.casefold():
             # "Allow once": the owner's word begins a chain of its own. The run that asked and the run at work in its
@@ -5424,7 +5439,6 @@ class RunManager:
             # message, rather than steer a run it was not for. The run that goes on with the asker's task takes it
             # (item 2280): the first of several answers starts it, and the others reach it as it works.
             waiting: QueuedMessage = await self._runtime.store.add_queued_answer(asked, question.id, answer, source)
-            await self._queue_changed(asked.thread_id, None, None, None)
             log.info(
                 "question_answered",
                 approval_id=question.id,
@@ -5432,16 +5446,15 @@ class RunManager:
                 delivered="queue",
                 message_id=waiting.id,
             )
-            return
+            return asked.thread_id
         if active is not None:
             try:
                 active.inbox.put_nowait(_answer_input(question, asked, answer, source))
             except asyncio.QueueShutDown:
                 await active.finished.wait()
-                await self._carry_on(question, source, answer)
-                return
+                return await self._carry_on(question, source, answer)
             log.info("question_answered", approval_id=question.id, run_id=active.run_id, delivered="steer")
-            return
+            return None
         newest: RunRecord = (await self._runtime.store.list_runs(1, asked.thread_id))[0]
         if newest.status in WORKING_STATUSES:
             # A run of another process (``dotx run``) works on the thread, and only that process can steer it.
@@ -5451,6 +5464,7 @@ class RunManager:
             )
         run: RunRecord = await self._launch_answer(question, asked, newest, source, answer, vouches)
         log.info("question_answered", approval_id=question.id, run_id=run.id, delivered="run")
+        return None
 
     async def _launch_answer(
         self, question: ApprovalRecord, asked: RunRecord, newest: RunRecord, source: str, answer: str, vouches: bool
