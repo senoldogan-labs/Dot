@@ -443,23 +443,39 @@ class ApprovalBroker:
         the same answer too: only the one that stored it goes on to its delivery (item 3819)."""
         await self._prove(record, decided_by, proof)
         stored: bool = await self._store.approve_kept(record.id, decided_by, note)
-        approved: ApprovalRecord = await self._store.get_approval(record.id)
+        return await self._stored_here(record.id, stored)
+
+    async def take_answer(
+        self, record: ApprovalRecord, approve: bool, decided_by: str, note: str, proof: PaymentProof | None
+    ) -> ApprovalRecord:
+        """Store the owner's answer to the ``left`` card ``record``, whose answer is carried on, and tell no page yet:
+        they are told once it was (:meth:`announce`), or it is taken back (:meth:`reopen`). Raises for a payment's yes
+        without its proof, and when the card was decided meanwhile, by the same answer too: only the call that stored
+        it carries it on (item 3730)."""
+        if approve:
+            await self._proven_if_paid(record, decided_by, proof)
+        stored: bool = await self._store.answer_left(record.id, "approved" if approve else "denied", decided_by, note)
+        return await self._stored_here(record.id, stored)
+
+    async def _stored_here(self, approval_id: str, stored: bool) -> ApprovalRecord:
+        """The card ``approval_id`` as it is now, when this caller's write ``stored`` it; else it raises."""
+        record: ApprovalRecord = await self._store.get_approval(approval_id)
         if not stored:
-            raise RunConflict("approval was decided meanwhile", {"approval_id": record.id, "status": approved.status})
-        return approved
+            raise RunConflict("approval was decided meanwhile", {"approval_id": approval_id, "status": record.status})
+        return record
 
-    async def reopen(self, granted: ApprovalRecord) -> ApprovalRecord:
-        """Take back a yes that could not reach the conversation (items 483, 3724): the step waits again, as its card,
-        which no page was told otherwise, still shows."""
-        return await self._store.reopen_kept(granted.id)
+    async def reopen(self, decided: ApprovalRecord) -> ApprovalRecord:
+        """Take back an answer that could not reach the conversation (items 483, 3724, 3730): the card waits again, as
+        it still shows on the pages, which were told nothing otherwise."""
+        return await self._store.reopen_card(decided.id)
 
-    async def announce(self, granted: ApprovalRecord) -> None:
-        """Tell the pages that the owner allowed a step kept for them (items 483, 3724), once the yes reached the
+    async def announce(self, decided: ApprovalRecord) -> None:
+        """Tell the pages the owner's answer to a card left for them (items 483, 3724, 3730), once it reached the
         conversation."""
         await self._bus.emit(
-            granted.run_id,
+            decided.run_id,
             "approval_decided",
-            {"approval_id": granted.id, "status": "approved", "note": granted.note},
+            {"approval_id": decided.id, "status": decided.status, "note": decided.note},
             True,
         )
 

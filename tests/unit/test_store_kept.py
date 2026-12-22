@@ -125,7 +125,7 @@ async def test_a_yes_is_spent_once_in_its_chat_in_time_and_one_not_delivered_is_
             now + _HOUR_S,
             None,
         )
-        back: ApprovalRecord = await store.reopen_kept(kept.id)
+        back: ApprovalRecord = await store.reopen_card(kept.id)
         assert (back.status, back.decided_by, back.permit_until, back.note) == ("left", None, None, "")
         await store.grant_permit(kept.id, "ui", "Go", now + _HOUR_S)
         # Another chat, another step, a later time: none of them spends it; the step in its chat, once.
@@ -136,7 +136,7 @@ async def test_a_yes_is_spent_once_in_its_chat_in_time_and_one_not_delivered_is_
         assert spent is not None and spent.id == kept.id and spent.used_at == now
         assert await store.take_permit("d1", chat.id, None, now) is None
         # A spent yes is not taken back, and a step decided already is not granted again.
-        assert (await store.reopen_kept(kept.id)).status == "approved"
+        assert (await store.reopen_card(kept.id)).status == "approved"
         assert (await store.grant_permit(kept.id, "cli", "", now + _HOUR_S)).decided_by == "ui"
     finally:
         await store.close()

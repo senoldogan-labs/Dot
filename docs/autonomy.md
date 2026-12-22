@@ -374,12 +374,7 @@ conversation, as I did it does (the same way to its own task, through the queue 
 once"; when the run does that exact step in that conversation (the same fingerprint), the policy decides it again first,
 and only where it would ask you does your yes let it through, once, recorded as "You allowed it earlier": a rule that
 now refuses or hands it to you, or the run's untrusted reading, still stops it. A yes that cannot reach the conversation
-(a `dotx` run works there) is taken back and the card stays. A payment's card whose yes only carries the work on (a
-send kept for you that pays) leaves no yes to spend: your proof is judged and the card decided before the work is
-carried on, and the pages are told once it was. When the yes cannot be delivered then (a run of another process works
-in the chat, or something else takes the chat at that moment) the card is opened again with the proof dropped, no run
-started, and you answer it again. A daemon that stops between the two, or a carry that fails any other way, leaves the
-card decided: nothing is paid, and you ask Dot again (item 3724). Rewinding the chat to before the run that kept it takes an
+is taken back and the card stays (**An answer is delivered once**, below). Rewinding the chat to before the run that kept it takes an
 unused yes back too. Skip on a kept step, either kind, holds in that conversation: the same step is refused at once,
 with no card, until you write there again (a message of yours, or a run you start). Allow once is for one step; a
 question open now has **Always allow in this chat** too (under the arrow beside Allow), whose yes holds for the step's kind for the rest of the
@@ -392,6 +387,16 @@ steps where the run that delegated it does (item 485): the card is on the delega
 the step is the chat's of the run at the top, and your answer reaches that run, while it works, or else a run that goes
 on from its goal in its chat (tainted as any of the runs it goes on from ended), which may do an allowed step itself or
 delegate it again.
+
+**An answer is delivered once.** Your answer to a card left for you (a question, **I did it**, **Allow once**, the yes to
+a kept send, the ✕ of a choice card whose run works) is stored first, and only then carried to the conversation, so a
+second answer to the same card is refused and closing the request meanwhile does not stop the delivery (item 3730). An
+answer that reaches nobody (a `dotx` run works in the chat, or the run it starts cannot be started) is taken back: the
+card stays, and you answer it again. The pages are told once it was delivered. A payment's card whose yes only carries
+the work on (a send kept for you that pays) leaves no yes to spend: your proof is judged as the yes is stored, and the
+card opens again, the proof dropped, only when the delivery is refused (the chat is busy or claimed, you stopped it,
+or Dot is restarting); any other failure leaves it decided, so nothing is paid and you ask Dot again (item 3724). A daemon that stops between the store and the delivery leaves the card
+answered with its answer delivered to nobody: write it in the chat.
 
 **An open plan step is not a finish.** Outside a chat, `finish` does not end the run while the plan still has a step
 that is not done, failed or skipped. Each such finish is sent back, up to `stall_limit` times, telling the run to
