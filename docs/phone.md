@@ -561,11 +561,17 @@ instructions stand folded to their first four lines behind **Show all** (item 35
    colour for words (`Tone.ownerBubble`, `Tone.onOwnerBubble`), Dot's in a grey bubble (`Tone.chatCard`: the grey
    the pages stand on in light, the card's tone in dark) and the cards of a chat (an ask, a choice, a shown card,
    the picker) on the same grey. Dot's answer bubble hugs its words up to `answerBubbleFraction` (92 % of the
-   row): a one-line reply is a pill, a longer reply a rounded rectangle, and the height follows the text; code
-   blocks, tables and pictures may keep the full width. At the top of a chat with one speaker its face is
-   centred, round, with its name under it (`ChatHero`); a group chat has none. The toolbar's and composer's
-   symbols are semibold. The other themes keep their ground and bubbles (`AppTheme.hasChatLook`). The web draws
-   the same in its default theme (`docs/dot-ui.md`).
+   row), and the height follows the text; code blocks, tables and pictures may keep the full width. At the top of a
+   chat with one speaker its face is centred, round, with its name under it (`ChatHero`); a group chat has none. The
+   toolbar's and composer's symbols are semibold. The other themes keep their ground and bubbles
+   (`AppTheme.hasChatLook`). The web draws the same in its default theme (`docs/dot-ui.md`).
+
+   **Bubbles as a messenger's** (item 3801, the owner's ask of 2026-12-21): in every theme a message's time stands small
+   at the bottom right inside its bubble, on the last line when it fits there. The bubbles of one side that follow each
+   other stand close together, and the last of them has a small tail at the bottom corner of its side (`BubbleShape`,
+   `bubblePlaces`); a step or a card between two bubbles ends the run. Your own message has ticks beside the time
+   (`messageTicks`): a clock while it is on the phone, one tick once the Mac has it, two once the task at work was
+   handed it, and two blue ones once the task has read it.
 
    **Icons** (items 3269, 3341 and 3500): Dot Next carries Dot's own solid-duotone monochrome SVG icon set in
    `ios/DotLook/Sources/DotLook/Resources/Icons.xcassets` as template images that preserve their vectors; `DotIcon`
@@ -1261,22 +1267,27 @@ can be moved through. The chat of a run older than the newest the phone holds sh
 web page shows the same tiles in its box and over a sent message ([Runs](runs.md#tools)). The model button in the
 composer wears the provider's mark; a model of OpenCode or OpenCode Go always wears OpenCode's mark, and a DeepSeek,
 Kimi, GLM, Qwen or MiniMax model that OpenRouter or Ollama hosts wears a neutral symbol instead of the gateway's.
-A message sent while a task works says *👋 Seen* under its bubble once the task has read it at its next step (item 2947):
-the phone reads the run's `steer_seen` event, which stands right after that message's `steer` event, so each message of
-several keeps its own; one the task has not read yet shows its delivery line as before, and a note of Dot's or an answer to
-a question gets none. The web draws the same as a 👋 chip on the bubble ([Runs](runs.md#dots-reactions-on-your-messages)).
+A message sent while a task works has two grey ticks in its bubble, and two blue ones once the task has read it at
+its next step (items 2947 and 3801): the phone reads the run's `steer_seen` event, which stands right after that
+message's `steer` event, so each message of several keeps its own, and blue is never guessed. The message a task
+begins with turns blue as the task starts. VoiceOver says the same in words (*Seen*, *Sent to the running task*) with
+the time. A line under the bubble stands only for what the ticks cannot say: that the phone waits for the link, the
+message's place in the queue, or why it was not sent. A note of Dot's or an answer to a question has no ticks. The
+web draws the same as a 👋 chip on the bubble ([Runs](runs.md#dots-reactions-on-your-messages)).
 
-After Send, the message's photos and videos stand in its bubble at once, from the phone's own previews, each with a quiet
-ring of its share sent while it uploads (item 2109); under the bubble *Pending* and **Cancel upload** (no line of its own
-says "uploading"), and the message goes the moment its last file is on the Mac. The web does the same for a message that
-starts the chat's next run: Send no longer waits for its files, they leave the box for the bubble, and the message goes when
-they are there; **Cancel upload** beside *Pending* stops it and puts the words and the files back in the box, as a file
-that failed does, its chip saying why. A message the Mac
-refuses or does not answer is never left *Pending* (item 2108): 507 (the Mac's disk is below the floor Dot keeps free,
-`[store] min_free_gb`) and 413 make it *Not sent* at once, with the reason and **Try again**; another 5xx, 408 or 429 after
-three tries, no answer while the link is up after five. If the link drops, the outbox resumes when it returns.
-The outbox keeps a video as a file of its own beside its record, so a message waiting for the link does not hold it in memory. After cancellation, tap **Try again** to retry the message; a transfer that was cut leaves no part of the file on the Mac. On the Mac, choose **+ › Add files** in the web composer
-or drop the video onto it. Dot keeps uploaded videos in the run's workspace, where `watch_video` can open them.
+After Send, the message's photos and videos stand in its bubble at once, from the phone's own previews, each with a
+quiet ring of its share sent while it uploads (item 2109); under the bubble *Pending* and **Cancel upload** (no line
+of its own says "uploading"; a message with no files to send has the clock alone), and the message goes the moment
+its last file is on the Mac. The web does the same for a message that starts the chat's next run: Send no longer
+waits for its files, they leave the box for the bubble, and the message goes when they are there; **Cancel upload**
+beside *Pending* stops it and puts the words and the files back in the box, as a file that failed does, its chip
+saying why. A message the Mac refuses or does not answer is never left *Pending* (item 2108): 507 (the Mac's disk is
+below the floor Dot keeps free, `[store] min_free_gb`) and 413 make it *Not sent* at once, with the reason and **Try
+again**; another 5xx, 408 or 429 after three tries, no answer while the link is up after five. If the link drops, the
+outbox resumes when it returns. The outbox keeps a video as a file of its own beside its record, so a message waiting
+for the link does not hold it in memory. After cancellation, tap **Try again** to retry the message; a transfer that
+was cut leaves no part of the file on the Mac. On the Mac, choose **+ › Add files** in the web composer or drop the
+video onto it. Dot keeps uploaded videos in the run's workspace, where `watch_video` can open them.
 
 On the iPhone, **Edit** under a message that was *Not sent* claims it in one step (a second tap gets nothing, and **Try
 again** waits while the composer takes it), puts its words and every file it holds (typed attachments and the photos of

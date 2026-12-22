@@ -100,9 +100,9 @@ async def test_a_verdict_says_what_the_skills_need_that_the_plugin_does_not_brin
 @pytest.mark.parametrize(
     ("arguments", "findings", "risk"),
     [
-        ({"risk": "low", "refuse": False, "does": "d", "why": "w"}, [_HIGH], "medium"),
+        ({"risk": "low", "refuse": False, "does": "d", "why": "w"}, [_HIGH], "high"),
         ({"risk": "low", "refuse": True, "does": "d", "why": "w"}, [], "high"),
-        ({"risk": "medium", "refuse": False, "does": "d", "why": "w"}, [_HIGH], "medium"),
+        ({"risk": "medium", "refuse": False, "does": "d", "why": "w"}, [_HIGH], "high"),
     ],
 )
 async def test_the_verdict_is_never_lower_than_the_scan(

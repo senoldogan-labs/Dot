@@ -15,13 +15,14 @@ unpacks them, whose hash the candidate carries), and finds:
 A finding is ``high`` when one alone should make the owner say no, ``medium`` when it makes the plugin riskier
 (scripts are common in good skills: Anthropic's own PDF skill has them), ``note`` when it is worth knowing. The review
 model reads the findings beside the text (:mod:`dotagent.plugins.scout_review`), and a plugin with a ``high`` one is
-never shown as low risk.
+refused, whatever the model says of it.
 """
 
 import codecs
 import os
 import re
 import stat
+from collections.abc import Callable
 from pathlib import Path
 
 import regex
@@ -351,8 +352,9 @@ def _file_findings(path: Path, relative: str) -> list[Finding]:
 
 
 def scan(skills: Path) -> tuple[Finding, ...]:
-    """The findings in the files under ``skills`` (the plugin's kept skills), the most severe first, at most
-    :data:`MAX_FINDINGS`. Raises OSError when a file cannot be read."""
+    """The findings in the files under ``skills`` (the plugin's kept skills), the most severe first. Over
+    :data:`MAX_FINDINGS` of them are summed, per rule and skill, and if still over, per rule: none is left out, and
+    each entry says how many it stands for. Raises OSError when a file cannot be read."""
     findings: list[Finding] = []
     for root, folders, names in os.walk(skills):
         folders.sort()
@@ -361,7 +363,37 @@ def scan(skills: Path) -> tuple[Finding, ...]:
             findings.extend(_file_findings(path, path.relative_to(skills).as_posix()))
     order: dict[Severity, int] = {"high": 0, "medium": 1, "note": 2}
     kept: list[Finding] = sorted(_scripts_by_skill(findings), key=lambda one: (order[one.severity], one.path, one.rule))
-    return tuple(kept[:MAX_FINDINGS])
+    summed: list[Finding] = kept
+    if len(summed) > MAX_FINDINGS:
+        summed = _summed(kept, _skill_of)
+    if len(summed) > MAX_FINDINGS:
+        # One entry for each severity of each rule, fewer than MAX_FINDINGS.
+        summed = _summed(kept, lambda _: "")
+    return tuple(summed)
+
+
+def _skill_of(finding: Finding) -> str:
+    return finding.path.split("/", 1)[0]
+
+
+def _summed(findings: list[Finding], place: Callable[[Finding], str]) -> list[Finding]:
+    """``findings`` with those of one severity, rule and ``place`` told as one, in the order of their first."""
+    groups: dict[tuple[Severity, str, str], list[Finding]] = {}
+    for finding in findings:
+        groups.setdefault((finding.severity, finding.rule, place(finding)), []).append(finding)
+    return [_as_one(group) for group in groups.values()]
+
+
+def _as_one(group: list[Finding]) -> Finding:
+    """One finding for ``group``: how many it stands for, the first paths, and the words of the first."""
+    if len(group) == 1:
+        return group[0]
+    count: int = sum(finding.count for finding in group)
+    shown: list[Finding] = group[:3]
+    named: str = ", ".join(finding.path for finding in shown)
+    more: str = f" and {count - len(shown)} more" if count > len(shown) else ""
+    detail: str = f"{count} files: {named}{more}; first: {group[0].detail}"
+    return group[0].model_copy(update={"count": count, "detail": detail[:200]})
 
 
 def _scripts_by_skill(findings: list[Finding]) -> list[Finding]:
@@ -371,14 +403,14 @@ def _scripts_by_skill(findings: list[Finding]) -> list[Finding]:
     others: list[Finding] = []
     for finding in findings:
         if finding.rule == "script":
-            scripts.setdefault(finding.path.split("/", 1)[0], []).append(finding.path)
+            scripts.setdefault(_skill_of(finding), []).append(finding.path)
         else:
             others.append(finding)
     for paths in scripts.values():
         names: str = ", ".join(path.split("/", 1)[-1] for path in paths[:4])
         more: str = f" and {len(paths) - 4} more" if len(paths) > 4 else ""
         detail: str = f"{len(paths)} script{'s' if len(paths) > 1 else ''} a run may be told to run: {names}{more}"
-        others.append(Finding(rule="script", severity="medium", path=paths[0], detail=detail[:200]))
+        others.append(Finding(rule="script", severity="medium", path=paths[0], detail=detail[:200], count=len(paths)))
     return others
 
 

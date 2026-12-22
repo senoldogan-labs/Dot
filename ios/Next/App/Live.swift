@@ -130,6 +130,14 @@ func homeLinkLine(transport: Transport, visibleLink: LinkLine?, lastContact: Dou
     return HomeLinkLine(words: words, bannerShows: false)
 }
 
+/// Whether a line under the message says something of `delivery` that the ticks in its bubble do not (item 3801). Pure.
+func saysMore(_ delivery: Delivery) -> Bool {
+    switch delivery {
+    case .offline, .queued, .held, .rejected: true
+    case .sending, .sentToRun, .readsAfterStep, .seen, .delivered: false
+    }
+}
+
 /// Where an owner's message stands, in words (plan §13 B3).
 func deliveryWords(_ delivery: Delivery) -> String {
     switch delivery {
@@ -142,7 +150,7 @@ func deliveryWords(_ delivery: Delivery) -> String {
     case .readsAfterStep:
         String(localized: "Delivered · Dot reads it after this step", comment: "Under an owner's message: handed over while a tool of the run is still open")
     case .seen:
-        "👋 " + String(localized: "Seen", comment: "Under an owner's message sent while a task works: the task read it at its next step (item 2947); a waving hand stands before the word")
+        String(localized: "Seen", comment: "VoiceOver, an owner's message: the task read it (items 2947 and 3801); its two ticks turn blue")
     case .delivered: String(localized: "Sent", comment: "Under an owner's message: the Mac took it")
     case .rejected(let failure): failureWords(failure)
     }
