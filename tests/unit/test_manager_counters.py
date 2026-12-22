@@ -36,6 +36,7 @@ def _manager() -> RunManager:
     manager._stops_epoch = 0
     manager._hop_told = set()
     manager._stopped_groups = {}
+    manager._handed = {}
     return manager
 
 
