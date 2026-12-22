@@ -199,7 +199,7 @@ microphone place (item 3620; the button wears the phone glyph, as the menu's cal
 for dictation, item 3645: the microphone returns as soon as there are words, files or a quote, and a new chat
 the Mac has not named yet keeps the microphone, since Talk needs the chat's ticket), as on the web ([Talk to Dot](dot-ui.md#talk-to-dot-item-2652)):
 the app asks the Mac whether Talk can start (`GET /api/voice/talk`) and says why not in the web's words (that line, and dictation's, stand over
-the capsule with an ✕, never between it and the box; credit used up at the voice service is said plainly, item 3809), asks for the
+the capsule with an ✕, never between it and the box; credit used up at the voice service is said plainly, item 3809, and so is a limit reached, item 3816), asks for the
 chat's ticket (`POST /api/voice/sessions`), and opens `/api/voice/live` with the phone's own key, which the guard takes
 there with no `Origin`; the microphone goes to the Mac as 16 kHz samples and the voice comes back as 24 kHz samples
 (`DotEngine/Voice/Talk.swift`, `Data/TalkSession.swift`). While it is on, a call screen covers the chat
