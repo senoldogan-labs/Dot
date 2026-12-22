@@ -699,6 +699,9 @@ class QueueView(FrozenModel):
     routed: RoutedMessage | None = None
     # The run at work a message sent with ``steer`` went into (item 2441); none when it was routed or queued.
     steered_run_id: str | None = None
+    # The queued message a message just sent became (item 3710), also when it has left the queue since; none for one
+    # that went elsewhere.
+    message_id: str | None = None
 
 
 TaskState = Literal["working", "waits", "ended"]

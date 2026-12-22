@@ -748,6 +748,15 @@ async def test_an_agents_chat_starts_an_unrelated_request_beside_its_work_and_a_
         one: JsonObject = await _send(client, chat.thread_id, "Plan the TRIP.")
         waiting: object = one["messages"]
         assert isinstance(waiting, list) and [message["separate"] for message in waiting] == [False], one
+        # The answer names the message this sending queued, of two of the same words too (item 3710).
+        twin: JsonObject = await _send(client, chat.thread_id, "Plan the TRIP.")
+        assert [one["message_id"], twin["message_id"]] == [message["id"] for message in _queue(twin)]
+
+
+def _queue(view: JsonObject) -> list[JsonObject]:
+    messages: object = view["messages"]
+    assert isinstance(messages, list)
+    return messages
 
 
 async def _steer(client: httpx.AsyncClient, thread_id: str, text: str, key: str) -> JsonObject:
@@ -809,12 +818,16 @@ async def test_a_steer_is_routed_an_unrelated_one_starts_its_own_task_and_a_rela
         assert await runtime.store.list_queued(chat.thread_id) == []
         gates["REPORT"].set()
         assert (await _ended(runtime, chat.id)).status == "done"
-        steers: list[str] = [
-            str(event.data["text"])
+        steers: list[tuple[object, object]] = [
+            (event.data["text"], event.data["sent_as"])
             for event in await runtime.store.list_events(chat.id, 0, 500)
             if event.kind == "steer"
         ]
-        assert steers == ["Use the March figures too.", "And the April ones."], steers
+        # Each under the key it was sent with (item 3710), by which the phone tells two of the same words apart.
+        assert steers == [
+            ("Use the March figures too.", "steer-related-00001"),
+            ("And the April ones.", "steer-doubt-000001"),
+        ], steers
 
 
 async def _keyed(client: httpx.AsyncClient, thread_id: str, text: str, key: str, steer: bool) -> httpx.Response:

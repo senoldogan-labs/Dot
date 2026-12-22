@@ -409,6 +409,9 @@ public struct QueueView: Codable, Sendable, Hashable {
     /// The run at work a message sent with Steer went into (item 2441); `nil` when it was routed elsewhere or queued,
     /// and for any other message.
     public var steeredRunId: String? = nil
+    /// The queued message a message just sent became (item 3710), also when it has left the queue since; `nil` for one
+    /// that went elsewhere, and from an older daemon.
+    public var messageId: String? = nil
 
     public init(held: Bool, messages: [QueuedMessageView], besideRunId: String?, besideThreadId: String?) {
         self.held = held
@@ -422,6 +425,7 @@ public struct QueueView: Codable, Sendable, Hashable {
         case besideRunId = "beside_run_id"
         case besideThreadId = "beside_thread_id"
         case steeredRunId = "steered_run_id"
+        case messageId = "message_id"
     }
 }
 

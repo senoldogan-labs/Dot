@@ -76,10 +76,11 @@ public func accepted(from outcome: OutboxOutcome, at: Double, runsBefore: Set<St
                 key: item.id, thread: beside, text: text, kind: .queue, queuedId: nil, runId: queue.besideRunId, at: at, runsBefore: [],
                 newestEventBefore: 0)
         }
-        // The newest queued message with these words is the one this sending made (a message starts at once when no run works).
-        let queued: QueuedMessageView? = queue.messages.last { $0.text == text }
+        // An older daemon does not name the queued message: the newest one with these words is then the one this sending
+        // made (a message starts at once when no run works).
+        let queuedId: String? = queue.messageId ?? queue.messages.last { $0.text == text }?.id
         return AcceptedMessage(
-            key: item.id, thread: item.thread, text: text, kind: .queue, queuedId: queued?.id, runId: queue.besideRunId, at: at,
+            key: item.id, thread: item.thread, text: text, kind: .queue, queuedId: queuedId, runId: queue.besideRunId, at: at,
             runsBefore: runsBefore, newestEventBefore: newestEventBefore)
     case .steered(let item):
         guard let text: String = item.text, case .steer(let run, _, _, _, _) = item.action else { return nil }
@@ -135,20 +136,24 @@ public func delivery(of message: AcceptedMessage, in chat: ChatProjection) -> De
         return startedRunSeen(message, chat) ? nil : .delivered
     case .steer:
         guard let run: String = message.runId, let timeline: RunTimeline = chat.runs[run] else { return .sentToRun }
-        return steered(message.text, in: timeline) ? nil : .sentToRun
+        return steered(message, in: timeline) ? nil : .sentToRun
     }
 }
 
-private func steered(_ text: String, in timeline: RunTimeline) -> Bool {
-    timeline.events.contains { $0.kind == "steer" && $0.data["text"]?.string == text }
+/// Whether the run holds the steer of `message`: the one its name is on (`sent_as`, item 3710), so that of two messages of
+/// the same words each keeps its own place. A steer with no name (an older daemon's) is told by its words, and by having
+/// come after the message was sent. Pure.
+private func steered(_ message: AcceptedMessage, in timeline: RunTimeline) -> Bool {
+    timeline.events.contains { event in
+        guard event.kind == "steer" else { return false }
+        if let name: String = event.data["sent_as"]?.string { return name == message.key || name == message.queuedId }
+        return event.data["text"]?.string == message.text && event.id > message.newestEventBefore
+    }
 }
 
-/// Whether a run of the chat holds a steer of the message's words that came after it was sent: the queued message sent
-/// on into the run at work.
+/// Whether a run of the chat holds the steer of `message`: the queued message sent on into the run at work.
 private func steerSeen(_ message: AcceptedMessage, _ chat: ChatProjection) -> Bool {
-    chat.runs.values.contains { timeline in
-        timeline.events.contains { $0.kind == "steer" && $0.data["text"]?.string == message.text && $0.id > message.newestEventBefore }
-    }
+    chat.runs.values.contains { steered(message, in: $0) }
 }
 
 private func startedRunSeen(_ message: AcceptedMessage, _ chat: ChatProjection) -> Bool {
