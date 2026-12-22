@@ -1096,7 +1096,7 @@ class RunManager:
         interrupted: int = await store.mark_interrupted_runs(gone)
         # The process groups the processes that are gone left at work (item 1670): a shell command, a terminal, a
         # Claude Code program or a code-mode script of a run that no longer works is ended, and named to the run that
-        # goes on from it (:meth:`_resumption`).
+        # goes on from it (:meth:`_resumption`). OpenCode's server, no run's own, is ended too.
         working: frozenset[str] = frozenset(run.id for run in await store.working_runs())
         for stopped in await asyncio.to_thread(stop_orphans, working, TERM_GRACE_S):
             self._stopped_groups.setdefault(stopped.run_id, []).append(stopped)

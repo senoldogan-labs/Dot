@@ -23,7 +23,16 @@ from dotagent.events import EventBus
 from dotagent.llm.types import Message
 from dotagent.opencode import events
 from dotagent.opencode import run as run_module
-from dotagent.opencode.events import Compacted, Delivered, PartSeen, Piece, StepEnded, StepStarted, ToolSeen
+from dotagent.opencode.events import (
+    Compacted,
+    Delivered,
+    PartSeen,
+    PermissionAsked,
+    Piece,
+    StepEnded,
+    StepStarted,
+    ToolSeen,
+)
 from dotagent.opencode.run import _Follow, _outcome, _Step
 from dotagent.opencode.server import OpenCodeServer, PromptFile
 from dotagent.store.db import Store
@@ -486,3 +495,24 @@ async def test_a_message_a_stop_finds_half_way_into_the_chat_is_in_the_chat_or_b
     else:
         assert (back, stored) == ([later], [first.text])
         assert [event.data["text"] for event in told] == [first.text]
+
+
+async def test_a_permission_told_twice_is_decided_once(
+    room: Room, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decided: list[str] = []
+
+    async def decide(self: _Follow, event: PermissionAsked) -> None:
+        decided.append(event.request_id)
+
+    monkeypatch.setattr(_Follow, "decide", decide)
+    follow: _Follow = _follow(room, _Server(), None, 0.0, tmp_path)
+    first: PermissionAsked = PermissionAsked(
+        request_id="per_1", action="edit", resources=("notes.md",), metadata={}, call_id="call_1", message_id="m1"
+    )
+    follow.ask(first)
+    await asyncio.gather(*follow.asks)
+    follow.ask(first)
+    follow.ask(first.model_copy(update={"request_id": "per_2"}))
+    await asyncio.gather(*follow.asks)
+    assert decided == ["per_1", "per_2"]
