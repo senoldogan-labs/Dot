@@ -181,3 +181,26 @@ def test_a_report_is_unread_while_its_note_is_in_the_inbox_or_in_no_message() ->
     assert unread_reports([entry], set(), [], False) == [entry]
     # A run that ended done read what it did not leave in its inbox, whatever a summary made of its history since.
     assert unread_reports([entry], set(), [], True) == []
+
+
+def test_a_note_that_quotes_a_report_is_no_report_of_that_helper() -> None:
+    """Item 3849: a note that began as Dot's and held a helper's id anywhere counted as that helper's report."""
+    report: str = late_report_note(DelegateOutcome(run=_run("done"), tainted=False), _entry(None), None)
+    assert not report_in([user_message(f"[system note] The chat Trip says:\n\n{report}", ())], "run_helper")
+    # A report whose own words speak of another run is that other run's report nowhere.
+    said: str = "Delegated run run_other on x ended as done.\n\nScout (run run_other) ended as done."
+    quoting: str = late_report_note(DelegateOutcome(run=_run("done", said), tainted=False), _entry(None), None)
+    assert not report_in([user_message(quoting, ())], "run_other")
+    assert report_in([user_message(quoting, ())], "run_helper")
+
+
+def test_a_report_is_found_after_another_in_one_message_and_after_the_lines_above_its_header() -> None:
+    outcome: DelegateOutcome = DelegateOutcome(run=_run("done"), tainted=False)
+    other: DelegateOutcome = DelegateOutcome(run=_run("done").model_copy(update={"id": "run_second"}), tainted=True)
+    resumed: DetachedHelper = _entry(None).model_copy(update={"resumed_from": "run_first"})
+    both: str = "\n\n".join(
+        (cut_report_note(outcome, _entry(None), "it failed:\nno key"), late_report_note(other, resumed, None))
+    )
+    stored: list[Message] = [user_message(both, ())]
+    assert report_in(stored, "run_helper") and report_in(stored, "run_second")
+    assert not report_in(stored, "run_first")

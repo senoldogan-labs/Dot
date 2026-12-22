@@ -20,7 +20,9 @@ from dotagent.agent.loop import AgentRun, RunOutcome
 from dotagent.core.errors import OpenCodeError
 from dotagent.core.types import JsonObject
 from dotagent.events import EventBus
+from dotagent.llm.types import Message
 from dotagent.opencode import events
+from dotagent.opencode import run as run_module
 from dotagent.opencode.events import Compacted, Delivered, PartSeen, Piece, StepEnded, StepStarted, ToolSeen
 from dotagent.opencode.run import _Follow, _outcome, _Step
 from dotagent.opencode.server import OpenCodeServer, PromptFile
@@ -432,3 +434,55 @@ async def test_a_message_no_step_took_is_back_in_the_inbox_when_the_run_ends(roo
     assert follow.agent.inbox.empty() and follow.queue.qsize() == 1
     await follow.end_pumps((pump,))
     assert follow.agent.inbox.get_nowait() == sent
+
+
+@pytest.mark.parametrize("stop_at", ["before the write", "during the write", "just after the commit"])
+async def test_a_message_a_stop_finds_half_way_into_the_chat_is_in_the_chat_or_back_in_the_inbox(
+    room: Room, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop_at: str
+) -> None:
+    """Item 3849: the run took the message from its queue and the stop came while it wrote it to the chat: it was in
+    neither place. A write under way commits though its waiter is cancelled."""
+    follow: _Follow = _follow(room, _Server(), None, 0.0, tmp_path)
+    gate: SimpleNamespace = SimpleNamespace(take=lambda sent: None, tainted=False)
+    monkeypatch.setattr(follow.agent, "gate", gate, raising=False)
+    first: UserInput = UserInput(text="and the totals too", files=(), question_id=None, vouches=True, said="")
+    later: UserInput = UserInput(text="by month", files=(), question_id=None, vouches=True, said="")
+
+    async def stop() -> None:
+        follow.agent.inbox.put_nowait(later)
+        following.cancel()
+        await asyncio.sleep(0)  # where the stop reaches whoever is cancelled
+
+    written = room.store.append_messages
+
+    async def stopped_write(thread_id: str, messages: list[Message]) -> None:
+        if stop_at == "during the write":
+            await stop()
+            await written(thread_id, messages)
+        else:
+            await written(thread_id, messages)
+            await stop()
+
+    async def stopped_read(*_: object) -> Message:
+        await stop()
+        raise AssertionError("the stop did not reach the read of the message")
+
+    if stop_at == "before the write":
+        monkeypatch.setattr(run_module, "message_with_attachments", stopped_read)
+    else:
+        monkeypatch.setattr(room.store, "append_messages", stopped_write)
+    follow.agent.inbox.put_nowait(first)
+    pump: asyncio.Task[None] = asyncio.create_task(follow.pump_inbox())
+    following: asyncio.Task[str] = asyncio.create_task(follow.follow())
+    with pytest.raises(asyncio.CancelledError):
+        await following
+    await follow.end_pumps((pump,))
+
+    back: list[UserInput] = [follow.agent.inbox.get_nowait() for _ in range(follow.agent.inbox.qsize())]
+    stored: list[str] = [message.content for message in await room.store.load_messages(room.run.thread_id, 0)]
+    told: list[EventRecord] = await room.store.events_of_kind(room.run.id, "steer", 10)
+    if stop_at == "before the write":
+        assert (back, stored, told) == ([first, later], [], [])
+    else:
+        assert (back, stored) == ([later], [first.text])
+        assert [event.data["text"] for event in told] == [first.text]

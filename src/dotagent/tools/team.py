@@ -103,6 +103,9 @@ _REPLY_HEAD: re.Pattern[str] = re.compile(r"(?P<name>[^\n]+?) \(run \S+\) ended 
 # What the note of Dot's that brings an agent's late reply begins with (item 2717, ``late_reply_opening``): the reply
 # came after the owner ended the lead's wait, and its head, as above, names the agent.
 _LATE_REPLY_START: str = "[system note] The agent "
+_LATE_REPLY_END: str = " kept working in the background and its reply came late."
+# The opening of a late reply's note with any agent's name, for whoever looks for the note in a chat.
+LATE_REPLY_OPENING_PATTERN: str = rf"{re.escape(_LATE_REPLY_START)}[^\n]+?{re.escape(_LATE_REPLY_END)}"
 _LATE_REPLY_HEAD: re.Pattern[str] = re.compile(rf"^{_REPLY_HEAD.pattern}", re.MULTILINE)
 # Where one note of several in a message ends: the next begins as a late reply does.
 _LATE_NOTES: re.Pattern[str] = re.compile(rf"\n\n(?={re.escape(_LATE_REPLY_START)})")
@@ -112,7 +115,7 @@ def late_reply_opening(agent: AgentRecord) -> str:
     """How the note of Dot's that brings the late reply of ``agent`` begins: it names the agent, which no other part of
     a note of Dot's about a helper does, so that a group chat reads the reply as the agent's words
     (:func:`group_conversation`)."""
-    return f"{_LATE_REPLY_START}{agent.name} kept working in the background and its reply came late."
+    return f"{_LATE_REPLY_START}{agent.name}{_LATE_REPLY_END}"
 
 
 def group_conversation(messages: Sequence[Message], lead: str) -> str:

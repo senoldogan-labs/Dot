@@ -705,11 +705,14 @@ def steer_event(sent: UserInput, tainted: bool) -> JsonObject:
     }
 
 
-def return_unread[Item](queue: asyncio.Queue[Item], inbox: asyncio.Queue[UserInput]) -> None:
+def return_unread[Item](taken: UserInput | None, queue: asyncio.Queue[Item], inbox: asyncio.Queue[UserInput]) -> None:
     """Put any :class:`UserInput` left in ``queue``, where a harness's pump moved it from ``inbox``, back into ``inbox``
     ahead of what reached ``inbox`` meanwhile, so messages the program never took in stay in the order they were sent
-    (item 1076)."""
+    (item 1076). ``taken``, one the harness took from ``queue`` and had not stored in the chat when the run ended, goes
+    before them (item 3849)."""
     later: list[UserInput] = [inbox.get_nowait() for _ in range(inbox.qsize())]
+    if taken is not None:
+        inbox.put_nowait(taken)
     while not queue.empty():
         unread: Item = queue.get_nowait()
         if isinstance(unread, UserInput):

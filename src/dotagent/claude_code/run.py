@@ -181,6 +181,7 @@ from dotagent.claude_code.stream import (
 )
 from dotagent.claude_code.versions import thinking_display
 from dotagent.config import AgentConfig
+from dotagent.core.cancel import uncancelled
 from dotagent.core.errors import (
     ClaudeCodeBroke,
     ClaudeCodeCut,
@@ -875,6 +876,8 @@ class _Follow:
     finish: str = ""
     window: LimitWindow | None = None
     added: int = 0
+    # The message :meth:`steer` took and the chat does not hold yet: the run's end gives it back (item 3849).
+    unstored: UserInput | None = None
     # The tools of Dot's the run cannot work without (:func:`tools_needed`), which the init line must list.
     needed: tuple[str, ...] = ()
     # What the goal check and the lessons read (item 1694), the goal mode's checker (``None`` outside goal mode), and
@@ -1276,6 +1279,7 @@ class _Follow:
     async def steer(self, sent: UserInput) -> None:
         """The owner's message while the model works: kept in the chat and sent to the program, which reads it once
         its turn allows."""
+        self.unstored = sent
         await self._mind_hold(sent)
         # What comes after a finish (the owner's message, a note) goes on with the work: the run ends as the model's
         # next finish says, or with its last reply, not as the finish before it did (the pre-push review). A ✋ changes
@@ -1295,17 +1299,23 @@ class _Follow:
         )
         # As Dot's own loop takes it (item 902): one place for what a message does to the run's trust.
         self.agent.gate.take(sent)
-        await runtime.store.append_messages(self.agent.run.thread_id, [note])
-        if self.record is not None:
-            self.record.history.append(note)
-        self.added += 1
-        await self.emit("steer", steer_event(sent, self.agent.gate.tainted), True)
+        # To its end though the run is stopped meanwhile: a write under way commits though its waiter is cancelled.
+        await uncancelled(self._keep_steer(sent, note))
         own: bool = sent.owners_own()
         if own:
             self.quiet.owner.sent()
         pictures: tuple[ImageData, ...] = await asyncio.to_thread(_images, sent.files, self.vision)
         # The chat's last message now: the session has heard the chat to here once it takes it in.
         await self.send(_Pending(text=note.content, images=pictures, keep=True, own=own, chat=self.opened + self.added))
+
+    async def _keep_steer(self, sent: UserInput, note: Message) -> None:
+        """Store ``note``, the message ``sent`` made, in the chat and in the run's record, and tell the pages of it."""
+        await self.runtime.store.append_messages(self.agent.run.thread_id, [note])
+        self.unstored = None
+        if self.record is not None:
+            self.record.history.append(note)
+        self.added += 1
+        await self.emit("steer", steer_event(sent, self.agent.gate.tainted), True)
 
 
 def _uncalled_finish(
@@ -2288,7 +2298,7 @@ async def _run_until_answer(
         for task in (*pumps, *current.pumps):
             task.cancel()
         await asyncio.gather(*pumps, *current.pumps, return_exceptions=True)
-        return_unread(follow.queue, agent.inbox)
+        return_unread(follow.unstored, follow.queue, agent.inbox)
         await asyncio.shield(_end_program(current.process))
         current.tail.cancel()
         await asyncio.gather(current.tail, return_exceptions=True)
