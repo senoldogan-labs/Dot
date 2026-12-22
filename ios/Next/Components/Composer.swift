@@ -349,7 +349,8 @@ struct ComposerView: View {
                 // One field in one place whatever the layout: a field made anew when the composer grows on focus would
                 // take the focus away again (found in the N1 end-to-end check).
                 HStack(alignment: .bottom, spacing: 0) {
-                    TextField(placeholder, text: $text, axis: .vertical)
+                    // The system's placeholder colour reads at 1.72:1 on a light chat (item 3895). Lighter than words that were typed.
+                    TextField(placeholder, text: $text, prompt: Text(placeholder).foregroundStyle(Tone.tertiary), axis: .vertical)
                         .textRole(.body).foregroundStyle(Tone.text).tint(Tone.text)
                         .lineLimit(compact ? 1...4 : 1...6)
                         .focused($isFocused)

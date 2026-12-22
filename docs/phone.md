@@ -385,7 +385,9 @@ check from the simulator with no Google key. The same by hand:
    are the capsule's Helpers: its people segment is the icon and the done/total count alone, even while the run waits
    on them — no "Waiting for N helpers" words beside it (item 3780); VoiceOver hears the wait in that segment's label.
    A switcher strip under the header (item 2241) stays for a chat whose newest run has two or more helpers (a team's bots, the parts Dot
-   handed out, those that ended too): its **Parent chat** chip and each helper's chat with the bot's face and how it stands, the helper's sheet hopping
+   handed out, those that ended too): its **Parent chat** chip and each helper's chat with the bot's face and how it
+   stands (a hand for needs you, an arc for working, a cross for failed, a check for done on a chip with no face;
+   VoiceOver reads it as the chip's value, item 3895), the helper's sheet hopping
    between sister helpers in place; the chats with something unread or waiting on you are reached from the home
    narrowed to them, a chat's row each with its face, title, last line and time (items 2731, 2756 and 3127: the one
    **Unread** list, the **All** word bringing every bot back; a home row whose newest chat ended done and is unread says **Done** in the
@@ -472,9 +474,10 @@ it as one element (item 3562).
 
 While chats wait on the owner, **All** lists them directly under Dot's row (items 3624 and 3625): no band
 stands there any more. Each waiting chat is an ordinary chat row — its owner's face and its title, its second line in
-the warning tone naming what it wants (**Approval needed**, or a question's short topic from the Mac, such as **Pick a
-day**), and a small accent dot where the time stands — and a tap opens that chat on its ask. With no preview (an older
-Mac) the second line shows only the kind and ask count. The rows come one per waiting chat, the one that moved last
+the warning tone naming what it wants (**Approval needed**, or **Question** and the question's short topic from the Mac,
+such as **Question · Pick a day**, item 3895; VoiceOver reads the same after the title), and a small accent dot where the
+time stands — and a tap opens that chat on its ask. With no preview (an older Mac) the second line shows only the kind
+and ask count. The rows come one per waiting chat, the one that moved last
 first, under Dot's row and above the bot and group rows; **Needs you** keeps its count and lists the same waiting rows, and the
 **Unread** filter puts them before ordinary unread chats. `homeRowsWaitingFirst` orders the rows with the waiting
 ones first (`ios/Next/App/Home.swift`, unit-tested); `waitingCount` (`Sync/Bots.swift`) counts the **Needs you** word,

@@ -352,11 +352,12 @@ struct LiveMiniPill: View {
             .foregroundStyle(Tone.text)
             .padding(.horizontal, Space.m)
             .frame(minHeight: 34)
-            .contentShape(Capsule())
+            // The glass is the label's, inside the target: put on the button, it keeps the touch to its 34 pt (item 3895).
+            .interactiveGlass(in: Capsule())
+            .frame(minHeight: Metric.hit)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .interactiveGlass(in: Capsule())
-        .frame(minHeight: Metric.hit)
         .accessibilityLabel(String(localized: "Show the live picture", comment: "Mini pill: opens the folded mini player"))
         .accessibilityIdentifier("live.pill")
     }

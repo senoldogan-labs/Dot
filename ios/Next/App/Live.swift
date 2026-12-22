@@ -212,12 +212,21 @@ struct PendingChatRow: View {
                 .accessibilityIdentifier("owner.delivery")
             // Any refused new chat (item 3607) offers Try again and Discard here, as in its chat.
             if case .rejected = pending.delivery {
-                Button(String(localized: "Try again", comment: "Under a refused message: sends it again")) { retry(pending.key) }
-                    .textRole(.label)
-                    .accessibilityIdentifier("owner.retry.\(pending.key)")
-                Menu(String(localized: "Dismiss", comment: "Outbox: opens the option to discard an uncertain local message")) {
+                // The two stand one over the other, so each takes its 44 pt in the layout: laid over the words' room
+                // alone, one's target would cover the other's (item 3895).
+                Button { retry(pending.key) } label: {
+                    Text(String(localized: "Try again", comment: "Under a refused message: sends it again")).textRole(.label)
+                        .frame(minWidth: Metric.hit, minHeight: Metric.hit, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("owner.retry.\(pending.key)")
+                Menu {
                     Button(String(localized: "Discard", comment: "Outbox: discards only this local copy"), role: .destructive) { Task { await dismiss(pending.key) } }
                         .accessibilityIdentifier("owner.discard.\(pending.key)")
+                } label: {
+                    Text(String(localized: "Dismiss", comment: "Outbox: opens the option to discard an uncertain local message")).textRole(.label)
+                        .frame(minWidth: Metric.hit, minHeight: Metric.hit, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("owner.dismiss.\(pending.key)")
             }
