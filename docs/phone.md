@@ -199,7 +199,7 @@ microphone place (item 3620; the button wears the phone glyph, as the menu's cal
 for dictation, item 3645: the microphone returns as soon as there are words, files or a quote, and a new chat
 the Mac has not named yet keeps the microphone, since Talk needs the chat's ticket), as on the web ([Talk to Dot](dot-ui.md#talk-to-dot-item-2652)):
 the app asks the Mac whether Talk can start (`GET /api/voice/talk`) and says why not in the web's words (that line, and dictation's, stand over
-the capsule with an ✕, never between it and the box; credit used up at the voice service is said plainly, item 3809), asks for the
+the capsule with an ✕, never between it and the box; credit used up at the voice service is said plainly, item 3809, and so is a limit reached, item 3816), asks for the
 chat's ticket (`POST /api/voice/sessions`), and opens `/api/voice/live` with the phone's own key, which the guard takes
 there with no `Origin`; the microphone goes to the Mac as 16 kHz samples and the voice comes back as 24 kHz samples
 (`DotEngine/Voice/Talk.swift`, `Data/TalkSession.swift`). While it is on, a call screen covers the chat
@@ -256,7 +256,8 @@ check from the simulator with no Google key. The same by hand:
    signs the pushes with a key pair it makes on first start (`<home>/vapid-key.pem`), naming the project's page as
    who sends them (Apple refuses an address it cannot reach, item 992; the signing library's own check, narrower
    than RFC 8292, is off so that it takes a page's address, item 1019), and logs what a push service that refuses one
-   answers; subscriptions live in the store
+   answers, naming the subscription by its address's host alone (item 3727: the rest of the address is its secret, and a
+   paired phone reads the logs); subscriptions live in the store
    and go when their push service says they are gone; a service that is busy or failing (429, 5xx) is asked once
    more a second later. A subscription whose keys cannot encrypt a message is refused
    (422), and one stored before that check is dropped with a warning while the others still get theirs. A subscription
@@ -270,7 +271,12 @@ check from the simulator with no Google key. The same by hand:
    subscription stored at a host that is not on the list (before this check, or a host taken off) is not sent to, and
    is kept, with a warning in the log. A subscription made with a phone's own key belongs to that phone and goes when
    the phone is removed, as its APNs device does; one made with the Mac's token belongs to none and stays. Settings ›
-   General › Notifications off drops the subscription.
+   General › Notifications off drops the subscription. Only the key that registered a subscription changes it (item
+   3727): another's `DELETE` is answered 404, as for an address nothing holds, and its `POST` of that address 409, and
+   the subscription stays as it was; the Mac's token changes those of no phone. A browser keeps its subscription when it
+   signs out, so one that signed in with another key meets that: switching notifications on then gives up the address and
+   subscribes anew, and switching them off ends the browser's own subscription, while what Dot keeps of the old address
+   goes when its push service says it is gone, or with the phone that registered it.
 
 4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. Three roots
    stand under a floating glass bar at the foot (item 3615): **Chats**, **Tasks** and **Settings**, as icons
@@ -729,7 +735,7 @@ by hairlines and each at least 44 px tall, in the middle of the dock, with the w
 never a layer over it. Its segments are the run's status while it is more than work (**Waiting for you**,
 **Waiting for 2 helpers** while the run has stopped for them, or **Chat updates interrupted** if only the chat stream
 drops; a run that simply works has none, and the capsule no Stop, item 2105: the run's Stop is the composer's send while its box is empty, item 2982), its
-plan, **2 helpers**, the chat's tasks (**2 tasks**, item 2013), **1 queued**,
+plan (on the iPhone app only until the run is done or its last step is, item 3805), **2 helpers**, the chat's tasks (**2 tasks**, item 2013), **1 queued**,
 **1 running** and, for a bot with another chat, **Chats** (item 2722: the number of its other chats that work, wait for you or
 are unread), each there only while it has something to say, and with none the capsule is not drawn at all. A
 daemon outage appears in the shared line under the bar. A row too narrow says
@@ -774,7 +780,9 @@ behind it, and the conversation scrolls under the dock, its last line kept clear
 
 In Dot Next, Hide all and Zen hide failed steps while the task works. The live line says what the task is doing —
 with **Show steps** off, how long it has worked in whole minutes only, nothing in the first minute, never counted
-seconds (item 3629) — and has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
+seconds (item 3629) — and normally has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
+When the model cannot answer, the line instead shows why it is waiting, when the next attempt is scheduled if known,
+and **Stop** for that run. It stays visible with steps hidden. New words from the retry replace the waiting label.
 While a task works, the chat's ⋯ menu holds **Stop the task** (item 3591), so stopping never means deleting a draft
 first; the draft stays in the box.
 Hide successful keeps failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572):

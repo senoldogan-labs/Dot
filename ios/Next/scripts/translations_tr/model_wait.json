@@ -1,0 +1,7 @@
+{
+  "Next attempt: %@": "Sonraki deneme: %@",
+  "Rate limit reached": "İstek sınırına ulaşıldı",
+  "The model has not answered": "Model yanıt vermedi",
+  "Usage limit reached": "Kullanım sınırına ulaşıldı",
+  "Waiting for the model to reconnect": "Modelin yeniden bağlanması bekleniyor"
+}

@@ -58,6 +58,36 @@ final class ChatUITests: XCTestCase {
         return app
     }
 
+    @MainActor
+    func testTheModelWaitShowsItsReasonRetryAndStopWithoutStepsInTurkish() {
+        for look in ["light", "dark"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-DotNextScene", "n2-model-wait", "-DotNextBotChat", "YES",
+                                   "-showMascot", "YES", "-showSteps", "NO", "-stepsOverrides", "{}",
+                                   "-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR", "-colorScheme", look]
+            app.launch()
+            let line = app.staticTexts["model.wait"]
+            XCTAssertTrue(line.waitForExistence(timeout: 10))
+            XCTAssertTrue(line.label.contains("İstek sınırına ulaşıldı"), line.label)
+            XCTAssertTrue(line.label.contains("Sonraki deneme:"), line.label)
+            XCTAssertNotNil(line.label.range(of: #"[0-9]{1,2}:[0-9]{2}:[0-9]{2}"#, options: .regularExpression), line.label)
+            XCTAssertFalse(app.descendants(matching: .any)["chat.typing"].exists)
+            let stop = app.buttons["model.wait.stop"]
+            XCTAssertEqual(stop.label, "Durdur")
+            XCTAssertTrue(stop.isHittable)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "model-wait-tr-" + look
+            shot.lifetime = .keepAlways
+            add(shot)
+            stop.tap()
+            let stopping = app.buttons["work.line"]
+            XCTAssertTrue(stopping.waitForExistence(timeout: 5))
+            XCTAssertEqual(stopping.label, "Durduruluyor")
+            XCTAssertFalse(line.exists)
+            app.terminate()
+        }
+    }
+
     /// The app as it ships, for each of its keys `defaults` does not set: Show steps on with no chat of its own. A test
     /// that turns a chat's Show steps off in This chat writes `stepsOverrides` into the simulator's defaults, and every
     /// later test read that chat with no step.

@@ -59,7 +59,8 @@ diagnostics' counts, and the app's counters of each time it was open, `App/PerfC
 alone (`POST /api/phone/metrics`, sent when the app opens) and Settings › Maintenance shows its last seven days. A step's thinking is
 one folded line that a tap opens; the running work is one pill (plain words and clock | Stop | Plan 1/5 | queued |
 helpers done/total), whose plan and people segments open the plan's sheet (`Components/PlanSheet.swift`: "2 of 6 done", where the run
-stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `planAtEnd`) and the
+stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `planAtEnd`; the segment
+goes once every step is done or the run ended done, `planIsOpen`, item 3805) and the
 Helpers sheet; the stream keeps
 no plan card (item 1880) and no row of a run's helpers nor a bot's "Message from" (item 2677: the pill's people segment
 and the switcher strip hold them), but one note, "Scout failed" or "Scout was stopped", for a bot's run that ended so (item
@@ -340,7 +341,7 @@ claude_code:haiku` runs the same daemon on a real model.
 ## The chat's fixtures
 
 Debug builds draw the real chat screen from a fixture with no daemon (`App/Fixtures.swift`, decoded from the contract's
-JSON): `-DotNextScene n2-chat`, `n2-asks`, `n2-secret`, `n2-handoff`, `n2-queue`, `n2-waiting` (a run waiting on a
+JSON): `-DotNextScene n2-chat`, `n2-asks`, `n2-talk-refused` (Talk refused for used-up credit, its notice over the capsule, item 3809), `n2-secret`, `n2-handoff`, `n2-queue`, `n2-waiting` (a run waiting on a
 background command with its detail opened at launch, item 3559 and 3569; `-DotNextWaitingOpen NO` keeps it folded), `n2-editing`, `n2-failed`,
 `n2-offline`, `n2-deleted`, `n2-empty-chat` (a loaded empty chat's hero, no "Syncing…", item 3645), `n2-loading-chat` ("Syncing…" while the view arrives, item 3645), `n2-recovered` (a recovered rewind's words in the composer, item 3531), `n2-recovered-all` (two recovered rewinds marking their chats' rows, item 3578), `n2-agents`, `n2-inspector`, `n2-model` (the chat's settings), `n2-team` (the big chat of the
 open and typing checks). The UI tests (`UITests/ChatUITests.swift`, target

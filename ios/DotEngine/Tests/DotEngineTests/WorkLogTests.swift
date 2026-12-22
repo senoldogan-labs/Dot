@@ -450,6 +450,109 @@ final class WorkLogTests: XCTestCase {
         XCTAssertNil(now([started, event(8, "run_finished", ["status": .string("done")])]), "an ended run has no line")
     }
 
+    func testModelWaitComesFromTheLastEventOfThisRunAndSurvivesReopening() throws {
+        let earlier = event(2, "model_waiting", ["spent": .string("rate limited"), "retry_in_s": .int(600)])
+        let back = event(3, "model_back", [:])
+        let repeated = event(4, "model_waiting", ["spent": .string("usage window spent"), "retry_in_s": .double(10.5)])
+        let other = event(5, "model_back", [:], run: "run_b")
+        let live = chat([run("run_a", status: "running")], [repeated, other, back, earlier])
+        let saved = try JSONDecoder().decode(ChatProjection.self, from: JSONEncoder().encode(live))
+        XCTAssertEqual(workNowBesideMessages(of: saved, run: "run_a", stopping: false), .modelWait(.usageWindow, retryAt: 14.5))
+        XCTAssertEqual(now([earlier]), .modelWait(.rateLimit, retryAt: 602))
+        XCTAssertEqual(now([back, earlier]), .typing, "late delivery of an older wait must not restore it")
+        for kind in ["model_reconnected", "model_switched"] {
+            XCTAssertEqual(now([earlier, event(6, kind, [:])]), .typing, "no longer waiting for that connection or model")
+        }
+        let offline = event(2, "model_waiting", ["offline": .string("private-host"), "retry_in_s": .null])
+        XCTAssertEqual(now([offline]), .modelWait(.offline, retryAt: nil))
+        let opaque = event(2, "model_waiting", ["error": .string("private"), "spent": .string("private"), "retry_in_s": .int(-1)])
+        XCTAssertEqual(now([opaque]), .modelWait(.unavailable, retryAt: nil), "untrusted details never become display text")
+    }
+
+    func testFreshStreamActivitySupersedesOnlyItsOwnLatestModelWait() throws {
+        let kinds: [(String, WorkNow)] = [("text", .writing), ("thinking", .thinking)]
+        for (kind, active) in kinds {
+            var state = chat([run("run_a", status: "running")], [])
+            func feed(_ frame: StreamFrame) { state = ChatReducer.frame(state, frame, connection: 0).0 }
+            func delta(_ ts: Double, _ kind: String, _ piece: String = "", run: String = "run_a", step: Int = 1) -> StreamFrame {
+                .delta(EventRecord(id: 0, runId: run, ts: ts, kind: "delta",
+                    data: ["kind": .string(kind), "text": .string(piece), "step": .int(step)]))
+            }
+            func wait(_ id: Int) { feed(.event(event(id, "model_waiting", ["step": .int(1)]))) }
+            func now() -> WorkNow? { workNow(of: state, run: "run_a", stopping: false) }
+            let waiting = WorkNow.modelWait(.unavailable, retryAt: nil)
+            feed(delta(9, "text", "partial"))
+            wait(10)
+            XCTAssertEqual(now(), waiting, "the failed attempt's words are not the retry")
+            feed(delta(11, "reset"))
+            feed(delta(12, kind, "helper", run: "run_b"))
+            feed(.event(event(13, "model_back", [:], run: "run_b")))
+            feed(delta(13.5, kind, "different step", step: 0))
+            feed(delta(14, kind, "  "))
+            XCTAssertEqual(now(), waiting, "no new output from this run")
+            feed(delta(15, kind, "fresh"))
+            feed(delta(14.5, "reset"))
+            XCTAssertEqual(now(), active, "the retry is streaming before the durable model_back")
+            XCTAssertEqual(workNow(of: state, run: "run_a", stopping: true), .stopping)
+            let saved = try JSONDecoder().decode(ChatProjection.self, from: JSONEncoder().encode(state))
+            XCTAssertEqual(workNow(of: ChatReducer.restored(saved), run: "run_a", stopping: false), waiting)
+            XCTAssertEqual(workNow(of: ChatReducer.broke(state, connection: 0), run: "run_a", stopping: false), waiting)
+            wait(16)
+            feed(delta(15.5, kind, "late"))
+            feed(delta(16, kind, "same timestamp"))
+            XCTAssertEqual(now(), waiting, "a repeat wait wins over delayed output")
+            feed(delta(17, "reset"))
+            feed(delta(16.5, kind, "from before reset"))
+            XCTAssertEqual(now(), waiting)
+            feed(delta(18, kind, "another attempt"))
+            XCTAssertEqual(now(), active)
+            feed(.event(event(19, "model_back", [:])))
+            XCTAssertEqual(now(), active)
+            feed(.event(event(20, "assistant", ["step": .int(1)])))
+            wait(21)
+            feed(delta(22, kind, "closed step"))
+            XCTAssertEqual(now(), waiting)
+            feed(.event(event(23, "run_finished", [:])))
+            XCTAssertNil(now())
+        }
+    }
+
+    func testClockRollbackDoesNotDropLiveTextThoughtsOrReset() {
+        var state = chat([run("run_a", status: "running")], [])
+        func feed(_ ts: Double, _ kind: String, _ text: String = "") {
+            let frame = EventRecord(id: 0, runId: "run_a", ts: ts, kind: "delta",
+                data: ["kind": .string(kind), "text": .string(text), "step": .int(1)])
+            state = ChatReducer.frame(state, .delta(frame), connection: 0).0
+        }
+        feed(100, "text", "old")
+        feed(101, "thinking", "old thought")
+        feed(50, "reset")
+        XCTAssertNil(state.writing["run_a"])
+        XCTAssertNil(state.thinking["run_a"])
+        feed(49, "text", "current")
+        feed(48, "thinking", "current thought")
+        feed(47, "text", " answer")
+        XCTAssertEqual(state.writing["run_a"], "current answer")
+        XCTAssertEqual(state.thinking["run_a"]?.text, "current thought")
+    }
+
+    func testModelWaitCannotHideOwnerActionsOrOutliveTheRun() {
+        let wait = event(3, "model_waiting", ["retry_in_s": .double(10)])
+        let ask = event(1, "approval_requested", ["approval_id": .string("apr")])
+        XCTAssertEqual(now([ask, wait]), .waitingForYou)
+        var snapshot = chat([run("run_a", status: "running")], [wait])
+        let pendingAsk = ApprovalRecord(id: "apr", runId: "run_a", createdAt: 1, status: "pending",
+            tool: "ask_user", summary: "Which date?", severity: "question", args: nil, note: nil, keptUntil: nil, decidedBy: nil)
+        snapshot.view = snapshot.view?.with(asks: [pendingAsk])
+        XCTAssertEqual(workNow(of: snapshot, run: "run_a", stopping: false), .waitingForYou)
+        XCTAssertEqual(now([wait], stopping: true), .stopping)
+        XCTAssertNil(now([wait, event(4, "run_finished", [:])]))
+        let closed = chat([run("run_a", status: "cancelled")], [wait])
+        XCTAssertNil(workNow(of: closed, run: "run_a", stopping: false), "terminal snapshot can arrive before the end event")
+        let pending = chat([run("run_a", status: "running")], [wait]).writing("Partial text", run: "run_a")
+        XCTAssertEqual(workNow(of: pending, run: "run_a", stopping: false), .modelWait(.unavailable, retryAt: 13))
+    }
+
     func testTheLiveLineSaysThatADesktopStepWaitsForTheOwnerToStepAway() {
         // Item 2222: "Working on the Mac" for minutes read as a step that hung; the wait of item 1890 is said.
         let started: EventRecord = event(1, "run_started", [:])
@@ -753,6 +856,19 @@ final class WorkLogTests: XCTestCase {
         XCTAssertEqual(planCurrentStep(planAtEnd(steps, end: .failed)), 2)
         XCTAssertEqual(planCurrentStep([PlanStep(text: "a", status: "done"), PlanStep(text: "b", status: "pending")]), 2)
         XCTAssertNil(planCurrentStep([PlanStep(text: "a", status: "done"), PlanStep(text: "b", status: "skipped")]))
+    }
+
+    /// Item 3805 (the owner's shake report): a finished plan leaves the pill over the composer.
+    func testAPlanStandsOverTheComposerOnlyWhileItIsOpen() {
+        let open: [PlanStep] = [PlanStep(text: "Build", status: "done"), PlanStep(text: "Send the link", status: "in_progress")]
+        let over: [PlanStep] = [PlanStep(text: "Build", status: "done"), PlanStep(text: "Send the link", status: "skipped")]
+        for status in ["running", "blocked", "failed", "cancelled"] {
+            XCTAssertTrue(planIsOpen(open, runStatus: status, endReason: nil), status)
+            XCTAssertFalse(planIsOpen(over, runStatus: status, endReason: nil), "every step is done or skipped: \(status)")
+        }
+        XCTAssertFalse(planIsOpen(open, runStatus: "done", endReason: nil), "the run is done, a step left unticked or not")
+        XCTAssertTrue(planIsOpen(open, runStatus: "done", endReason: "owner_wait"), "it goes on once the owner answers")
+        XCTAssertFalse(planIsOpen([], runStatus: "running", endReason: nil))
     }
 
     // MARK: What the wait at work was asked, for the waiting line (item 3559)

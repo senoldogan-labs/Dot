@@ -7,7 +7,7 @@ import importlib.util
 import json
 import re
 import subprocess
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 
@@ -102,6 +102,37 @@ def test_the_edits_are_read_off_the_merge_git_would_make(tmp_path: Path, monkeyp
         verdicts[branch] = merge_pr._edited_together("a.txt", branch, merge_pr._merged_tree(branch))
     assert verdicts == {"far": False, "near": True, "same": True}
     assert merge_pr._edited_together("docs/limits.md", "far", merge_pr._merged_tree("far")), "a file of totals"
+
+
+def test_what_main_brought_to_the_branch_before_its_checks_does_not_send_it_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3821: the margin before the run holds the landing the branch was just brought up to main for, which its
+    checks ran on; only what landed after that counts."""
+    monkeypatch.chdir(tmp_path)
+
+    def git(*argv: str) -> None:
+        identity: list[str] = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", *identity, *argv], check=True, capture_output=True)
+
+    def land(name: str) -> None:
+        Path(name).write_text("main's\n", encoding="utf-8")
+        git("add", name)
+        git("commit", "-q", "-m", name)
+        git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    git("init", "-q", "-b", "trunk")
+    land("base.txt")
+    git("branch", "item")
+    land("held.txt")
+    git("checkout", "-q", "item")
+    git("commit", "-q", "--allow-empty", "-m", "the pull request's")
+    git("merge", "-q", "--no-edit", "trunk")
+    git("checkout", "-q", "trunk")
+    land("later.txt")
+    now: str = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    run = merge_pr.GateRun(run_id=1, created_at=now, status="completed", conclusion="success")
+    assert merge_pr._moved_since(run, "item") == ["later.txt"]
 
 
 def test_the_newest_run_of_the_gate_counts_and_none_refuses_the_merge() -> None:

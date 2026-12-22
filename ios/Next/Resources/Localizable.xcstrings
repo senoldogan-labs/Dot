@@ -14073,6 +14073,17 @@
         }
       }
     },
+    "Next attempt: %@": {
+      "comment": "Model wait: local clock time of the next attempt",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonraki deneme: %@"
+          }
+        }
+      }
+    },
     "Next start: %@": {
       "comment": "Schedule: when it runs next (relative)",
       "localizations": {
@@ -18122,6 +18133,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Çalıştırıldı: %@"
+          }
+        }
+      }
+    },
+    "Rate limit reached": {
+      "comment": "Model wait: requests are rate limited",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İstek sınırına ulaşıldı"
           }
         }
       }
@@ -24104,6 +24126,17 @@
         }
       }
     },
+    "The model has not answered": {
+      "comment": "Model wait: the model did not return a usable reply",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model yanıt vermedi"
+          }
+        }
+      }
+    },
     "The models could not be read: %@": {
       "comment": "Model picker: the daemon's models could not be read; the argument is why",
       "localizations": {
@@ -26013,6 +26046,17 @@
         }
       }
     },
+    "Usage limit reached": {
+      "comment": "Model wait: the provider usage window is spent",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanım sınırına ulaşıldı"
+          }
+        }
+      }
+    },
     "Use": {
       "comment": "Browser: use this profile\nMemory proposal: take the run's words",
       "localizations": {
@@ -26456,6 +26500,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bağlantı bekleniyor"
+          }
+        }
+      }
+    },
+    "Waiting for the model to reconnect": {
+      "comment": "Model wait: retry on connection, not a timer",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelin yeniden bağlanması bekleniyor"
           }
         }
       }
