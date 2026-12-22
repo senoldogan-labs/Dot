@@ -54,6 +54,8 @@ DELTA: int = 2
 NOTICE: int = 3
 # Look at the luma at most this often, whatever the frame rate: about 1 ms a look, twice a second.
 _LOOK_EVERY_S: float = 0.5
+# The longest a frame waits between being taken and being masked.
+_FRAME_WAITS_S: float = 1.0
 _LOCK_READ_ONLY: int = 1  # kCVPixelBufferLock_ReadOnly
 _COMPLETE: int = int(SCK.SCFrameStatusComplete)
 _IDLE: int = int(SCK.SCFrameStatusIdle)  # nothing changed since the last complete frame
@@ -298,7 +300,10 @@ class _Capture:
             raise DesktopError(
                 "the main display changed while it was watched", {"was": str(self._main), "is": str(main)}
             )
-        regions = self._mask.read(screen.windows_on_screen(), shown.on_screen(), apps.bundle_ids, time.monotonic())
+        now: float = time.monotonic()
+        # The frame was taken a moment ago, and the mark may have lapsed since (item 3772).
+        own: bool = shown.on_screen_since(now - _FRAME_WAITS_S)
+        regions = self._mask.read(screen.windows_on_screen(), own, apps.bundle_ids, now)
         size: tuple[int, int] = (
             int(Quartz.CVPixelBufferGetWidth(pixels)),
             int(Quartz.CVPixelBufferGetHeight(pixels)),

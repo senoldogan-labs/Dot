@@ -1,9 +1,10 @@
 // The three forms of Settings › Vault (item 621), each in a dialog (formDialog, item 615): a login, a card and a contact.
 // The main button stays off until the form is good; what is wrong is said under the field as the owner types, and what
-// the daemon refuses is said inside the dialog with what was typed kept. A secret is shown only when the eye is pressed,
-// and then it is asked of the daemon, which answers it to this Mac's own page alone.
+// the daemon refuses is said inside the dialog with what was typed kept. A saved secret is shown only when the eye is
+// pressed, and then it is asked of the daemon, which answers it to this Mac's own page alone. While a box shows a value,
+// saved or typed, the daemon hears of it (vaultshown.js, item 3772), and a box that cannot tell it stays hidden.
 
-import { api } from "./api.js";
+import { api, holdsPhoneKey } from "./api.js";
 import { countryNames } from "./countries.js";
 import { el } from "./dom.js";
 import { dotName } from "./face.js";
@@ -20,6 +21,7 @@ import {
   numberProblem,
   numberTyping,
 } from "./vaultcard.js";
+import { noNotes, shownNotes } from "./vaultshown.js";
 import { t } from "./i18n.js";
 
 const MOST_PHOTO_BYTES = 12_000_000;
@@ -83,6 +85,42 @@ function setValue(input, value) {
 }
 
 /**
+ * The notes of one dialog (vaultshown.js). Every box puts the way to mask itself in `masks`: they all run when a note
+ * fails and when the page is put away (closed, reloaded, frozen), so that nothing is left on the screen unnoted.
+ * @param {(error: Error) => void} onError
+ */
+function dialogNotes(onError) {
+  const masks = new Set();
+  const maskAll = () => {
+    for (const mask of masks) {
+      mask();
+    }
+  };
+  // A phone's screen is not this Mac's. A page with a phone's key on any other screen asks as this Mac's does, and is
+  // refused, so its boxes stay hidden.
+  const notes = holdsPhoneKey() && matchMedia("(hover: none) and (pointer: coarse)").matches
+    ? noNotes()
+    : shownNotes(
+        (heldS) => api.post("/vault/shown", { answer_after_s: heldS }),
+        (error) => {
+          maskAll();
+          onError(error);
+        },
+      );
+  window.addEventListener("pagehide", maskAll);
+  document.addEventListener("freeze", maskAll);
+  return {
+    notes,
+    masks,
+    close() {
+      window.removeEventListener("pagehide", maskAll);
+      document.removeEventListener("freeze", maskAll);
+      notes.close();
+    },
+  };
+}
+
+/**
  * A box for a secret (item 621), with an eye that shows its text or hides it again. A text that is drawn as dots is a
  * password input (`data-secret`), which the accessibility tree of the page gives no text for; the box that cannot be one
  * (notes, of many lines) holds no text while it is hidden. For an item that is saved already (`saved`: its id and the
@@ -90,16 +128,20 @@ function setValue(input, value) {
  * Mac's own page, each time it shows it, and puts it in the box to be read or changed. A saved secret is hidden again by
  * itself after `SHOWN_FOR_MS`, and what the daemon answered then leaves the page: the next show asks again. A text the
  * owner changed stays as they wrote it (a box that cannot hide it by its type keeps it in the script meanwhile).
- * `startShown` is for a text that is seen as it is written (a card number). `send()` is what the form sends for the box:
- * nothing (`undefined`) for a box left alone, its text for one the owner wrote, an empty text for a saved secret the
- * owner showed and emptied.
+ * `startShown` is for a text that is seen as it is written (a card number). A box shows nothing before the daemon noted
+ * it (`said`, item 3772), and one that was to show from the start asks again when it gets the focus. `send()` is what
+ * the form sends for the box: nothing (`undefined`) for a box left alone, its text for one the owner wrote, an empty
+ * text for a saved secret the owner showed and emptied.
  * @param {HTMLInputElement | HTMLTextAreaElement} input
- * @param {{ saved: { id: string, part: string } | null, what: string, startShown: boolean, eye: boolean, onError: (error: Error) => void, onShown: (input: HTMLInputElement | HTMLTextAreaElement) => void }} options
+ * @param {{ saved: { id: string, part: string } | null, what: string, startShown: boolean, eye: boolean, said: ReturnType<typeof dialogNotes>, onError: (error: Error) => void, onShown: (input: HTMLInputElement | HTMLTextAreaElement) => void }} options
  */
-function secretBox(input, { saved, what, startShown, eye: withEye, onError, onShown }) {
+function secretBox(input, { saved, what, startShown, eye: withEye, said, onError, onShown }) {
   const byType = input instanceof HTMLInputElement && input.dataset.secret === "password";
   const idle = input.placeholder;
-  let shown = startShown;
+  let shown = false;
+  // Whether it is to be seen: from the start, or since the eye; a box that lost its note asks again when focused.
+  let wanted = startShown;
+  let asking = false;
   let fetched = false;
   let original = "";
   // The text of a box that cannot hide it by its type, which the owner changed, while the box is hidden.
@@ -111,11 +153,11 @@ function secretBox(input, { saved, what, startShown, eye: withEye, onError, onSh
   function paint() {
     if (byType) {
       input.type = shown ? "text" : "password";
-    } else if (saved !== null) {
-      // A box that holds no text while it is hidden takes none: the eye shows it first.
+    } else {
+      // A box that cannot hide what it holds takes no text while it is hidden.
       input.readOnly = !shown;
     }
-    input.placeholder = kept !== null && !shown ? t("vaultforms.yourChangeIsKeptPress") : idle;
+    input.placeholder = kept !== null && !shown && withEye ? t("vaultforms.yourChangeIsKeptPress") : idle;
     const words = t(shown ? "vaultforms.hideThe" : "vaultforms.showThe", { what });
     eye.title = words;
     eye.setAttribute("aria-label", words);
@@ -140,52 +182,82 @@ function secretBox(input, { saved, what, startShown, eye: withEye, onError, onSh
     }
   }
 
-  function hide() {
+  function mask() {
     clearTimeout(hideTimer);
-    if (shown && saved !== null) {
+    if (shown) {
       leave();
     }
     shown = false;
+    said.notes.drop(input);
     paint();
   }
 
-  eye.addEventListener("click", async () => {
-    if (shown) {
-      hide();
+  function hide() {
+    wanted = false;
+    mask();
+  }
+
+  async function show() {
+    if (asking || shown) {
       return;
     }
-    if (saved !== null) {
-      // The daemon is asked each time a saved secret is shown, so that it knows one is on the screen. What it answers goes
-      // into the box while the box holds nothing the owner wrote: a text they typed or changed stays as it is.
-      eye.disabled = true;
-      try {
-        const answer = await api.post(`/vault/items/${encodeURIComponent(saved.id)}/reveal`, { part: saved.part });
-        if (kept !== null) {
-          // The owner's own text, which the box did not hold while it was hidden.
-          setValue(input, kept);
-          kept = null;
-        } else if (input.value === "" || input.value === original) {
-          fetched = true;
-          setValue(input, answer.value);
-          // The text as the box holds it now (a card number's box groups the digits it is given).
-          original = input.value;
-          // What the eye brought is not a change the owner made: closing the dialog does not ask about it.
-          onShown(input);
-        }
-      } catch (error) {
-        onError(error);
+    asking = true;
+    wanted = true;
+    eye.disabled = true;
+    try {
+      // The daemon hears of it before anything is drawn (item 3772): a box that cannot say so stays hidden.
+      if (!(await said.notes.hold(input))) {
         return;
-      } finally {
-        eye.disabled = false;
       }
+      // The daemon is asked each time a saved secret is shown. What it answers goes into the box while the box holds
+      // nothing the owner wrote: a text they typed or changed stays as it is.
+      const answer = saved === null ? null : await api.post(`/vault/items/${encodeURIComponent(saved.id)}/reveal`, { part: saved.part });
+      if (!said.notes.holds(input)) {
+        return;
+      }
+      if (kept !== null) {
+        // The owner's own text, which the box did not hold while it was hidden.
+        setValue(input, kept);
+        kept = null;
+      } else if (answer !== null && (input.value === "" || input.value === original)) {
+        fetched = true;
+        setValue(input, answer.value);
+        // The text as the box holds it now (a card number's box groups the digits it is given).
+        original = input.value;
+        // What the eye brought is not a change the owner made: closing the dialog does not ask about it.
+        onShown(input);
+      }
+      shown = true;
+      paint();
+      if (saved !== null) {
+        hideTimer = setTimeout(hide, SHOWN_FOR_MS);
+      }
+    } catch (error) {
+      said.notes.drop(input);
+      onError(error);
+    } finally {
+      asking = false;
+      eye.disabled = false;
     }
-    shown = true;
-    paint();
-    if (saved !== null) {
-      hideTimer = setTimeout(hide, SHOWN_FOR_MS);
+  }
+
+  eye.addEventListener("click", () => {
+    if (shown) {
+      hide();
+    } else {
+      void show();
     }
   });
+  input.addEventListener("focus", () => {
+    if (wanted) {
+      void show();
+    }
+  });
+  said.masks.add(mask);
   paint();
+  if (startShown) {
+    void show();
+  }
   return {
     box: withEye ? el("div", { class: "vault-secret" }, input, eye) : input,
     /** The text the form sends for the box: undefined for a box left alone. */
@@ -234,6 +306,7 @@ export function openLoginDialog({ existing, returnFocus, done }) {
   const onError = (error) => dialog?.fail(error);
   const onShown = (input) => dialog?.accept(input);
   const saved = (part) => (existing === null ? null : { id: existing.id, part });
+  const said = dialogNotes(onError);
   const website = el("input", {
     class: "input",
     type: "text",
@@ -245,10 +318,10 @@ export function openLoginDialog({ existing, returnFocus, done }) {
   });
   const username = el("input", { class: "input", type: "text", autocomplete: "off", spellcheck: "false", autocapitalize: "none", maxlength: "320" });
   const password = passwordInput(existing === null ? "" : t("vaultforms.savedWriteToChangeIt"));
-  const passwordBox = secretBox(password, { saved: saved("password"), what: "password", startShown: false, eye: true, onError, onShown });
+  const passwordBox = secretBox(password, { saved: saved("password"), what: "password", startShown: false, eye: true, said, onError, onShown });
   const notes = el("textarea", { class: "textarea", rows: "3", maxlength: "1000", spellcheck: "false" });
   notes.placeholder = existing === null ? "" : t("vaultforms.savedNotesStayAsThey");
-  const notesBox = secretBox(notes, { saved: saved("notes"), what: "notes", startShown: existing === null, eye: existing !== null, onError, onShown });
+  const notesBox = secretBox(notes, { saved: saved("notes"), what: "notes", startShown: existing === null, eye: existing !== null, said, onError, onShown });
   if (existing !== null) {
     website.value = existing.website ?? "";
     username.value = existing.username ?? "";
@@ -288,6 +361,7 @@ export function openLoginDialog({ existing, returnFocus, done }) {
       return true;
     },
   });
+  void dialog.closed.then(said.close);
   return dialog;
 }
 
@@ -350,6 +424,7 @@ export function openCardDialog({ existing, returnFocus, done }) {
   const onError = (error) => dialog?.fail(error);
   const onShown = (input) => dialog?.accept(input);
   const saved = (part) => (existing === null ? null : { id: existing.id, part });
+  const said = dialogNotes(onError);
 
   const number = el("input", {
     class: "input mono",
@@ -364,7 +439,7 @@ export function openCardDialog({ existing, returnFocus, done }) {
   const brand = el("span", { class: "vault-brand", "aria-live": "polite" });
   const numberSays = problemLine();
   // A number being written is seen as it is typed; a saved one starts hidden, and shows when the eye is pressed.
-  const numberBox = secretBox(number, { saved: saved("number"), what: t("vaultforms.cardNumber"), startShown: existing === null, eye: true, onError, onShown });
+  const numberBox = secretBox(number, { saved: saved("number"), what: t("vaultforms.cardNumber"), startShown: existing === null, eye: true, said, onError, onShown });
   const expiry = el("input", {
     class: "input mono",
     type: "text",
@@ -374,16 +449,19 @@ export function openCardDialog({ existing, returnFocus, done }) {
     maxlength: "7",
     placeholder: existing === null ? "MM/YY" : t("vaultforms.savedWriteToChangeIt"),
   });
+  // The expiry is a secret of the card too (vault/items.py), seen as it is written: no eye, and dots without a note.
+  expiry.dataset.secret = "password";
+  secretBox(expiry, { saved: null, what: "expiry", startShown: true, eye: false, said, onError, onShown });
   const expirySays = problemLine();
   const code = passwordInput(existing === null ? "" : t("vaultforms.savedWriteToChangeIt"), "numeric");
   code.maxLength = 4;
   const codeSays = problemLine();
-  const codeBox = secretBox(code, { saved: saved("code"), what: t("vaultforms.securityCode"), startShown: false, eye: true, onError, onShown });
+  const codeBox = secretBox(code, { saved: saved("code"), what: t("vaultforms.securityCode"), startShown: false, eye: true, said, onError, onShown });
   // The name on the card is kept in the Keychain like the code, so it has the same eye: shown, it can be read, changed or
   // emptied (which removes it); left alone, it is kept.
   const name = passwordInput(existing === null ? "" : t("vaultforms.savedWriteToChangeIt"));
   name.maxLength = 120;
-  const nameBox = secretBox(name, { saved: saved("name"), what: t("vaultforms.nameOnTheCard"), startShown: existing === null, eye: true, onError, onShown });
+  const nameBox = secretBox(name, { saved: saved("name"), what: t("vaultforms.nameOnTheCard"), startShown: existing === null, eye: true, said, onError, onShown });
   const nickname = el("input", { class: "input", type: "text", autocomplete: "off", maxlength: "40", placeholder: t("vaultforms.travel") });
   nickname.value = existing?.nickname ?? "";
 
@@ -528,6 +606,7 @@ export function openCardDialog({ existing, returnFocus, done }) {
       return true;
     },
   });
+  void dialog.closed.then(said.close);
   return dialog;
 }
 

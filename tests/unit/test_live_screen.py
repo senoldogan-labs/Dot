@@ -200,7 +200,7 @@ def test_the_live_filter_excludes_hidden_windows_and_refreshes_in_place(monkeypa
     monkeypatch.setattr(
         apps, "bundle_ids", lambda: {10: "com.apple.keychainaccess", 20: "dev.dot.desktop", 30: "com.apple.Notes"}
     )
-    monkeypatch.setattr(shown, "on_screen", lambda: own[0])
+    monkeypatch.setattr(shown, "on_screen_since", lambda started: own[0])
     monkeypatch.setattr(live, "_main_content", lambda: (display, tuple(shareable)))
     monkeypatch.setattr(live, "_encoder", lambda width, height, settings: object())
     monkeypatch.setattr(live, "_display_pixels", lambda display_id: (2880, 1800))
@@ -332,12 +332,17 @@ class _Rig:
         monkeypatch.setattr(screen, "windows_on_screen", lambda: tuple(self.windows))
         monkeypatch.setattr(apps, "bundle_ids", lambda: {10: "com.apple.keychainaccess", 20: "dev.dot.desktop"})
         monkeypatch.setattr(shown, "on_screen", lambda: self.own)
+        monkeypatch.setattr(shown, "on_screen_since", self._own_since)
         self.capture: _Capture = _Capture(
             LiveSettings(320, 60, 8_000_000, 4),
             lambda *_: None,
             lambda _capture, reason: self.failures.append(reason),
             lambda *_: None,
         )
+
+    def _own_since(self, started: float) -> bool:
+        assert started == self.now - 1.0, "a frame waited a moment before it is painted"
+        return self.own
 
     def frame(self) -> object:
         """What the encoder is given for one captured frame."""

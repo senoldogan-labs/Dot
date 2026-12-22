@@ -297,6 +297,26 @@ def test_dots_own_window_captured_alone_is_blacked_out_while_the_eye_shows_a_sec
     assert shots.take_window(load_default_config().desktop, dot).redacted == 1
 
 
+def test_a_value_that_came_and_went_while_a_picture_was_taken_is_blacked_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    dot: AppInfo = AppInfo(
+        pid=1, name="Dot", bundle_id="dev.dot.desktop", bundle_path="", kind="regular", frontmost=False
+    )
+    windows: tuple[WindowInfo, ...] = (_titled(1, "Dot", "Dot"),)
+    _window_mac(monkeypatch, windows, {1: "dev.dot.desktop"})
+
+    def picture(*_: object, **__: object) -> Image.Image:
+        monkeypatch.setattr(shown, "_until", shown.time.monotonic())
+        return Image.new("RGB", (100, 100), (255, 255, 255))
+
+    monkeypatch.setattr(capture, "capture_window", picture)
+    monkeypatch.setattr(capture, "capture_native", picture)
+    monkeypatch.setattr(shown, "_until", 0.0)
+    assert shots.take_window(load_default_config().desktop, dot).redacted == 1
+    monkeypatch.setattr(shown, "_until", 0.0)
+    assert shots._picture_of(load_default_config().desktop, Rect(0, 0, 100, 100), windows)[1] == 1
+    assert not shown.on_screen()
+
+
 class _Desktop:
     """The desktop session as the screenshot tool calls it: which capture it asked for."""
 
