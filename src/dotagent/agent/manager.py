@@ -2929,17 +2929,27 @@ class RunManager:
             helper_of,
         )
 
-    def steer(self, run_id: str, text: str, files: tuple[StoredAttachment, ...], *, source: str = UI_SOURCE) -> None:
+    def steer(
+        self,
+        run_id: str,
+        text: str,
+        files: tuple[StoredAttachment, ...],
+        *,
+        source: str = UI_SOURCE,
+        sent_as: str = "",
+    ) -> None:
         """Hand the running agent an extra instruction and its attachments; it reads them before its next step, and a
         run about to end with its answer reads them first, unless it is past its limit and ends with that reply. A run
         whose end is being recorded reads nothing more, so a message to it is refused like one to a run that has
         ended. ``source`` is where the owner sent it from: a message that reached the run too late for it to read
         waits in its chat's queue with it, so that a spoken one still asks for the owner's tap (items 2652 and
-        2737)."""
+        2737). ``sent_as`` names the message for the page that sent it (:attr:`UserInput.sent_as`)."""
         handle: RunHandle = self._handle(run_id)
         try:
             handle.inbox.put_nowait(
-                UserInput(text=text, files=files, question_id=None, vouches=True, said=text, source=source)
+                UserInput(
+                    text=text, files=files, question_id=None, vouches=True, said=text, source=source, sent_as=sent_as
+                )
             )
         except asyncio.QueueShutDown as exc:
             raise RunConflict("the run is not active", {"run_id": run_id}) from exc
@@ -2963,7 +2973,7 @@ class RunManager:
         store: Store = self._runtime.store
         try:
             await store.settle_sent(sent_claim, run_id)
-            self.steer(run_id, text, files, source=source)
+            self.steer(run_id, text, files, source=source, sent_as=sent_claim.page_key)
         except BaseException:
             await uncancelled(store.retract_sent(sent_claim))
             raise
@@ -4630,7 +4640,7 @@ class RunManager:
                 # tap before its outward steps, marked before it can read the words.
                 if taken.source == VOICE_SOURCE:
                     await self._steered_by_voice(handle)
-                self.steer(handle.run_id, taken.text, files, source=taken.source)
+                self.steer(handle.run_id, taken.text, files, source=taken.source, sent_as=taken.id)
             else:
                 # The words of a reaction, sent on from the queue, are the owner's to send and the page draws them as
                 # their message (their press, of what they may have edited, leaves its line); but the reaction vouches

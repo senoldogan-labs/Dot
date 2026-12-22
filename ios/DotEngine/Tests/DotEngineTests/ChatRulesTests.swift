@@ -447,6 +447,40 @@ final class ChatRulesTests: XCTestCase {
         XCTAssertEqual(delivery(of: again, in: chat), .delivered, "the same words sent again: the older steer is not this one's place")
     }
 
+    /// Item 3710: of two messages with the same words each is followed by its own name.
+    func testTwoMessagesOfTheSameWordsAreFollowedEachByItsOwnName() {
+        var chat: ChatProjection = ChatProjection(threadId: "thr_1")
+        func sent(_ key: String, _ kind: SendingKind, queued: String?) -> AcceptedMessage {
+            AcceptedMessage(key: key, thread: "thr_1", text: "continue", kind: kind, queuedId: queued, runId: kind == .steer ? "run_a" : nil, at: 2,
+                runsBefore: ["run_a"], newestEventBefore: 1)
+        }
+        func steer(_ id: Int, _ name: String?) -> EventRecord {
+            EventRecord(id: id, runId: "run_a", ts: Double(id), kind: "steer",
+                data: ["text": .string("continue")].merging(name.map { ["sent_as": .string($0)] } ?? [:]) { old, _ in old })
+        }
+        chat.runs["run_a"] = RunTimeline().adding(steer(2, "k1"))
+        XCTAssertNil(delivery(of: sent("k1", .steer, queued: nil), in: chat))
+        XCTAssertEqual(delivery(of: sent("k2", .steer, queued: nil), in: chat), .sentToRun, "the second has not reached the task yet")
+        XCTAssertEqual(delivery(of: sent("k3", .queue, queued: "q3"), in: chat), .delivered)
+        chat.runs["run_a"] = chat.runs["run_a"]?.adding(steer(3, "q3"))
+        XCTAssertNil(delivery(of: sent("k3", .queue, queued: "q3"), in: chat), "sent on from the queue, under the name it had there")
+        var older: ChatProjection = ChatProjection(threadId: "thr_1")
+        older.runs["run_a"] = RunTimeline().adding(steer(1, nil))
+        XCTAssertEqual(delivery(of: sent("k4", .steer, queued: nil), in: older), .sentToRun, "an older daemon's steer of before it was sent")
+    }
+
+    /// Item 3710: the daemon names the queued message a sending made; the newest one of the same words may be another's.
+    func testTheQueuedMessageIsTheOneTheDaemonNames() {
+        let twin: (String, Int) -> QueuedMessageView = { QueuedMessageView(id: $0, threadId: "thr_1", position: $1, text: "continue", createdAt: 1, source: "phone") }
+        var queue: QueueView = QueueView(held: false, messages: [twin("q1", 1), twin("q2", 2)], besideRunId: nil, besideThreadId: nil)
+        let item: OutboxItem = OutboxItem(
+            id: "k1", action: .message(thread: "thr_1", text: "continue", images: [], uploaded: [], picks: .none), createdAt: 1)
+        func queuedId() -> String? { accepted(from: .delivered(item, queue: queue), at: 2, runsBefore: [], newestEventBefore: 0)?.queuedId }
+        XCTAssertEqual(queuedId(), "q2", "an older daemon names none")
+        queue.messageId = "q1"
+        XCTAssertEqual(queuedId(), "q1")
+    }
+
     func testOneSubmitSendsEveryAnsweredQuestionAndTheRecommendedOptionComesFirst() {
         let options: [AskOption] = [AskOption(label: "Keep", detail: "", recommended: false), AskOption(label: "Close both", detail: "", recommended: true)]
         XCTAssertEqual(shownOptions(options).map(\.label), ["Close both", "Keep"])

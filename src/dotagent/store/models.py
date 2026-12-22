@@ -655,7 +655,13 @@ class SentClaim(FrozenModel):
     """The key and timestamp distinguish this attempt from a stale claim taken over by another sender."""
 
     key: str
+    """The kind of sending and the page's own key (``queue:3f1c…``), as the store holds them."""
     sent_at: float
+
+    @property
+    def page_key(self) -> str:
+        """The key as the page gave it, by which the page knows its message."""
+        return self.key.partition(":")[2]
 
 
 class SentMessage(SentClaim):

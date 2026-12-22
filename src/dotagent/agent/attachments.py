@@ -164,6 +164,9 @@ class UserInput(FrozenModel):
     # Where the owner sent a message of their own from (item 2737): a steer carries it, so that one that reaches the
     # run too late for it to read waits in its chat's queue as the message it was, a spoken one asking for the tap.
     source: str = UI_SOURCE
+    # What names this message for the page that sent it (item 3710): the key it was sent with, or the id it had in the
+    # chat's queue. Its ``steer`` event carries it, so that of two messages of the same words each is known.
+    sent_as: str = ""
     # What a follow-up of a reaction follows up (item 586), when the owner sends such a queued message on to a run
     # that reaches the end too late to read it (item 2737): the chat's queue keeps it as the follow-up it was.
     follow_up: FollowUpOf | None = None
@@ -669,22 +672,23 @@ def steer_seen_event() -> JsonObject:
 
 
 def steer_event(sent: UserInput, tainted: bool) -> JsonObject:
-    """The ``steer`` event of ``sent``, a message that reached a run: its text and the attachments it came with. A
-    message of the owner clears the run's taint (:func:`dotagent.agent.gate.tainted_after`); one that vouches for
-    nothing (item 482) says so, with whether the run is ``tainted``, as it was before it; a note about a reaction of
-    the owner (item 586) says which kind it is, and one that carries the owner's own message on says which, for the
-    page to draw. A note of Dot's from another run says ``of_dot``, and a helper's report its ``source``
-    (``helper_report``) and the helper's ``helper_run_id`` (item 1686), with the report's own words (``report``) and the
-    bot that wrote them (``agent_id`` and ``agent_name``, ``None`` for a helper that is no bot's, item 2899), so that a
-    page never reads the note's words to the model. The answer to a question a run left names the
-    question (``question_id``, item 2332): the question's own line shows the answer, so a page draws it once. A work
-    order's note to its lead says its ``source`` (:data:`WORK_REPORT_SOURCE`) and the :class:`WorkReport`'s fields
-    (item 2451), and a task's result handed to its chat (item 2759) its ``source`` (:data:`TASK_RESULT_SOURCE`) and the
-    :class:`TaskResultMark`'s fields."""
+    """The ``steer`` event of ``sent``, a message that reached a run: its text, the attachments it came with and what
+    names it for the page that sent it (``sent_as``, item 3710). A message of the owner clears the run's taint
+    (:func:`dotagent.agent.gate.tainted_after`); one that vouches for nothing (item 482) says so, with whether the run
+    is ``tainted``, as it was before it; a note about a reaction of the owner (item 586) says which kind it is, and one
+    that carries the owner's own message on says which, for the page to draw. A note of Dot's from another run says
+    ``of_dot``, and a helper's report its ``source`` (``helper_report``) and the helper's ``helper_run_id`` (item 1686),
+    with the report's own words (``report``) and the bot that wrote them (``agent_id`` and ``agent_name``, ``None`` for
+    a helper that is no bot's, item 2899), so that a page never reads the note's words to the model. The answer to a
+    question a run left names the question (``question_id``, item 2332): the question's own line shows the answer, so a
+    page draws it once. A work order's note to its lead says its ``source`` (:data:`WORK_REPORT_SOURCE`) and the
+    :class:`WorkReport`'s fields (item 2451), and a task's result handed to its chat (item 2759) its ``source``
+    (:data:`TASK_RESULT_SOURCE`) and the :class:`TaskResultMark`'s fields."""
     data: JsonObject = {
         "text": sent.text,
         "files": attachment_summary(sent.files),
         **({"question_id": sent.question_id} if sent.answers_question and sent.question_id is not None else {}),
+        **({} if sent.sent_as == "" else {"sent_as": sent.sent_as}),
     }
     if sent.vouches:
         return data

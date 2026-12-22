@@ -121,7 +121,7 @@ async def queue_receipt(ctx: ServerContext, thread_id: str, target: str, started
             started = await ctx.runtime.store.get_run(run_id)
     if started is not None:
         return shown.model_copy(update={"beside_run_id": started.id, "beside_thread_id": started.thread_id})
-    return shown
+    return shown if shown.routed is not None or run_id is not None else shown.model_copy(update={"message_id": target})
 
 
 class MessageReceipt(FrozenModel):
