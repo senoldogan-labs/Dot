@@ -643,14 +643,16 @@ public actor Supervisor {
         } catch {
             guard !isStopped, !Task.isCancelled else { return }
             logger.warning("list read failed error=\(error.description, privacy: .public)")
+            // A refused key is never asked again by a clock, the one an earlier failure started included (item 3843).
+            var refused: Bool = error.statusCode == 401 || error.statusCode == 403
+            if case .unproven = error { refused = true }
+            if refused { listFailures = 0 }
             await store.listFailed()
             // The list's own loop asks the address again (item 2957); this read says why the list is not live meanwhile.
             if case .unproven = error { await store.set(transport: .notYourDot) }
             if case .daemonTooOld = error { await halt(saying: .daemonTooOld) }
             if error.statusCode == 404 { await halt(saying: .daemonTooOld) }
-            // A refused key is never asked again by a clock.
-            if case .unproven = error { return }
-            if error.statusCode != 401, error.statusCode != 403 { readListAgain() }
+            if !refused { readListAgain() }
         }
     }
 
