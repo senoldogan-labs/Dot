@@ -123,6 +123,15 @@ class MemoryHit(FrozenModel):
     similarity: float | None
 
 
+class MemorySearch(FrozenModel):
+    """What a search found and what it may have left out: ``words_only`` when the embedding service failed, ``more``
+    when more notes may match than ``hits`` holds."""
+
+    hits: tuple[MemoryHit, ...]
+    words_only: bool
+    more: bool
+
+
 class PromptNote(Protocol):
     """A note as the start of a run reads it to choose and fit notes (item 3538): a built note (:class:`MemoryRecord`)
     or a stored note's brief (:class:`~dotagent.store.db.MemoryBrief`), which builds its record only when taken."""
@@ -525,27 +534,31 @@ async def recall(index: MemoryIndex, query: str, limit: int) -> list[MemoryHit]:
     half-life ``[memory] use_half_life_days``) and by their score (:func:`recent_scores`), either way. A note
     that rests (tagged ``rest``) is never one, nor one whose time ran out (:func:`expired`). When the
     embedding service fails, the words alone are returned and the failure is logged."""
-    return await _recall(index, query, limit, None, False, words_when_down=True)
+    return list((await _recall(index, query, limit, None, False, words_when_down=True)).hits)
 
 
-async def recall_for(
-    index: MemoryIndex, query: str, limit: int, agent_id: str | None, *, words_when_down: bool = False
-) -> list[MemoryHit]:
+async def recall_for(index: MemoryIndex, query: str, limit: int, agent_id: str | None) -> list[MemoryHit]:
     """Like :func:`recall`, as a run of the agent ``agent_id`` searches (``None`` for Dot's run): among the notes it
     may be handed (:func:`visible_to`), by the scores of its own runs (:func:`recent_scores_for`). A provider error
-    is raised, which the notes a run starts with and a lesson checked by meaning rely on, unless ``words_when_down``:
-    then the words alone are returned and the failure is logged, as a search asks."""
-    return await _recall(index, query, limit, agent_id, True, words_when_down=words_when_down)
+    is raised, which the notes a run starts with and a lesson checked by meaning rely on."""
+    return list((await _recall(index, query, limit, agent_id, True, words_when_down=False)).hits)
+
+
+async def search_for(index: MemoryIndex, query: str, limit: int, agent_id: str | None) -> MemorySearch:
+    """The search a run of ``agent_id`` asks for, over the notes of :func:`recall_for`, with what it may have left out.
+    When the embedding service fails, the words alone are searched, the failure is logged and the result says so."""
+    return await _recall(index, query, limit, agent_id, True, words_when_down=True)
 
 
 async def _recall(
-    index: MemoryIndex, query: str, limit: int, agent_id: str | None, scoped: bool, *, words_when_down: bool = False
-) -> list[MemoryHit]:
+    index: MemoryIndex, query: str, limit: int, agent_id: str | None, scoped: bool, *, words_when_down: bool
+) -> MemorySearch:
     text: str = normalize_text(query)[:_QUERY_CHARS]
     total: int = await index.store.count_memories()
     if not text or limit <= 0 or total == 0:
-        return []
+        return MemorySearch(hits=(), words_only=False, more=False)
     config: MemoryConfig = index.config
+    words_only: bool = False
     terms: tuple[str, ...] = await _distinctive_terms(index.store, search_terms(text), total)
     now: float = time.time()
     # The cut to the best ``candidate_pool`` notes is made among the notes that may be found (item 557): resting and
@@ -570,6 +583,7 @@ async def _recall(
             if not words_when_down:
                 raise
             _embedding_down("search", error)
+            words_only = True
     scores: dict[str, float] = fused_scores(rankings)
     candidates: list[MemoryRecord] = [
         record
@@ -582,7 +596,12 @@ async def _recall(
     ranked: list[MemoryRecord] = ranked_by_use(
         scores, candidates, now, config.use_half_life_days * 86400.0, balances, config.score_min_uses, limit
     )
-    return [MemoryHit(record=record, similarity=similarities.get(record.id)) for record in ranked]
+    return MemorySearch(
+        hits=tuple(MemoryHit(record=record, similarity=similarities.get(record.id)) for record in ranked),
+        words_only=words_only,
+        # A ranker that filled the pool was cut there, so notes past it were never looked at.
+        more=len(candidates) > len(ranked) or any(len(ranking) >= config.candidate_pool for ranking in rankings),
+    )
 
 
 def _closest_first[T: PromptNote](notes: Sequence[T], similarities: dict[str, float], limit: int) -> list[T]:
