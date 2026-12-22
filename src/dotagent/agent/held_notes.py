@@ -18,6 +18,7 @@ from dotagent.core.types import FrozenModel
 from dotagent.memory.held import HELD_NOTE_DISMISSED, HELD_NOTE_SAVED, NOTE_HELD, HeldNote, run_held_notes
 from dotagent.memory.supersede import Replacing, save_replacing
 from dotagent.runtime import Runtime
+from dotagent.secrets import mask_filled
 from dotagent.store.db import Store
 from dotagent.store.models import MemoryOrigin, RunRecord
 from dotagent.store.provenance import run_origin
@@ -84,7 +85,8 @@ async def dismiss_held_note(runtime: Runtime, deciding: asyncio.Lock, run_id: st
 
 
 def _goal(goal: str) -> str:
-    flat: str = " ".join(goal.split())
+    """The run's goal on one line, cut, and with no value filled into a page, as the note beside it."""
+    flat: str = " ".join(mask_filled(goal).split())
     return flat if len(flat) <= _GOAL_CHARS else f"{flat[: _GOAL_CHARS - 1]}…"
 
 
