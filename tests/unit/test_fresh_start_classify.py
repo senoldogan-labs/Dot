@@ -21,7 +21,8 @@ _EXTRA_PATHS: tuple[str, ...] = (
     ".env.lock", "config.toml.bak", "hooks.json.lock", "dot.sqlite3-wal",
 )  # fmt: skip
 _SQL_KV: tuple[str, ...] = (
-    "branch_key:x", "main_chat:x", "memory_document_tidy_day", "prompt_pin:x", "queued_mode:x",
+    "branch_key:x", "main_chat:x", "memory.embed_model.dimension", "memory.embed_model.generation",
+    "memory_document_tidy_day", "prompt_pin:x", "queued_mode:x",
     "team_main_chat:x", "thread_deleted:x", "thread_revision",
 )  # fmt: skip
 

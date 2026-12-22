@@ -252,7 +252,11 @@ def render_transcript(messages: Sequence[Message]) -> str:
 
 def _step_lines(message: Message) -> list[str]:
     """The lines of :func:`render_recent_steps` for one message, each masked before it is shortened, so that a cut
-    never leaves a part of a secret too short to be recognised."""
+    never leaves a part of a secret too short to be recognised, and one that says where images were."""
+    return [*_said_lines(message), *_images_line(message)]
+
+
+def _said_lines(message: Message) -> list[str]:
     if message.role == "assistant":
         text: list[str] = [f"ASSISTANT: {message.content}"] if message.content else []
         calls: list[str] = [

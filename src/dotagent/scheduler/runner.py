@@ -1642,7 +1642,7 @@ class Scheduler:
             return
         paused: AgentRecord | None = await self._paused_agent(record)
         if paused is not None:
-            # A pause is the owner's: nobody is told, as for a firing it skips.
+            # A pause is the owner's own: the schedule's history says it, and no notice goes out.
             log.info("schedule_retry_dropped_paused", schedule_id=schedule_id, agent_id=paused.id)
             await drop_stored(store, schedule_id, pending.from_run_id)
             said: str = f"not tried again: {paused.name} is paused"
