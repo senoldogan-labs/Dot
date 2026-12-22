@@ -42,6 +42,7 @@ from dotagent.agent.attachments import (
     UserInput,
     attachment_summary,
     message_with_attachments,
+    return_unread,
     steer_event,
 )
 from dotagent.agent.authorization import Authorization, StepDecision
@@ -629,6 +630,14 @@ class _Follow:
                 return
             self.unread_inputs += 1
             self.queue.put_nowait(sent)
+
+    async def end_pumps(self, pumps: Sequence[asyncio.Task[None]]) -> None:
+        """Cancel ``pumps``, and put the messages moved to the event queue that no step took back into the inbox, where
+        the run's end keeps them."""
+        for task in pumps:
+            task.cancel()
+        await asyncio.gather(*pumps, return_exceptions=True)
+        return_unread(self.queue, self.agent.inbox)
 
     async def prompt(self, text: str, files: tuple[PromptFile, ...]) -> None:
         self.idle = False
@@ -1320,9 +1329,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
                 raise
             finally:
                 follow.closing = True
-                for task in pumps:
-                    task.cancel()
-                await asyncio.gather(*pumps, return_exceptions=True)
+                await follow.end_pumps(pumps)
                 if not ended:
                     await asyncio.shield(_stop_agent(server, chat.session_id))
                 await let_go(runtime, run.id, tuple(follow.asks))

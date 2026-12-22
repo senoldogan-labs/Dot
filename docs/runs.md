@@ -1785,11 +1785,15 @@ meanwhile. A chat lets at most eight helpers work in the background. Stop is not
 its helpers too, those it still waited for and those it stopped waiting for, and their ends are stored before its own;
 what a stop ended is told to nobody. A run that ends done leaves its helpers at work; one that fails or is stopped stops
 them. A helper the store cannot keep when its run lets it go is stopped, and the call that let it go fails with the
-store's error. The reports not yet told are kept in the store (the key `detached_helpers`): when the daemon stops or crashes, a helper
-ends with it as every run does (a run the daemon's stop cuts keeps the helpers it let go on, as it did not fail), and
-the next start resumes it (item 1668): a new helper run of the same parent in the helper's chat, with its goal and
-choices, whose first message is the resume note (how it was cut, the calls of its step and how each ended, its plan),
-and which is kept in the old one's place, so that the chat is told its report when it really ends. The parent's run
+store's error. A report is kept in the store (the key `detached_helpers`) until a run has read it: one handed to a run
+that ends without reading it (stopped, failed, or still waiting for a place to run) waits for the chat's next run, and a
+command schedule's run, which asks no model, is handed none, so it is told after that run. A note of another chat or a
+work order that reached a run too late to read stays in its chat as a message, and marks the run as reading it would
+have; a command's run takes none. When the daemon stops or crashes, a helper ends with it as every run does (a run the
+daemon's stop cuts keeps the helpers it let go on, as it did not fail), and the next start resumes it (item 1668): a new
+helper run of the same parent in the helper's chat, with its goal and choices, whose first message is the resume note
+(how it was cut, the calls of its step and how each ended, its plan), and which is kept in the old one's place, so that
+the chat is told its report when it really ends. The parent's run
 stores a `helper_resumed` event (`run_id`, `from_run_id`, `step`), which no page draws, and the report the chat reads
 says a restart cut the helper off and Dot resumed it. A helper is not resumed when `[agent] resume` is `off`, when it was
 cut longer ago than `resume_within_s`, when another run went on in its chat, when it was itself resumed after a restart (no loop of

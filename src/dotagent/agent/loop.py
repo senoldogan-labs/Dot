@@ -65,6 +65,7 @@ from dotagent.agent.goal_faults import goal_check_fault_note
 from dotagent.agent.goal_read import read_written
 from dotagent.agent.goal_stand_down import goal_check_stands_down
 from dotagent.agent.held_secrets import all_held_values
+from dotagent.agent.helper_reports import DetachedHelper
 from dotagent.agent.helpers import (
     MODEL_SWITCHED_EVENT,
     Roster,
@@ -654,6 +655,8 @@ class RunOpening(FrozenModel):
     # posts, releases and deletions waiting for the owner's tap. False for every other start, which reads it from its
     # chain (``RunManager._spoken``).
     spoken: bool = False
+    # The kept helpers whose report ``text`` holds (item 3728): the run that wakes a chat to read them.
+    helper_reports: tuple[DetachedHelper, ...] = ()
 
 
 @dataclass(frozen=True)

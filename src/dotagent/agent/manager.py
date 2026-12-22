@@ -52,7 +52,9 @@ from dotagent.agent.helper_reports import (
     kept_detached,
     late_report_note,
     plan_limit_of,
+    report_in,
     reports_as_agent,
+    unread_reports,
 )
 from dotagent.agent.job_replay import record_job, replayed_first
 from dotagent.agent.keep_going import keep_going_ask
@@ -495,6 +497,15 @@ def run_way(provider: str) -> Callable[[AgentRun], Awaitable[RunOutcome]]:
             return run_in_claude_code
         case _:
             return run_agent
+
+
+def run_inbox(runs_on: str) -> RunInbox:
+    """The inbox of a run on the model ``runs_on``. A command schedule's firing asks no model, so nothing reads a note
+    put there: it takes none, and whoever has one keeps it or says it reached nobody."""
+    inbox: RunInbox = RunInbox()
+    if parse_model_ref(runs_on).provider == COMMAND_PROVIDER:
+        inbox.close_notes()
+    return inbox
 
 
 def _said_of(run: RunRecord) -> str:
@@ -1015,6 +1026,12 @@ class RunManager:
         # A report stays in :attr:`_untold` until the moment a run has it, and is taken out with no await in between
         # (:meth:`_hand_helper_reports`), so whoever looks meanwhile finds it (item 3777) and no lock is held while a
         # note is built (item 3796).
+        # The reports a run at work was handed, by its id, kept in the store until its end says which of them it read
+        # (:meth:`_settle_reports`).
+        self._handed: dict[str, list[DetachedHelper]] = {}
+        # The kept helpers that another process still drove when the daemon started, by helper run id, told when that
+        # run's end is heard (:meth:`_follow_other_end`).
+        self._awaited: dict[str, DetachedHelper] = {}
         # The wakes of chats whose helpers' reports wait for the Claude plan's window to reset (item 1669), by chat.
         self._timed_wakes: dict[str, asyncio.Task[None]] = {}
         # The process groups :meth:`recover` ended for each run, by run id, which the run that goes on from it is told
@@ -1175,12 +1192,14 @@ class RunManager:
 
     async def _follow_other_end(self, run_id: str) -> None:
         """Move the queue of the chat of the run ``run_id``, which another process drove and whose end is stored
-        (:meth:`_follow_queue`). Each run on its own: what goes wrong is logged with its id and raises nothing, so the
+        (:meth:`_follow_queue`), and tell the chat that waits for it as a helper's (:meth:`_tell_awaited`). Each run on
+        its own: what goes wrong is logged with its id and raises nothing, so the
         runs after it are still followed. A move the store refuses is tried again at the next relay."""
         self._unfollowed.discard(run_id)
         try:
             run: RunRecord = await self._runtime.store.get_run(run_id)
             await self._follow_queue(run, run.status)
+            await self._tell_awaited(run_id)
         except NotFoundError:
             # Its chat was deleted meanwhile: no queue is left to move.
             pass
@@ -2482,7 +2501,7 @@ class RunManager:
             log.exception("helper_reports_not_handed", thread_id=thread_id, run_id=run_id)
 
     def _put_back_untold(self, thread_id: str, entries: Sequence[DetachedHelper]) -> None:
-        """Keep ``entries`` as the helpers of the chat whose report no run has been handed, before any that came
+        """Keep ``entries`` as the helpers of the chat whose report no run has read, before any that came
         meanwhile."""
         if entries:
             self._untold[thread_id] = [*entries, *self._untold.get(thread_id, [])]
@@ -2494,7 +2513,7 @@ class RunManager:
             await self._hand_reports_to_new_run(thread_id, target.run_id)
 
     async def _forget_told(self, helper_run_ids: Sequence[str]) -> None:
-        """Keep nothing more of the helpers whose report a run has, or that left no record to tell of."""
+        """Keep nothing more of the helpers whose report a run read, or that left no record to tell of."""
         for helper_run_id in helper_run_ids:
             self._not_resumed.pop(helper_run_id, None)
         await uncancelled(forget_detached(self._runtime.store, helper_run_ids))
@@ -2503,12 +2522,12 @@ class RunManager:
         """Hand the reports of the helpers of the chat that ended to the run ``run_id`` at work in it, as notes of
         Dot's it reads at its next step, each marking it as the helper's content marks. Those the run does not take,
         because it ended meanwhile, stay for the chat's next run, as does a helper whose end the store has not taken
-        yet. The notes are built first, from the store; a report another run was handed in that time is not handed
-        again."""
+        yet. One it takes is kept until its end says whether it read it (:meth:`_settle_reports`). The notes are built
+        first, from the store; a report another run was handed in that time is not handed again."""
         built: list[tuple[DetachedHelper, _HelperNote | Literal["gone", "working"]]] = [
             (entry, await self._helper_note(entry)) for entry in tuple(self._untold.get(thread_id, ()))
         ]
-        told: list[str] = []
+        gone: list[str] = []
         try:
             # No await in this loop: a report is with the run and out of the waiting list in one step.
             for entry, found in built:
@@ -2517,14 +2536,36 @@ class RunManager:
                     continue
                 if isinstance(found, _HelperNote):
                     self.note(run_id, found.text, found.tainted, entry.helper_run_id, None, found.reported)
+                    self._handed.setdefault(run_id, []).append(entry)
+                else:
+                    gone.append(entry.helper_run_id)
                 waiting.remove(entry)
                 if not waiting:
                     del self._untold[thread_id]
-                told.append(entry.helper_run_id)
         except RunConflict:
             log.info("helper_report_left_by_a_run_that_ended", thread_id=thread_id, run_id=run_id)
         finally:
-            await self._forget_told(told)
+            await self._forget_told(gone)
+
+    async def _settle_reports(self, run: RunRecord, status: RunStatus, unread: Sequence[UserInput]) -> None:
+        """``run``, which was handed helpers' reports, ends with ``status``: those it read are forgotten, and those it
+        never read (:func:`unread_reports`) wait again for the chat's next run. A failure of the store is logged and
+        raises nothing, so the run's end keeps its answers and messages all the same; the store still names the helpers,
+        and the next start tells what was not read."""
+        handed: list[DetachedHelper] = self._handed.pop(run.id, [])
+        if not handed:
+            return
+        try:
+            lost: list[DetachedHelper] = unread_reports(
+                handed,
+                {sent.helper_run_id for sent in unread},
+                await self._runtime.store.load_messages(run.thread_id, 0),
+                status == "done",
+            )
+            self._put_back_untold(run.thread_id, lost)
+            await self._forget_told([one.helper_run_id for one in handed if one not in lost])
+        except (DotError, sqlite3.Error, OSError):
+            log.exception("helper_reports_not_settled", run_id=run.id, status=status)
 
     async def _tell_helper_reports(self, thread_id: str) -> None:
         """Tell a chat that helpers its run stopped waiting for ended (item 1351), as a command in the background that
@@ -2574,18 +2615,20 @@ class RunManager:
                 notes: list[str] = []
                 tainted: bool = False
                 told: list[DetachedHelper] = []
+                gone: list[str] = []
                 waiting: list[DetachedHelper] = []
                 for entry in entries:
                     found: _HelperNote | Literal["gone", "working"] = await self._helper_note(entry)
                     if found == "working":
                         waiting.append(entry)
-                        continue
-                    told.append(entry)
-                    if isinstance(found, _HelperNote):
+                    elif isinstance(found, _HelperNote):
+                        told.append(entry)
                         notes.append(found.text)
                         tainted = tainted or found.tainted
+                    else:
+                        gone.append(entry.helper_run_id)
                 if not notes:
-                    await self._forget_told([one.helper_run_id for one in told])
+                    await self._forget_told(gone)
                     self._put_back_untold(thread_id, waiting)
                     return None
                 choices: ChatChoices = await self._choices_of(thread_id, newest)
@@ -2614,6 +2657,7 @@ class RunManager:
                     # the furthest of them (item 1741).
                     hops=await self._hops_among((newest.id, *(one.helper_run_id for one in told))),
                     from_run_id=newest.id,
+                    helper_reports=tuple(told),
                 )
                 # The mode is read from Dot's own words, not from the reports, which a third party may have written.
                 mode: RunMode = resolved_mode(choices.mode, goal)
@@ -2647,7 +2691,7 @@ class RunManager:
             except BaseException:
                 self._put_back_untold(thread_id, entries)
                 raise
-            await self._forget_told([one.helper_run_id for one in told])
+            await self._forget_told(gone)
             self._put_back_untold(thread_id, waiting)
         await self._queue_changed(thread_id, run.id, newest.id, None)
         log.info("helper_report_run_started", thread_id=thread_id, run_id=run.id)
@@ -2689,10 +2733,8 @@ class RunManager:
 
     async def tell_helper_reports(self) -> int:
         """For the daemon, when it starts (item 1351): tell the chats the reports of the helpers that worked on without
-        their run when the daemon last stopped. A helper still at work in a process that lives is left. One that the
-        daemon's own end cut off (a crash, a stop or a restart) is resumed (item 1668, :meth:`_resume_helper`), and its
-        chat is told when the resumed helper ends; one that cannot be is told as cut off by the restart, with why, not
-        as a failure. Any other that ended is told from its record. Returns how many reports were left to tell."""
+        their run when the daemon last stopped, each as :meth:`_take_up_kept` finds it. Returns how many reports were
+        left to tell."""
         store: Store = self._runtime.store
         kept: list[DetachedHelper] = await kept_detached(store)
         gone: list[str] = []
@@ -2700,21 +2742,12 @@ class RunManager:
         for entry in kept:
             if entry.helper_run_id in self._detached:
                 continue
-            try:
-                run: RunRecord = await store.get_run(entry.helper_run_id)
-            except NotFoundError:
+            found: Literal["report", "later", "over"] = await self._take_up_kept(entry)
+            if found == "over":
                 gone.append(entry.helper_run_id)
-                continue
-            if run.status in WORKING_STATUSES:
-                continue
-            if cut_by_restart(run):
-                why_not: str | None = await self._resume_helper(entry, run)
-                if why_not is None:
-                    continue
-                self._not_resumed[run.id] = why_not
-            if all(one.helper_run_id != entry.helper_run_id for one in self._untold.get(entry.thread_id, [])):
-                self._untold.setdefault(entry.thread_id, []).append(entry)
-            threads.add(entry.thread_id)
+            elif found == "report":
+                self._add_untold(entry)
+                threads.add(entry.thread_id)
         if gone:
             await forget_detached(store, gone)
         for thread_id in threads:
@@ -2725,6 +2758,42 @@ class RunManager:
             except DotError as exc:
                 log.warning("helper_reports_not_told_at_start", thread_id=thread_id, error=exc.message)
         return sum(len(entries) for entries in self._untold.values())
+
+    async def _take_up_kept(self, entry: DetachedHelper) -> Literal["report", "later", "over"]:
+        """What the daemon's start does with a kept helper. ``"over"``: its record is gone, or its report stands in its
+        chat already, read by a run whose end was not recorded. ``"later"``: another process drives it still, and its
+        end is heard there (:meth:`_follow_other_end`); or the daemon's own end cut it off (a crash, a stop or a
+        restart) and it is resumed (item 1668, :meth:`_resume_helper`), its chat told when the resumed helper ends.
+        ``"report"``: its chat is to be told from its record, one that could not be resumed as cut off by the restart,
+        with why, not as a failure."""
+        store: Store = self._runtime.store
+        try:
+            run: RunRecord = await store.get_run(entry.helper_run_id)
+        except NotFoundError:
+            return "over"
+        if run.status in WORKING_STATUSES:
+            self._awaited[run.id] = entry
+            return "later"
+        if report_in(await store.load_messages(entry.thread_id, 0), run.id):
+            return "over"
+        if cut_by_restart(run):
+            why_not: str | None = await self._resume_helper(entry, run)
+            if why_not is None:
+                return "later"
+            self._not_resumed[run.id] = why_not
+        return "report"
+
+    def _add_untold(self, entry: DetachedHelper) -> None:
+        """Have the report of ``entry`` wait for a run of its chat, once."""
+        if all(one.helper_run_id != entry.helper_run_id for one in self._untold.get(entry.thread_id, [])):
+            self._untold.setdefault(entry.thread_id, []).append(entry)
+
+    async def _tell_awaited(self, run_id: str) -> None:
+        """Tell the chat of a kept helper that another process drove that it ended."""
+        entry: DetachedHelper | None = self._awaited.pop(run_id, None)
+        if entry is not None:
+            self._add_untold(entry)
+            await self._tell_helper_reports(entry.thread_id)
 
     async def _resume_helper(self, entry: DetachedHelper, old: RunRecord) -> str | None:
         """Resume the helper ``old``, which the daemon's own end cut off while it worked in the background for its chat
@@ -5306,6 +5375,8 @@ class RunManager:
         them: the marks a start entered with (``route_message``, ``start_beside``) hold the epoch, so they still
         mismatch after a clear and the message is treated as stopped, as a Stop during the wait requires."""
         self._drives.pop(run_id, None)
+        # The reports of a run whose end settled none: the store still names them, for the daemon's next start.
+        self._handed.pop(run_id, None)
         if self._drives:
             return
         if len(self._chat_stops) > _IDLE_COUNTERS_KEPT:
@@ -5325,6 +5396,7 @@ class RunManager:
         (:meth:`_forget_drive`). A run that goes on from another is told that run's stopped groups once, so they are
         forgotten here, at registration, and not when the resumption is built."""
         self._handles[handle.run_id] = handle
+        self._handed.setdefault(handle.run_id, []).extend(opening.helper_reports)
         self._drives[handle.run_id] = handle.task
         handle.task.add_done_callback(lambda _: self._forget_drive(handle.run_id))
         if opening.resumed is not None:
@@ -6600,7 +6672,7 @@ class RunManager:
             if _owners_message(parent, source, opening) and await runtime.store.thread_tainted(thread_id):
                 await runtime.store.clear_thread_taint(thread_id)
             cancel: asyncio.Event = asyncio.Event()
-            inbox: RunInbox = RunInbox()
+            inbox: RunInbox = run_inbox(runs_on=model_ref)
             finished: asyncio.Event = asyncio.Event()
             # Started eagerly: the body runs up to its first wait before this returns, so a stop that comes before the
             # run's first step lands inside it and ends it as any stop does (a task cancelled before it started never
@@ -7837,8 +7909,9 @@ class RunManager:
 
     async def _keep_answers(self, run: RunRecord, status: RunStatus, unread: Sequence[UserInput]) -> None:
         """Keep what reached a run too late for it to read, the run ending with ``status``: the answers to questions
-        (or to steps kept for the owner) and the messages of the owner's own. Other messages it did not read are
-        dropped; the run page marks them as not read.
+        (or to steps kept for the owner), the messages of the owner's own, and what Dot had for it: helpers' reports
+        (:meth:`_settle_reports`), tasks' results and notes (:meth:`_keep_unread_notes`). Other messages it did not
+        read, a note about a reaction, are dropped; the run page marks them as not read.
 
         A run that ended done hands each such answer to its chat's queue as the answer to its card
         (:meth:`_queue_late_answer`), and each message of the owner's as a message of its chat's queue
@@ -7859,6 +7932,7 @@ class RunManager:
         end's own recording, go on. A task's result the run did not read (item 2759) waits for the chat's next run,
         whatever the end (:meth:`_keep_unread_task_results`)."""
         await self._keep_unread_task_results(run, unread)
+        await self._settle_reports(run, status, unread)
         if status == "done":
             for sent in unread:
                 try:
@@ -7868,22 +7942,38 @@ class RunManager:
                         await self._queue_late_message(run, sent)
                 except DotError:
                     _log_late_message_not_kept(run, sent)
+        else:
+            tainted: bool = await self._ended_tainted(run.id)
+            for sent in unread:
+                if sent.question_id is not None:
+                    await self._keep_in_thread(run, sent, tainted)
+                    tainted = tainted and not sent.vouches
+                elif sent.owners_own():
+                    try:
+                        await self._queue_late_message(run, sent)
+                    except DotError:
+                        _log_late_message_not_kept(run, sent)
+        # Last, so that what a note marks is not cleared by an answer kept before it.
+        await self._keep_unread_notes(run, unread)
+
+    async def _keep_unread_notes(self, run: RunRecord, unread: Sequence[UserInput]) -> None:
+        """Keep each note of Dot's from another run (a chat's, a work order's, a group member's) that ``run`` never
+        read in its thread, where the chat's next run reads it, and mark the run as reading it would have. A helper's
+        report and a task's result are kept to be told instead."""
+        notes: list[UserInput] = [
+            sent for sent in unread if sent.of_dot and sent.helper_run_id is None and sent.task_result is None
+        ]
+        if not notes:
             return
         tainted: bool = await self._ended_tainted(run.id)
-        for sent in unread:
-            if sent.question_id is not None:
-                await self._keep_late_answer(run, sent, tainted)
-                tainted = tainted and not sent.vouches
-            elif sent.owners_own():
-                try:
-                    await self._queue_late_message(run, sent)
-                except DotError:
-                    _log_late_message_not_kept(run, sent)
+        for sent in notes:
+            tainted = tainted or sent.taints
+            await self._keep_in_thread(run, sent, tainted)
 
-    async def _keep_late_answer(self, run: RunRecord, sent: UserInput, tainted: bool) -> None:
-        """Keep an answer that reached a stopped, failed or blocked run too late in its thread, as the owner's message,
-        and tell the pages of the steer (item 482). Each step has its own try (item 2737): an event the store refuses
-        is logged, and the answer is in the thread all the same, as the next message is kept."""
+    async def _keep_in_thread(self, run: RunRecord, sent: UserInput, tainted: bool) -> None:
+        """Keep what reached ``run`` too late in its thread, as a message the chat's next run reads, and tell the pages
+        of the steer (item 482). Each step has its own try (item 2737): an event the store refuses is logged, and the
+        message is in the thread all the same, as the next one is kept."""
         try:
             await self._runtime.store.append_messages(run.thread_id, [user_message(sent.text, ())])
         except DotError:
@@ -7892,8 +7982,8 @@ class RunManager:
         try:
             await self._runtime.bus.emit(run.id, "steer", steer_event(sent, tainted), True)
         except DotError:
-            log.exception("late_answer_event_not_sent", run_id=run.id, approval_id=sent.question_id)
-        log.warning("answer_kept_in_thread", run_id=run.id, approval_id=sent.question_id)
+            log.exception("late_input_event_not_sent", run_id=run.id, approval_id=sent.question_id)
+        log.warning("late_input_kept_in_thread", run_id=run.id, approval_id=sent.question_id, of_dot=sent.of_dot)
 
     async def _queue_late_message(self, run: RunRecord, sent: UserInput) -> None:
         """Put a message of the owner's that reached ``run`` too late for it to read at the end of its chat's

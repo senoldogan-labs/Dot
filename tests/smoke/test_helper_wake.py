@@ -34,13 +34,13 @@ from dotagent.agent.helper_reports import (
 from dotagent.agent.manager import QUEUE_CHANGED_EVENT, RunManager, _HelperNote
 from dotagent.agent.plan import PLAN_EVENT, plan_from_event
 from dotagent.config import load_default_config
-from dotagent.core.errors import ModelUnavailableError, StoreError
+from dotagent.core.errors import ModelUnavailableError, RunConflict, StoreError
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
-from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
+from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply, user_message
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
 from dotagent.server.app import create_app
@@ -48,7 +48,14 @@ from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
 from dotagent.server.links import ui_url
 from dotagent.store.endings import RESULT_RESTARTED, RESULT_SHUTDOWN, RESULT_STOPPED
-from dotagent.store.models import WORKING_STATUSES, EventRecord, RunRecord, RunStatus, ThreadRecord
+from dotagent.store.models import (
+    WORKING_STATUSES,
+    EventRecord,
+    RunRecord,
+    RunStatus,
+    ScheduleCommand,
+    ThreadRecord,
+)
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -1009,8 +1016,10 @@ async def test_a_run_the_owner_starts_while_a_wake_builds_its_note_reads_the_rep
         await _until(working, "the owner's run is at work")
         release.set()
         assert await waking is None
-        assert not manager._untold.get(parent.thread_id) and await kept_detached(runtime.store) == []
+        # With the run at work, and kept until that run ends and so says it read it (item 3728).
+        assert not manager._untold.get(parent.thread_id) and await kept_detached(runtime.store) == [entry]
         assert (await _ended(manager, owners.id)).status == "done"
+        assert await kept_detached(runtime.store) == []
         assert "Report of woken: all good." in await _thread_text(runtime, parent.thread_id)
         assert [run.id for run in await _runs_of_chat(runtime, parent.thread_id)] == [parent.id, owners.id]
 
@@ -1115,3 +1124,177 @@ async def test_a_helper_the_store_cannot_keep_is_stopped_and_leaves_nothing_behi
         assert manager._detached == {} and manager._untold == {} and await kept_detached(runtime.store) == []
         [result] = await _delegate_results(runtime, parent.id)
         assert "the scripted store refused" in result
+
+
+async def _ended_helper(runtime: Runtime, parent: RunRecord, name: str) -> DetachedHelper:
+    """A kept helper of ``parent`` whose run ended done with the report of ``name``, not yet told."""
+    helper_chat: ThreadRecord = await runtime.store.create_thread("helper", "delegate")
+    helper: RunRecord = await runtime.store.create_run(
+        helper_chat.id, f"{_HELPER_GOAL} {name}", "task", SCRIPTED_MODEL, parent.id, "delegate",
+        "medium", "standard", None, "yolo", False, None, None,
+    )  # fmt: skip
+    data: JsonObject = {"status": "done", "result": _report(name), "needs": ""}
+    assert await runtime.store.end_run(helper.id, "done", _report(name), data) is not None
+    entry: DetachedHelper = DetachedHelper(
+        helper_run_id=helper.id, parent_run_id=parent.id, thread_id=parent.thread_id, step=None, since=1.0
+    )
+    await keep_detached(runtime.store, entry)
+    return entry
+
+
+async def _at_a_tool(runtime: Runtime, manager: RunManager) -> RunRecord:
+    """A run that is at work in a tool call, where it reads nothing."""
+    run: RunRecord = await _start(manager)
+
+    async def working() -> bool:
+        return len(await runtime.store.events_of_kind(run.id, "tool_call", 1)) == 1
+
+    await _until(working, "the run is at work")
+    return run
+
+
+async def _next_run(manager: RunManager, thread_id: str) -> RunRecord:
+    return await manager.start(
+        "And now?", "task", SCRIPTED_MODEL, thread_id, UI_SOURCE, None, None, "standard", None, "yolo", False, ()
+    )
+
+
+async def test_a_command_runs_inbox_takes_no_note_and_the_report_is_told_after_it(
+    login_env: dict[str, str],
+) -> None:
+    """Item 3728: a command schedule's firing asks no model, so a note put in its inbox would never be read."""
+    roles: _Roles = _Roles(main=[_finish("Told.")], helpers=[])
+    async with _session(login_env, roles) as (runtime, manager):
+        chat: ThreadRecord = await runtime.store.create_thread("command", "schedule")
+        command: RunRecord = await manager.start_command_firing(
+            "Sleep.",
+            chat.id,
+            "yolo",
+            (),
+            False,
+            None,
+            ScheduleCommand(command="sleep 2", cwd=None, timeout_s=30),
+            (),
+            False,
+        )
+        with pytest.raises(RunConflict):
+            manager.note(command.id, "[system note] From elsewhere.", False, None, None)
+        entry: DetachedHelper = await _ended_helper(runtime, command, "command")
+        manager._untold[chat.id] = [entry]
+        await manager._tell_helper_reports(chat.id)
+        assert manager._untold[chat.id] == [entry] and await kept_detached(runtime.store) == [entry]
+        assert (await _ended(manager, command.id)).status == "done"
+        await _until(lambda: _has_runs(runtime, chat.id, 2), "the report's run")
+        await _settled(runtime, manager, chat.id)
+        assert "Report of command: all good." in await _thread_text(runtime, chat.id)
+
+
+async def test_a_report_a_stopped_run_never_read_is_kept_for_the_next_run(login_env: dict[str, str]) -> None:
+    """Item 3728: the note waits in the run's inbox while its step goes on, and the run is stopped."""
+    roles: _Roles = _Roles(main=[_turn("shell", {"command": "sleep 30"}), _finish("Read it.")], helpers=[])
+    async with _session(login_env, roles) as (runtime, manager):
+        run: RunRecord = await _at_a_tool(runtime, manager)
+        entry: DetachedHelper = await _ended_helper(runtime, run, "stopped")
+        manager._untold[run.thread_id] = [entry]
+        await manager._tell_helper_reports(run.thread_id)
+        await manager.stop(run.id)
+        assert (await _ended(manager, run.id)).status == "cancelled"
+        assert manager._untold[run.thread_id] == [entry] and await kept_detached(runtime.store) == [entry]
+        again: RunRecord = await _next_run(manager, run.thread_id)
+        assert (await _ended(manager, again.id)).status == "done"
+        assert "Report of stopped: all good." in await _thread_text(runtime, run.thread_id)
+        assert await kept_detached(runtime.store) == [] and not manager._untold
+
+
+async def test_a_report_run_stopped_before_it_stored_the_report_leaves_it_to_the_next_run(
+    login_env: dict[str, str],
+) -> None:
+    """Item 3728: the run that wakes a chat carries the report in its first message, and can be stopped while it still
+    waits for a place to run."""
+    roles: _Roles = _Roles(main=[_finish("Done."), _finish("Read it.")], helpers=[])
+    async with _session(login_env, roles) as (runtime, manager):
+        parent: RunRecord = await _start(manager)
+        assert (await _ended(manager, parent.id)).status == "done"
+        entry: DetachedHelper = await _ended_helper(runtime, parent, "waiting")
+        manager._untold[parent.thread_id] = [entry]
+        slots: asyncio.Semaphore | None = manager._slots
+        manager._slots = asyncio.Semaphore(0)
+        woken: RunRecord | None = await manager.wake_for_helpers(parent.thread_id)
+        assert woken is not None
+        await manager.stop(woken.id)
+        assert (await _ended(manager, woken.id)).status == "cancelled"
+        assert manager._untold[parent.thread_id] == [entry] and await kept_detached(runtime.store) == [entry]
+        manager._slots = slots
+        again: RunRecord = await _next_run(manager, parent.thread_id)
+        assert (await _ended(manager, again.id)).status == "done"
+        assert "Report of waiting: all good." in await _thread_text(runtime, parent.thread_id)
+        assert await kept_detached(runtime.store) == [] and not manager._untold
+
+
+async def test_a_note_a_stopped_run_never_read_stays_in_its_chat_and_marks_it(login_env: dict[str, str]) -> None:
+    """Item 3728: a note of another chat or a work order that no step read is a message of the chat all the same, and
+    what it marks, the next run starts with."""
+    roles: _Roles = _Roles(main=[_turn("shell", {"command": "sleep 30"}), _finish("Read it.")], helpers=[])
+    async with _session(login_env, roles) as (runtime, manager):
+        run: RunRecord = await _at_a_tool(runtime, manager)
+        manager.note(run.id, "[system note] The order came back.", True, None, None)
+        await manager.stop(run.id)
+        assert (await _ended(manager, run.id)).status == "cancelled"
+        assert "The order came back." in await _thread_text(runtime, run.thread_id)
+        assert await manager.ended_tainted(run.id)
+
+
+async def test_a_kept_helper_another_process_drives_at_the_start_is_told_when_it_ends(
+    login_env: dict[str, str],
+) -> None:
+    """Item 3728: the daemon's start finds the helper still at work elsewhere and hears its end from the relay."""
+    roles: _Roles = _Roles(
+        main=[_finish("Done."), _finish("Told.")],
+        helpers=[_turn("shell", {"command": "sleep 2"}), _finish(_report("elsewhere"))],
+    )
+    async with _session(login_env, roles) as (runtime, manager):
+        parent: RunRecord = await _start(manager)
+        assert (await _ended(manager, parent.id)).status == "done"
+        helper: RunRecord = await manager.start(
+            f"{_HELPER_GOAL} elsewhere", "task", SCRIPTED_MODEL, None, UI_SOURCE, None, None, "standard", None,
+            "yolo", False, (),
+        )  # fmt: skip
+        await keep_detached(
+            runtime.store,
+            DetachedHelper(
+                helper_run_id=helper.id, parent_run_id=parent.id, thread_id=parent.thread_id, step=None, since=1.0
+            ),
+        )
+        # The daemon is another process: it has a bus of its own and hears the other's events from the store alone.
+        other: Runtime = await open_runtime(eval_config(load_default_config()), login_env)
+        try:
+            await other.router.register(_PROVIDER, roles)
+            daemon: RunManager = RunManager(other)
+            try:
+                cursor: int = await other.store.last_event_id()
+                assert await daemon.tell_helper_reports() == 0
+                assert (await _ended(manager, helper.id)).status == "done"
+                await daemon._relay_once(cursor)
+                await _until(lambda: _has_runs(other, parent.thread_id, 2), "the report's run")
+                await _settled(other, daemon, parent.thread_id)
+                assert "Report of elsewhere: all good." in await _thread_text(other, parent.thread_id)
+            finally:
+                await daemon.shutdown()
+        finally:
+            await close_runtime(other)
+
+
+async def test_a_kept_report_that_stands_in_its_chat_is_not_told_again_at_the_start(
+    login_env: dict[str, str],
+) -> None:
+    """Item 3728: a daemon that died after a run read a report, before that run ended, still has the helper kept."""
+    roles: _Roles = _Roles(main=[_finish("Done.")], helpers=[])
+    async with _session(login_env, roles) as (runtime, manager):
+        parent: RunRecord = await _start(manager)
+        assert (await _ended(manager, parent.id)).status == "done"
+        entry: DetachedHelper = await _ended_helper(runtime, parent, "read")
+        note: str = f"{_NOTE_OPENING}\nDelegated run {entry.helper_run_id} on {SCRIPTED_MODEL} ended as done."
+        await runtime.store.append_messages(parent.thread_id, [user_message(note, ())])
+        assert await manager.tell_helper_reports() == 0
+        assert await kept_detached(runtime.store) == []
+        assert [run.id for run in await _runs_of_chat(runtime, parent.thread_id)] == [parent.id]

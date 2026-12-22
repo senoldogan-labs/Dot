@@ -703,3 +703,16 @@ def steer_event(sent: UserInput, tainted: bool) -> JsonObject:
         **({} if sent.work_report is None else {"source": WORK_REPORT_SOURCE, **sent.work_report.model_dump()}),
         **({} if sent.task_result is None else {"source": TASK_RESULT_SOURCE, **sent.task_result.model_dump()}),
     }
+
+
+def return_unread[Item](queue: asyncio.Queue[Item], inbox: asyncio.Queue[UserInput]) -> None:
+    """Put any :class:`UserInput` left in ``queue``, where a harness's pump moved it from ``inbox``, back into ``inbox``
+    ahead of what reached ``inbox`` meanwhile, so messages the program never took in stay in the order they were sent
+    (item 1076)."""
+    later: list[UserInput] = [inbox.get_nowait() for _ in range(inbox.qsize())]
+    while not queue.empty():
+        unread: Item = queue.get_nowait()
+        if isinstance(unread, UserInput):
+            inbox.put_nowait(unread)
+    for sent_later in later:
+        inbox.put_nowait(sent_later)
