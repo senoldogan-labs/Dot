@@ -56,7 +56,8 @@ public enum DaemonRequestError: Error, CustomStringConvertible, Equatable {
         return String((answer.message ?? answer.detail ?? "").prefix(160))
     }
 
-    /// Why a secret card refused a value (`context.reason` of the daemon's 422, item 3782); `nil` when none is given.
+    /// Why the daemon refused (`context.reason`: a secret card's 422, item 3782; the live screen's 403, item 3799);
+    /// `nil` when none is given.
     public var contextReason: String? {
         guard case .status(_, _, let body) = self, let data: Data = body.data(using: .utf8),
             let answer: ErrorBody = try? JSONDecoder().decode(ErrorBody.self, from: data)
@@ -71,6 +72,12 @@ public enum DaemonRequestError: Error, CustomStringConvertible, Equatable {
             let answer: ErrorBody = try? JSONDecoder().decode(ErrorBody.self, from: data)
         else { return nil }
         return answer.context?.kept
+    }
+
+    /// Whether the live screen was refused because macOS has not granted Screen Recording on the Mac (403 with
+    /// `context.reason` `permission`, item 3799): a new try answers the same until the owner grants it.
+    public var refusedForScreenRecording: Bool {
+        statusCode == 403 && contextReason == BlackReason.permission.rawValue
     }
 
     /// Whether the daemon refused this because the caller is a phone (`PhoneRefused`: 403 with `context.phone`).

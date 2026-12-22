@@ -627,7 +627,9 @@ class LiveScreen:
     def check_allowed(self) -> None:
         """Raise when macOS has not granted Screen Recording to the app that runs Dot, before a stream is answered."""
         if not Quartz.CGPreflightScreenCaptureAccess():
-            raise DesktopPermissionError("macOS has not granted Screen Recording to the app that runs Dot", {})
+            raise DesktopPermissionError(
+                "macOS has not granted Screen Recording to the app that runs Dot", {"reason": "permission"}
+            )
 
     async def frames(self, notices: bool, allowed: Callable[[], bool]) -> AsyncGenerator[bytes]:
         """The frames of the screen from the next key frame on, until the capture fails, :meth:`end_all`, the reader

@@ -77,6 +77,8 @@ func feedRetryDelay(attempt: Int) -> Duration { .seconds(min(8, 1 << min(max(att
 func feedReason(_ error: any Error) -> String {
     if let failure = error as? DaemonRequestError {
         if let words: String = proofWords(failure) { return words }
+        // No Screen Recording on the Mac: the words the black notice says of it.
+        if failure.refusedForScreenRecording { return blackWords(.permission) }
         if !failure.detail.isEmpty { return failure.detail }
         // The daemon's 5xx with no words of its own: on the screen, its capture did not start (a busy or sleeping Mac).
         if let code = failure.statusCode, code >= 500 {
