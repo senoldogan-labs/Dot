@@ -6,6 +6,14 @@ import XCTest
 
 /// What VoiceOver reads of a sent message (item 3801). A UI test cannot tell: its tree holds elements VoiceOver skips.
 final class MentionVoiceOverTests: XCTestCase {
+    /// SwiftUI builds its accessibility elements only while something reads them. The simulator's own switch for UI
+    /// tests says so; no public call does.
+    override func setUpWithError() throws {
+        let library: UnsafeMutableRawPointer = try XCTUnwrap(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
+        let symbol: UnsafeMutableRawPointer = try XCTUnwrap(dlsym(library, "_AXSSetAutomationEnabled"))
+        unsafeBitCast(symbol, to: (@convention(c) (Int32) -> Void).self)(1)
+    }
+
     @MainActor func testAMentionsTagsAreNotReadBesideTheWordsThatNameThem() throws {
         let model: AppModel = AppModel()
         let scout: AgentRecord = AgentRecord(

@@ -155,7 +155,8 @@ final class SettingsControlsUITests: XCTestCase {
         XCTAssertEqual(app.scrollViews.textFields.count, 2, "only the two names are editable")
         restore(to: "Settings")
 
-        element("General").tap()
+        // The row: a section's header is named General too.
+        XCTAssertTrue(tap(row: "General"))
         XCTAssertTrue(app.navigationBars["General"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Language"].exists)
         XCTAssertFalse(app.textFields["Dot's name"].exists)

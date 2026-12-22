@@ -43,6 +43,12 @@ final class SettingsUITests: XCTestCase {
             shot.name = "sign-in-\(scheme)"
             shot.lifetime = .keepAlways
             add(shot)
+            // A tap 20 pt above the middle of its words opens it too.
+            let address: XCUIElement = app.textFields["signIn.address"]
+            address.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: -20)).tap()
+            let typing: XCTNSPredicateExpectation = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: address)
+            XCTAssertEqual(XCTWaiter.wait(for: [typing], timeout: 5), .completed, "\(scheme): the address field is a 44 pt target")
             app.terminate()
         }
     }
@@ -403,7 +409,8 @@ final class SettingsUITests: XCTestCase {
         let app = launch("settings-plugins")
         let install = app.buttons["plugins.install.notes"]
         let remove = app.buttons["plugins.remove.notes"]
-        let confirm = app.buttons["plugins.install.confirm"]
+        // iOS 26 draws a dialog's button inside another with the same identifier.
+        let confirm = app.buttons["plugins.install.confirm"].firstMatch
         XCTAssertTrue(install.waitForExistence(timeout: 10))
         install.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
