@@ -1390,16 +1390,24 @@ class Scheduler:
         scheduler did not start it. Left alone, the schedule fires beside it and its end never reaches the schedule. The
         run keeps that the schedule tells its end (:data:`SCHEDULE_FOLLOWS_EVENT`) before it is watched. One that ended
         before that was kept is told as any run's end (:func:`~dotagent.notify.push.followed_end`), and the schedule
-        only writes it down."""
+        only writes it down; a switch-off that its failure brings is told all the same, as news of its own. The tick and
+        a firing by hand may come here at once: the first to find the run takes it, before anything else is awaited, so
+        that one end is told once."""
         if record.id in self._in_flight:
             return
         resumed: RunRecord | None = await self._resumed_firing(record)
-        if resumed is None:
+        if resumed is None or record.id in self._in_flight:
             return
-        taken: EventRecord = await self._runtime.bus.emit(
-            resumed.id, SCHEDULE_FOLLOWS_EVENT, {"schedule_id": record.id}, True
-        )
-        ended: EventRecord | None = await self._runtime.store.last_event(resumed.id, "run_finished")
+        self._in_flight[record.id] = resumed.id
+        try:
+            taken: EventRecord = await self._runtime.bus.emit(
+                resumed.id, SCHEDULE_FOLLOWS_EVENT, {"schedule_id": record.id}, True
+            )
+            ended: EventRecord | None = await self._runtime.store.last_event(resumed.id, "run_finished")
+        except BaseException:
+            # Nothing watches the run yet, so nothing else would free the schedule: the next tick takes it again.
+            del self._in_flight[record.id]
+            raise
         told_already: bool = ended is not None and ended.id < taken.id
         log.info("schedule_resumed_run_followed", schedule_id=record.id, run_id=resumed.id, ended_before=told_already)
         await self._track(record.id, resumed, "never" if told_already else self._level(record))
