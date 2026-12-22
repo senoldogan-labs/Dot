@@ -599,8 +599,10 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   run ends **Waiting for you** (`owner_wait`) with goal mode on or off, offers no Retry or Continue, and the goal
   check's words, which the daemon keeps under the answer, are shown only in the run's panel (the web's side panel, under
   More; the phone's This chat), never as the answer's. The wait is checked against the cards still open, and what
-  made it one goes with the end (`pending_questions`, `pending_approvals` and `wait_noted`, a schedule's note that
-  asked already, on `run_finished`; item 2502): with no card open, no need said and no such note it is not a wait. A
+  made it one goes with the end (`pending_questions`, `pending_approvals` and `wait_noted`, on `run_finished`; item
+  2502): with no card open, no need said and no such note it is not a wait. `wait_noted` says the scheduler started
+  this firing, or the one it resumes, under the note that you were asked already; the note's tag in a goal, a watched
+  address or a check's output does not set it (item 3733). A
   finish that says the goal is reached while one of its questions is still open ends waiting too, on Dot's loop,
   Claude Code and OpenCode alike, not done, and so does a run that asked with `ask_user` and went on without waiting
   (item 2720: a question of its task, one it left or one of the run it goes on from, is not settled until you answer

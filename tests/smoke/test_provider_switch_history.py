@@ -270,7 +270,19 @@ async def test_a_routine_handover_finishes_on_the_new_model_or_reports_its_failu
         thread = await runtime.store.create_thread("Reminders", "ui", team_id)
         async with runtime.bus.subscribe(None) as subscription, asyncio.timeout(_TIME_LIMIT_S):
             run = await manager.start_firing(
-                goal, goal, "task", primary_model, thread.id, None, "standard", "ask", False, (), (), spoken=False
+                goal,
+                goal,
+                "task",
+                primary_model,
+                thread.id,
+                None,
+                "standard",
+                "ask",
+                False,
+                (),
+                (),
+                spoken=False,
+                wait_noted=False,
             )
             streamed: list[str] = []
             while True:

@@ -238,6 +238,7 @@ from dotagent.proactive.text import one_line
 from dotagent.process_groups import TERM_GRACE_S, GroupRecord, stop_orphans
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
+from dotagent.scheduler.history import OWNER_WAIT_NOTED_EVENT
 from dotagent.secrets import known_secrets
 from dotagent.server import APP_MESSAGE_SOURCES, CLI_SOURCE, REVIEW_SOURCE, UI_SOURCE, VOICE_SOURCE
 from dotagent.skills.catalog import load_skills
@@ -1556,6 +1557,7 @@ class RunManager:
         from_outside: bool = False,
         *,
         spoken: bool,
+        wait_noted: bool,
     ) -> RunRecord:
         """Queue the run of a schedule's firing in the chat ``thread_id`` (item 257). ``goal`` is the schedule's, which
         the run keeps and its chat shows; ``owner_words`` are what its reviewer takes as the owner's words from it
@@ -1567,7 +1569,8 @@ class RunManager:
         alone; fast mode only of a model that has it (item 291). ``skills`` are the schedule's (item 666): the run
         starts with them as with a message's picks of skills. ``from_outside``: the schedule was made by a run that read
         content third parties can author, so the run starts tainted. ``spoken``: a run started by voice made the
-        schedule, so the run asks as one did (item 2652). The rest is as for :meth:`start`."""
+        schedule, so the run asks as one did (item 2652). ``wait_noted``: ``opening`` begins with the note that an
+        earlier run waits on the owner (item 1952). The rest is as for :meth:`start`."""
         return await self._launch_firing(
             goal,
             opening,
@@ -1584,6 +1587,7 @@ class RunManager:
             skills,
             from_outside,
             spoken,
+            wait_noted,
         )
 
     async def start_firing_for_agent(
@@ -1604,6 +1608,7 @@ class RunManager:
         from_outside: bool = False,
         *,
         spoken: bool,
+        wait_noted: bool,
     ) -> RunRecord:
         """Queue the run of the firing of a schedule of ``agent`` (item 462), as :meth:`start_firing` queues one of
         Dot's, within the agent's bounds (:func:`agent_bounds`): the schedule's own model, else the configured one;
@@ -1627,6 +1632,7 @@ class RunManager:
             skills,
             from_outside,
             spoken,
+            wait_noted,
         )
 
     @_enters
@@ -1647,6 +1653,7 @@ class RunManager:
         skills: tuple[str, ...],
         from_outside: bool,
         spoken: bool,
+        wait_noted: bool,
     ) -> RunRecord:
         """The run of a schedule's firing, of Dot (``agent_id`` None) or of one of the owner's agents, with the skills
         of the schedule picked for it, carrying ``owner_words`` (item 2611)."""
@@ -1676,6 +1683,7 @@ class RunManager:
                 owner_words=owner_words,
                 tainted=from_outside,
                 spoken=spoken,
+                wait_noted=wait_noted,
             ),
             agent_id,
         )
@@ -5964,6 +5972,15 @@ class RunManager:
                 marked.gate.spoken = True
                 await self._runtime.bus.emit(run_id, SPOKEN_EVENT, {"steered": True}, True)
 
+    async def _keep_start_marks(self, run_id: str, spoken: bool, wait_noted: bool) -> None:
+        """Keep with a run that starts what its end, and the runs that resume it or carry it on, read of its start:
+        that it asks as a run started by voice (:meth:`_marked_spoken`), and that it is a firing under the note of a
+        wait on the owner."""
+        if spoken:
+            await self._runtime.bus.emit(run_id, SPOKEN_EVENT, {}, True)
+        if wait_noted:
+            await self._runtime.bus.emit(run_id, OWNER_WAIT_NOTED_EVENT, {}, True)
+
     async def _carried_unattended(self, thread_id: str, run_id: str) -> bool:
         """Whether a run that goes on in the chat ``thread_id`` without the owner's message goes on from a run nobody
         started: the newest of the chat's earlier runs that is not itself such a run is one, followed back through
@@ -6661,9 +6678,7 @@ class RunManager:
             )
             if starts_tainted:
                 gate.taint()
-            if spoken:
-                # Kept with the run, for the runs that resume it or carry it on (:meth:`_marked_spoken`).
-                await runtime.bus.emit(run.id, SPOKEN_EVENT, {}, True)
+            await self._keep_start_marks(run.id, spoken, opening.wait_noted)
             await self._keep_asks(gate, parent, parent_run_id, thread_id, source)
             # The owner wrote in the chat, and their run is about to start: what a deleted run left marked there is
             # theirs to have read now (item 952). Cleared before the run's task starts, as every write of its start is

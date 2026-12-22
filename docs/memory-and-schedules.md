@@ -460,12 +460,17 @@ addresses alone (nothing a source holds reaches the run, so it starts no more ta
   Promotions or Outlook Other.
 
 What a firing read becomes the schedule's only once its run ends done: a run that failed, was cancelled or did not
-start leaves the old fingerprints, so the next firing sees the change again. Run now ignores the sources. A schedule
+start leaves the old fingerprints, so the next firing sees the change again. A firing writes what it read only once it
+goes ahead: one whose schedule was deleted, switched off, edited or already fired while the sources were read changes
+nothing of what is kept, and neither is anything kept for sources the schedule no longer watches. Run now ignores the
+sources. A schedule
 either runs a check first or watches sources, not both, and a one-time schedule watches none: a run that gives both
 is refused. The model sets either with `schedule_create` and changes it with `schedule_watch`, which leaves what it
 does not name as it is and removes watched sources with an empty list and a check with `null` (items 2361 and 2657).
 The fingerprints and the times of the quiet firings of the last month are kept in
-the store's key/value table (`scheduler.watch.<id>`) and go with the schedule. A page behind a sign-in cannot be read
+the store's key/value table (`scheduler.watch.<id>`) and go with the schedule. A state that cannot be read (written
+by another build, or damaged) is moved aside to `scheduler.watch.<id>.unreadable` and logged, and the next firing reads
+the sources for the first time. A page behind a sign-in cannot be read
 this way: such a source fails every time, and the schedule runs as before. Each schedule's quiet runs, and the tokens
 they saved at its runs' mean, are counted in Usage (Settings › Agents, item 2139).
 

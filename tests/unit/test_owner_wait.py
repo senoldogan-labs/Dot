@@ -13,13 +13,12 @@ from zoneinfo import ZoneInfo
 
 from dotagent.agent.loop import RunOutcome, _owner_blocked_end, asked_owner_end, owner_wait_end
 from dotagent.agent.review import GoalVerdict
-from dotagent.llm.types import Message
 from dotagent.proactive import INITIATIVE_SOURCE
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.scheduler.history import (
     NO_DIGEST,
     OWNER_WAIT_CLOSE,
-    OWNER_WAIT_OPEN,
+    OWNER_WAIT_NOTED_EVENT,
     OwnerWait,
     owner_wait_block,
     with_owner_wait,
@@ -37,20 +36,6 @@ ENDED: RunOutcome = RunOutcome(status="failed", result="Fiverr is behind a login
 
 def _verdict(decision: Literal["blocked", "continue"]) -> GoalVerdict:
     return GoalVerdict(decision=decision, reason="the login wall stands", unproven_steps=())
-
-
-def _message(content: str) -> Message:
-    return Message(
-        role="user",
-        content=content,
-        images=(),
-        tool_calls=(),
-        tool_call_id=None,
-        tool_name=None,
-        thinking=None,
-        raw=(),
-        raw_origin=None,
-    )
 
 
 @dataclass(frozen=True)
@@ -85,7 +70,7 @@ async def test_a_blocked_firing_that_asked_the_owner_ends_done_with_its_need_kep
         agent: _Firing = await _firing(store, thread, SCHEDULE_SOURCE)
         settled: RunOutcome = RunOutcome(status="failed", result="x", needs=NEEDS)
         # A stand-in for the loop's agent: the function reads its run, and its runtime only to follow a resume.
-        ended: RunOutcome = await _owner_blocked_end(agent, _verdict("blocked"), _message("goal"), settled, ENDED)
+        ended: RunOutcome = await _owner_blocked_end(agent, _verdict("blocked"), settled, ENDED)
         assert (ended.status, ended.needs) == ("done", NEEDS)
         assert f"{GOAL_CHECK_MARK}{OWNER_WAIT_NOTE}the login wall stands" in ended.result
         assert classify_ending(ended.status, ended.result) == "owner_wait"
@@ -101,16 +86,15 @@ async def test_only_a_blocked_run_that_has_an_owner_to_ask_ends_done(tmp_path: P
         firing: _Firing = await _firing(store, thread, SCHEDULE_SOURCE)
         failed: RunOutcome = owner_wait_end("r", ENDED).model_copy(update={"status": "failed"})
         silent: RunOutcome = ENDED.model_copy(update={"needs": ""})
-        goal: Message = _message("goal")
         # A chat of the owner's that cannot reach its goal and asked nothing of them failed, as before.
-        assert await _owner_blocked_end(chat, _verdict("blocked"), goal, failed, silent) is failed
+        assert await _owner_blocked_end(chat, _verdict("blocked"), failed, silent) is failed
         # A goal that is not reached yet is sent back to work, not waited on.
-        assert await _owner_blocked_end(firing, _verdict("continue"), goal, failed, ENDED) is failed
+        assert await _owner_blocked_end(firing, _verdict("continue"), failed, ENDED) is failed
         # A firing that asked nothing of the owner, and began under no note, failed.
-        assert await _owner_blocked_end(firing, _verdict("blocked"), goal, failed, silent) is failed
+        assert await _owner_blocked_end(firing, _verdict("blocked"), failed, silent) is failed
         # One that began under the note says the owner was asked already, so it does not need to ask again.
-        noted: Message = _message(f'{OWNER_WAIT_OPEN}"x"{OWNER_WAIT_CLOSE}\n\ngoal')
-        again: RunOutcome = await _owner_blocked_end(firing, _verdict("blocked"), noted, failed, silent)
+        await store.add_event(firing.run.id, OWNER_WAIT_NOTED_EVENT, {})
+        again: RunOutcome = await _owner_blocked_end(firing, _verdict("blocked"), failed, silent)
         assert again.status == "done" and again.needs == ""
     finally:
         await store.close()
@@ -271,8 +255,7 @@ async def test_a_run_of_the_owners_chat_that_waits_on_them_ends_waiting_not_fail
         thread: ThreadRecord = await store.create_thread("Apply", "ui")
         chat: _Firing = await _firing(store, thread, "ui")
         failed: RunOutcome = RunOutcome(status="failed", result="x", needs="")
-        goal: Message = _message("goal")
-        said: RunOutcome = await _owner_blocked_end(chat, _verdict("blocked"), goal, failed, ENDED)
+        said: RunOutcome = await _owner_blocked_end(chat, _verdict("blocked"), failed, ENDED)
         assert (said.status, said.needs) == ("done", NEEDS)
         assert classify_ending(said.status, said.result) == "owner_wait"
         # A card it left for the owner, still open, is the wait too, with no need said.
@@ -280,18 +263,18 @@ async def test_a_run_of_the_owners_chat_that_waits_on_them_ends_waiting_not_fail
         # A question the owner already answered is no wait.
         answered = await store.create_approval(chat.run.id, "ask_user", "Which?", "question", {"kind": "meta"})
         await store.decide_approval(answered.id, "approved", "ui", "the first")
-        assert await _owner_blocked_end(chat, _verdict("blocked"), goal, failed, silent) is failed
+        assert await _owner_blocked_end(chat, _verdict("blocked"), failed, silent) is failed
         card = await store.create_left_approval(
             chat.run.id, "browser_act", "press Enter", "high", {"kind": "browser_key"}
         )
-        left: RunOutcome = await _owner_blocked_end(chat, _verdict("blocked"), goal, failed, silent)
+        left: RunOutcome = await _owner_blocked_end(chat, _verdict("blocked"), failed, silent)
         assert left.status == "done" and classify_ending(left.status, left.result) == "owner_wait"
         # The owner answered it: nothing is left open, and the run that cannot reach its goal failed.
         await store.decide_approval(card.id, "denied", "ui", "")
-        assert await _owner_blocked_end(chat, _verdict("blocked"), goal, failed, silent) is failed
+        assert await _owner_blocked_end(chat, _verdict("blocked"), failed, silent) is failed
         # A helper's need is the run's that asked it.
         helper: _Firing = await _firing(store, thread, "ui", parent=chat.run.id)
-        assert await _owner_blocked_end(helper, _verdict("blocked"), goal, failed, ENDED) is failed
+        assert await _owner_blocked_end(helper, _verdict("blocked"), failed, ENDED) is failed
     finally:
         await store.close()
 

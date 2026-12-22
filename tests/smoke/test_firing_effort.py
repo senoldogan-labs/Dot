@@ -106,6 +106,7 @@ async def test_a_firing_at_a_level_its_model_does_not_offer_runs_at_the_nearest_
                 (),
                 typed_words("Check the mail."),
                 spoken=False,
+                wait_noted=False,
             )
             assert run.effort == "low"
             async with asyncio.timeout(_WAIT_S):

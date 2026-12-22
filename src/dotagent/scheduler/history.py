@@ -29,10 +29,12 @@ _ENDED: frozenset[RunStatus] = frozenset({"done", "failed", "cancelled"})
 
 class Digest(FrozenModel):
     """The digest of a schedule's earlier runs: its ``text`` ("" when no run is in it) and the ids of the runs it shows,
-    whose taint the firing starts with."""
+    whose taint the firing starts with. ``wait_noted``: the note of a run that waits on the owner is in front of it
+    (:func:`with_owner_wait`)."""
 
     text: str
     run_ids: tuple[str, ...]
+    wait_noted: bool = False
 
 
 NO_DIGEST: Digest = Digest(text="", run_ids=())
@@ -70,6 +72,9 @@ def history_digest(runs: Sequence[RunRecord], zone: ZoneInfo, budget: int) -> Di
 
 OWNER_WAIT_OPEN: str = "<waiting_on_owner>"
 OWNER_WAIT_CLOSE: str = "</waiting_on_owner>"
+# The event a firing's run leaves when the scheduler put the note in front of its goal. The end of the run reads it, not
+# the text: a goal, a watched address or a check's output may hold the tag.
+OWNER_WAIT_NOTED_EVENT: str = "owner_wait_noted"
 # The characters of what the earlier run asked of the owner that the note keeps at most.
 OWNER_WAIT_CHARS: int = 600
 
@@ -110,7 +115,7 @@ def with_owner_wait(digest: Digest, wait: OwnerWait, zone: ZoneInfo) -> Digest:
     firing starts with."""
     block: str = owner_wait_block(wait, zone)
     text: str = block if digest.text == "" else f"{block}\n\n{digest.text}"
-    return Digest(text=text, run_ids=tuple(dict.fromkeys((wait.run_id, *digest.run_ids))))
+    return Digest(text=text, run_ids=tuple(dict.fromkeys((wait.run_id, *digest.run_ids))), wait_noted=True)
 
 
 def firing_opening(goal: str, digest: Digest) -> str:

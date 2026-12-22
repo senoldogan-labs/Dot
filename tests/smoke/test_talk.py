@@ -555,6 +555,7 @@ async def test_the_answer_to_a_mail_a_spoken_task_sent_keeps_the_tap(
         (),
         typed_words("Check the mail."),
         spoken=False,
+        wait_noted=False,
     )
     try:
         async with asyncio.timeout(_WAIT_S):
