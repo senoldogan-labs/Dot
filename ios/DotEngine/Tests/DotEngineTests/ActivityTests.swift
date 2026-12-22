@@ -45,6 +45,7 @@ final class ActivityTests: XCTestCase {
         let routes: [String] = [
             "POST /api/phone/apns", "POST /api/phone/live-start-token", "POST /api/phone/apns/activity",
             "DELETE /api/phone/apns/activity", "DELETE /api/phone/live-start-token",
+            "DELETE /api/phone/apns",
         ]
         for route in routes { ActivityDaemon.answer(route, 204, "") }
         let daemon: DaemonAPI = api()
@@ -53,9 +54,10 @@ final class ActivityTests: XCTestCase {
         try await daemon.registerFleetPush(activity)
         try await daemon.forgetFleetPush(activity)
         try await daemon.forgetLiveStart()
+        try await daemon.forgetDevicePush(order: 8)
         let requests: [ActivityDaemon.Seen] = ActivityDaemon.seen
         XCTAssertEqual(requests.map(\.line), routes)
-        XCTAssertEqual(requests.map(\.postOrder), ["7", nil, nil, nil, nil])
+        XCTAssertEqual(requests.map(\.postOrder), ["7", nil, nil, nil, nil, "8"])
         let deviceBody: [String: JSONValue] = try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap(requests.first?.body))
         XCTAssertEqual(deviceBody, ["device_token": .string(String(repeating: "ab", count: 32)), "start_token": .null, "environment": .string("sandbox")])
         let fleetBody: [String: String] = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(requests.dropFirst(2).first?.body))

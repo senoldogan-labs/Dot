@@ -36,7 +36,7 @@ final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         _ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any],
         fetchCompletionHandler completion: @escaping @Sendable (UIBackgroundFetchResult) -> Void
     ) {
-        let asks: Bool = (info["dot"] as? String) == "asks"
+        let asks: Bool = (info["dot"] as? String) == "asks" && PhonePush.isOurs(info["phone"], key: PhonePush.pairedKey)
         Task { @MainActor in
             guard asks else { return completion(.noData) }
             let answered: Int = await model.answerWokenAsks()
@@ -57,7 +57,11 @@ final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         let content: UNNotificationContent = response.notification.request.content
         let route: String? = content.userInfo["route"] as? String
         let action: String = response.actionIdentifier
-        let reply: PhonePush.ApprovalReply = PhonePush.approvalReply(action, on: content, enrollment: PreviewKeyStore.read)
+        let ours: Bool = PhonePush.isOurs(content.userInfo["phone"], key: PhonePush.pairedKey)
+        let reply: PhonePush.ApprovalReply =
+            ours
+            ? PhonePush.approvalReply(action, on: content, enrollment: PreviewKeyStore.read)
+            : .anotherMac(notice: response.notification.request.identifier)
         Task { @MainActor in
             if PhonePush.approvalAction(action) != nil {
                 // An answer from the notification itself (item 3603): the chat does not open, and the completion
@@ -66,7 +70,7 @@ final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
                 if !LaunchOptions.read(UserDefaults.standard).drawsFixture { await push.answer(reply, route: route) }
             } else if action != UNNotificationDismissActionIdentifier {
                 // The delegate already owns the same model the URL handler uses, even before bind or pairing completes.
-                model.openNotification(route: route)
+                if ours { model.openNotification(route: route) } else { model.openAnotherMacsNotification() }
             }
             completion()
         }
@@ -76,7 +80,9 @@ final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
         withCompletionHandler completion: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
     ) {
-        let route: String? = notification.request.content.userInfo["route"] as? String
+        let info: [AnyHashable: Any] = notification.request.content.userInfo
+        guard PhonePush.isOurs(info["phone"], key: PhonePush.pairedKey) else { return completion([]) }
+        let route: String? = info["route"] as? String
         let run: String? = route.flatMap(PhoneRunLink.run(inRoute:))
         Task { @MainActor in
             let options: UNNotificationPresentationOptions = if let run, push.shouldPresent(run: run) {
@@ -135,21 +141,54 @@ final class PhonePush {
         tellEvenInOpenChat || visibleRun != run
     }
 
+    // MARK: Which Mac a push is from (item 3657)
+
+    /// Whether a push, or a card, that names the pairing `phone` is of the Mac this phone is paired with now. A Mac the
+    /// phone left while it was off may still push. One that names none (an older Mac's) counts as this Mac's, and so does
+    /// any while the key cannot be read: an answer to an approval then reads the key again and is sent to no other Mac,
+    /// and a tap or a wake only asks the Mac this phone is paired with.
+    nonisolated static func isOurs(_ phone: Any?, key: () throws(KeychainError) -> String?) -> Bool {
+        guard let phone = phone as? String else { return true }
+        do throws(KeychainError) {
+            guard let key: String = try key() else { return false }
+            return phoneId(ofKey: key) == phone
+        } catch {
+            log.warning("a push's pairing was not checked: the phone key could not be read")
+            return true
+        }
+    }
+
+    /// What this phone's own notice carries: its route, and the pairing it is of, as it may still stand on the lock screen
+    /// once the phone is paired with another Mac.
+    nonisolated static func noticeInfo(route: String, key: () throws(KeychainError) -> String?) -> [String: String] {
+        var info: [String: String] = ["route": route]
+        do throws(KeychainError) {
+            if let phone: String = try key().flatMap(phoneId) { info["phone"] = phone }
+        } catch {
+            log.warning("a notice does not name its pairing: the phone key could not be read")
+        }
+        return info
+    }
+
+    nonisolated static func pairedKey() throws(KeychainError) -> String? { try PhoneKeyStore().read() }
+
     // MARK: Answering an approval from its notification (items 3603 and 3726)
 
     nonisolated static let approveAction: String = "DOT_APPROVE"
     nonisolated static let denyAction: String = "DOT_DENY"
 
     /// How answering from the notification ended, for the notice the owner is told with. `unseen`: an allow from a
-    /// notification that does not show the step, which is not sent.
+    /// notification that does not show the step, which is not sent. `anotherMac`: a step of a Mac this phone left.
     enum ApprovalOutcome: Equatable {
-        case approved, refused, stale, failed, unconfirmed, unseen
+        case approved, refused, stale, failed, unconfirmed, unseen, anotherMac
     }
 
     /// What a notification's action does about its approval.
     enum ApprovalReply: Equatable {
         case send(approval: String, approve: Bool)
         case unseen(approval: String)
+        /// A step of a Mac this phone left (item 3657): its id means nothing to the paired one, so nothing is sent.
+        case anotherMac(notice: String)
         /// No approval's action (a tap, a dismissal), or an id that is not the daemon's.
         case nothing
     }
@@ -172,6 +211,7 @@ final class PhonePush {
         switch reply {
         case .send(let approval, let approve): await answerApproval(approval, approve: approve, route: route)
         case .unseen(let approval): await tell(.unseen, approval: approval, route: route)
+        case .anotherMac(let notice): await tell(.anotherMac, approval: notice, route: nil)
         case .nothing: return
         }
     }
@@ -338,10 +378,17 @@ final class PhonePush {
                 String(
                     localized: "That step was not allowed.",
                     comment: "Approval notification: Allow once was not sent, as the notification did not show the step")
+            case .anotherMac:
+                String(
+                    localized: "That step is on another Mac.",
+                    comment: "Approval notification: the answer was not sent, as this phone is no longer paired with the Mac that asked")
             }
-        content.body = String(localized: "Open Dot to see it.", comment: "Approval notification: opens the chat")
+        content.body =
+            outcome == .anotherMac
+            ? String(localized: "Open Dot on that Mac to answer it.", comment: "Approval notification: the step is of a Mac this phone left")
+            : String(localized: "Open Dot to see it.", comment: "Approval notification: opens the chat")
         content.sound = .default
-        if let route { content.userInfo = ["route": route] }
+        if let route { content.userInfo = Self.noticeInfo(route: route, key: Self.pairedKey) }
         let request: UNNotificationRequest = UNNotificationRequest(
             identifier: "approval-\(approval)-\(outcome)", content: content, trigger: nil)
         do {
@@ -410,16 +457,12 @@ final class PhonePush {
         activityStateWatch = nil
         activityID = nil
         let activities: [Activity<DotFleetAttributes>] = Activity<DotFleetAttributes>.activities
-        let tokens: [PhonePushToken] = activities.compactMap { $0.pushToken.flatMap(PhonePushToken.init) }
+        let order: Int = registration.nextOrder()
         // The cleanup captures the old paired API. Removing the local key can finish even if the Mac is offline.
         Task {
             for activity in activities { await activity.end(nil, dismissalPolicy: .immediate) }
             guard let paired else { return }
-            async let start: Bool = Self.post("forget start token", { () async throws(DaemonRequestError) in try await paired.forgetLiveStart() })
-            for token in tokens {
-                _ = await Self.post("forget activity token") { () async throws(DaemonRequestError) in try await paired.forgetFleetPush(token) }
-            }
-            _ = await start
+            _ = await Self.post("forget device") { () async throws(DaemonRequestError) in try await paired.forgetDevicePush(order: order) }
         }
     }
 
@@ -546,6 +589,11 @@ final class PhonePush {
         guard let api, activityID != activity.id,
             activity.activityState == .active || activity.activityState == .stale
         else { return }
+        // A Mac this phone left can still start a card on it (item 3657).
+        guard Self.isOurs(activity.attributes.phone, key: { () throws(KeychainError) in api.key }) else {
+            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+            return
+        }
         // A remote start can arrive while a foreground card is still getting its update token. Keep one card.
         if let activityID, Activity<DotFleetAttributes>.activities.contains(where: {
             $0.id == activityID && ($0.activityState == .active || $0.activityState == .stale)

@@ -89,6 +89,7 @@ DELETE /api/mcp/servers/{name}
 DELETE /api/memories/trash/{memory_id}
 DELETE /api/memories/{memory_id}
 DELETE /api/payments/passkeys/{passkey_id}
+DELETE /api/phone/apns
 DELETE /api/phone/apns/activity
 DELETE /api/phone/lease
 DELETE /api/phone/live-start-token

@@ -36,6 +36,8 @@ struct DotFleetAttributes: ActivityAttributes {
 
     /// The key the daemon keeps the activity's token under: always `fleet`.
     var fleetId: String
+    /// The pairing a card the daemon started is for (item 3657); `nil` on the app's own card and an older daemon's.
+    var phone: String? = nil
 }
 
 extension DotFleetAttributes.ContentState {
