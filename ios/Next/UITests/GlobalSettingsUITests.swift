@@ -1,9 +1,8 @@
 import XCTest
 
-/// The global settings the phone gained so that every setting of the Mac's is on both (items 2205-2207), on the debug
+/// The global settings the phone gained so that every setting of the Mac's is on both (item 2205), on the debug
 /// build's Settings fixture: the sandbox goes on here and stands greyed once on (off is the Mac's), the extra checker
-/// switches on and, after its confirmation, off again, and Dot.app's
-/// own settings stand in Maintenance.
+/// switches on and, after its confirmation, off again.
 final class GlobalSettingsUITests: XCTestCase {
     private func launch(_ scene: String) -> XCUIApplication {
         let app: XCUIApplication = XCUIApplication()
@@ -47,13 +46,5 @@ final class GlobalSettingsUITests: XCTestCase {
         confirm.tap()
         let off: NSPredicate = NSPredicate(format: "value == '0' AND isEnabled == true")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: off, object: judge)], timeout: 5), .completed)
-    }
-
-    func testDotAppsOwnSettingsStandInMaintenance() {
-        let app: XCUIApplication = launch("settings-maintenance")
-        let login: XCUIElement = app.switches["desktopApp.login"]
-        XCTAssertTrue(login.waitForExistence(timeout: 15))
-        XCTAssertEqual(login.value as? String, "1")
-        XCTAssertTrue(app.descendants(matching: .any)["desktopApp.language"].exists)
     }
 }

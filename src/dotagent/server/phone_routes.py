@@ -141,7 +141,6 @@ GET /api/channels
 GET /api/checkin
 GET /api/completion
 GET /api/connections
-GET /api/desktop-app
 GET /api/desktop/hold
 GET /api/desktop/permissions
 GET /api/diagnostics/daily
@@ -460,7 +459,6 @@ PUT /api/assistant
 PUT /api/attachments/stream
 PUT /api/brief
 PUT /api/checkin
-PUT /api/desktop-app
 PUT /api/initiative
 PUT /api/judge # The owner may switch the extra checker on or off from the phone (item 3191).
 PUT /api/mcp/servers/{name}/allow

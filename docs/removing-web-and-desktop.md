@@ -13,8 +13,8 @@ checks of it. What it did besides showing the pages:
 - A daemon that does not answer: Dot Pair says why and starts or restarts it.
 - The menu bar item, the ⌘⇧Space shortcut and the window: dropped with it. The phone's notifications tell what waits.
 
-The app's settings (`[desktop_app]`, `/api/desktop-app`, its section on the phone) and the parts of the daemon that
-knew its window follow in the next slice. A copy of the app that is still installed keeps working until then.
+Its settings (`[desktop_app]`, `/api/desktop-app`, the phone's section) went with it; a `config.toml` that still has the
+table loads. The parts of the daemon that knew its window or its installer follow in the next slice.
 
 **The web interface goes next** (item 3853), once the gaps below are closed (item 3852). Each is built on the phone or
 in Dot Pair, left to the command line, or dropped by a decision written on its item. Measured at `be19636`
@@ -46,7 +46,7 @@ in Dot Pair, left to the command line, or dropped by a decision written on its i
 - The build: `scripts/build-web.mjs`, the `build:web` script and the web-only dependencies in
   `package.json`, `scripts/check_web_wheel.py` and its gate step, and the bundle manifest the wheel
   check reads. `src/dotagent/themes.py` is re-homed or removed with the appearance move.
-- Tests: `tests/js/` (136 files) goes with the modules it tests. The browser-marked smoke tests (about
+- Tests: `tests/js/` goes with the modules it tests. The browser-marked smoke tests (about
   300 files carry the mark) are split by what they actually drive: a test that drives the web interface
   goes; a test that drives a daemon behaviour through a page is rewritten against the API or the phone
   contract first, in its own slice, never deleted for convenience. The 16 unit and smoke files that read
@@ -78,8 +78,6 @@ command line in its own slice before it goes:
 - The page mount itself (`/` and the static assets) and the controls gallery behind `/controls`
   (`routes_gallery.py`, `gallery.py`), which the phone reaches only in debug builds.
 - The web appearance surface (`routes_themes.py`).
-- `routes_desktop_app.py` (the Mac app's login item and menu language) goes with the app's other settings, together
-  with the phone's section that calls it.
 - Everything else — runs, threads, agents, teams, schedules, memories, keys, providers, channels,
   vault, files, pages, saved, phone pairing and metrics, watch, voice — is phone or daemon surface and
   stays. A route with no caller after the web interface goes is found by the per-slice check, named on

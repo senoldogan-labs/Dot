@@ -420,11 +420,11 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
         entry(
             "maintenance", String(localized: "Maintenance", comment: "Settings row: updates and what happens after a restart"), .system,
             developerMode
-                ? "updates versions resume restart continue claude opencode cli performance battery hangs crashes data desktop app login menu language"
-                : "updates resume restart continue claude opencode cli data desktop app login menu language",
+                ? "updates versions resume restart continue claude opencode cli performance battery hangs crashes data"
+                : "updates resume restart continue claude opencode cli data",
             developerMode
-                ? String(localized: "updates versions resume restart continue performance battery hangs crashes desktop app login language", comment: "Settings search synonyms of Maintenance (space separated)")
-                : String(localized: "updates resume restart continue desktop app login language", comment: "Settings search synonyms of Maintenance (space separated), developer mode off"),
+                ? String(localized: "updates versions resume restart continue performance battery hangs crashes", comment: "Settings search synonyms of Maintenance (space separated)")
+                : String(localized: "updates resume restart continue", comment: "Settings search synonyms of Maintenance (space separated), developer mode off"),
             .maintenance),
         entry(
             "channels", String(localized: "Channels", comment: "Settings row: the owner's messaging apps as ways to reach Dot"), .connections,

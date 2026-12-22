@@ -127,8 +127,7 @@ the extra checker on and off (`PUT /api/judge`, which needs the Google key to go
 on, as switching it off is done on the Mac (the daemon refuses a phone's off, item 678), while a phone may switch the
 extra checker off as well as on (the owner's decision, item 3191). Switching the checker off asks once, in plain
 words, what stops happening: the second look at the clicks and steps no rule knows and at what a task in goal mode
-claims, and that steps the checker would have asked about may go ahead without asking (item 3195). **Maintenance › Dot app on your Mac** (item 2207, `PUT /api/desktop-app`) switches whether
-Dot.app opens at login and chooses the language of its menus.
+claims, and that steps the checker would have asked about may go ahead without asking (item 3195).
 **Settings › Backups** shows when the Mac last backed up its database, how many copies it keeps, and the names, dates
 and sizes of the newest ten. The page shows the Mac's recovery directions, not a restore button. If the Mac cannot
 read the folder, the page says so rather than showing an empty list.

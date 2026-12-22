@@ -86,7 +86,6 @@ from dotagent.server.routes_browser import browser_router
 from dotagent.server.routes_channels import channels_router
 from dotagent.server.routes_connections import connections_router
 from dotagent.server.routes_data import memories_router, rules_router, schedules_router
-from dotagent.server.routes_desktop_app import desktop_app_router
 from dotagent.server.routes_desktop_hold import desktop_hold_router
 from dotagent.server.routes_doctor import doctor_router
 from dotagent.server.routes_drafts import drafts_router
@@ -337,7 +336,6 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(backups_router(ctx))
     app.include_router(updates_router(ctx))
     app.include_router(doctor_router(ctx))
-    app.include_router(desktop_app_router(ctx))
     app.include_router(runs_router(ctx))
     app.include_router(rewind_router(ctx))
     app.include_router(queue_router(ctx))

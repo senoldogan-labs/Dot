@@ -33,20 +33,3 @@ public struct JudgeView: Codable, Sendable, Hashable {
         self.keySet = keySet
     }
 }
-
-/// `GET/PUT /api/desktop-app` (item 2207): whether Dot.app opens when the owner logs in to the Mac, and the language of
-/// its own words (`en` or `tr`).
-public struct DesktopAppView: Codable, Sendable, Hashable {
-    public let startAtLogin: Bool
-    public let language: String
-
-    enum CodingKeys: String, CodingKey {
-        case startAtLogin = "start_at_login"
-        case language
-    }
-
-    public init(startAtLogin: Bool, language: String) {
-        self.startAtLogin = startAtLogin
-        self.language = language
-    }
-}

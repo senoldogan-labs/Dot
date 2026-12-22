@@ -40,7 +40,6 @@ type ConfigTable = Literal[
     "browser",
     "builtin_mcp",
     "channels",
-    "desktop_app",
     "judge",
     "memory",
     "models",
@@ -71,7 +70,6 @@ type BrowserSetting = Literal[
     "zoom",
 ]
 type BuiltinMcpSetting = Literal["web_research"]
-type DesktopAppSetting = Literal["start_at_login", "language"]
 type JudgeSetting = Literal["provider"]
 type VoiceSetting = Literal["live"]
 type MemorySetting = Literal["embed_enabled"]
@@ -90,7 +88,6 @@ type SettingKey = (
     | BrowserSetting
     | BuiltinMcpSetting
     | ChannelsSetting
-    | DesktopAppSetting
     | JudgeSetting
     | MemorySetting
     | ModelsSetting
