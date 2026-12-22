@@ -296,7 +296,7 @@ from dotagent.help.listed import SkillListing, listed_skills, skill_text, tools_
 from dotagent.help.meaning import HelpVectorsCold
 from dotagent.llm.calls import CallOrigin
 from dotagent.llm.decisions import ChoiceAnswer
-from dotagent.llm.http import is_retryable_provider_error, retry_after_hint
+from dotagent.llm.http import hearing_stream, is_retryable_provider_error, retry_after_hint
 from dotagent.llm.ollama import is_cloud_model, num_ctx_for
 from dotagent.llm.provider_errors import WireError, parse_wire_error, wire_error_from_object
 from dotagent.llm.reach import OFFLINE, host_of, out_of_reach
@@ -3295,14 +3295,19 @@ async def _complete_in_time(
     its own model as for one out of reach (:func:`_connection_broke`), and a run that ends says what happened rather
     than an internal error (item 116). A call that has sent nothing for ``check_after_s`` fails the same way as soon as
     its server cannot be connected to (item 769, :func:`_lost_while_silent`), not at ``timeout_s``: a network that
-    dropped mid-call held a step for its whole seven minutes on 2026-10-28."""
+    dropped mid-call held a step for its whole seven minutes on 2026-10-28. What a stream sends without words counts
+    too (:func:`~dotagent.llm.http.hearing_stream`, item 3756)."""
     heard: list[float] = [time.monotonic()]
 
-    async def hearing(delta: StreamDelta) -> None:
+    def alive() -> None:
         heard[0] = time.monotonic()
+
+    async def hearing(delta: StreamDelta) -> None:
+        alive()
         await sink(delta)
 
-    call: asyncio.Task[ModelReply] = asyncio.ensure_future(runtime.router.complete(ref, request, hearing, origin))
+    with hearing_stream(alive):
+        call: asyncio.Task[ModelReply] = asyncio.ensure_future(runtime.router.complete(ref, request, hearing, origin))
     racing: set[asyncio.Task[ModelReply] | asyncio.Task[str]] = {call}
     address: str | None = runtime.router.address(ref)
     watch: asyncio.Task[str] | None = None
@@ -3335,7 +3340,7 @@ async def _lost_while_silent(
     runtime: Runtime, ref: ModelRef, address: str, heard: list[float], check_after_s: float
 ) -> str:
     """The host of ``address``, the server of ``ref``, once it cannot be connected to :data:`_CHECKS_FAILED` times in a
-    row while the call has sent nothing (its last delta at ``heard[0]``) for ``check_after_s``: checked then, and
+    row while the call has sent nothing (the last of it at ``heard[0]``) for ``check_after_s``: checked then, and
     every :data:`_CHECK_EVERY_S` while it stays silent. A slow model whose server is there is waited for."""
     failed: int = 0
     while True:
