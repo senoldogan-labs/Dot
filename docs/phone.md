@@ -1761,12 +1761,15 @@ switched off). A token APNs calls gone, and a removed phone, are forgotten too. 
 a token that is not lowercase hex of 64 to 512 characters or a body with another key; 404 for a phone removed while the
 call was on its way (nothing is kept).
 
-Dot Next sends the token it holds at startup and again when ActivityKit changes it. The
-device's registration still carries `start_token: null`. The app sends the `DELETE` when the phone's key is forgotten
-(Settings › Devices › Disconnect this iPhone, or a changed address), with the key it held, and when Live Activities are switched off
-for Dot in the iPhone's settings (switched on again, the token goes again); a `DELETE` that does not get through (no link)
-leaves the token with the daemon until the phone is removed there, which forgets it too. The activity's own token, which
-ActivityKit gives once the activity started, goes as it did (`POST /api/phone/apns/activity`).
+Dot Next sends the token it holds at startup and again when ActivityKit changes it. The device's registration still
+carries `start_token: null`. Switching Live Activities off sends `DELETE`; switching them on sends the current token.
+A card's own token is posted to `/api/phone/apns/activity`. For both tokens, while the app can run and is still paired,
+a temporary failure retries after 1, 2, 4 and more seconds, up to 60 seconds between tries. A return to the network
+or to the front wakes an unanswered post at once. A refusal that would repeat waits for such a return or a new value.
+When a card ends, the phone waits for its current post, then asks the Mac to forget the values that might be registered
+for that card. Each removal matches the token: it cannot remove another card's different token. A replacement card
+waits for retirement before registering its own token. Leaving the Mac stops registration retries. Cleanup uses the key
+the phone held; if the phone is offline, removing its pairing on the Mac forgets its tokens there.
 
 What the daemon does with it: when a row of the Live Activity is at work (a command that ended in the background at once,
 any other row after 30 seconds of work: a run of the owner's, or the run that goes on in their chat when an agent's order
