@@ -209,6 +209,6 @@ An entry that a later change makes possible is taken out by that change.
 - **Why it failed:** WebDriverAgent, which the tools drove the phone through, could not be reached on the owner's
   iPhone.
 - **Would make it possible:** another way to see and drive the phone's screen. Dot no longer has the tools (items 3861
-  and 3862, the owner's decision of 2026-12-17), so this stays as the record of the failure.
+  and 3862, the owner's decision of 2026-12-22), so this stays as the record of the failure.
 - **Re-run:** `dotx impossible check --id iphone-drive`
 - **Check:** `skip needs a way to see and drive the phone's screen, which Dot no longer has`
