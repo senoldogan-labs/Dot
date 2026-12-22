@@ -7,6 +7,7 @@ may be on the screen. Everything here blocks and runs on the session's worker th
 """
 
 import math
+import time
 from collections.abc import Sequence
 
 from PIL import Image
@@ -54,10 +55,11 @@ def _picture_of(config: DesktopConfig, area: Rect, windows: Sequence[WindowInfo]
     meanwhile is in the picture but not in that list, so the windows are read again right after it and what is blacked
     out is the union of both lists, with the bundle ids read after the capture too (item 1299)."""
     perms.require_screen_recording()
+    began: float = time.monotonic()
     picture: Image.Image = capture.capture_native(area, config.capture_timeout_s)
     after: tuple[WindowInfo, ...] = screen.windows_on_screen()
     hidden: tuple[Rect, ...] = safety.hidden_regions(
-        safety.merged_windows(windows, after), apps.bundle_ids(), own=shown.on_screen()
+        safety.merged_windows(windows, after), apps.bundle_ids(), own=shown.on_screen_since(began)
     )
     return capture.black_out(picture, area, hidden)
 
@@ -231,8 +233,9 @@ def take_window(config: DesktopConfig, app: AppInfo) -> ScreenshotView:
             {"app": app.name, "pid": app.pid},
         )
     perms.require_screen_recording()
+    began: float = time.monotonic()
     captured: Image.Image = capture.capture_window(window.window_id, window.bounds, config.capture_timeout_s)
-    hidden: tuple[Rect, ...] = safety.hidden_regions((window,), apps.bundle_ids(), own=shown.on_screen())
+    hidden: tuple[Rect, ...] = safety.hidden_regions((window,), apps.bundle_ids(), own=shown.on_screen_since(began))
     picture, redacted = capture.black_out(captured, window.bounds, hidden)
     whole: Rect = units_of(window.bounds, scale)
     width, height = capture.zoom_size(window.bounds, picture.size, config.screenshot_max_edge)

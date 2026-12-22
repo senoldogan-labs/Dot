@@ -73,6 +73,7 @@ from dotagent.store.maintenance import prune_loop_states, reclaim_space_at_start
 from dotagent.store.models import RunRecord
 from dotagent.store.provenance import MAIN_CHAT_RUNS
 from dotagent.store.space import floor_bytes, watch_space
+from dotagent.vault.shown import note_shown
 
 log = get_logger(__name__)
 
@@ -588,6 +589,7 @@ async def run_daemon(config: AppConfig) -> int:
     stop: _DaemonStop = _DaemonStop()
 
     with instance_lock(pid_path()), running_mark(running_mark_path()) as unclean:
+        note_shown()  # a page may have shown a value of the vault as the last daemon ended (item 3772)
         async with AsyncExitStack() as cleanup:
             _hold_stop_signals(loop, stop.event, cleanup)
             listener: socket.socket = bind_listener(host, config.server.port)

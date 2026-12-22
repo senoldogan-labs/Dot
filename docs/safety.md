@@ -1040,15 +1040,24 @@ checks hold for such a run, and neither asks you:
   strings (a variable a `whose` filter compares, character codes), or joins from more than eight of them, is not read.
   Desktop screenshots black out the password managers' windows, each known by its
   application's bundle id as well as its name, so on a Mac in any language (item 555), the windows read again right after
-  the capture as well as before it, so that one opened while the picture was taken is covered (item 1299), and Dot's own windows for thirty
-  seconds after the eye of Settings › Vault showed a secret (item 621), which `desktop_snapshot` and `desktop_read`
-  read no more than a password manager's then; their secure fields are not masked. Watch's live screen (`GET
-  /api/screen/live`, on the Mac and the phone) hides the same windows twice. Every frame has their places painted black
-  before it is encoded, from a window list read for that frame (item 3770). And they are left out of the capture (item
-  3798): a watcher thread reads the window list four times a second and changes the running stream's filter in place, so
-  that an animation that draws a window outside its bounds shows none of it. A frame whose window list cannot be read
-  is not sent, and a filter that cannot be refreshed ends the capture. While one phone holds the Mac, no other phone
-  may watch.
+  the capture as well as before it, so that one opened while the picture was taken is covered (item 1299), and Dot's own windows while
+  this Mac's page may show a secret of Dot's vault (items 621 and 3772), which `desktop_snapshot` and `desktop_read`
+  read no more than a password manager's then, a look already under way included; their secure fields are not masked.
+  A secret may show from the press of an eye of Settings › Vault, and for as long as a form there takes one you type (a
+  card's number, expiry and name, a new login's notes): the page tells the daemon before it draws the value and goes on
+  telling it while it does (`POST /api/vault/shown`, which carries no value), a box that cannot tell it stays hidden,
+  and the windows are left out until thirty seconds after the last word, and for as long after Dot starts, as a page
+  may have shown a value when it stopped. A capture or a look during which the mark came and lapsed counts as marked,
+  also when the tab was closed or left meanwhile, and no step of `desktop_act` goes to such a window either, each step
+  of a batch asked for itself. Whatever holds the installation's token on this Mac, a run's own command included, can
+  send that word and so keep Dot from seeing its own windows; it can take no mark back. Not noted: the boxes of API
+  keys, of a chat's secret cards and of 1Password's token, a page its browser suspends without saying so, and a phone's
+  screen shown on this Mac (iPhone Mirroring, AirPlay). Watch's live screen (`GET /api/screen/live`, on the Mac and the
+  phone) hides the same windows twice. Every frame has their places painted black before it is encoded, from a window
+  list read for that frame (item 3770). And they are left out of the capture (item 3798): a watcher thread reads the
+  window list four times a second and changes the running stream's filter in place, so that an animation that draws a
+  window outside its bounds shows none of it. A frame whose window list cannot be read is not sent, and a filter that
+  cannot be refreshed ends the capture. While one phone holds the Mac, no other phone may watch.
 - A login of your 1Password is filled by Dot, never by the run's model (item 493). Once you connect 1Password
   (Settings › Connect apps › 1Password: a vault "Shared with Dot" and a service account that only reads it, or a service
   account token of yours), a run sees the logins' titles and websites (`browser_logins`) and names one with the refs

@@ -21,6 +21,7 @@ from dotagent.desktop import apps, capture, perms, screen, script, shots, snapsh
 from dotagent.desktop.safety import merged_windows
 from dotagent.desktop.script import run_osascript
 from dotagent.desktop.types import AppInfo, Rect, WindowInfo
+from dotagent.vault import shown
 
 _AREA: Rect = Rect(0, 0, 100, 100)
 _WHITE: tuple[int, int, int] = (255, 255, 255)
@@ -149,6 +150,35 @@ def test_a_window_capture_blacks_out_a_password_manager_opened_during_it(monkeyp
         scale: float = picture.width / 100
         assert picture.convert("RGB").getpixel((int(30 * scale), int(30 * scale))) == pytest.approx(_BLACK, abs=8)
         assert picture.convert("RGB").getpixel((int(80 * scale), int(80 * scale))) == pytest.approx(_WHITE, abs=8)
+
+
+def test_a_window_capture_blacks_out_dots_window_over_it_when_a_value_came_and_went_during_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dot's window over the one captured is in the picture; it is hidden when a secret of the vault may have been on
+    the screen at any moment of the capture (item 3772)."""
+    notes_app: AppInfo = AppInfo(
+        pid=1, name="Notes", bundle_id="com.apple.Notes", bundle_path="/Applications/Notes.app", kind="regular",
+        frontmost=True,
+    )  # fmt: skip
+    dot_app: AppInfo = AppInfo(
+        pid=3, name="Dot", bundle_id="dev.dot.desktop", bundle_path="/Applications/Dot.app", kind="regular",
+        frontmost=False,
+    )  # fmt: skip
+    world = _World(monkeypatch, (_window(3, "Dot", Rect(10, 10, 40, 40)), _NOTES))
+    monkeypatch.setattr(shown, "_until", 0.0)
+    monkeypatch.setattr(apps, "frontmost_pid", lambda: 1)
+    monkeypatch.setattr(apps, "list_apps", lambda: (notes_app, dot_app))
+
+    def corner() -> tuple[int, ...]:
+        taken = snapshots.capture_front_window(load_default_config().desktop, with_text=False)
+        with Image.open(io.BytesIO(taken.image)) as picture:
+            at: int = int(30 * picture.width / 100)
+            return picture.convert("RGB").getpixel((at, at))
+
+    assert corner() == pytest.approx(_WHITE, abs=8)
+    world.on_capture = lambda: monkeypatch.setattr(shown, "_until", time.monotonic())
+    assert corner() == pytest.approx(_BLACK, abs=8)
 
 
 class _Hung:

@@ -1,6 +1,7 @@
 """Routes of Dot's own vault (item 621), Settings › Vault: the list of the logins, cards and contacts the owner saved,
 one item, and saving, changing and removing them (one or several at once); the eye, which shows one secret part to this
-Mac's own page; an import of the logins of a CSV export; and a card's photo, read on this Mac.
+Mac's own page; that page's note that it shows a value (item 3772); an import of the logins of a CSV export; and a
+card's photo, read on this Mac.
 
 What a ``GET`` answers holds no secret: the database's records, which never do. ``POST`` and ``PUT`` take the values
 (the models of the requests hold them as ``SecretStr``, so that no repr, log line or error shows one), ``DELETE`` and
@@ -9,6 +10,7 @@ request that names this Mac's own address alone (as 1Password's connect is,
 :func:`dotagent.server.routes_accounts.on_this_mac`) and never kept. What the API says of a failure names what failed
 and never a value; the text of an import and the picture of a card are read in memory and dropped."""
 
+import asyncio
 import base64
 import binascii
 import time
@@ -26,8 +28,10 @@ from dotagent.server.routes_accounts import on_this_mac
 from dotagent.store.models import VaultRecord
 from dotagent.vault.items import ITEM_DRAFT, ImportReport, Removal
 from dotagent.vault.ocr import MOST_BYTES, CardPhoto, read_card_photo
-from dotagent.vault.shown import note_shown
+from dotagent.vault.shown import NOTE_HELD_MOST_S, note_shown
 
+# The most answers to a page's note held at once.
+_NOTES_HELD: int = 16
 # The most characters of a CSV export one import takes, and of a card's photo in base64.
 _MOST_CSV_CHARS: int = 8_000_000
 _MOST_PHOTO_CHARS: int = MOST_BYTES * 4 // 3 + 16
@@ -63,6 +67,12 @@ class Revealed(FrozenModel):
     """The one part asked for, to this Mac's page, once."""
 
     value: str
+
+
+class ShownNote(FrozenModel):
+    """This Mac's page says it shows a value of the vault: how long to hold the answer, and never the value."""
+
+    answer_after_s: float = Field(ge=0, le=NOTE_HELD_MOST_S)
 
 
 class ImportRequest(FrozenModel):
@@ -126,6 +136,17 @@ async def _reveal(ctx: ServerContext, item_id: str, body: RevealRequest, request
     return Revealed(value=value)
 
 
+async def _shown(body: ShownNote, request: Request, held: asyncio.Semaphore) -> None:
+    """Mark the screen, and hold the answer while ``held`` has room: a page's dialog has one note under way, so many
+    at once are no page's, and must not pile up in the server."""
+    _on_the_mac(request)
+    note_shown()
+    if held.locked():
+        return
+    async with held:
+        await asyncio.sleep(body.answer_after_s)
+
+
 async def _card_photo(body: PhotoRequest) -> CardPhoto:
     try:
         image: bytes = base64.b64decode(body.image.get_secret_value(), validate=True)
@@ -182,6 +203,18 @@ def _register_one_item_routes(router: APIRouter, ctx: ServerContext) -> None:
         return await _reveal(ctx, item_id, body, request)
 
 
+def _register_shown_route(router: APIRouter) -> None:
+    """Register the page's note that it shows a value."""
+    held: asyncio.Semaphore = asyncio.Semaphore(_NOTES_HELD)
+
+    @router.post("/shown", status_code=204)
+    async def shown(body: ShownNote, request: Request) -> None:
+        """This Mac's page shows a value of the vault: screenshots, looks and the live screen leave Dot's windows out
+        for a while. The page asks again as this answers, for as long as it shows it. Whatever holds the installation's
+        token on this Mac may send it, a run too: all it can do is keep Dot from looking at its own windows."""
+        await _shown(body, request, held)
+
+
 def _register_card_photo_route(router: APIRouter) -> None:
     """Register the card photo route, after the item routes as before."""
 
@@ -196,5 +229,6 @@ def vault_items_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api/vault")
     _register_item_routes(router, ctx)
     _register_one_item_routes(router, ctx)
+    _register_shown_route(router)
     _register_card_photo_route(router)
     return router

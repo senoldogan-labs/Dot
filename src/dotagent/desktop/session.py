@@ -143,6 +143,15 @@ class _Hold:
 
 
 @dataclass(frozen=True, slots=True)
+class _Look:
+    """A look at ``app`` under way: when it began, and whether the application had a window of Dot's then."""
+
+    app: AppInfo
+    began: float
+    own: bool
+
+
+@dataclass(frozen=True, slots=True)
 class _Walk:
     snapshot: Snapshot
     windows: tuple[WindowInfo, ...]
@@ -361,6 +370,28 @@ def _needs_front(steps: Sequence[Step], known: Mapping[int, Node]) -> bool:
                 continue
             return True
     return False
+
+
+def _look_from_now(app: AppInfo) -> _Look:
+    """The start of a look at ``app``, or of a step in it, on the worker thread. Refused while a secret of the owner's
+    vault may be on the screen (items 621 and 3772, :mod:`dotagent.vault.shown`) and ``app`` has a window of Dot's: the
+    eye of Settings › Vault, or a form that takes a secret, shows it in the window's text, which the accessibility tree
+    gives whole. As a password manager's content is never read (:func:`_refuse_secrets`), the window of Dot is not."""
+    look: _Look = _Look(app=app, began=time.monotonic(), own=_has_own_window(app))
+    if look.own and shown.on_screen():
+        raise DesktopError(_OWN_WINDOW_SHOWN, {"app": app.name})
+    return look
+
+
+def _refuse_shown_since(look: _Look) -> None:
+    """Give nothing of what was read since ``look`` began when a secret may have been on the screen at any moment of it
+    and ``app`` had a window of Dot's as it began or has one now, on the worker thread."""
+    if shown.on_screen_since(look.began) and (look.own or _has_own_window(look.app)):
+        raise DesktopError(_OWN_WINDOW_SHOWN, {"app": look.app.name})
+
+
+def _has_own_window(app: AppInfo) -> bool:
+    return safety.shows_own_window(app.name, app.bundle_id, app.pid, screen.windows_everywhere())
 
 
 def _shows_job(config: DesktopConfig, pid: int, text: str) -> bool:
@@ -881,7 +912,7 @@ class DesktopSession:
     ) -> tuple[SnapshotView, ThreadDesktop]:
         """Take a view of ``app`` and the thread's memory after it."""
         _refuse_secrets(app)
-        await self._refuse_own_while_shown(app)
+        look: _Look = await self._call(partial(_look_from_now, app))
         remembered: AppMemory = memory.memory_of(state, app.pid)
         probe: Callable[[], _Walk] = partial(
             _walk_job,
@@ -910,6 +941,8 @@ class DesktopSession:
             else:
                 walk = woken
                 notes.append("accessibility was switched on for this application; it builds its elements on demand")
+        # Asked again after the walk, which takes seconds: a value shown meanwhile may be in it (item 3772).
+        await self._call(partial(_refuse_shown_since, look))
         key: str = views.view_key(request)
         result: views.ViewResult = views.build_view(
             views.app_view(app, walk.windows, walk.scale),
@@ -921,17 +954,6 @@ class DesktopSession:
             tuple(notes),
         )
         return result.view, memory.after_walk(state, app.pid, walk.snapshot, key, result.baseline)
-
-    async def _refuse_own_while_shown(self, app: AppInfo) -> None:
-        """No look at Dot's own windows while a secret of the owner's vault may be on the screen (item 621,
-        :mod:`dotagent.vault.shown`): the eye of Settings › Vault shows it in the window's text, which the
-        accessibility tree gives whole. As a password manager's content is never read (:func:`_refuse_secrets`), the
-        window of Dot is not, for as long as the secret may be on the screen. The windows are listed only then."""
-        if not shown.on_screen():
-            return
-        windows: tuple[WindowInfo, ...] = await self._call(screen.windows_everywhere)
-        if safety.shows_own_window(app.name, app.bundle_id, app.pid, windows):
-            raise DesktopError(_OWN_WINDOW_SHOWN, {"app": app.name})
 
     async def _closing_view(self, state: ThreadDesktop, app: AppInfo, max_chars: int) -> _Closing:
         """The window after a batch, at most ``max_chars`` of its text, or the reason there is none."""
@@ -977,8 +999,10 @@ class DesktopSession:
             running, preferred = await self._call(self._running)
             target: AppInfo = _pick_app(self._thread(thread_id), app, running, preferred)
             _refuse_secrets(target)
-            await self._refuse_own_while_shown(target)
-            return await self._call(partial(shots.take_window, self._config, target))
+            look: _Look = await self._call(partial(_look_from_now, target))
+            shot: ScreenshotView = await self._call(partial(shots.take_window, self._config, target))
+            await self._call(partial(_refuse_shown_since, look))
+            return shot
 
     async def zoom(self, region: Rect) -> ScreenshotView:
         """A screenshot of ``region`` (model units) at the display's own sharpness."""
@@ -1005,7 +1029,7 @@ class DesktopSession:
             running, preferred = await self._call(self._running)
             target: AppInfo = _pick_app(state, app, running, preferred)
             _refuse_secrets(target)
-            await self._refuse_own_while_shown(target)
+            look: _Look = await self._call(partial(_look_from_now, target))
             element: AXElement | None = memory.known_elements(memory.memory_of(state, target.pid)).get(ref)
             if element is None:
                 raise DesktopError(
@@ -1014,6 +1038,7 @@ class DesktopSession:
                     {"ref": f"a{ref}", "app": target.name},
                 )
             label, text, total = await self._call(partial(ax.read_text, element, target.pid))
+            await self._call(partial(_refuse_shown_since, look))
             self._remember(thread_id, memory.targeting(state, target.pid))
             return TextRead(label=label, text=text[offset : offset + max_chars], total_chars=total, offset=offset)
 
@@ -1078,6 +1103,7 @@ class DesktopSession:
         preferred: frozenset[int] = self._browser_chrome()
         app: AppInfo = _pick_app(state, name, running, preferred)
         _refuse_secrets(app)
+        _look_from_now(app)
         owner_here: bool = self._owner_here()
         # The driver starts with the first batch that has a step for it, and serves the batches after it.
         background: RunningDriver | None = (
@@ -1144,7 +1170,10 @@ class DesktopSession:
             return Effect(detail=f"waited {seconds:g} s", pointer=None, opens_ui=False, switched_to=None)
         typed: dict[str, str] = self._lines
         try:
+            # A step reads what it touches, and one in the background has a picture taken of the window (item 3772).
+            look: _Look = await self._call(partial(_look_from_now, env.app))
             inspection: Inspection = await self._call(partial(actions.inspect_step, env, step, typed))
+            await self._call(partial(_refuse_shown_since, look))
             actions.refuse_secrets(inspection.context)
             # No terminal line is known while the step is reviewed and runs: one that is refused, taken over or fails
             # halfway may leave any text behind.
@@ -1160,6 +1189,7 @@ class DesktopSession:
                     target=inspection.target,
                 ),
             )
+            await self._call(partial(_look_from_now, env.app))  # the answer may have taken minutes
         except (FailSafeTriggered, DesktopPermissionError):
             raise
         except DesktopError as error:
@@ -1307,8 +1337,10 @@ class DesktopSession:
         """Whether the front window of ``app`` shows ``text`` (:func:`_shows_job`), under the rules a look at it
         holds: a password manager's window, and Dot's own while the vault shows a secret, are never read."""
         _refuse_secrets(app)
-        await self._refuse_own_while_shown(app)
-        return await self._call(partial(_shows_job, self._config, app.pid, text))
+        look: _Look = await self._call(partial(_look_from_now, app))
+        seen: bool = await self._call(partial(_shows_job, self._config, app.pid, text))
+        await self._call(partial(_refuse_shown_since, look))
+        return seen
 
     async def _refuse_shown_already(self, app: AppInfo, step: Step) -> None:
         """Refuse, before it goes, a step that expects to see words the window shows already (item 1146): seen after
