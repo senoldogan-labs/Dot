@@ -30,13 +30,14 @@ calls AS MATERIALIZED (
          COALESCE(json_extract(e.data, '$.input_tokens'), 0) AS i,
          COALESCE(json_extract(e.data, '$.output_tokens'), 0) AS o,
          COALESCE(json_extract(e.data, '$.cached_tokens'), 0) AS c,
-         COALESCE(json_extract(e.data, '$.cache_write_tokens'), 0) AS w
+         COALESCE(json_extract(e.data, '$.cache_write_tokens'), 0) AS w,
+         COALESCE(json_extract(e.data, '$.cache_write_1h_tokens'), 0) AS h
   FROM scoped AS s CROSS JOIN events AS e ON e.run_id = s.id AND e.kind = ?
 )
-SELECT k, model, {bucket} AS b, SUM(i), SUM(o), SUM(c), SUM(w) FROM calls GROUP BY k, model, b
+SELECT k, model, {bucket} AS b, SUM(i), SUM(o), SUM(c), SUM(w), SUM(h) FROM calls GROUP BY k, model, b
 UNION ALL
 SELECT s.k, s.model, 0, MAX(0, s.input_tokens - COALESCE(SUM(c.i), 0)), MAX(0, s.output_tokens - COALESCE(SUM(c.o), 0)),
-       0, 0
+       0, 0, 0
 FROM scoped AS s LEFT JOIN calls AS c ON c.run_id = s.id GROUP BY s.id
 """
 
@@ -88,6 +89,7 @@ def _uses_of(
                 output=int(str(row[4] or 0)),
                 cached=int(str(row[5] or 0)),
                 cache_write=int(str(row[6] or 0)),
+                cache_write_1h=int(str(row[7] or 0)),
             )
         )
     return found

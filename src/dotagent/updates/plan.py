@@ -7,6 +7,7 @@ cargo's record ``<root>/.crates.toml``). Homebrew's formulas and casks, and anyt
 know how they were put there, and the owner's own tool updates them."""
 
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -259,18 +260,22 @@ def update_argv(program: Program, install: Install, program_path: str, tool: str
 
 
 def back_argv(program: Program, install: Install, program_path: str, tool: str, version: str) -> tuple[str, ...]:
-    """The command that puts ``version`` back after a failed update: npm installs it again from its cache, Claude
+    """The command that puts ``version`` back after a failed update: npm installs it again, Claude
     Code's installer from the versions it keeps. Raises ``ValueError`` for cargo, whose program is copied back
     (:func:`dotagent.updates.service.update_program`), and for an install Dot does not update."""
     match install:
-        case NpmInstall():
-            return (*update_argv(program, install, program_path, tool, version), "--prefer-offline")
-        case ClaudeInstall():
+        case NpmInstall() | ClaudeInstall():
             return update_argv(program, install, program_path, tool, version)
         case CargoInstall() | UnknownInstall():
             raise ValueError(f"{program.name} is not put back with a command: {install.kind}")
 
 
+_CARGO_SETTINGS: tuple[str, ...] = (
+    ".cargo/config.toml",
+    ".cargo/config",
+    "rust-toolchain.toml",
+    "rust-toolchain",
+)
 _NPM_INSTALL_LIFECYCLE: frozenset[str] = frozenset(
     {
         "dependencies",
@@ -308,6 +313,33 @@ def npm_postinstall_argv(program: Program, install: NpmInstall, tool: str) -> tu
         "run",
         "postinstall",
     )
+
+
+def manager_env(install: Install, env: Mapping[str, str], own: Path) -> dict[str, str]:
+    """``env`` for the package manager of ``install``, with its settings and its cache in ``own``, an empty folder made
+    for this update. The owner's own (``~/.npmrc``, ``~/.cargo/config.toml``, the caches beside them) can be written by
+    a task, and can name a program npm or cargo then starts, or another registry than the one the version was read
+    from. ``env`` as it is for Claude Code's own installer."""
+    match install:
+        case NpmInstall():
+            # npm reads these names in either case, and a setting of the environment stands above a file's.
+            kept: dict[str, str] = {name: env[name] for name in env if not name.lower().startswith("npm_config_")}
+            return {
+                **kept,
+                "npm_config_userconfig": str(own / "npmrc"),
+                "npm_config_globalconfig": str(own / "npmrc-global"),
+                "npm_config_cache": str(own / "npm-cache"),
+            }
+        case CargoInstall():
+            return {**env, "CARGO_HOME": str(own)}
+        case ClaudeInstall() | UnknownInstall():
+            return dict(env)
+
+
+def cargo_settings_above(own: Path) -> list[Path]:
+    """The settings in the folders above ``own`` that would be read besides its own: cargo looks for its configuration
+    from ``CARGO_HOME`` up, and rustup for a toolchain's file from the working folder up."""
+    return [found for folder in own.parents for name in _CARGO_SETTINGS if (found := folder / name).exists()]
 
 
 def tool_of(install: Install) -> str | None:

@@ -43,7 +43,7 @@ struct PluginPage: View {
                 }
                 HStack(spacing: Space.xs) {
                     if let stars = plugin.stars { Symbol(name: "star.fill", context: .status).frame(width: 12, height: 12); Text(verbatim: "\(stars)") }
-                    if let category = pluginCategoryLabel(plugin.category) { Text(category) }
+                    if let category = plugin.category.flatMap({ pluginCategoryLabels[$0] }) { Text(category) }
                 }.textRole(.footnote).foregroundStyle(Tone.secondary).accessibilityElement(children: .combine)
             }
             Spacer(minLength: 0)
@@ -87,16 +87,5 @@ struct PluginPage: View {
                 Button { openURL(url) } label: { ListRow(systemImage: "globe", title: url.host(percentEncoded: false) ?? homepage, description: nil, accessory: .chevron) }.buttonStyle(RowPressStyle()).accessibilityIdentifier("plugins.page.homepage")
             }
         }
-    }
-}
-private func pluginCategoryLabel(_ category: String?) -> String? {
-    switch category {
-    case "development": String(localized: "Development", comment: "Plugins: the gallery category development")
-    case "design": String(localized: "Design", comment: "Plugins: the gallery category design")
-    case "product": String(localized: "Product", comment: "Plugins: the gallery category product")
-    case "data": String(localized: "Data", comment: "Plugins: the gallery category data")
-    case "business": String(localized: "Business", comment: "Plugins: the gallery category business")
-    case "writing": String(localized: "plugin.category.writing", defaultValue: "Writing", comment: "Plugins: the gallery category writing")
-    default: nil
     }
 }

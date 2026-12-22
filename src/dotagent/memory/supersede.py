@@ -36,6 +36,7 @@ from dotagent.memory.service import (
     DraftedNote,
     MemoryIndex,
     SavedMemory,
+    check_save_expiry,
     draft_note,
     expired,
     normalize_tags,
@@ -241,6 +242,7 @@ async def save_replacing(
     ) -> Supersession:
         return supersession(newer, created, tainted, of_subject, near, time.time())
 
+    check_save_expiry(expires_at)
     written: RunSave = await index.store.save_run_memory(
         draft.text,
         draft.tags,

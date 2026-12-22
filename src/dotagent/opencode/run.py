@@ -602,6 +602,8 @@ class _Follow:
     # The message :meth:`steer` took and the chat does not hold yet: the run's end gives it back (item 3849).
     unstored: UserInput | None = None
     asks: set[asyncio.Task[None]] = field(default_factory=set)
+    # The permissions the agent asked for, by id: each is decided once.
+    asked: set[str] = field(default_factory=set)
     # Set as the run ends: nothing is allowed from then on.
     closing: bool = False
     idle: bool = False
@@ -972,7 +974,12 @@ class _Follow:
         await self.prompt(_LIMIT_NOTE.format(spent=limit_spent(reached), ending=ending), ())
 
     def ask(self, event: PermissionAsked) -> None:
-        """Decide the permission in a task of its own: the owner may take a while, and the run reads on meanwhile."""
+        """Decide the permission in a task of its own: the owner may take a while, and the run reads on meanwhile. One
+        told again is not decided again: the owner would be asked twice, and the second answer, to a question that is
+        gone, would fail the run."""
+        if event.request_id in self.asked:
+            return
+        self.asked.add(event.request_id)
         task: asyncio.Task[None] = asyncio.create_task(
             self.decide(event), name=f"opencode-permission-{event.request_id}"
         )

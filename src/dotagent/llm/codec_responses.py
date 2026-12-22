@@ -45,6 +45,7 @@ from dotagent.llm.wire import (
     split_instructions,
     tool_call_id_of,
 )
+from dotagent.llm.wire_usage import bounded_usage, inclusive_usage
 
 _REPLAY_TYPES: frozenset[str] = frozenset({"reasoning", "message", "function_call"})
 _TERMINAL_EVENTS: frozenset[str] = frozenset({"response.completed", "response.incomplete", "response.failed"})
@@ -246,15 +247,6 @@ def initial_responses_state(model: str) -> ResponsesState:
     )
 
 
-def _usage_of(response: JsonObject) -> Usage:
-    usage: JsonObject = get_obj(response, "usage")
-    return Usage(
-        input_tokens=get_int(usage, "input_tokens"),
-        output_tokens=get_int(usage, "output_tokens"),
-        cached_tokens=get_int(get_obj(usage, "input_tokens_details"), "cached_tokens"),
-    )
-
-
 def _with_text(state: ResponsesState, piece: str) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
     if not piece:
         return state, ()
@@ -431,7 +423,6 @@ def _terminal(
         update={
             "status": kind.removeprefix("response."),
             "stop_reason": get_str(get_obj(response, "incomplete_details"), "reason"),
-            "usage": _usage_of(response),
             "final_output": tuple(get_objects(response, "output")),
         }
     )
@@ -448,6 +439,12 @@ def fold_responses_event(
     failure: ProviderError | None = _stream_error(kind, event.event, data, context, classify)
     if failure is not None:
         raise failure
+    if kind in _TERMINAL_EVENTS or kind in {"response.created", "response.in_progress", "response.queued"}:
+        usage: JsonObject = get_obj(get_obj(data, "response"), "usage")
+        if usage:
+            state = state.model_copy(
+                update={"usage": inclusive_usage(state.usage, usage, "input_tokens", "output_tokens")}
+            )
     if kind in _TERMINAL_EVENTS:
         return _terminal(state, kind, data, context, classify), ()
     delta_step: tuple[ResponsesState, tuple[StreamDelta, ...]] | None = _fold_delta_event(state, kind, data)
@@ -669,7 +666,7 @@ def responses_reply(state: ResponsesState) -> ModelReply:
         text="\n\n".join(text for text in texts if text) or joined(state.text),
         thinking="\n\n".join(text for text in thoughts if text) or joined(state.thinking),
         tool_calls=calls,
-        usage=state.usage,
+        usage=bounded_usage(state.usage),
         finish="other" if declined else _finish_of(state, bool(calls)),
         raw_finish="refusal" if declined else state.stop_reason or state.status,
         raw=kept,

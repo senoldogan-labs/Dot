@@ -49,6 +49,10 @@ _log = get_logger("dotagent.browser.driver")
 _REF_FORMAT: re.Pattern[str] = re.compile(r"^(f\d+)?e\d+$")
 # How long a page may take to say whether a filled field is secret (item 467): short, as every view waits on it.
 _FIELD_PROBE_TIMEOUT_MS: int = 1500
+# How many fields of a page are asked at once whether they are secret, and for how long in all (item 3717): a page of
+# thousands of filled fields sent as many questions to Chrome in one go.
+_FIELDS_ASKED_AT_ONCE: int = 16
+_FIELDS_ASK_S: float = 10.0
 # How long a page may take to count the elements a locator names (item 471): Playwright's count takes no timeout, and
 # a frame whose script holds its main thread never answers.
 _COUNT_TIMEOUT_S: float = 2.0
@@ -734,12 +738,25 @@ async def _is_secret(page: Page, ref: str, every_secret: bool = True) -> bool:
 
 async def secret_refs(page: Page, fields: tuple[SnapshotLine, ...], every_secret: bool = True) -> frozenset[str]:
     """The refs of ``fields`` that the page marks secret (item 467) and those Dot filled a login into (item 621), each
-    field asked by its own ref, all at once; with ``every_secret`` false, the second alone. What the page is
-    like now does not decide for the snapshot taken before: a field added and taken away since, in a frame that went or
-    not, is gone, and so is hidden; only the field the snapshot showed answers for its value."""
+    field asked by its own ref, :data:`_FIELDS_ASKED_AT_ONCE` at a time; with ``every_secret`` false, the second
+    alone. A field not asked within :data:`_FIELDS_ASK_S` counts as secret, as one that does not answer. What the page
+    is like now does not decide for the snapshot taken before: a field added and taken away since, in a frame that went
+    or not, is gone, and so is hidden; only the field the snapshot showed answers for its value."""
     refs: list[str] = [field.ref for field in fields if field.ref is not None]
-    answers: list[bool] = await asyncio.gather(*(_is_secret(page, ref, every_secret) for ref in refs))
-    return frozenset(ref for ref, secret in zip(refs, answers, strict=True) if secret)
+    turns: asyncio.Semaphore = asyncio.Semaphore(_FIELDS_ASKED_AT_ONCE)
+    until: float = time.monotonic() + _FIELDS_ASK_S
+
+    async def answer(ref: str) -> bool | None:
+        async with turns:
+            return None if time.monotonic() > until else await _is_secret(page, ref, every_secret)
+
+    answers: list[bool | None] = await asyncio.gather(*(answer(ref) for ref in refs))
+    if None in answers:
+        _log.warning(
+            "browser_fields_not_all_asked", fields=len(refs), not_asked=answers.count(None), url=page.url,
+            seconds=_FIELDS_ASK_S,
+        )  # fmt: skip
+    return frozenset(ref for ref, secret in zip(refs, answers, strict=True) if secret is not False)
 
 
 def _held_core(text: str) -> str:

@@ -188,7 +188,7 @@ def test_a_list_or_an_object_under_a_field_named_for_a_secret_is_masked_whole() 
     ) == {
         "token": ["***", "***"],
         "auth": {"credentials": {"user": "***", "keys": ["***"]}},
-        "passwords": {"main": "hunter2"},
+        "passwords": {"main": "***"},
         "max_tokens": [1, 2],
         "secret": "",
         "api_key": "***",

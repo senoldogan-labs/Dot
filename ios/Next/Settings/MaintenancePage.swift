@@ -63,6 +63,30 @@ func performanceRows(_ summary: PhoneMetricsSummary) -> [PerformanceRow] {
             id: "redraws", symbol: "rectangle.on.rectangle", title: String(localized: "Redraws", comment: "Maintenance › Performance: how often a chat was drawn again"),
             detail: String(localized: "\(short(redraws)) a minute", comment: "Maintenance › Performance: redraws per minute")))
     }
+    return rows + messageRows(summary)
+}
+
+/// Seconds of a time in milliseconds, with at most one decimal.
+private func seconds(_ ms: Double) -> String { short(ms / 1000) }
+
+/// How long the owner's messages waited for their answers (item 3890). Pure.
+private func messageRows(_ summary: PhoneMetricsSummary) -> [PerformanceRow] {
+    guard let timed: Int = summary.messagesTimed, let untimed: Int = summary.messagesUntimed, timed + untimed > 0 else { return [] }
+    var rows: [PerformanceRow] = [
+        PerformanceRow(
+            id: "messages", symbol: "paperplane", title: String(localized: "Messages timed", comment: "Maintenance › Performance: how many messages' time to the answer was measured"),
+            detail: untimed == 0 ? "\(timed)" : String(localized: "\(timed) · \(untimed) not timed", comment: "Maintenance › Performance: messages timed, then those whose answer was not on screen"))
+    ]
+    if let median: Double = summary.answerP50Ms, let slow: Double = summary.answerP95Ms {
+        rows.append(PerformanceRow(
+            id: "answer", symbol: "text.bubble", title: String(localized: "To Dot's answer", comment: "Maintenance › Performance: from Send to the answer's first words"),
+            detail: String(localized: "\(seconds(median)) s · 95% \(seconds(slow)) s", comment: "Maintenance › Performance: the median and the 95th percentile, in seconds")))
+    }
+    if let median: Double = summary.earlyLineP50Ms, let slow: Double = summary.earlyLineP95Ms {
+        rows.append(PerformanceRow(
+            id: "earlyLine", symbol: "ellipsis.bubble", title: String(localized: "To Dot's first line", comment: "Maintenance › Performance: from Send to the line Dot says before its answer"),
+            detail: String(localized: "\(seconds(median)) s · 95% \(seconds(slow)) s", comment: "Maintenance › Performance: the median and the 95th percentile, in seconds")))
+    }
     return rows
 }
 

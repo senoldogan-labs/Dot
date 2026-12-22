@@ -5,7 +5,8 @@
         "shell",
         "terminal",
         "claude_code",
-        "codemode"
+        "codemode",
+        "opencode"
       ],
       "type": "string"
     }

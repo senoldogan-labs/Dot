@@ -11,6 +11,7 @@ write the store or the memory.
 """
 
 import asyncio
+import time
 
 from dotagent.core.errors import NotFoundError, RunConflict
 from dotagent.core.logs import get_logger
@@ -68,8 +69,12 @@ async def save_held_note(runtime: Runtime, deciding: asyncio.Lock, run_id: str, 
         note: HeldNote = await _held_note(runtime.store, run_id, index)
         if note.state != "proposed":
             raise _decided(note)
+        # The proposed duration starts at the owner's decision, not while the note was invisible.
+        expiry = None if note.expires_at is None else time.time() + (note.expires_at - note.at)
+        if note.expires_at is not None and note.expires_at <= note.at:
+            raise RunConflict("the proposed note has no positive lifetime", {"run_id": run_id, "index": index})
         saved: Replacing = await save_replacing(
-            runtime.memory, note.content, list(note.tags), run_id, note.expires_at, False, note.subject, None
+            runtime.memory, note.content, list(note.tags), run_id, expiry, False, note.subject, None
         )
         await runtime.bus.emit(run_id, HELD_NOTE_SAVED, {"index": index, "memory_id": saved.saved.record.id}, True)
     return saved

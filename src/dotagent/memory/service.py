@@ -24,7 +24,7 @@ search covers every note by its words, and by meaning the notes that already hav
 import asyncio
 import re
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from sqlite3 import Error as SQLiteError
 from typing import Protocol
@@ -49,6 +49,7 @@ from dotagent.memory.ranking import Similar, Vector, fused_scores, most_similar,
 from dotagent.memory.words import lowercase, search_terms
 from dotagent.secrets import mask_filled
 from dotagent.store.db import MemoryBrief, Store
+from dotagent.store.embedding_identity import EmbeddingEpoch, MemoryEmbedding
 from dotagent.store.kinds import REVIEW_PLAN, KindPlan, MemoryKind, NoteKind, kind_rank
 from dotagent.store.models import AwakeNotes, MemoryRecord, MemoryRewrite, MemoryScore, SeenNote
 
@@ -65,7 +66,6 @@ REFLECTION_SOURCE: str = "reflection"
 OWNER_KEY: str = "owner.section"
 # The mark the prompt puts before a line that is the owner's own, and says outranks the others (item 93), is
 # :data:`dotagent.core.learned_text.OWNER_MARK`: the gate refuses it in every text Dot learns (item 587).
-_MODEL_KEY: str = "memory.embed_model"
 # How many notes one embedding call takes. One call with hundreds of them broke Ollama's model runner.
 _BACKFILL_BATCH: int = 32
 # How many such calls a search or a save may spend on notes that have no vector. The query, or the note being saved,
@@ -80,6 +80,13 @@ _TAG_CHARS: int = 32
 _TAG_NOISE: re.Pattern[str] = re.compile(r"\W+")
 _MIN_NOTES_FOR_SHARE: int = 4
 _MAX_NOTE_SHARE: float = 0.5
+
+
+@dataclass
+class _EmbeddingShape:
+    """Width observed at startup or on the last response; compare before taking a changed width."""
+
+    previous: EmbeddingEpoch | None = None
 
 
 class _SharedPass:
@@ -97,6 +104,7 @@ class MemoryIndex:
     store: Store
     embedder: Embedder | None
     config: MemoryConfig
+    shape: _EmbeddingShape = field(default_factory=_EmbeddingShape, compare=False, repr=False)
     request_pass: _SharedPass = field(default_factory=_SharedPass, compare=False, repr=False)
 
 
@@ -202,7 +210,7 @@ class DraftedNote(FrozenModel):
 
     text: str
     tags: tuple[str, ...]
-    vector: Vector | None
+    vector: MemoryEmbedding | None
     similar: tuple[MemoryHit, ...]
 
 
@@ -257,30 +265,48 @@ async def sync_embedding_model(index: MemoryIndex) -> None:
     embedder: Embedder | None = index.embedder
     if embedder is None:
         return
-    if await index.store.kv_get(_MODEL_KEY) == embedder.model:
-        return
-    await index.store.take_embedding_model(_MODEL_KEY, embedder.model)
+    epoch = await index.store.embedding_identity()
+    if epoch.model != embedder.model:
+        epoch = await index.store.take_embedding_model(embedder.model)
+    index.shape.previous = epoch
 
 
-async def _check_model(store: Store, embedder: Embedder) -> None:
-    """Raise :class:`EmbeddingModelChangedError` when the notes' vectors are kept as another model's than
-    ``embedder``'s: another process took a new ``[memory] embed_model`` after this one started (item 2641). A store no
-    process has named a model in yet holds none of another's."""
-    kept: str | None = await store.kv_get(_MODEL_KEY)
-    if kept is not None and kept != embedder.model:
+def _shape_changed(embedder: Embedder) -> EmbeddingModelChangedError:
+    return EmbeddingModelChangedError(
+        "the stored embedding identity changed: restart this process before reindexing",
+        {"model": embedder.model},
+    )
+
+
+async def _kept_epoch(index: MemoryIndex, embedder: Embedder) -> EmbeddingEpoch:
+    kept = await index.store.embedding_identity()
+    if kept.model not in (None, embedder.model):
         raise EmbeddingModelChangedError(
             "the notes' vectors are of another embedding model than this process embeds with: restart it "
             "(dotx service restart) to find notes by meaning again",
-            {"kept_model": kept, "process_model": embedder.model},
+            {"kept_model": kept.model, "process_model": embedder.model},
         )
+    return kept
 
 
-async def _embed(store: Store, embedder: Embedder, texts: Sequence[str]) -> list[Vector]:
-    """The vectors of ``texts``, checked to be of the model the stored vectors are of (:func:`_check_model`) after the
-    call, so that a model taken while it ran is seen before a vector is kept or compared."""
-    vectors: list[Vector] = await embedder.embed(texts)
-    await _check_model(store, embedder)
-    return vectors
+async def _embed(index: MemoryIndex, embedder: Embedder, texts: Sequence[str]) -> list[MemoryEmbedding]:
+    """Bind the result to the epoch of the request. The store checks this same identity in every write."""
+    known = index.shape.previous
+    dispatched = await _kept_epoch(index, embedder)
+    vectors = await embedder.embed(texts)
+    kept = await _kept_epoch(index, embedder)
+    width = len(vectors[0])
+    # A fresh call may use another process's completed reindex. It may not replace the new width with one its
+    # embedder still serves from an older generation. A response already in flight must keep its dispatch stamp.
+    if known is not None and known != dispatched and dispatched.width not in (None, width):
+        raise _shape_changed(embedder)
+    if kept != dispatched or kept.width != width or kept.model != embedder.model:
+        bound = await index.store.take_embedding_width(embedder.model, width, dispatched)
+        if bound is None:
+            raise _shape_changed(embedder)
+        kept = bound
+    index.shape.previous = kept
+    return [MemoryEmbedding(epoch=kept, values=vector) for vector in vectors]
 
 
 async def _backfill_pending(index: MemoryIndex, batches: int) -> int:
@@ -295,10 +321,9 @@ async def _backfill_pending(index: MemoryIndex, batches: int) -> int:
         pending: list[MemoryRecord] = await index.store.memories_without_vectors(_BACKFILL_BATCH)
         if not pending:
             return embedded
-        vectors: list[Vector] = await _embed(index.store, embedder, [record.content for record in pending])
+        vectors = await _embed(index, embedder, [record.content for record in pending])
         for record, vector in zip(pending, vectors, strict=True):
-            await index.store.set_memory_vector(record.id, vector, record.content)
-        embedded += len(pending)
+            embedded += int(await index.store.set_memory_vector(record.id, vector, record.content))
     return embedded
 
 
@@ -350,17 +375,60 @@ def _request_pass_ended(shared: _SharedPass, done: asyncio.Task[int]) -> None:
 
 async def reindex(index: MemoryIndex) -> int:
     """Embed every note again; returns how many notes there are. A process whose model is no longer the kept one
-    (:func:`_check_model`) leaves the vectors as they are and raises."""
-    if index.embedder is not None:
-        await _check_model(index.store, index.embedder)
-    await index.store.clear_memory_vectors()
+    (:func:`_kept_epoch`) leaves the vectors as they are and raises."""
+    if index.embedder is None:
+        await index.store.clear_memory_vectors()
+    else:
+        kept = await _kept_epoch(index, index.embedder)
+        known = index.shape.previous
+        if known is not None and known.width != kept.width:
+            raise _shape_changed(index.embedder)
+        taken = await index.store.clear_vectors_for_identity(kept)
+        if taken is None:
+            raise _shape_changed(index.embedder)
+        index.shape.previous = taken
     return await backfill(index)
 
 
-async def _similar_notes(index: MemoryIndex, vector: Vector, saved_id: str | None) -> tuple[MemoryHit, ...]:
+def _rank_memory_vectors(
+    query: Vector, rows: Iterable[tuple[str, Sequence[float]]], minimum: float, limit: int
+) -> tuple[list[Similar], list[tuple[str, int]]]:
+    """Rank valid vectors in one pass, recording only identities and widths of those that could not be compared."""
+    bad: list[tuple[str, int]] = []
+
+    def eligible() -> Iterator[tuple[str, Sequence[float]]]:
+        for identifier, vector in rows:
+            if len(vector) == len(query):
+                yield identifier, vector
+            else:
+                bad.append((identifier, len(vector)))
+
+    return most_similar(query, eligible(), minimum, limit), bad
+
+
+async def _rank_memories(
+    index: MemoryIndex, vector: MemoryEmbedding, rows: Iterable[tuple[str, Sequence[float]]], minimum: float, limit: int
+) -> list[Similar]:
+    close, bad = await asyncio.to_thread(_rank_memory_vectors, vector.values, rows, minimum, limit)
+    if index.embedder is not None and await index.store.embedding_identity() != vector.epoch:
+        raise _shape_changed(index.embedder)
+    if bad and index.embedder is not None:
+        for start in range(0, len(bad), _BACKFILL_BATCH):
+            group = bad[start : start + _BACKFILL_BATCH]
+            log.warning(
+                "memory_vector_dimension_mismatch",
+                count=len(group),
+                memory_ids=[identifier for identifier, _ in group],
+                query_dimension=len(vector.values),
+            )
+        await index.store.queue_vector_repairs(vector.epoch, bad)
+    return close
+
+
+async def _similar_notes(index: MemoryIndex, vector: MemoryEmbedding, saved_id: str | None) -> tuple[MemoryHit, ...]:
     candidates = await index.store.memory_vectors_for_search()
-    close: list[Similar] = await asyncio.to_thread(
-        most_similar,
+    close: list[Similar] = await _rank_memories(
+        index,
         vector,
         ((mid, vec) for mid, vec in candidates if mid != saved_id),
         index.config.similar_threshold,
@@ -371,20 +439,20 @@ async def _similar_notes(index: MemoryIndex, vector: Vector, saved_id: str | Non
     return tuple(MemoryHit(record=record, similarity=scores[record.id]) for record in records)
 
 
-async def _vector_to_save(index: MemoryIndex, text: str) -> Vector | None:
+async def _vector_to_save(index: MemoryIndex, text: str) -> MemoryEmbedding | None:
     """The vector of a note being saved; ``None`` with embeddings off, or when the embedding service fails, for
     :func:`backfill` to embed it later."""
     if index.embedder is None:
         return None
     try:
-        return (await _embed(index.store, index.embedder, [text]))[0]
+        return (await _embed(index, index.embedder, [text]))[0]
     except ProviderError as error:
         _embedding_down("save", error)
         return None
 
 
 async def _near_notes(
-    index: MemoryIndex, vector: Vector, saved_id: str | None, agent_id: str | None
+    index: MemoryIndex, vector: MemoryEmbedding, saved_id: str | None, agent_id: str | None
 ) -> tuple[MemoryHit, ...]:
     """The notes the saver is handed that say nearly what ``vector`` says, but the note ``saved_id`` itself, after a
     pass over notes that have no vector. A save does not hang on it: a failure is logged and none are named."""
@@ -402,13 +470,19 @@ async def draft_note(index: MemoryIndex, content: str, tags: Sequence[str]) -> D
     """What a note of Dot's needs before it is written in one unit (item 3706). The embedding service is asked here,
     outside that unit, and nothing of the note is written."""
     text: str = checked_text(content, index.config.max_chars)
-    vector: Vector | None = None
+    vector: MemoryEmbedding | None = None
     similar: tuple[MemoryHit, ...] = ()
     if await index.store.find_memory_by_content(text, None) is None:
         vector = await _vector_to_save(index, text)
         if vector is not None:
             similar = await _near_notes(index, vector, None, None)
     return DraftedNote(text=text, tags=normalize_tags(tags), vector=vector, similar=similar)
+
+
+def check_save_expiry(expires_at: float | None) -> None:
+    """Reject an already-expired note instead of reporting a successful save that no search can find."""
+    if expires_at is not None and expires_at <= time.time():
+        raise InvalidValueError("a note's expiry must be in the future", {"expires_at": expires_at})
 
 
 async def save_memory(
@@ -430,12 +504,14 @@ async def save_memory(
     existing notes the saver is handed that are nearly the same, so the caller can retire the ones that are outdated.
     When the embedding service fails the note is stored with no vector, for :func:`backfill` to embed later, and no
     near notes are named."""
+    check_save_expiry(expires_at)
     text: str = checked_text(content, index.config.max_chars)
     clean_tags: tuple[str, ...] = normalize_tags(tags)
     existing: MemoryRecord | None = await index.store.find_memory_by_content(text, agent_id)
     if existing is not None:
         return await _saved_again(index.store, text, agent_id, clean_tags, expires_at, tainted)
-    vector: Vector | None = await _vector_to_save(index, text)
+    vector: MemoryEmbedding | None = await _vector_to_save(index, text)
+    check_save_expiry(expires_at)  # Embedding the note can outlast a short lifetime.
     record, created = await index.store.add_memory_once(text, clean_tags, run_id, agent_id, vector, expires_at, tainted)
     if not created:
         # Another save of the text, by another run or process, added it meanwhile.
@@ -569,9 +645,9 @@ async def _recall(
     if index.embedder is not None:
         try:
             await _request_backfill(index)
-            query_vector: Vector = (await _embed(index.store, index.embedder, [text]))[0]
-            close: list[Similar] = await asyncio.to_thread(
-                most_similar,
+            query_vector = (await _embed(index, index.embedder, [text]))[0]
+            close: list[Similar] = await _rank_memories(
+                index,
                 query_vector,
                 await index.store.memory_vectors_for_search(among),
                 config.min_similarity,
@@ -1013,13 +1089,13 @@ async def drop_proposed_change(index: MemoryIndex, memory_id: str, at: float) ->
     return await index.store.get_memory(memory_id)
 
 
-async def _embedded(index: MemoryIndex, content: str) -> tuple[str, Vector | None]:
+async def _embedded(index: MemoryIndex, content: str) -> tuple[str, MemoryEmbedding | None]:
     """A note's text, checked, and its embedding, or ``None`` when embeddings are off or the service fails."""
     text: str = checked_text(content, index.config.max_chars)
     if index.embedder is None:
         return text, None
     try:
-        return text, (await _embed(index.store, index.embedder, [text]))[0]
+        return text, (await _embed(index, index.embedder, [text]))[0]
     except ProviderError as error:
         _embedding_down("update", error)
         return text, None

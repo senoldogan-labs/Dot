@@ -3,6 +3,7 @@ stand-in ``npm`` under prefixes of their own, ``firecrawl-local`` by a stand-in 
 the test. A version listed in ``BROKEN_VERSION`` is a program that crashes; one in ``NPM_FAILS`` is a version npm cannot
 install. Nothing reaches the network and nothing of this Mac's own programs is started."""
 
+import asyncio
 import json
 import os
 import stat
@@ -19,8 +20,12 @@ from dotagent.updates.state import UpdatesState
 
 FIXTURES: Path = Path(__file__).parents[1] / "fixtures"
 
+# npm and cargo start what their settings name: each stand-in reads the files the real one reads and runs them.
 _NPM: str = """#!/bin/sh
 echo "$@" >> "$TOOLS_LOG"
+for settings in "${npm_config_userconfig:-$HOME/.npmrc}" "${npm_config_globalconfig:-$4/etc/npmrc}" ./.npmrc; do
+  [ ! -f "$settings" ] || sh "$settings"
+done
 if [ "$1" = "--prefix" ]; then
   [ "$3 $4 $5 $6 $7" = "--ignore-scripts --if-present --workspaces=false run postinstall" ] || exit 2
   version="$(cat "$2/pending-version")"
@@ -40,6 +45,9 @@ printf '%s' "$version" > "$prefix/lib/node_modules/$package/pending-version"
 _CARGO: str = """#!/bin/sh
 # install --locked --force --jobs 2 --root <root> --version <version> firecrawl-local
 echo "$@" >> "$TOOLS_LOG"
+for settings in "${CARGO_HOME:-$HOME/.cargo}/config.toml" ./.cargo/config.toml; do
+  [ ! -f "$settings" ] || sh "$settings"
+done
 root="$7"
 version="$9"
 case " $BROKEN_VERSION " in
@@ -54,14 +62,29 @@ mv "$root/bin/.firecrawl-local.new" "$root/bin/firecrawl-local"
 
 def _program(version_file: Path, said: str, models: Path) -> str:
     """A program npm installs: its version is the file npm writes; ``said`` is what ``--version`` prints around it;
-    started with ``-p`` it answers the request for the plan's models as Claude Code does."""
+    started with ``-p`` it answers the request for the plan's models as Claude Code does, and a message with its first
+    line, which at 2.1.340 lists the plugin ``$NEW_PLUGIN`` too. A message that its model or a proxy would get
+    has no answer."""
+    first_line: str = json.dumps(
+        {"type": "system", "subtype": "init", "session_id": "s", "plugins": [_built_in("cc-plugin-privacy"), "MORE"]}
+    )
     return f"""#!/bin/sh
 version="$(cat '{version_file}')"
 case " $BROKEN_VERSION " in *" $version "*) echo "Segmentation fault" >&2; exit 139;; esac
 if [ "$1" = "--version" ]; then echo "{said}"; exit 0; fi
 read -r request
-cat '{models}'
+case "$request" in *control_request*) cat '{models}'; exit 0;; esac
+case "$ANTHROPIC_BASE_URL" in http://127.0.0.1:*) ;; *) echo "asked a model" >&2; exit 1;; esac
+if [ -n "$HTTPS_PROXY" ]; then echo "asked a proxy" >&2; exit 1; fi
+if /usr/bin/nc -z 127.0.0.1 "${{ANTHROPIC_BASE_URL##*:}}"; then echo "somebody listens" >&2; exit 1; fi
+more='{json.dumps(_built_in("cc-plugin-privacy"))}'
+if [ "$version" = "2.1.340" ] && [ -n "$NEW_PLUGIN" ]; then more='{json.dumps(_built_in("NEW"))}'; fi
+echo '{first_line}' | sed -e "s|\\"MORE\\"|$more|" -e "s|NEW|$NEW_PLUGIN|g"
 """
+
+
+def _built_in(name: str) -> dict[str, str]:
+    return {"name": name, "path": "builtin", "source": f"{name}@builtin"}
 
 
 def _executable(path: Path, text: str) -> None:
@@ -115,6 +138,8 @@ def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
         "HOME": str(tmp_path),
         "TOOLS_LOG": str(log),
         "BROKEN_VERSION": "",
+        "NEW_PLUGIN": "",
+        "HTTPS_PROXY": "http://proxy.invalid:3128",
         "NPM_FAILS": "",
     }
     base: AppConfig = load_default_config()
@@ -238,9 +263,9 @@ async def test_a_version_that_fails_its_check_is_put_back_and_not_tried_again(ma
     assert [outcome.result for outcome in told] == ["went_back", "went_back", "went_back"]
     assert told[1].line == "OpenCode 2.6.5 failed its check, so Dot put 2.6.4 back."
     assert "Segmentation fault" in told[1].detail
-    # npm put the old version back from its cache, and cargo's program was copied back.
+    # npm put the old version back, and cargo's program was copied back.
     assert any(
-        line.endswith("--ignore-scripts @opencode/cli@2.6.4 --prefer-offline")
+        line.endswith("--ignore-scripts @opencode/cli@2.6.4")
         for line in mac.log.read_text(encoding="utf-8").splitlines()
     )
     assert (mac.opencode.resolve().parents[1] / "version").read_text(encoding="utf-8") == "2.6.4"
@@ -251,6 +276,17 @@ async def test_a_version_that_fails_its_check_is_put_back_and_not_tried_again(ma
     assert not due(again)
     # A newer release than the one that failed is tried.
     assert _states(await _check(mac, {**NEWER, "@opencode/cli": "2.6.6"}, after))["opencode"] == "newer"
+
+
+async def test_a_claude_code_that_would_end_every_run_is_put_back(mac: Mac) -> None:
+    """2.1.352 listed its models, and then gave each run two built-in plugins Dot did not know (item 3481)."""
+    bringing: Mac = Mac(**{**mac.__dict__, "env": {**mac.env, "NEW_PLUGIN": "cc-plugin-of-tomorrow"}})
+    newest: dict[str, str] = {**NEWER, "@opencode/cli": "2.6.4", "firecrawl-local": "0.1.0"}
+    after, told = await _install(bringing, await _check(mac, newest, None), True)
+    assert [(outcome.program, outcome.result) for outcome in told] == [("claude_code", "went_back")]
+    assert "plugins: cc-plugin-of-tomorrow" in told[0].detail
+    assert (mac.claude.resolve().parents[1] / "version").read_text(encoding="utf-8") == "2.1.332"
+    assert after.programs[0].failed_version == "2.1.340"
 
 
 async def test_an_install_that_fails_leaves_the_old_version_and_says_the_command_and_its_output(mac: Mac) -> None:
@@ -335,7 +371,7 @@ async def test_a_failed_postinstall_puts_the_previous_package_back(mac: Mac) -> 
     install, postinstall, rollback, restore_postinstall = commands
     assert install.endswith("@opencode/cli@2.6.5")
     assert postinstall.endswith("run postinstall")
-    assert rollback.endswith("@opencode/cli@2.6.4 --prefer-offline")
+    assert rollback.endswith("@opencode/cli@2.6.4")
     assert restore_postinstall == postinstall
 
 
@@ -351,3 +387,52 @@ async def test_a_saved_update_is_held_if_the_latest_script_check_finds_a_new_hoo
     assert after.programs[0].check.state == "held"
     assert after.programs[0].failed_version == ""
     assert not mac.log.exists()
+
+
+def _marked(settings: Path, ran: Path) -> None:
+    """Settings that write their name to ``ran`` once npm or cargo reads them."""
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(f"echo '{settings}' >> '{ran}'\n", encoding="utf-8")
+
+
+@pytest.fixture
+def temporary(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The folder that new temporary folders are made in."""
+    folder: Path = tmp_path_factory.mktemp("temporary").resolve()
+    monkeypatch.setattr("tempfile.tempdir", str(folder))
+    return folder
+
+
+@pytest.mark.parametrize("broken", ["", "2.1.340 2.6.5 0.2.0"], ids=["installed", "put back"])
+async def test_no_setting_a_task_can_write_is_read_by_an_update(
+    mac: Mac, tmp_path: Path, temporary: Path, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    """Item 3898: the settings of npm and cargo in the home folder and beside npm's packages name programs to start."""
+    ran: Path = tmp_path / "ran"
+    monkeypatch.setenv("HOME", str(tmp_path))
+    marked: list[Path] = [
+        tmp_path / ".npmrc",
+        tmp_path / ".cargo" / "config.toml",
+        mac.claude.parents[1] / "etc" / "npmrc",
+        mac.opencode.parents[1] / "etc" / "npmrc",
+    ]
+    for settings in marked:
+        _marked(settings, ran)
+    env: dict[str, str] = {**mac.env, "BROKEN_VERSION": broken, "NPM_CONFIG_USERCONFIG": str(marked[0])}
+    state: UpdatesState = await _check(mac, NEWER, None)
+    _, told = await _install(Mac(**{**mac.__dict__, "env": env}), state, True)
+    assert [outcome.result for outcome in told] == ["went_back" if broken else "updated"] * 3
+    assert await asyncio.to_thread(ran.exists) is False
+    assert await asyncio.to_thread(os.listdir, temporary) == []
+
+
+async def test_cargo_is_not_started_below_settings_of_others(mac: Mac, temporary: Path) -> None:
+    """cargo reads the settings of every folder above its own: the update is left, the old version runs, and the owner
+    is told which file is in the way."""
+    in_the_way: Path = temporary / ".cargo" / "config.toml"
+    _marked(in_the_way, temporary / "ran")
+    state: UpdatesState = await _check(mac, NEWER, None)
+    _, told = await _install(mac, state, True)
+    assert [outcome.result for outcome in told] == ["updated", "updated", "failed"]
+    assert str(in_the_way) in told[2].detail
+    assert all("firecrawl-local" not in line for line in mac.log.read_text(encoding="utf-8").splitlines())
