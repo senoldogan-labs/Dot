@@ -212,24 +212,26 @@ def _pin(path: Path, fd: int, state: bytes, bound: bytes, pins: list[RestartProo
         opening.pop_all()
 
 
+@dataclass(frozen=True)
 class Retirement:
-    """Revocation forbids new unlinks. An already authorized filesystem write can only finish."""
+    """Revocation (``stopped``) forbids new unlinks. An already authorized write (``writing``) can only finish."""
 
-    def __init__(self) -> None:
-        self.stopped = Event()
-        self.writing = Lock()
+    stopped: Event
+    writing: Lock
 
-    def commit(self, proof: RestartProof) -> bool:
-        try:
-            if not proof.matches():
+
+def retire(retirement: Retirement, proof: RestartProof) -> bool:
+    """Unlink the receipt ``proof`` pinned, unless it changed or retiring was revoked."""
+    try:
+        if not proof.matches():
+            return False
+        with retirement.writing:
+            if retirement.stopped.is_set():
                 return False
-            with self.writing:
-                if self.stopped.is_set():
-                    return False
-                proof.path.unlink(missing_ok=True)
-        except FileNotFoundError:
-            pass  # Another scanner retired this independently confirmed record.
-        return True
+            proof.path.unlink(missing_ok=True)
+    except FileNotFoundError:
+        pass  # Another scanner retired this independently confirmed record.
+    return True
 
 
 def _unlocked_receipt(

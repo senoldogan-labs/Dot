@@ -63,7 +63,8 @@ def _has_unresolved() -> bool:
     proofs, retired = [], []
     try:
         opaque = j.capture_restart(proofs, retired)
-        return not all(j.Retirement().commit(p) for p in retired) or opaque or bool(proofs)
+        retiring = j.Retirement(threading.Event(), threading.Lock())
+        return not all(j.retire(retiring, p) for p in retired) or opaque or bool(proofs)
     finally:
         for proof in proofs + retired:
             proof.file.close()
@@ -562,3 +563,63 @@ async def test_shutdown_quarantines_only_an_already_admitted_retirement(monkeypa
         await asyncio.gather(opening, return_exceptions=True)
     await asyncio.wait_for(finished.wait(), 2)
     assert len(list(tmp_path.glob(".managed-shell-v1-*"))) == 1 and hold.shell_restart_warning
+
+
+@pytest.mark.parametrize("when", ["during close", "after close"])
+async def test_no_watcher_starts_once_recovery_is_closing(monkeypatch, when):
+    _closed_group_receipt()
+    monkeypatch.setattr(os, "killpg", Mock(return_value=None))
+    monkeypatch.setattr(dot_runtime, "_SHELL_DRAIN_S", 0.02)
+    watch = Mock(wraps=dot_runtime._watch_shell_restart)
+    monkeypatch.setattr(dot_runtime, "_watch_shell_restart", watch)
+    entered, finish = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def stalled(proofs, retired):
+        loop.call_soon_threadsafe(entered.set)
+        assert finish.wait(3)
+        return False
+
+    monkeypatch.setattr(dot_runtime, "capture_restart", stalled)
+    hold = RemoteHold(Mock(return_value=False))
+    opening = asyncio.create_task(reconcile_shell_startup(hold))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        closing = asyncio.create_task(hold.close_shell_recovery())
+        await asyncio.sleep(0)  # close has cancelled the watcher and waits for it
+        if when == "after close":
+            await asyncio.wait_for(closing, 2)
+        await asyncio.wait_for(reconcile_shell_startup(hold), 2)
+        await asyncio.wait_for(closing, 2)
+        watch.assert_called_once()
+        assert hold.shell_recovery_task is None
+        assert hold.shell_restart_warning and not hold.agent_may_send_input
+    finally:
+        finish.set()
+        await asyncio.gather(opening, return_exceptions=True)
+
+
+async def test_a_read_that_stalls_is_logged_once_and_still_waited_for(monkeypatch):
+    monkeypatch.setattr(dot_runtime, "_SHELL_STALL_S", 0.02, raising=False)
+    log = Mock()
+    monkeypatch.setattr(dot_runtime, "log", log)
+    finish, logged = threading.Event(), asyncio.Event()
+    log.warning.side_effect = lambda *_args, **_fields: logged.set()
+
+    def capture(proofs, retired):
+        assert finish.wait(3)
+        return False
+
+    monkeypatch.setattr(dot_runtime, "capture_restart", capture)
+    hold = RemoteHold(Mock(return_value=False))
+    opening = asyncio.create_task(reconcile_shell_startup(hold))
+    try:
+        await asyncio.wait_for(logged.wait(), 2)
+        await asyncio.sleep(0.1)  # further bounds pass
+        assert not opening.done()
+        assert log.warning.call_args_list == [call("managed_shell_restart_reader_waiting", wait_seconds=0.02)]
+    finally:
+        finish.set()
+        await asyncio.wait_for(opening, 2)
+        await hold.close_shell_recovery()
+    assert hold.agent_may_send_input

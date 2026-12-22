@@ -917,8 +917,10 @@ Dropping the hold does not clear the warning. Dot rechecks the original, readabl
 them or stopping work. It clears the warning only when every receipt it pinned (the original ones and any a later recheck
 added) still matches and each group's absence is confirmed. If any receipt was unreadable, locked, removed or changed, the warning stays. Follow the local log's
 recovery guidance after independently confirming no related work is running. The local log names lost evidence and
-reports a prolonged wait once. A stuck observation does not hold up shutdown; an already admitted receipt removal
-that fails to return keeps input paused. The check cannot see work that changes
+reports a prolonged wait once, and once for each read or removal of a receipt still out after ten seconds, which it goes
+on waiting for. A stuck observation does not hold up shutdown; an already admitted receipt removal
+that fails to return keeps input paused. Once shutdown has begun no new recheck starts, and one asked for then leaves
+agent input paused. The check cannot see work that changes
 groups, creates a new session, or is handed to another application. The command checks of `wait_until` run as `shell`'s
 commands do, under all of this ([waits](runs.md)).
 Actions already handed to apps, terminal and CLI calls, and daemon scripts for drafts,
