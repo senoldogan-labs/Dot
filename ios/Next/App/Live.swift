@@ -166,6 +166,7 @@ func failureWords(_ failure: OutboxItem.Failure) -> String {
     case .unreadable: String(localized: "Not sent: the Mac's answer could not be read", comment: "Under an owner's message whose answer was unreadable")
     case .attachmentMissing: String(localized: "Not sent: an attachment could not be read on this phone", comment: "Under a message whose attachment is gone")
     case .uploadCancelled: String(localized: "Upload cancelled", comment: "Under a message after the owner stops its attachment upload")
+    case .heldByStop: String(localized: "Not sent: you pressed Stop first", comment: "Under a message that was still on the phone when the owner stopped its chat's work")
     case .macDiskFull:
         String(localized: "Not sent: your Mac's disk is nearly full. Free some space, then try again.", comment: "Under an owner's message the Mac refused because its disk is below the free-space floor (item 2108)")
     case .deliveryUnconfirmed:
