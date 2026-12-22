@@ -40,6 +40,26 @@ struct AgentAvatar: View {
     }
 }
 
+/// The title of a root (Chats, Tasks, Settings; item 3810): large, at the left of the navigation bar, in the bar's own
+/// row, so nothing stands empty above it. The bar's centred title gives way to it; the page still sets
+/// `navigationTitle`, which names the page to VoiceOver and to a pushed page's back button.
+struct RootTitle: ToolbarContent {
+    let title: String
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Text(title)
+                .textRole(.largeTitle).foregroundStyle(Tone.text)
+                .lineLimit(1).fixedSize()
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("root.title")
+        }
+        .sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            .sharedBackgroundVisibility(.hidden)
+    }
+}
+
 /// The sheet recipe (plan §2, review S5): the sheet's own ground, the grabber, inline title. An inspector closes only
 /// (✕ leading); an edit has ✕ leading and an ink ✓ trailing (the system's confirmation placement draws it prominent).
 struct SheetChrome: ViewModifier {

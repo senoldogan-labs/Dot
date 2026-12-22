@@ -41,6 +41,7 @@ from dotagent.agent.review import ReviewRequest, ReviewVerdict
 from dotagent.agent.verify import new_facts
 from dotagent.browser import session as browser_session
 from dotagent.browser.driver import _remark_frame
+from dotagent.browser.types import PageView
 from dotagent.config import load_config
 from dotagent.core.errors import (
     BrowserError,
@@ -557,6 +558,32 @@ async def test_a_fill_whose_login_or_page_changed_while_it_waited_for_the_owner_
     for name in ("user", "pass"):
         assert await page.locator(f"[name={name}]").input_value() == ""
     assert not runtime.browser._threads[ctx.thread_id].tabs[0].vault_held
+
+
+async def test_a_page_that_moves_after_the_last_look_at_it_is_not_filled(
+    parts: tuple[Runtime, MemorySecretStore, Path], sites: _Sites, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3813: the page writes itself another address of its site while the fill waits for its tab."""
+    runtime, _, _ = parts
+    login: str = await _a_login(await _vault(runtime), sites)
+    ctx, gate = await _context(runtime, "yolo")
+    refs: dict[str, str] = await _refs(
+        ctx, gate, f"https://127.0.0.1:{sites.shop.port}/signin", {"user": "Email", "pass": "Password"}
+    )
+    page: Page = _page(runtime, ctx.thread_id)
+    fill: Callable[..., Awaitable[PageView]] = runtime.browser.fill_from_vault
+
+    async def moved_first(*positional: object) -> PageView:
+        await _page_rewrote_its_address(runtime, sites, login, page)
+        return await fill(*positional)
+
+    monkeypatch.setattr(runtime.browser, "fill_from_vault", moved_first)
+    with pytest.raises(BrowserError, match="nothing was filled"):
+        await _call(
+            ctx, gate, "browser_fill_login", {"login": login, "username": refs["user"], "password": refs["pass"]}
+        )
+    for name in ("user", "pass"):
+        assert await page.locator(f"[name={name}]").input_value() == ""
 
 
 async def test_a_run_fills_a_login_of_dots_vault_on_its_own_site_and_no_view_or_record_shows_the_password(

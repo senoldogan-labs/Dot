@@ -24,7 +24,7 @@ from dotagent.memory.service import (
     update_memory_note,
 )
 from dotagent.store.db import Store
-from dotagent.store.models import MemoryRecord, MemoryRewrite
+from dotagent.store.models import MemoryRecord, MemoryRewrite, SeenNote
 from dotagent.tools import memory as memory_tools
 from dotagent.tools.base import PreparedCall, ToolResult
 
@@ -156,11 +156,33 @@ async def test_the_store_writes_neither_a_rewrite_nor_a_proposal_over_a_note_cha
 ) -> None:
     async with _index(tmp_path, monkeypatch) as index:
         note: MemoryRecord = (await save_memory(index, NOTE, [], author, None, None, False)).record
+        seen: SeenNote = SeenNote(updated_at=note.updated_at, tags=note.tags)
         edited: MemoryRecord = await update_memory_note(index, note.id, OWNERS, [])
         with pytest.raises(RunConflict):
-            await rewrite_memory_note(index, note.id, ASKED, [], "run_1", False, None, note.updated_at)
+            await rewrite_memory_note(index, note.id, ASKED, [], "run_1", False, None, seen)
         with pytest.raises(RunConflict):
-            await propose_memory_rewrite(index, note.id, ASKED, [], "run_1", False, note.updated_at)
+            await propose_memory_rewrite(index, note.id, ASKED, [], "run_1", False, seen)
         with pytest.raises(RunConflict):
             await forget_memory(index, note.id, seen_at=note.updated_at)
         assert await index.store.get_memory(note.id) == edited
+
+
+@pytest.mark.parametrize("author", ["run_first", None])
+async def test_a_tag_put_on_a_note_while_its_rewrite_is_embedded_is_not_lost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, author: str | None
+) -> None:
+    """Item 3813: a retag leaves ``updated_at`` as it is, so the write is held to the tags too."""
+    async with _index(tmp_path, monkeypatch) as index:
+        note: MemoryRecord = (await save_memory(index, NOTE, ["money"], author, None, None, False)).record
+        call: PreparedCall = await _prepared(index, _update(note))
+        real: Callable[..., Awaitable[object]] = memory_tools.rewrite_memory_note
+
+        async def retagged_first(*positional: object) -> object:
+            await index.store.set_memory_tags(note.id, ("money", "taxes"))
+            return await real(*positional)
+
+        monkeypatch.setattr(memory_tools, "rewrite_memory_note", retagged_first)
+        with pytest.raises(ToolExecutionError, match="read it again"):
+            await _run(index, call)
+        kept: MemoryRecord = await index.store.get_memory(note.id)
+        assert (kept.content, kept.tags, kept.proposed) == (NOTE, ("money", "taxes"), None)

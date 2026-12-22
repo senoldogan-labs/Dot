@@ -49,6 +49,12 @@ WEB_RESEARCH_PURPOSE: str = (
 )
 
 
+class BuiltinServerConfig(McpServerConfig):
+    """A server that comes with Dot. Its package is Dot's own, at a version Dot pins, so what it declares of its tools
+    is Dot's own word and is taken (item 3736). No file of the owner's, a plugin's or another agent's makes one: a
+    server from any of those, under the same name too, is a plain :class:`McpServerConfig`."""
+
+
 def web_research_installed() -> bool:
     """Whether this Python can import the package that has the web-research server. The package is looked for, not
     imported: the server runs in a process of its own."""
@@ -99,7 +105,7 @@ def _web_research(enabled: bool, bound: bool) -> McpServerConfig:
             "WEB_TOOLS_SOFT_404_CHECK": "off",
             "WEB_TOOLS_BROWSER_STEALTH_FETCH": "off",
         }
-    return McpServerConfig(
+    return BuiltinServerConfig(
         name=WEB_RESEARCH,
         command=sys.executable,
         args=["-P", "-m", _WEB_RESEARCH_MODULE],

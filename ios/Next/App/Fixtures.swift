@@ -179,6 +179,9 @@
         /// the box naming Scout — in Turkish "Scout'a yaz", with the suffix the name takes — and, the box empty, the
         /// voice-chat button in the microphone's place. Checked in Turkish, light and dark.
         case botChat = "n2-bot-chat"
+        /// The working chat of `n2-chat` after the voice service refused Talk (item 3809): the words stand over the
+        /// capsule, not between it and the box. Checked in Turkish, light and dark.
+        case talkRefused = "n2-talk-refused"
         /// A loaded chat with nothing in it yet (item 3645): the hero and the composer, no "Syncing…" over them.
         /// Checked in Turkish, light and dark.
         case emptyChat = "n2-empty-chat"

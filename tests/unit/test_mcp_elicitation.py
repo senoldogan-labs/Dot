@@ -68,7 +68,15 @@ def test_a_required_field_the_owner_would_type_is_declined_and_named() -> None:
 
 @pytest.mark.parametrize(
     ("scope", "words"),
-    [("outside", "no call of Dot's"), ("read", "declares read-only"), ("unclear", "several calls")],
+    [
+        ("outside", "no call of Dot's"),
+        (
+            "read",
+            "the server needs a confirmation before it will finish this, and a call Dot takes as read-only is a yes to "
+            "nothing it could confirm",
+        ),
+        ("unclear", "several calls"),
+    ],
 )
 def test_a_request_no_acting_call_answers_for_is_declined(scope: ElicitScope, words: str) -> None:
     decision: ElicitDecision = answer_elicitation(
