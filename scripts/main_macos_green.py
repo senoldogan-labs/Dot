@@ -36,8 +36,9 @@ its jobs that did not pass cancelled (its summary job aside, :func:`only_cancell
 main (a push or a run by hand, never a pull request's) made after it and by the time its jobs were cancelled
 (:func:`replaced`), says nothing of its commit (:func:`says_nothing`): it is passed over as if it had not run, by
 ``check``, by ``report`` (its own run's report included, which then leaves the issue as it is) and by :func:`red_now`.
-So is a run of the gate that GitHub had no machine for (:func:`no_machine`); no newer run follows that one by itself, so
-its commit stays pending until the next push or a rerun.
+So is a run of the gate, or a push's run of ios.yml, that GitHub had no machine for (:func:`no_machine`); nothing starts
+such a run again by itself, so the gate's commit stays pending until the next push or a rerun, and the iPhone app's fix
+item is left as it is.
 
 Stdlib only, as the job that runs it installs nothing; GitHub is asked through ``gh``.
 """
@@ -194,15 +195,17 @@ def only_cancelled(workflow: str, jobs: list[dict[str, object]]) -> bool:
     )
 
 
-def no_machine(workflow: str, jobs: list[dict[str, object]]) -> bool:
-    """Whether a run of the gate with its ``jobs`` failed nothing (:func:`only_cancelled`) and every job of it that was
-    cancelled never had a machine (its ``runner_id`` is 0): GitHub cancels one it finds no runner for in a quarter of an
-    hour (item 3866). Such a job did no step, so it says nothing of the commit, as one still in the queue does, whoever
-    ended its wait. Not for the nights' workflows: a night with no machine is still one that did not pass."""
+def no_machine(workflow: str, run: dict[str, object], jobs: list[dict[str, object]]) -> bool:
+    """Whether ``run`` of the gate, or a push's run of ios.yml, failed nothing in its ``jobs`` (:func:`only_cancelled`)
+    and every job of it that was cancelled never had a machine (its ``runner_id`` is 0): GitHub cancels one it finds no
+    runner for in a quarter of an hour (items 3866 and 3886). Such a job did no step, so it says nothing of the commit,
+    as one still in the queue does, whoever ended its wait. Not for a night's run, ios.yml's whole one included: a night
+    with no machine is still one that did not pass."""
     waited: list[dict[str, object]] = [
         job for job in jobs if job.get("name") != REPORT_JOB and job.get("conclusion") == "cancelled"
     ]
-    return workflow == GATE and only_cancelled(workflow, jobs) and all(job.get("runner_id") == 0 for job in waited)
+    read: bool = workflow == GATE or (workflow == IOS and run.get("event") == "push")
+    return read and only_cancelled(workflow, jobs) and all(job.get("runner_id") == 0 for job in waited)
 
 
 # The events of a run of main in the group a newer run cancels an older one in (gate.yml, ios.yml). A pull request's
@@ -290,7 +293,7 @@ def says_nothing(workflow: str, run: dict[str, object], jobs: list[dict[str, obj
     job, or cancelled with no newer run made (a job that timed out, a stop), is red (item 2500)."""
     if run.get("conclusion") == "cancelled" and not any(job.get("started_at") for job in jobs):
         return True
-    return no_machine(workflow, jobs) or (only_cancelled(workflow, jobs) and _replaced(workflow, run, jobs))
+    return no_machine(workflow, run, jobs) or (only_cancelled(workflow, jobs) and _replaced(workflow, run, jobs))
 
 
 def this_run(workflow: str, url: str, jobs: list[dict[str, object]]) -> Run:
@@ -549,7 +552,7 @@ def _this_run(current: str) -> tuple[str, Run, list[dict[str, object]], bool] | 
         raise RuntimeError(f"the run {current} came back as {listed!r}")
     workflow: str = str(listed.get("path", "")).rsplit("/", 1)[-1]
     jobs: list[dict[str, object]] = _jobs(current)
-    if no_machine(workflow, jobs) or (only_cancelled(workflow, jobs) and _replaced(workflow, listed, jobs)):
+    if no_machine(workflow, listed, jobs) or (only_cancelled(workflow, jobs) and _replaced(workflow, listed, jobs)):
         print(
             f"{workflow}: this run was cancelled for a newer run of main or got no machine; it says nothing",
             file=sys.stderr,
