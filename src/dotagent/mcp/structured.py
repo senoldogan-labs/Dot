@@ -122,7 +122,7 @@ _NUMBER_OR_FLAG: str = r"[+-]?\d[\w.+-]*+|[Tt]rue|[Ff]alse"
 _LOOSE_FIELD: re.Pattern[str] = re.compile(
     rf"(?:(?<!\\)(?P<quote>{_QUOTE})(?P<name>[^\"'\n]{{1,80}}?)(?P=quote)|(?<![\w-])(?P<bare>[\w-]{{1,80}}+){_QUOTE})"
     rf"\s*+:\s*+(?:{_PREFIX}(?P<opens>\"\"\"|'''|{_QUOTE}|[\[{{]|\((?=\s*+{_IN_ROUND_BRACKETS}))"
-    rf"|(?P<other>[A-Za-z_][\w.]*+\(|<[A-Za-z_]|(?:{_NUMBER_OR_FLAG})(?=[ \t\r]*+(?:[,}}\]\\\n]|\Z))))"
+    rf"|(?P<other>[A-Za-z_][\w.]*+\(|<[A-Za-z_]|(?:{_NUMBER_OR_FLAG})(?=[ \t\r]*+(?:[,}}\]\\\n[…]|\.{{3}}|\Z))))"
 )
 # What stands after a value. Other words say that what looked like its end is not: a part of the text was cut out.
 _AFTER_VALUE: re.Pattern[str] = re.compile(r"[ \t\r]*+(?:[,}\]\\\"'\n]|\Z)")

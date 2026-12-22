@@ -430,6 +430,8 @@ async def test_an_answer_with_no_secret_is_shown_as_the_server_wrote_it(
         ("{'pin': 1234, 'signing_key': True, 'count': 2}", "{'pin': '***', 'signing_key': '***', 'count': 2}"),
         ("{'signing_key': bytearray(b'first-private-sample')}", "{'signing_key': '***'}"),
         ("{'count': 2, 'pin': 1234\n[truncated]", "{'count': 2, 'pin': '***'\n[truncated]"),
+        ("{'count': 2, 'pin': 1234 ...[12 more]", "{'count': 2, 'pin': '***' ...[12 more]"),
+        ("{'count': 2, 'pin': 1234 … cut", "{'count': 2, 'pin': '***' … cut"),
         ('{\\"password\\": 483920\\n', '{\\"password\\": \\"***\\"\\n'),
         ("{'recovery_codes': frozenset({123456, 789012})}", "{'recovery_codes': '***'}"),
         ("{'recovery_codes': deque([123456], maxlen=3)}", "{'recovery_codes': '***'}"),

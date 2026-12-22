@@ -10,7 +10,7 @@ enum UnsentNotice {
         let content: UNMutableNotificationContent = UNMutableNotificationContent()
         content.title = String(localized: "Not sent yet", comment: "Unsent notice: a message, answer or stop is still on the phone")
         content.body = String(
-            localized: "What you sent is still on this phone. Open Dot to send it, or to see why it did not go.",
+            localized: "Something you did has not reached the Mac. Open Dot to send it, or to see why it did not go.",
             comment: "Unsent notice: what sends what waits on the phone")
         content.sound = .default
         // The pairing alone, with no chat to open: a tap opens Dot, which sends what waits.

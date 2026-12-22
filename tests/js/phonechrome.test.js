@@ -50,7 +50,7 @@ test("the chat header mascot stands on the chat, larger and lower, with no bar o
   assert.match(chat, /\.scrollEdgeEffectStyle\(\.hard, for: \.top\)/);
   // In Dot's own chat the band itself is the background the owner asked away (item 3605): no lighter bar, no
   // hairline, in light and dark alike. Other chats keep the hard edge item 3570 gave them.
-  // Only under the mascot's head: a bare title keeps the band (item 3867).
+  // Only under the mascot's head: a chat whose title is a pill keeps the band (item 3867).
   assert.match(chat, /\.scrollEdgeEffectHidden\(wearsMascotHead, for: \.top\)/);
   assert.match(chat, /var wearsMascotHead: Bool \{ showsMascot && withDot && botChat != nil \}/);
   assert.match(source("App/Live"), /\.scrollEdgeEffectHidden\(true, for: \.top\)/, "the new chat's day strip too");

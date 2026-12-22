@@ -316,6 +316,7 @@ enum AppSymbol: Equatable, Sendable {
         "face.smiling": .keepSF,
         "film": .icon(.circlePlay, rotation: 0, badge: false),
         "folder": .keepSF,
+        "forward.end": .keepSF,
         "gauge.with.dots.needle.100percent": .keepSF,
         "gearshape": .keepSF,
         "globe": .icon(.globe, rotation: 0, badge: false),
