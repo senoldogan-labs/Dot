@@ -1404,6 +1404,8 @@ stays quiet.
 An alert that surely did not go (no connection to APNs was made, or it answered 429, 500 or 503) is tried three more
 times, the first 10 seconds later, then within 40 seconds of the one before, each phone on its own (item 3880). One that
 may have reached APNs is not sent again, so that it does not come twice. A restart drops the tries left.
+Any push APNs refuses because Dot's sending token has expired, of a Live Activity too, is sent once more at once with a
+new token (item 3663).
 
 The web also carries routine warnings and ends, drafts, the morning brief and watcher notices.
 Dot Next's notification switches cover questions and approvals and the three task outcomes above.

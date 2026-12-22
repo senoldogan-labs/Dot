@@ -425,6 +425,28 @@ final class SettingsUITests: XCTestCase {
         XCTAssertFalse(install.exists)
     }
 
+    func testGalleryMatchesTurkishCategoryLabels() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-DotNextScene", "settings-plugins", "-developerMode", "YES", "-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR", "-DotFastUITests"]
+        app.launch()
+        let search = app.buttons["plugins.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        let field = app.textFields["plugins.search.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Yazı")
+        let writing = app.buttons["plugins.row.internal-comms"]
+        let development = app.buttons["plugins.row.superpowers"]
+        XCTAssertTrue(writing.waitForExistence(timeout: 5))
+        XCTAssertFalse(development.exists)
+
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Yazı".count))
+        field.typeText("Geliştirme")
+        XCTAssertTrue(development.waitForExistence(timeout: 5))
+        XCTAssertFalse(writing.exists)
+    }
+
     func testAPluginRowOpensItsPageWithSkillsVersionAndActions() {
         let app = launch("settings-plugins")
         let row = app.buttons["plugins.row.reports"]
@@ -447,6 +469,14 @@ final class SettingsUITests: XCTestCase {
         for _ in 0..<10 where !manage.isHittable { app.swipeUp() }
         XCTAssertTrue(manage.isHittable)
         manage.tap()
+        XCTAssertTrue(app.navigationBars["Plugins"].waitForExistence(timeout: 5))
+        let report = app.buttons["plugins.row.reports"]
+        XCTAssertTrue(report.waitForExistence(timeout: 5))
+        report.tap()
+        let detail = app.navigationBars["Reports"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["plugins.page.revert"].exists)
+        detail.buttons.firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Plugins"].waitForExistence(timeout: 5))
         let revert: XCUIElement = app.buttons["Revert"].firstMatch
         XCTAssertTrue(revert.waitForExistence(timeout: 5))
