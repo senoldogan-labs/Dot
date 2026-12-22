@@ -19,6 +19,7 @@ from dotagent.tools.base import PreparedCall, ToolResult
 from dotagent.tools.context import ToolContext
 from dotagent.web import client as web_client
 from dotagent.web.client import WebClient
+from dotagent.web.documents import ReadableText
 from dotagent.web.extract import Extraction, FieldSpec
 from dotagent.web.types import FetchedDocument
 
@@ -175,3 +176,23 @@ async def test_a_web_pdf_with_more_text_than_a_source_is_read_to_is_refused() ->
     with pytest.raises(WebError, match="more text than is read of one source"):
         await web_tools._source_text(_URL, context(100), action)
     assert "Entry of the ledger" in await web_tools._source_text(_URL, context(10_000), action)
+
+
+@pytest.mark.macos
+@pytest.mark.asyncio
+async def test_the_text_mode_cuts_a_pdfs_text_at_the_cap_of_a_page_and_marks_it() -> None:
+    document: FetchedDocument = FetchedDocument(
+        url=_URL,
+        status=200,
+        media_type="application/pdf",
+        charset=None,
+        body=_pdf("Entry of the ledger", 40),
+        truncated=False,
+        redirected_from=(),
+    )
+    whole: ReadableText = await web_tools._readable(document, "pdf", 100_000)
+    assert not whole.text_cut and whole.text.count("Entry of the ledger") == 40
+    cut: ReadableText = await web_tools._readable(document, "pdf", 100)
+    assert cut.text_cut and cut.text == whole.text[:100]
+    exact: ReadableText = await web_tools._readable(document, "pdf", len(whole.text))
+    assert not exact.text_cut and exact.text == whole.text

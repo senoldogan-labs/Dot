@@ -1278,9 +1278,12 @@ where it landed, is not given back (the request for it may have been sent: a red
 send one, which a plain request would not), and the crawl's reading in the run's own tab holds the page it landed on to
 it likewise. A host that refused a plain request once is remembered for the run, and the next fetch of that host goes to
 the browser first. A long document comes in parts, the end of each saying where the next one starts; the run keeps
-the last eight documents it read, and a call with a `start` takes the next part from the text the run was shown, not
-from a new download, whose text may be shorter (a page read in the browser comes back as its JavaScript shell); the
-first line of such a result says so, and a call without `start` reads the document anew (item 956). The plain request
+the last eight documents it read, 6,000,000 characters in all, and a call with a `start` takes the next part from the
+text the run was shown, not from a new download, whose text may be shorter (a page read in the browser comes back as
+its JavaScript shell); the first line of such a result says so, and a call without `start` reads the document anew
+(item 956). A `start` for a document the run does not hold is refused, with nothing downloaded. A PDF's text is cut at
+`[web] fetch_max_bytes` characters (3,000,000) and the result says so. A title and the address above a page's text are
+cut at 200 characters, and the title and description count in the part's size (item 3714). The plain request
 itself sends the headers a browser's address bar sends (`Sec-Fetch-*`,
 `Upgrade-Insecure-Requests`) with the same user agent. A page that refuses the browser too says that, with both answers,
 and names the next rung in one line: another source, `web_search` with the address as the query for the hosted search's
@@ -1321,8 +1324,10 @@ the index says so (`rendered; the plain request got HTTP 403, read in the browse
 that refuses the browser too is left out with both answers. `robots.txt` is read once per host: with `robots = "report"`
 the addresses it disallows are named in the index but fetched, with `"obey"` they are left out. The crawl goes through
 the same client as `web_fetch`, so the address rules and the browser's host lists hold for every page. When the pages do
-not fit one result, each becomes a Markdown file under `<workspace>/crawl/<host>-<time>/` with an `index.md`, and the
-result says so: the run reads the ones it needs with `read_file` or hands them to `web_fetch` mode `fields`, and reading them back
+not fit one result, each becomes a Markdown file under `<workspace>/crawl/<host>-<time>-<letters>/` (a long or unusual
+host is cut and made safe) with an `index.md`. When the files cannot be written, the half-written folder is removed and
+the result gives the error, the index and as many pages as fit (item 3714). The result of a crawl that was written says
+where: the run reads the ones it needs with `read_file` or hands them to `web_fetch` mode `fields`, and reading them back
 counts as untrusted content as the crawl did (item 494).
 
 **Notes of a run.** `write_notes(content, append)` keeps the notes of a run in one Markdown file,
