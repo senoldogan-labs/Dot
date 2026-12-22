@@ -5,7 +5,8 @@ run, a firing a schedule missed, a start of the daemon after the one before it d
 end cleanly, and what Dot tells the owner on its own: the morning brief and the watchers (``notify/owner.py``). The
 subscriptions come
 from the web UI (``POST /api/push/subscriptions``, which refuses keys that cannot encrypt a message) and live in the
-store; one whose push service says it is gone, or whose keys cannot encrypt a message, is deleted."""
+store; one whose push service says it is gone, or whose keys cannot encrypt a message, is deleted. A log or an error
+names a subscription by its endpoint's host alone (item 3727)."""
 
 import asyncio
 import json
@@ -24,7 +25,7 @@ from dotagent.core.errors import DotError
 from dotagent.core.types import FrozenModel
 from dotagent.drafts.service import DRAFT_CREATED_EVENT
 from dotagent.events import DAEMON_RESTARTED_EVENT, SYSTEM_RUN_ID, DaemonRestarted, Subscription
-from dotagent.notify.hosts import push_host_problem
+from dotagent.notify.hosts import endpoint_host, push_host_problem, without_endpoint
 from dotagent.notify.keys import keys_problem
 from dotagent.notify.owner import OWNER_TOLD_EVENT, OwnerTold
 from dotagent.phone.handover import PHONE_TAKE_ASKED_EVENT
@@ -328,6 +329,20 @@ def _signer(keys: PushKeys) -> Vapid:
     return Vapid(private_key=Vapid.from_pem(keys.private_pem.encode("ascii")).private_key, conf=dict(_SIGNING))
 
 
+def _refusal(message: str, endpoint: str, status: int | None, answer: str, detail: str) -> PushError:
+    """A send that failed, with nothing of ``endpoint`` but its host: the answer and the network's errors repeat the
+    address (item 3727). The answer is cut after the address left it, so that no half of it stays at the cut."""
+    return PushError(
+        message,
+        {
+            "host": endpoint_host(endpoint),
+            "status": status,
+            "answer": without_endpoint(answer, endpoint)[:_ANSWER_CHARS],
+            "detail": without_endpoint(detail, endpoint),
+        },
+    )
+
+
 def _send(keys: PushKeys, subscription: PushSubscription, message: PushMessage) -> None:
     # pywebpush loads aiohttp and requests, about 25 MB: the first notification sent loads it, not the daemon's start
     # (item 729).
@@ -348,24 +363,18 @@ def _send(keys: PushKeys, subscription: PushSubscription, message: PushMessage) 
         )
     except WebPushException as exc:
         status: int | None = None if exc.response is None else int(exc.response.status_code)
-        answer: str = "" if exc.response is None else str(exc.response.text)[:_ANSWER_CHARS]
-        raise PushError(
-            "the push service did not take the message",
-            {"endpoint": subscription.endpoint, "status": status, "answer": answer, "detail": str(exc)},
+        answer: str = "" if exc.response is None else str(exc.response.text)
+        raise _refusal(
+            "the push service did not take the message", subscription.endpoint, status, answer, str(exc)
         ) from exc
     except VapidException as exc:
         # The message could not be signed (item 1058: its claims refused, as before item 1019): this one is not sent,
         # and the watch of the pushes goes on to the next, where the error had ended it and the phone heard nothing
         # until the daemon started again.
-        raise PushError(
-            "the push could not be signed", {"endpoint": subscription.endpoint, "status": None, "detail": str(exc)}
-        ) from exc
+        raise _refusal("the push could not be signed", subscription.endpoint, None, "", str(exc)) from exc
     except OSError as exc:
         # The network failed on the way (requests raises its errors as OSError): the service never answered.
-        raise PushError(
-            "the push service could not be reached",
-            {"endpoint": subscription.endpoint, "status": None, "detail": str(exc)},
-        ) from exc
+        raise _refusal("the push service could not be reached", subscription.endpoint, None, "", str(exc)) from exc
 
 
 async def send_push(keys: PushKeys, subscription: PushSubscription, message: PushMessage) -> None:
@@ -377,7 +386,7 @@ async def send_push(keys: PushKeys, subscription: PushSubscription, message: Pus
     except PushError as error:
         if error.context.get("status") not in _ASKED_AGAIN:
             raise
-        log.warning("push_asked_again", endpoint=subscription.endpoint, status=error.context.get("status"))
+        log.warning("push_asked_again", host=endpoint_host(subscription.endpoint), status=error.context.get("status"))
         await asyncio.sleep(_AGAIN_AFTER_S)
         await asyncio.to_thread(_send, keys, subscription, message)
 
@@ -409,13 +418,13 @@ async def _push_to(
     problem: str | None = keys_problem(subscription.p256dh, subscription.auth)
     if problem is not None:
         await store.delete_push_subscription(subscription.endpoint)
-        log.warning("push_subscription_unusable", endpoint=subscription.endpoint, problem=problem)
+        log.warning("push_subscription_unusable", host=endpoint_host(subscription.endpoint), problem=problem)
         return "removed"
     refused: str | None = push_host_problem(subscription.endpoint, hosts, https_only=False)
     if refused is not None:
         log.warning(
             "push_subscription_host_refused",
-            endpoint=subscription.endpoint,
+            host=endpoint_host(subscription.endpoint),
             problem=refused,
             setting="[notify] push_hosts",
         )
@@ -425,14 +434,18 @@ async def _push_to(
     except PushError as error:
         if gone(error):
             await store.delete_push_subscription(subscription.endpoint)
-            log.info("push_subscription_gone", endpoint=subscription.endpoint, status=error.context.get("status"))
+            log.info(
+                "push_subscription_gone",
+                host=endpoint_host(subscription.endpoint),
+                status=error.context.get("status"),
+            )
             return "removed"
         # What the service answered says why (item 992: Apple's reason was never logged, and a 403 hid for days).
         # A push that never reached the service (it could not be signed, item 1058, or the network failed) says why in
         # its detail, which a status and an answer do not hold.
         log.warning(
             "push_failed",
-            endpoint=subscription.endpoint,
+            host=endpoint_host(subscription.endpoint),
             status=error.context.get("status"),
             answer=error.context.get("answer"),
             error=error.message,

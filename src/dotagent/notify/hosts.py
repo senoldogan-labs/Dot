@@ -7,11 +7,13 @@ caller) is never a ``*.`` entry: Google's push hosts are listed one by one. A po
 host is the service's whatever port it names. Kept apart from :mod:`dotagent.notify.push`, whose sender pulls in HTTP
 clients the server's request models do not need."""
 
+import re
 from collections.abc import Sequence
 from urllib.parse import unquote, urlsplit
 
 _FORBIDDEN_CHARS: frozenset[str] = frozenset("\\ \t\r\n")
 _WILDCARD: str = "*."
+_SECRET_PART_CHARS: int = 12
 
 
 def _splits(entry: str) -> tuple[str, str]:
@@ -24,6 +26,46 @@ def _host_matches(host: str, pattern: str) -> bool:
     if pattern.startswith(_WILDCARD):
         return host.endswith(pattern[1:]) and len(host) > len(pattern) - 1
     return host == pattern
+
+
+def endpoint_host(endpoint: str) -> str:
+    """The host of ``endpoint``, all of it that a log or an error says (item 3727): the rest of the address is the
+    subscription's secret. Empty for an address that names none that can be read."""
+    try:
+        return urlsplit(endpoint).hostname or ""
+    except ValueError:
+        return ""
+
+
+def _in_any_spelling(secret: str) -> str:
+    """The pattern of ``secret``, unquoted, however an address spells it: each character as it is or percent-encoded, in
+    either case. The HTTP client writes an address its own way (``%2f`` becomes ``%2F``, ``%41`` becomes ``A``)."""
+    spelled: list[str] = []
+    for char in secret:
+        quoted: str = "".join(f"%{byte:02X}" for byte in char.encode("utf-8", "surrogateescape"))
+        spelled.append(f"(?:(?i:{quoted})|{re.escape(char)})")
+    return "".join(spelled)
+
+
+def without_endpoint(text: str, endpoint: str) -> str:
+    """``text``, what a push service answered or what failed on the way to it, without the secret of ``endpoint``: the
+    whole address, and its path, query and their parts, in every spelling. Of these a piece under
+    ``_SECRET_PART_CHARS`` stays: it is a word of the service's (``wpush``, ``send``), no token a service makes
+    unguessable, and taken out of an answer it would eat its words. The port a network error names stays too: it is no
+    secret."""
+    try:
+        parts = urlsplit(endpoint)
+    except ValueError:
+        return text.replace(endpoint, "…")
+    pieces: list[str] = [parts.path, parts.path.strip("/"), parts.query]
+    pieces += [*parts.path.split("/"), *parts.query.replace("&", "=").split("=")]
+    unquoted: set[str] = {unquote(piece, errors="surrogateescape") for piece in pieces}
+    secrets: set[str] = {unquote(endpoint, errors="surrogateescape")}
+    secrets |= {piece for piece in unquoted if len(piece) >= _SECRET_PART_CHARS}
+    # The longest first, so that a part never leaves the rest of the whole it is of.
+    for secret in sorted(secrets, key=len, reverse=True):
+        text = re.sub(_in_any_spelling(secret), "…", text)
+    return text
 
 
 def push_host_problem(endpoint: str, hosts: Sequence[str], *, https_only: bool = True) -> str | None:

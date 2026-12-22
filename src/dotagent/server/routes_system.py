@@ -125,7 +125,7 @@ from dotagent.llm.types import (
     answers_single_question,
 )
 from dotagent.notify.health import NotifyHealth
-from dotagent.notify.hosts import push_host_problem
+from dotagent.notify.hosts import endpoint_host, push_host_problem
 from dotagent.opencode.server import learns_from_data
 from dotagent.platform.capabilities import HostCapabilities, detect_capabilities
 from dotagent.restart_flag import RestartFlag
@@ -533,6 +533,12 @@ def _resume_now(ctx: ServerContext, config: AppConfig) -> ResumeView:
     return ResumeView(resume=ctx.manager.resume_mode(), resume_within_s=config.agent.resume_within_s)
 
 
+def _key_phone(http: Request) -> str | None:
+    """The phone whose key the request came with, ``None`` for the installation's token."""
+    phone: object = getattr(http.state, PHONE_STATE, None)
+    return phone if isinstance(phone, str) else None
+
+
 async def _push_subscribe(
     ctx: ServerContext, config: AppConfig, phones: PairedPhones, request: PushSubscribeRequest, http: Request
 ) -> PushSubscription:
@@ -541,10 +547,9 @@ async def _push_subscribe(
         raise InvalidValueError(
             f"that push address is refused: {problem}; a browser's own push service is taken, and another one is "
             "added to [notify] push_hosts in config.toml",
-            {"endpoint": request.endpoint[:200]},
+            {"host": endpoint_host(request.endpoint)},
         )
-    phone: object = getattr(http.state, PHONE_STATE, None)
-    phone_id: str | None = phone if isinstance(phone, str) else None
+    phone_id: str | None = _key_phone(http)
     record: PushSubscription = await ctx.runtime.store.add_push_subscription(
         request.endpoint, request.keys.p256dh, request.keys.auth, phone_id
     )
@@ -710,8 +715,9 @@ def _push_key(ctx: ServerContext) -> PushKeyView:
     return PushKeyView(public_key=ctx.runtime.push_keys.public_key)
 
 
-async def _push_unsubscribe(ctx: ServerContext, endpoint: str) -> None:
-    await ctx.runtime.store.delete_push_subscription(endpoint)
+async def _push_unsubscribe(ctx: ServerContext, endpoint: str, http: Request) -> None:
+    if not await ctx.runtime.store.delete_own_push_subscription(endpoint, _key_phone(http)):
+        raise NotFoundError("no push subscription of yours is at that address", {"host": endpoint_host(endpoint)})
 
 
 def _ollama_pulls(pulls: OllamaPulls) -> list[PullState]:
@@ -843,13 +849,16 @@ def _register_push_model_routes(
     async def push_subscribe(request: PushSubscribeRequest, http: Request) -> PushSubscription:
         """Keep a browser's subscription (item 1311): its endpoint must be on a push service of ``[notify] push_hosts``,
         or Dot would post its pushes, signed, to any host the caller names. A phone's key ties the subscription to that
-        phone, so that removing the phone removes it; the installation's token ties it to none."""
+        phone, so that removing the phone removes it; the installation's token ties it to none. An endpoint another of
+        the two holds is refused with 409 and keeps what it has (item 3727)."""
         return await _push_subscribe(ctx, config, phones, request, http)
 
     @router.delete("/push/subscriptions", status_code=204)
-    async def push_unsubscribe(endpoint: str) -> None:
-        """Drop the subscription at ``endpoint`` (a query parameter: a DELETE carries no body)."""
-        await _push_unsubscribe(ctx, endpoint)
+    async def push_unsubscribe(endpoint: str, http: Request) -> None:
+        """Drop the subscription at ``endpoint`` (a query parameter: a DELETE carries no body) that the asking key
+        holds: a phone's key its phone's, the installation's token one of no phone. Any other is answered 404, as an
+        endpoint nothing holds is (item 3727)."""
+        await _push_unsubscribe(ctx, endpoint, http)
 
     @router.get("/status")
     async def status() -> StatusView:
