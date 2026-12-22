@@ -28,7 +28,6 @@ from dotagent.browser.readable import readable_cookies
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 pytestmark = pytest.mark.browser
 
@@ -116,9 +115,7 @@ async def test_a_cookie_saved_in_the_sign_in_window_is_read_by_the_automated_bro
     profile: Path, headless_config: BrowserConfig, tmp_path: Path
 ) -> None:
     await save_cookie_in_ordinary_chrome(profile, "http://127.0.0.1:9")
-    session: BrowserSession = BrowserSession(
-        headless_config, SERVER, DEFAULT_PHONE_PORTS, profile, tmp_path / "downloads", no_runs_at_work
-    )
+    session: BrowserSession = BrowserSession(headless_config, SERVER, profile, tmp_path / "downloads", no_runs_at_work)
     try:
         assert await session.stored_cookie_count() == 1
     finally:
@@ -129,7 +126,7 @@ async def test_the_check_of_an_import_runs_in_dots_own_chrome_whatever_the_brows
     profile: Path, attach_config: BrowserConfig
 ) -> None:
     await save_cookie_in_ordinary_chrome(profile, "http://127.0.0.1:9")
-    assert await readable_cookies(attach_config, SERVER, DEFAULT_PHONE_PORTS, profile) == 1
+    assert await readable_cookies(attach_config, SERVER, profile) == 1
 
 
 async def test_the_sign_ins_of_a_profile_that_a_real_chrome_wrote_are_imported(profile: Path, tmp_path: Path) -> None:
@@ -153,7 +150,7 @@ async def test_the_session_cookies_of_an_imported_profile_survive_the_first_star
     # Both cookies were written with the mock key, so no Keychain is asked in a test: the profile says so.
     write_keychain_mode(dot_profile, "mock")
     session: BrowserSession = BrowserSession(
-        headless_config, SERVER, DEFAULT_PHONE_PORTS, dot_profile, tmp_path / "downloads", no_runs_at_work
+        headless_config, SERVER, dot_profile, tmp_path / "downloads", no_runs_at_work
     )
     try:
         assert await session.stored_cookie_count() == 2
@@ -175,9 +172,7 @@ async def test_a_launch_given_up_while_chrome_starts_leaves_the_profile_free(
 ) -> None:
     """Item 144: a call given up while Dot's own Chrome starts (its run stopped, and Dot then too) leaves no Chrome
     holding the profile: the one the launch started is closed once it is up, and the next call starts Chrome again."""
-    session: BrowserSession = BrowserSession(
-        headless_config, SERVER, DEFAULT_PHONE_PORTS, profile, tmp_path / "downloads", no_runs_at_work
-    )
+    session: BrowserSession = BrowserSession(headless_config, SERVER, profile, tmp_path / "downloads", no_runs_at_work)
     try:
         opening: asyncio.Task[int] = asyncio.create_task(session.stored_cookie_count())
         async with asyncio.timeout(_READY_TIMEOUT_S):
@@ -201,9 +196,7 @@ async def test_a_close_of_chrome_that_fails_still_stops_the_driver_and_frees_the
     """Item 176: when closing Dot's own Chrome fails with an error that is not Playwright's, the error is raised and the
     Playwright driver is stopped all the same, which ends the Chrome it started, so nothing is left holding the
     profile."""
-    session: BrowserSession = BrowserSession(
-        headless_config, SERVER, DEFAULT_PHONE_PORTS, profile, tmp_path / "downloads", no_runs_at_work
-    )
+    session: BrowserSession = BrowserSession(headless_config, SERVER, profile, tmp_path / "downloads", no_runs_at_work)
     try:
         assert await session.stored_cookie_count() == 0
         assert profile_holder_pid(profile) is not None
@@ -232,9 +225,7 @@ async def test_dots_own_chrome_starts_without_the_switch_that_turns_extensions_o
 ) -> None:
     """Item 264: Playwright starts Chrome with --disable-extensions, which keeps the extensions installed in Dot's
     profile from loading; Dot's own Chrome is started without it, and still without the bar of automated software."""
-    session: BrowserSession = BrowserSession(
-        headless_config, SERVER, DEFAULT_PHONE_PORTS, profile, tmp_path / "downloads", no_runs_at_work
-    )
+    session: BrowserSession = BrowserSession(headless_config, SERVER, profile, tmp_path / "downloads", no_runs_at_work)
     try:
         assert await session.stored_cookie_count() == 0
         holder: int | None = profile_holder_pid(profile)
@@ -262,12 +253,8 @@ async def test_a_dot_chrome_that_no_work_uses_lets_go_of_the_profile_when_anothe
     """Item 1198: a ``dotx run`` beside the daemon (or the daemon beside one) found the profile held by the other's
     Chrome, idle until its idle close, and the run's browser_open failed with "close that Chrome window". The Chrome
     nothing uses is let go of when asked, and the asking session starts its own."""
-    holder: BrowserSession = BrowserSession(
-        headless_config, SERVER, DEFAULT_PHONE_PORTS, profile, tmp_path / "held", no_runs_at_work
-    )
-    asker: BrowserSession = BrowserSession(
-        headless_config, SERVER, DEFAULT_PHONE_PORTS, profile, tmp_path / "asks", no_runs_at_work
-    )
+    holder: BrowserSession = BrowserSession(headless_config, SERVER, profile, tmp_path / "held", no_runs_at_work)
+    asker: BrowserSession = BrowserSession(headless_config, SERVER, profile, tmp_path / "asks", no_runs_at_work)
     try:
         assert await holder.stored_cookie_count() == 0
         first: int | None = profile_holder_pid(profile)
@@ -289,12 +276,8 @@ async def test_a_dot_chrome_that_work_uses_keeps_the_profile_and_the_asker_is_to
     """Item 1198: while a use of the holder's Chrome is under way, the asking start fails and says to wait, not to quit
     Chrome; the holder keeps its Chrome."""
     monkeypatch.setattr(session_module, "_HANDOVER_WAIT_S", 3.0)
-    holder: BrowserSession = BrowserSession(
-        headless_config, SERVER, DEFAULT_PHONE_PORTS, profile, tmp_path / "held", no_runs_at_work
-    )
-    asker: BrowserSession = BrowserSession(
-        headless_config, SERVER, DEFAULT_PHONE_PORTS, profile, tmp_path / "asks", no_runs_at_work
-    )
+    holder: BrowserSession = BrowserSession(headless_config, SERVER, profile, tmp_path / "held", no_runs_at_work)
+    asker: BrowserSession = BrowserSession(headless_config, SERVER, profile, tmp_path / "asks", no_runs_at_work)
     try:
         assert await holder.stored_cookie_count() == 0
         with holder._in_use(), pytest.raises(BrowserError, match="do not quit Chrome"):

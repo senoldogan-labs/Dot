@@ -25,7 +25,6 @@ from dotagent.agent.executor import _run_checked
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.config import BrowserConfig, load_default_config
 from dotagent.llm.types import ToolCall, ToolSpec
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.policy.types import ActionInfo
 from dotagent.tools.base import PreparedCall, ToolResult, ok
 from dotagent.tools.context import ToolContext
@@ -226,7 +225,6 @@ def _session(tmp_path: Path, driver: _Driver) -> BrowserSession:
     session: BrowserSession = BrowserSession(
         config,
         load_default_config().server,
-        DEFAULT_PHONE_PORTS,
         tmp_path / "profile",
         tmp_path / "downloads",
         no_runs_at_work,

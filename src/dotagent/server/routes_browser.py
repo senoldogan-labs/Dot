@@ -48,7 +48,6 @@ from dotagent.config_edit import (
 from dotagent.core.errors import BrowserError, ConfigError, InvalidValueError, RunConflict
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import chrome_data_dir, config_path
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.server.context import ServerContext
 from dotagent.server.stream import KEEPALIVE, event_stream
 from dotagent.server.views import (
@@ -527,7 +526,6 @@ def _register_profile_check_routes(
         readable: int = await readable_cookies(
             session.config,
             ctx.runtime.config.server,
-            DEFAULT_PHONE_PORTS,
             profile_dir(name),
         )
         if readable == 0:

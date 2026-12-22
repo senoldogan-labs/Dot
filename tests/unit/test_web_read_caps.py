@@ -12,7 +12,6 @@ import pytest
 
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import WebError
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.policy.types import ActionInfo
 from dotagent.tools import web as web_tools
 from dotagent.tools.base import PreparedCall, ToolResult
@@ -69,7 +68,7 @@ async def test_web_fetch_downloads_a_page_to_the_pages_cap_and_a_pdf_to_its_own(
         lambda backend, limits: httpx.MockTransport(lambda request: httpx.Response(200, headers=headers, stream=body)),
     )
     config: AppConfig = load_default_config()
-    client: WebClient = WebClient(config.web, (), (), DEFAULT_PHONE_PORTS)
+    client: WebClient = WebClient(config.web, (), ())
     ctx: ToolContext = cast(ToolContext, SimpleNamespace(runtime=SimpleNamespace(config=config, web=client)))
     args: web_tools.FetchArgs = web_tools.FetchArgs(url=_URL)
     try:

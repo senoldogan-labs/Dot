@@ -16,7 +16,6 @@ import pytest
 from dotagent.config import load_default_config
 from dotagent.core.paths import opencode_dir
 from dotagent.opencode.server import OpenCodeServer
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.policy.sandbox import build_sandbox
 
 pytestmark = pytest.mark.asyncio
@@ -45,7 +44,6 @@ async def test_a_confined_server_and_what_it_starts_keep_to_the_sandbox_of_a_run
         home / "agents",
         (home / "dot", home / "logs"),
         (home / "dot" / "workspace",),
-        phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=8765,
     ).commands
     base: OpenCodeServer = OpenCodeServer(

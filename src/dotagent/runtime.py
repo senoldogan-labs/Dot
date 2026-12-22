@@ -94,7 +94,6 @@ from dotagent.oauth.accounts import Accounts
 from dotagent.oauth.keychain import Keychain, keychain_file
 from dotagent.payments.keys import PaymentKeys, payment_proven
 from dotagent.phone.asks import PhoneLink
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.plugins.catalog import PluginShelf, load_plugins, plugin_roots
 from dotagent.plugins.types import PluginCatalog
 from dotagent.policy.paths import expand_protected
@@ -495,12 +494,11 @@ async def _run_sandbox(config: AppConfig, protected: tuple[Path, ...], dot_paths
     closed: tuple[Path, ...] = await asyncio.to_thread(expand_protected, [], (dot_home(), log_dir()))
     workspace: tuple[Path, ...] = await asyncio.to_thread(expand_protected, [], (workspace_dir(),))
     built: Sandbox = build_sandbox(
-        sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=DEFAULT_PHONE_PORTS,
-        daemon_port=config.server.port,
+        sealed, protected, dot_paths, launch_agents, closed, workspace, daemon_port=config.server.port,
     )  # fmt: skip
     paths_open: Sandbox = build_sandbox(
-        sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=DEFAULT_PHONE_PORTS,
-        daemon_port=config.server.port, paths_open=True,
+        sealed, protected, dot_paths, launch_agents, closed, workspace, daemon_port=config.server.port,
+        paths_open=True,
     )  # fmt: skip
     # The MCP profile's two (item 3769), which a run's MCP call picks from by its mode as its shell does.
     mcp_full, mcp_open = await asyncio.to_thread(mcp_sandboxes, config)
@@ -843,7 +841,6 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         browsers: BrowserPool = BrowserPool(
             config.browser,
             config.server,
-            DEFAULT_PHONE_PORTS,
             downloads_dir(),
             peers.threads,
             owner_hold=owner_hold,
@@ -891,12 +888,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
                 owner_hold=owner_hold,
             ),
             terminals=Terminals(config.shell.terminal_sessions, config.shell.terminal_idle_s, shell_env),
-            web=WebClient(
-                config.web,
-                config.browser.allowed_hosts,
-                config.browser.blocked_hosts,
-                DEFAULT_PHONE_PORTS,
-            ),
+            web=WebClient(config.web, config.browser.allowed_hosts, config.browser.blocked_hosts),
             search_keys=search_keys,
             mcp=mcp,
             builtin_names=frozenset(server.name for server in bundled),

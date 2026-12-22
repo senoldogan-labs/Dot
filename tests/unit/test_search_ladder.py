@@ -11,7 +11,6 @@ from structlog.testing import capture_logs
 
 from dotagent.config import load_default_config
 from dotagent.core.errors import WebError, WebThrottledError
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.tools.web import skipped_note
 from dotagent.web.client import WebClient
 from dotagent.web.ladder import BENCH_S, MEMORY_S, AnswerMemory, EngineBench, SearchEngine, SearchOutcome, Skipped
@@ -226,7 +225,7 @@ async def test_an_ollama_key_that_is_limited_sits_out_like_the_other_engines_tha
 
 
 async def test_a_larger_ask_climbs_the_ladder_again_and_a_smaller_one_does_not() -> None:
-    client: WebClient = WebClient(load_default_config().web, (), (), DEFAULT_PHONE_PORTS)
+    client: WebClient = WebClient(load_default_config().web, (), ())
     asked: list[int] = []
 
     async def counting(query: str, max_results: int) -> tuple[SearchHit, ...]:
@@ -345,7 +344,7 @@ def searx() -> Iterator[str]:
 
 
 async def test_a_searxng_instance_answers_and_a_limit_is_told_from_a_format_turned_off(searx: str) -> None:
-    client: WebClient = WebClient(load_default_config().web, (), (), DEFAULT_PHONE_PORTS)
+    client: WebClient = WebClient(load_default_config().web, (), ())
     try:
         hits = await search_searxng(client, f"{searx}/ok", "reaktor", 1)
         assert [hit.url for hit in hits] == ["https://www.reaktor.com/"]

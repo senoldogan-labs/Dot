@@ -8,7 +8,6 @@ from dotagent.browser.driver import Navigation
 from dotagent.browser.session import RenderedDocument, _first_read_status, _rendered_document, _require_read_landing
 from dotagent.config import load_default_config
 from dotagent.core.errors import BrowserError, ForbiddenUrlError
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 
 def test_first_read_status_keeps_page_and_redirect_and_refuses_download() -> None:
@@ -26,7 +25,7 @@ def test_require_read_landing_distinguishes_refused_hop_forbidden_landing_and_al
     refusal = session._Refusal(url="https://blocked.example/hop", reason="blocked on the way")
     # Chrome's error page after a recorded refusal reports that refused request and reason.
     with pytest.raises(ForbiddenUrlError) as refused_hop:
-        _require_read_landing("chrome-error://chromewebdata/", refusal, browser, defaults.server, DEFAULT_PHONE_PORTS)
+        _require_read_landing("chrome-error://chromewebdata/", refusal, browser, defaults.server)
     assert refused_hop.value.message == "the page was sent to a URL that may not be opened; the request was refused"
     assert (refused_hop.value.url, refused_hop.value.reason, refused_hop.value.resource_type) == (
         "https://blocked.example/hop",
@@ -34,9 +33,9 @@ def test_require_read_landing_distinguishes_refused_hop_forbidden_landing_and_al
         "document",
     )
     # A page that moved past an earlier refusal onto an allowed address passes; a blocked landing still raises.
-    _require_read_landing("https://allowed.example/ok", refusal, browser, defaults.server, DEFAULT_PHONE_PORTS)
+    _require_read_landing("https://allowed.example/ok", refusal, browser, defaults.server)
     with pytest.raises(ForbiddenUrlError) as forbidden_end:
-        _require_read_landing("https://blocked.example/end", None, browser, defaults.server, DEFAULT_PHONE_PORTS)
+        _require_read_landing("https://blocked.example/end", None, browser, defaults.server)
     assert forbidden_end.value.message == "the page ended up on a URL that may not be opened"
     assert forbidden_end.value.url == "https://blocked.example/end" and forbidden_end.value.resource_type == "document"
 

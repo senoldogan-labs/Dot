@@ -20,7 +20,6 @@ from dotagent.config import AppConfig, McpServerConfig
 from dotagent.core import paths as core_paths
 from dotagent.core.errors import ConfigError
 from dotagent.oauth.keychain import keychain_file
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.policy.paths import expand_protected, within
 from dotagent.policy.sandbox import SANDBOX_EXEC, UNSANDBOXED, Sandbox, keychain_rules, sandbox_profile
 
@@ -67,8 +66,8 @@ def _unwritable(config: AppConfig) -> tuple[Path, ...]:
 def mcp_profile(config: AppConfig, *, paths_open: bool) -> str:
     """The MCP stdio child's profile: the run's rules over Dot's files (its sealed files and the owner browser
     defaults, what Dot loads and runs unwritable, Dot's home and its logs closed but the workspace and the folders of
-    :data:`OWN_PARAMS`), the phone and daemon ports, and the owner's keychains and ``security`` closed; with
-    ``paths_open`` its file rules left out, the keychains and ``security`` with them, as free mode's shell profile
+    :data:`OWN_PARAMS`), the daemon's port, the ways to an iPhone, and the owner's keychains and ``security`` closed;
+    with ``paths_open`` its file rules left out, the keychains and ``security`` with them, as free mode's shell profile
     (item 3479)."""
     try:
         home: Path = Path.home()
@@ -77,7 +76,7 @@ def mcp_profile(config: AppConfig, *, paths_open: bool) -> str:
         profile: str = sandbox_profile(
             _paths(config), _unwritable(config), launch_agents,
             _resolved([], [core_paths.dot_home(), core_paths.log_dir()]), _resolved([], [core_paths.workspace_dir()]),
-            phone_ports=DEFAULT_PHONE_PORTS, daemon_port=config.server.port, paths_open=paths_open,
+            daemon_port=config.server.port, paths_open=paths_open,
             open_params=OWN_PARAMS,
         )  # fmt: skip
         return profile if paths_open else f"{profile}\n{keychain_rules(keychains)}"

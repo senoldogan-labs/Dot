@@ -10,15 +10,12 @@ from dotagent.config import BrowserConfig, ServerConfig
 from dotagent.core.paths import downloads_dir
 
 
-async def readable_cookies(
-    config: BrowserConfig, server: ServerConfig, phone_ports: tuple[int, ...], profile: Path
-) -> int:
+async def readable_cookies(config: BrowserConfig, server: ServerConfig, profile: Path) -> int:
     """Open the profile in a hidden Chrome of its own, whatever ``[browser] mode`` says, and count the cookies that
     Chrome can read. It takes no DevTools connections: the port is the daemon's Chrome's."""
     session: BrowserSession = BrowserSession(
         config.model_copy(update={"headless": True, "mode": "own", "debug_port": 0}),
         server,
-        phone_ports,
         profile,
         downloads_dir(),
         no_runs_at_work,

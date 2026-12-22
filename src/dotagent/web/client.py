@@ -5,7 +5,7 @@ import http.cookiejar
 import socket
 import ssl
 import zlib
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from urllib.parse import urlencode, urljoin, urlsplit
@@ -197,20 +197,11 @@ PRIVATE_HOST_REFUSAL: str = (
 )
 
 
-# The words of the refusal of a port of WebDriverAgent on the owner's iPhone (item 2343).
-PHONE_PORT_REFUSAL: str = "the port is WebDriverAgent's on the owner's iPhone, which only the phone tools reach"
-
-
-async def checked_addresses(
-    host: str, port: int, *, allow_private_hosts: bool, phone_ports: Collection[int]
-) -> tuple[str, ...]:
+async def checked_addresses(host: str, port: int, *, allow_private_hosts: bool) -> tuple[str, ...]:
     """The addresses ``host`` resolves to, checked a moment before a connection is opened: every one of them has to be
     public unless ``allow_private_hosts``, so a name with a private address among its answers cannot reach the local
-    network; and no host at one of ``phone_ports``, where WebDriverAgent drives the owner's iPhone with no password,
-    whatever ``allow_private_hosts`` says (item 2343). A caller connects to these addresses and keeps ``host`` only as
-    the TLS server name, so a second lookup cannot move the connection (DNS rebinding)."""
-    if port in phone_ports:
-        raise PrivateHostRefused(PHONE_PORT_REFUSAL, {"host": _shown(host), "port": port})
+    network. A caller connects to these addresses and keeps ``host`` only as the TLS server name, so a second lookup
+    cannot move the connection (DNS rebinding)."""
     try:
         infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
@@ -230,15 +221,12 @@ class _CheckedBackend(httpcore.AsyncNetworkBackend):
     pointed at the local network between the check and the connection. Verification of the certificate still uses
     the host name of the request."""
 
-    def __init__(self, allow_private_hosts: bool, phone_ports: tuple[int, ...]) -> None:
+    def __init__(self, allow_private_hosts: bool) -> None:
         self._inner: httpcore.AsyncNetworkBackend = httpcore.AnyIOBackend()
         self._allow_private_hosts: bool = allow_private_hosts
-        self._phone_ports: tuple[int, ...] = phone_ports
 
     async def _checked_addresses(self, host: str, port: int) -> tuple[str, ...]:
-        return await checked_addresses(
-            host, port, allow_private_hosts=self._allow_private_hosts, phone_ports=self._phone_ports
-        )
+        return await checked_addresses(host, port, allow_private_hosts=self._allow_private_hosts)
 
     # The signature is the one of the httpcore interface this class implements, defaults included.
     async def connect_tcp(
@@ -291,13 +279,7 @@ class WebClient:
     searches that go through a scraped result page; ``search_bench`` holds the engines that limited this machine and
     ``search_memory`` the answers of recent queries."""
 
-    def __init__(
-        self,
-        config: WebConfig,
-        allowed_hosts: Sequence[str],
-        blocked_hosts: Sequence[str],
-        phone_ports: tuple[int, ...],
-    ) -> None:
+    def __init__(self, config: WebConfig, allowed_hosts: Sequence[str], blocked_hosts: Sequence[str]) -> None:
         self._config: WebConfig = config
         self._allowed_hosts: tuple[str, ...] = tuple(allowed_hosts)
         self._blocked_hosts: tuple[str, ...] = tuple(blocked_hosts)
@@ -306,7 +288,7 @@ class WebClient:
         self.search_memory: AnswerMemory = AnswerMemory()
         limits: httpx.Limits = httpx.Limits(max_connections=16, max_keepalive_connections=8, keepalive_expiry=30.0)
         self._client: httpx.AsyncClient = httpx.AsyncClient(
-            transport=_CheckedTransport(_CheckedBackend(config.allow_private_hosts, phone_ports), limits),
+            transport=_CheckedTransport(_CheckedBackend(config.allow_private_hosts), limits),
             timeout=httpx.Timeout(
                 connect=_CONNECT_TIMEOUT_S,
                 read=config.fetch_timeout_s,

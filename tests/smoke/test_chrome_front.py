@@ -22,7 +22,6 @@ from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.browser.types import PageView, Step
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.desktop.perms import check_permissions
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 pytestmark = [
     pytest.mark.browser,
@@ -123,7 +122,6 @@ async def browser(
     session: BrowserSession = BrowserSession(
         config,
         SERVER,
-        DEFAULT_PHONE_PORTS,
         tmp_path_factory.mktemp("profile"),
         tmp_path_factory.mktemp("downloads"),
         no_runs_at_work,

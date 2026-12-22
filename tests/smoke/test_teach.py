@@ -19,7 +19,6 @@ from dotagent import teach as teach_module
 from dotagent.agent.playbooks import list_playbooks
 from dotagent.agent.review import PlaybookDraft
 from dotagent.browser.teach import TEACH_BINDING, TEACH_SCRIPT, Recording
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.teach import draft_taught_skill, save_taught_skill
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
@@ -170,9 +169,7 @@ async def test_a_browser_without_a_window_refuses_to_record(tmp_path: Path) -> N
 
     settings, profile = _headless_settings(tmp_path)
     config = load_config(settings).browser
-    session: BrowserSession = BrowserSession(
-        config, load_default_config().server, DEFAULT_PHONE_PORTS, profile, tmp_path, no_runs_at_work
-    )
+    session: BrowserSession = BrowserSession(config, load_default_config().server, profile, tmp_path, no_runs_at_work)
     try:
         with pytest.raises(BrowserError, match="without a window"):
             await session.start_teaching("thread-teach")

@@ -16,7 +16,6 @@ import pytest
 from dotagent import scopes as dot_scopes
 from dotagent.config import ReconScope, load_default_config
 from dotagent.core.errors import PolicyDenied
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.store.models import RunMode
 from dotagent.tools import security
 from dotagent.tools.context import ToolContext
@@ -175,7 +174,7 @@ def _context(
             "web": base.web.model_copy(update={"allow_private_hosts": True}),
         }
     )
-    web = WebClient(config.web, config.browser.allowed_hosts, config.browser.blocked_hosts, DEFAULT_PHONE_PORTS)
+    web = WebClient(config.web, config.browser.allowed_hosts, config.browser.blocked_hosts)
     return cast(
         ToolContext,
         SimpleNamespace(runtime=SimpleNamespace(config=config, web=web), output_chars=40_000, mode=mode),
