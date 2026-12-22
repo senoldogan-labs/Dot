@@ -84,8 +84,9 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     # The prompt preview (item 3192): every section is shown with the values Dot holds masked, and the token with them.
     "server/routes_prompt.py:_preview": (True,),
     # What goes to the owner's phone.
-    # Private alerts (item 2984): redact the bot label before encryption; it never gates whether an alert is sent.
-    "notify/apns_watch.py:_safe_bot_name": (True,),
+    # Private alerts (item 2984, 3726): redact the bot label and the step's summary before encryption; it never gates
+    # whether an alert is sent.
+    "notify/apns_watch.py:_masked": (True,),
     "channels/router.py:ChannelRouter._follow": (True,),
     "channels/router.py:ChannelRouter._say_progress": (True,),
     "channels/router.py:ChannelRouter._say": (True,),
