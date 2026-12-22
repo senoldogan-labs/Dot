@@ -32,7 +32,7 @@ from dotagent.llm.types import Message
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
 from dotagent.store.endings import PREFIX_INTERNAL_ERROR, RESULT_RESTARTED, RESULT_SHUTDOWN
-from dotagent.store.models import ApprovalRecord, EventRecord, RunRecord
+from dotagent.store.models import NO_PICKS, ApprovalRecord, EventRecord, RunRecord
 from dotagent.tools.meta import ASK_USER_TOOL, FINISH_TOOL, MARK_PLAN_STEP_TOOL, UPDATE_PLAN_TOOL
 from dotagent.tools.shell import read_login_env
 
@@ -427,6 +427,73 @@ async def test_a_run_the_store_cannot_read_is_marked_failed_and_the_other_runs_s
         assert (status, reason) == ("failed", "internal_error")
         assert result.startswith(f"{_UNREADABLE}Could not decode to UTF-8 column '{column}'")
     assert ends[2] == ("done", finished.result, "finished")
+
+
+async def test_a_run_with_broken_json_is_marked_failed_and_the_daemon_still_starts(login_env: dict[str, str]) -> None:
+    """Item 3793: broken JSON in a cut-off run's row, in its chat's history or in its events stopped the start, and so
+    did such a newest run of a chat with a queue. The runs are marked failed, and the queue waits for the owner."""
+    ask: ScriptedTurn = _turn(
+        (ScriptedCall(tool=ASK_USER_TOOL, arguments={"question": "Which title?", "options": ["A", "B"], "wait": True}),)
+    )
+    config: AppConfig = _config()
+    waiting: AppConfig = config.model_copy(update={"agent": config.agent.model_copy(update={"questions": "wait"})})
+    with scratch_home() as home, eval_environment(home, {}):
+        runtime: Runtime = await open_runtime(waiting, login_env)
+        try:
+            await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, [ask, ask, ask]))
+            manager: RunManager = RunManager(runtime)
+            try:
+                async with runtime.bus.subscribe(None) as subscription:
+                    runs: list[RunRecord] = [await _start(manager, goal) for goal in ("Row", "History", "Events")]
+                    async with asyncio.timeout(_TIME_LIMIT_S):
+                        await _until_each(subscription, frozenset(run.id for run in runs), "approval_requested")
+                queued: str = runs[0].thread_id
+                await manager.queue(
+                    queued,
+                    "Next",
+                    (),
+                    "task",
+                    SCRIPTED_MODEL,
+                    None,
+                    "standard",
+                    None,
+                    NO_PICKS,
+                    "yolo",
+                    False,
+                    None,
+                    UI_SOURCE,
+                )
+            finally:
+                await manager.shutdown()
+            database: Path = db_path()
+        finally:
+            await close_runtime(runtime)
+        await asyncio.to_thread(_break_json, database, runs[0].id, runs[1].thread_id, runs[2].id)
+        runtime = await open_runtime(waiting, login_env)
+        try:
+            manager = RunManager(runtime)
+            try:
+                await manager.recover()
+                assert await manager.resume_safe() == ()
+                await manager.hold_queues_left_without_a_run()
+                assert await runtime.store.queue_held(queued)
+            finally:
+                await manager.shutdown()
+        finally:
+            await close_runtime(runtime)
+        ends: list[tuple[str, str, str]] = await asyncio.to_thread(_ends, database, tuple(run.id for run in runs))
+    for (status, result, reason), part in zip(ends, ("Invalid JSON", "stored message", "event"), strict=True):
+        assert (status, reason) == ("failed", "internal_error")
+        assert result.startswith(_UNREADABLE) and part in result
+        assert "secret words" not in result, "what the row held is not shown"
+
+
+def _break_json(database: Path, row_of: str, history_of: str, events_of: str) -> None:
+    """Cut the JSON the store holds in the row of a run, in the history of a chat and in the events of a run."""
+    with sqlite3.connect(database) as connection:
+        connection.execute("UPDATE runs SET owner_words = ? WHERE id = ?", ('["secret words', row_of))
+        connection.execute("UPDATE messages SET body = ? WHERE thread_id = ?", ('{"secret words', history_of))
+        connection.execute("UPDATE events SET data = ? WHERE run_id = ?", ('{"secret words', events_of))
 
 
 async def _start(manager: RunManager, goal: str) -> RunRecord:

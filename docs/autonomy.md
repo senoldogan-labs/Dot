@@ -520,10 +520,11 @@ call whose kind Dot cannot tell (a click the screen classifies, a browser click,
 of the daemon that ended knew, an unknown tool); a run of `dotx run`, of a
 channel, of an eval or a code review; a schedule's run, which the scheduler starts once more instead (item 1206); and a
 run that itself resumed another, so a run that brings the daemon down is not resumed again and again. A run whose
-record or chat history holds a row that does not decode (text that is not UTF-8) is not resumed: a cut-off one is
-marked failed with the read error as its reason, any other keeps its end, and the start goes on with the others; a
-store that cannot list those runs, cannot mark one, or fails a read for any other reason stops the start with an
-error that says so (item 3682). A run you
+record or chat history holds a row that does not decode (text that is not UTF-8, or broken JSON) is not resumed: a cut-off one is
+marked failed with the read error as its reason, any other keeps its end, and the start goes on with the others; the
+messages queued in a chat whose newest run cannot be read wait for you (item 3793). A
+store that cannot list those runs, cannot mark one, or fails a read because of the disk, a lock or a damaged database
+stops the start with an error that says so (item 3682). A run you
 stopped is never resumed by the daemon on its own, by Stop, Ctrl-C or the emergency stop (a run of yours that the
 emergency stop ended after a step can be gone on with as any you stopped; a helper's cannot):
 Continue resumes it, and your next message starts a run of its own that is told the
