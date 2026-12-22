@@ -319,9 +319,11 @@ def test_the_ui_workflows_run_for_a_pull_request_with_a_select_job_and_no_privil
 
 def test_the_smoke_job_runs_on_dots_own_mac_and_never_for_a_fork() -> None:
     """Item 3214: the macOS smoke job runs on the self-hosted Mac (labels dot-mac), and only after `select` said so,
-    which a fork's or a draft's pull request never does."""
+    which a fork's or a draft's pull request never does. With DOT_MACS off it runs on GitHub's (item 3865)."""
     jobs = yaml.safe_load((_WORKFLOWS / "smoke-macos.yml").read_text(encoding="utf-8"))["jobs"]
-    assert jobs["smoke"]["runs-on"] == ["self-hosted", "macOS", "ARM64", "dot-mac"]
+    assert " ".join(jobs["smoke"]["runs-on"].split()) == (
+        """${{ vars.DOT_MACS == 'true' && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}"""
+    )
     assert jobs["smoke"]["needs"] == ["select"]
     assert "needs.select.outputs.run == 'true'" in jobs["smoke"]["if"]
     assert "github.event.pull_request.head.repo.full_name == github.repository" in jobs["smoke"]["if"]
@@ -337,7 +339,7 @@ def test_the_engine_job_of_a_pull_request_runs_on_dots_own_mac_and_a_forks_never
     job = yaml.safe_load((_WORKFLOWS / "gate.yml").read_text(encoding="utf-8"))["jobs"]["engine"]
     runs_on = " ".join(str(job["runs-on"]).split())
     assert runs_on.startswith(
-        "${{ github.event_name == 'pull_request' && "
+        "${{ vars.DOT_MACS == 'true' && github.event_name == 'pull_request' && "
         "github.event.pull_request.head.repo.full_name == github.repository && "
     ), runs_on
     assert """fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}""" in runs_on, runs_on
@@ -358,10 +360,34 @@ def test_only_the_first_part_of_mains_gate_asks_for_the_main_runner() -> None:
     assert asking == {("gate.yml", "gate")}
     job = yaml.safe_load((_WORKFLOWS / "gate.yml").read_text(encoding="utf-8"))["jobs"]["gate"]
     assert " ".join(job["runs-on"].split()) == (
-        "${{ github.ref == 'refs/heads/main' "
+        "${{ vars.DOT_MACS == 'true' && github.ref == 'refs/heads/main' "
         """&& fromJSON('["self-hosted","macOS","ARM64","dot-mac-main"]') || 'macos-latest' }}"""
     )
     assert "github.event_name != 'pull_request'" in job["if"]
+
+
+# What a runs-on holds when it can name a Mac of Dot's: a label of theirs, or a value read from somewhere else.
+_MAY_BE_DOTS_MAC: tuple[str, ...] = ("self-hosted", "dot-mac", "fromJSON", "matrix.", "inputs.", "needs.", "vars.")
+# The one way such a runs-on may be written: the switch first, then conditions joined by `&&` alone (an `||` or a
+# parenthesis could lead around the switch), and one of GitHub's macOS runners otherwise.
+_SWITCHED: re.Pattern[str] = re.compile(
+    r"\$\{\{ vars\.DOT_MACS == 'true' && (?:(?!\|\|)[^()])*?"
+    r"""fromJSON\('\["self-hosted",[^\]]*\]'\) \|\| 'macos-(?:26|latest)' \}\}"""
+)
+
+
+def test_a_job_asks_for_a_mac_of_dots_only_while_the_repository_says_so() -> None:
+    """Item 3865: Dot's own Macs can go away, and a job that asks for their labels would then wait for ever. So every
+    job of every workflow that can ask for one does so only while the repository variable DOT_MACS is `true`."""
+    unswitched: dict[str, str] = {}
+    for workflow in _WORKFLOWS.glob("*.y*ml"):
+        for name, job in yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"].items():
+            if "uses" in job:
+                continue  # a reusable workflow of this folder, read as its own file
+            runs_on = " ".join(str(job["runs-on"]).split())
+            if any(word in runs_on for word in _MAY_BE_DOTS_MAC) and not _SWITCHED.fullmatch(runs_on):
+                unswitched[f"{workflow.name}:{name}"] = runs_on
+    assert unswitched == {}
 
 
 def test_a_pull_request_stops_the_older_run_of_its_own_and_the_night_is_never_stopped() -> None:

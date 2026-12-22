@@ -32,8 +32,9 @@ A guard that fails says what to do; its message is the rule. What no check holds
   each ten. This repository provides the receiver. A checkout without that service has no automatic batches. It tests the current main with `chat1`, `settings`
   and two Settings navigation checks. This run cannot replace a full scheduled or manual run for deployment.
   Those full runs keep every part and the end-to-end walk. Set `IOS_SPLIT_WALKS=true` to run `controls` and
-  `rows` on Dot's Macs on main with two independent slots. Enable this only after checking that the Macs can run the
-  hosted build. Otherwise all eight parts share two hosted slots, leaving three available for the gate. For the smoke tests, of the files the gate's own selection chose,
+  `rows` on main in two slots of their own, on Dot's Macs while `DOT_MACS` is `true` (below). Enable this only after
+  checking that the Macs can run the hosted build. Otherwise all eight parts share two hosted slots, leaving three
+  available for the gate. For the smoke tests, of the files the gate's own selection chose,
   the tests that need macOS (`--macos-smoke-only`), which the gate's Linux run leaves out (item 3199). `uv run python scripts/ui_ci.py report < <(git diff --name-only origin/main)` prints a change's selection and
   its macOS minutes. A pull request that touches no iPhone or macOS-facing file runs neither (one Linux job each), and
   neither does a draft or a fork's (a Mac runner is not spent on a draft; marking it ready starts the runs). A newer
@@ -76,10 +77,16 @@ A guard that fails says what to do; its message is the rule. What no check holds
   portable one is seen; its red run opens the fix item "smoke-macos is red on main", its green run closes it). The
   macOS smoke job prepares bundled browsers only for full runs. Pull requests run the native offline selection
   without downloading browsers. Tests that launch a browser carry the `browser` mark and run in `browser.yml`.
-  The smoke job runs on Dot's own Mac (runner
-  labels `self-hosted, macOS, ARM64, dot-mac`): one job per boot on a fresh single-use runner, as a standard user that
-  holds no credentials and is wiped after the job; no runner is registered while a fork's job asks for it. The iPhone
-  build of a pull request runs there too. A
+  The repository variable `DOT_MACS` says whether jobs ask for Dot's own Macs (item 3865). While it is `true`, the
+  smoke job, the gate's `engine` job and the iPhone build of a pull request of this repository and the split Settings
+  walks ask for one (runner labels `self-hosted, macOS, ARM64, dot-mac`), and so does the gate's first macOS part on
+  main (label `dot-mac-main`): one job per boot on a fresh single-use runner, as a standard user that holds no
+  credentials and is wiped after the job; no runner is registered while a fork's job asks for it. With any other value,
+  or none, every one of them runs on GitHub's runners, more slowly and within the account's limit of macOS jobs at
+  once. When the Macs are to go away, turn it off first: `gh variable set DOT_MACS --body false`. A job already queued
+  keeps the label it asked for, so cancel a run that still waits for a Mac and start a new one (push to the pull
+  request, or `gh workflow run`). The split walks then take two GitHub slots besides the night's two;
+  `gh variable set IOS_SPLIT_WALKS --body false` folds them back into the night's two. A
   branch's whole night before it merges: `gh workflow run ios.yml --ref <branch>` and `gh workflow run smoke-macos.yml
   --ref <branch>` (`gh workflow run browser.yml --ref <branch>` runs every browser test of the branch on GitHub's runners;
   on main it also runs each night); its gate's macOS jobs: `gh workflow run gate.yml

@@ -636,8 +636,9 @@ jobs:
     # macOS runner in two attempts, and every merge waited. The dispatcher makes a runner with this label only for a run
     # of the gate on main and serves it before the pull requests' jobs. A release and a branch's run by hand keep
     # GitHub's runner. Part 2 stays there too: `dotx eval check` fails on Dot's Mac (item 3410).
+    # Main's runs ask for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise.
     runs-on: >-
-      ${{ github.ref == 'refs/heads/main'
+      ${{ vars.DOT_MACS == 'true' && github.ref == 'refs/heads/main'
       && fromJSON('["self-hosted","macOS","ARM64","dot-mac-main"]') || 'macos-latest' }}
     timeout-minutes: 30
     env:
@@ -772,8 +773,10 @@ jobs:
       && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') }}
     # This repository's own pull requests run on Dot's own Mac (item 3442): GitHub's macOS runners were the queue's
     # bottleneck. A fork's keeps GitHub's runner; the job-started hook there refuses a fork's job anyway.
+    # They ask for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise.
     runs-on: >-
-      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      ${{ vars.DOT_MACS == 'true' && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
       && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
     timeout-minutes: 20
     env:
