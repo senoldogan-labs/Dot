@@ -391,9 +391,9 @@ delegate it again.
 **An answer is delivered once.** Your answer to a card left for you (a question, **I did it**, **Allow once**, the yes to
 a kept send, the ✕ of a choice card whose run works) is stored first, and only then carried to the conversation, so a
 second answer to the same card is refused and closing the request meanwhile does not stop the delivery (item 3730). An
-answer that reaches nobody (a `dotx` run works in the chat, or the run it starts cannot be started) is taken back: the
-card stays, and you answer it again. The pages are told once it was delivered. A payment's card whose yes only carries
-the work on (a send kept for you that pays) leaves no yes to spend: your proof is judged as the yes is stored, and the
+answer that reaches nobody (a `dotx` run works in the chat, the run it starts cannot be started, or you stopped the run
+it waited behind) is taken back: the card stays, and you answer it again. The pages are told once it was delivered. A payment's card whose yes only carries
+the work on (a send kept for you that pays) leaves no yes to spend: your proof is judged as the yes is stored and written with it, and the
 card opens again, the proof dropped, only when the delivery is refused (the chat is busy or claimed, you stopped it,
 or Dot is restarting); any other failure leaves it decided, so nothing is paid and you ask Dot again (item 3724). A daemon that stops between the store and the delivery leaves the card
 answered with its answer delivered to nobody: write it in the chat.

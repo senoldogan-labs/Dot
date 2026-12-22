@@ -7,7 +7,7 @@ No network and no model service is used: the scripted model plays the runs and a
 
 import asyncio
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 import httpx
@@ -29,7 +29,7 @@ from dotagent.server import UI_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.store.models import EventRecord, RunRecord
+from dotagent.store.models import NO_PICKS, EventRecord, QueuedMessage, RunRecord
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -45,17 +45,22 @@ _FINISH: ScriptedTurn = ScriptedTurn(
 
 class _Model(ScriptedProvider):
     """Runs that stay at work until :meth:`release`, and the main model whose verdict is ``separate`` (``None``: it
-    fails), counted in ``asked``."""
+    fails), counted in ``asked``, given once ``judged`` is set."""
 
     def __init__(self) -> None:
         super().__init__(_PROVIDER, [_FINISH] * 16)
         self.separate: bool | None = True
         self.asked: list[str] = []
         self.go: asyncio.Event = asyncio.Event()
+        self.judging: asyncio.Event = asyncio.Event()
+        self.judged: asyncio.Event = asyncio.Event()
+        self.judged.set()
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         if any(spec.name == SEPARATE_TOOL for spec in request.tools):
             self.asked.append(request.messages[-1].content)
+            self.judging.set()
+            await self.judged.wait()
             if self.separate is None:
                 raise ProviderProtocolError("the fast model failed", {})
             verdict: ScriptedTurn = ScriptedTurn(
@@ -191,6 +196,155 @@ async def test_a_request_of_its_own_starts_at_once_in_a_chat_of_its_own_and_the_
         first: JsonObject = await _send(client, run.thread_id, "Find a florist too.", key="florist-request-0001")
         again: JsonObject = await _send(client, run.thread_id, "Find a florist too.", key="florist-request-0001")
         assert isinstance(first["beside_run_id"], str) and again["beside_run_id"] == first["beside_run_id"]
+
+
+@pytest.mark.parametrize("steer", [False, True])
+@pytest.mark.parametrize("stop", ["stop_chat", "emergency_stop", "stop_of_the_run"])
+async def test_a_stop_while_a_message_is_judged_keeps_it_in_a_held_queue(
+    login_env: dict[str, str], stop: str, steer: bool
+) -> None:
+    """The message was on its way when the owner stopped the chat: it starts nothing, and waits for the owner."""
+    model: _Model = _Model()
+    async with _served(login_env, model, True) as (runtime, manager, client):
+        await _at_work(manager)
+        run: RunRecord = await _at_work(manager)
+        model.judged.clear()
+        sending: asyncio.Task[JsonObject] = asyncio.create_task(
+            _send(client, run.thread_id, "Also find a dentist open on Saturday.", steer=steer)
+        )
+        async with asyncio.timeout(WAIT_S):
+            await model.judging.wait()
+            if stop == "stop_chat":
+                await manager.stop_chat(run.thread_id)
+            elif stop == "emergency_stop":
+                await manager.emergency_stop()
+            else:
+                await manager.stop(run.id)
+            await manager.wait(run.id)
+            await manager.finish_ended()
+            model.judged.set()
+            assert _texts(await sending) == ["Also find a dentist open on Saturday."]
+        assert [found.id for found in await runtime.store.list_runs(10, run.thread_id)] == [run.id]
+        assert await runtime.store.queue_hold_reason(run.thread_id) == "owner"
+        await manager.resume_queue(run.thread_id)
+        newest: list[RunRecord] = await runtime.store.list_runs(1, run.thread_id)
+        assert newest[0].goal == "Also find a dentist open on Saturday."
+
+
+class _Held:
+    """The next call of the method ``name`` of ``owner`` waits until ``go`` is set; ``reached`` is set as it comes."""
+
+    def __init__(self, patch: pytest.MonkeyPatch, owner: object, name: str) -> None:
+        self.reached: asyncio.Event = asyncio.Event()
+        self.go: asyncio.Event = asyncio.Event()
+        real: Callable[..., Awaitable[object]] = getattr(owner, name)
+
+        async def held(*args: object, **more: object) -> object:
+            if not self.reached.is_set():
+                self.reached.set()
+                async with asyncio.timeout(WAIT_S):
+                    await self.go.wait()
+            return await real(*args, **more)
+
+        patch.setattr(owner, name, held)
+
+
+def _queue_directly(manager: RunManager, thread_id: str, text: str) -> asyncio.Task[QueuedMessage]:
+    """A message as a messaging app or a voice call queues it, with no route around it."""
+    return asyncio.create_task(
+        manager.queue(
+            thread_id,
+            text,
+            (),
+            "task",
+            SCRIPTED_MODEL,
+            None,
+            "standard",
+            None,
+            NO_PICKS,
+            "yolo",
+            None,
+            None,
+            "telegram",
+        )
+    )
+
+
+async def _waits_for_the_owner(runtime: Runtime, run: RunRecord, text: str) -> None:
+    assert [message.text for message in await runtime.store.list_queued(run.thread_id)] == [text]
+    assert await runtime.store.queue_hold_reason(run.thread_id) == "owner"
+    assert [found.id for found in await runtime.store.list_runs(10, run.thread_id)] == [run.id]
+
+
+@pytest.mark.parametrize("where", ["chat_message_choices", "claim_sent", "add_queued"])
+async def test_a_stop_while_a_message_is_read_or_stored_keeps_it_in_a_held_queue(
+    login_env: dict[str, str], where: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model: _Model = _Model()
+    model.separate = False
+    async with _served(login_env, model, True) as (runtime, manager, client):
+        run: RunRecord = await _at_work(manager)
+        held: _Held = _Held(monkeypatch, manager if where == "chat_message_choices" else runtime.store, where)
+        sending: asyncio.Task[object] = asyncio.ensure_future(
+            _queue_directly(manager, run.thread_id, "Hello")
+            if where == "add_queued"
+            else _send(client, run.thread_id, "Hello", key="sent-once-while-stopped")
+        )
+        async with asyncio.timeout(WAIT_S):
+            await held.reached.wait()
+            await manager.stop_chat(run.thread_id)
+            await manager.wait(run.id)
+            await manager.finish_ended()
+            held.go.set()
+            await sending
+        await _waits_for_the_owner(runtime, run, "Hello")
+
+
+async def test_a_stop_of_a_run_still_being_launched_holds_what_was_on_its_way(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _served(login_env, _Model(), True) as (runtime, manager, _client):
+        launch: _Held = _Held(monkeypatch, runtime.store, "keep_first_chat_choices")
+        starting: asyncio.Task[RunRecord] = asyncio.create_task(_at_work(manager))
+        async with asyncio.timeout(WAIT_S):
+            await launch.reached.wait()
+            run: RunRecord = (await runtime.store.list_runs(1, None))[0]
+            message: _Held = _Held(monkeypatch, runtime.store, "add_queued")
+            sending: asyncio.Task[QueuedMessage] = _queue_directly(manager, run.thread_id, "Hello")
+            await message.reached.wait()
+            stopping: asyncio.Task[None] = asyncio.create_task(manager.stop(run.id))
+            await asyncio.sleep(0)
+            launch.go.set()
+            await stopping
+            await asyncio.wait({starting})
+            assert (await manager.wait(run.id)).status == "cancelled"
+            await manager.finish_ended()
+            message.go.set()
+            await sending
+        await _waits_for_the_owner(runtime, run, "Hello")
+
+
+async def test_a_message_judged_while_a_stop_of_the_chat_still_reads_it_starts_nothing(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model: _Model = _Model()
+    async with _served(login_env, model, True) as (runtime, manager, client):
+        await _at_work(manager)  # the first chat is Dot's own, which asks the main model nothing here
+        run: RunRecord = await _at_work(manager)
+        model.judged.clear()
+        text: str = "Also find a dentist open on Saturday."
+        sending: asyncio.Task[JsonObject] = asyncio.create_task(_send(client, run.thread_id, text))
+        async with asyncio.timeout(WAIT_S):
+            await model.judging.wait()
+            reading: _Held = _Held(monkeypatch, runtime.store, "get_thread")
+            stopping: asyncio.Task[list[str]] = asyncio.create_task(manager.stop_chat(run.thread_id))
+            await reading.reached.wait()
+            model.judged.set()
+            assert (await sending)["beside_run_id"] is None
+            reading.go.set()
+            assert await stopping == [run.id]
+            await manager.wait(run.id)
+        await _waits_for_the_owner(runtime, run, text)
 
 
 async def test_a_request_of_its_own_sent_to_the_main_chat_waits_in_its_queue_with_one_task_a_chat(

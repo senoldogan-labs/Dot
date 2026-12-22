@@ -393,7 +393,7 @@ async def test_rewinding_the_chat_takes_back_a_yes_not_used_yet(login_env: dict[
         await _ended(manager, run.id)
         kept: ApprovalRecord = next(record for record in await _approvals(runtime, run.id) if record.status == "left")
         assert kept.digest is not None
-        await runtime.store.grant_permit(kept.id, UI_SOURCE, "", time.time() + 3600.0)
+        await runtime.store.grant_permit(kept.id, UI_SOURCE, "", time.time() + 3600.0, None)
         await runtime.store.rewind_chat(run.id, [found.id for found in await runtime.store.runs_from(run.id)])
         assert (await runtime.store.get_approval(kept.id)).permit_until is None
         assert await runtime.store.take_permit(kept.digest, run.thread_id, None, time.time()) is None

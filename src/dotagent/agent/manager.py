@@ -433,6 +433,15 @@ class RunHandle:
 
 
 @dataclass(frozen=True)
+class _Launching:
+    """A run stored and being launched on ``thread_id``; ``over`` is set once its handle is registered or its start
+    failed."""
+
+    thread_id: str
+    over: asyncio.Event
+
+
+@dataclass(frozen=True)
 class _Hold:
     """A run the owner holds (item 479): the hold their input from the screen goes through, and the browser session
     its page is in, found when the hold began, so that ending the hold waits on nothing."""
@@ -993,9 +1002,8 @@ class RunManager:
         # Runs stopped for a queued message sent now (:meth:`send_queued_now`): their end starts the queue's first
         # message instead of holding the queue.
         self._sent_now: set[str] = set()
-        # Runs stored and being launched, each with the event set once its handle is registered or its start failed
-        # (:meth:`wait`).
-        self._launching: dict[str, asyncio.Event] = {}
+        # Runs stored and being launched (:meth:`wait`, :meth:`stop`).
+        self._launching: dict[str, _Launching] = {}
         self._stopping: bool = False
         # Active runs the owner's emergency stop is ending (:meth:`emergency_stop`).
         self._emergency: set[str] = set()
@@ -3356,6 +3364,7 @@ class RunManager:
         handle: RunHandle | None = self._handles.get(run_id)
         return handle is not None and handle.inbox.holding
 
+    @_enters
     async def queue(
         self,
         thread_id: str,
@@ -3385,7 +3394,8 @@ class RunManager:
         does not offer (item 251), and picks the run could not start with (item 318, :meth:`_check_picks`). The
         follow-up of a reaction (``follow_up``, item 586) carries what it follows up through the queue to its run. A
         message that comes while the run at work is held by a ✋ lets it go on: the owner has written, and their message
-        waits in the queue as any does."""
+        waits in the queue as any does. A message a stop came for on its way here (:meth:`sending`), or while it was
+        being stored, waits in a held queue for the owner (item 3823)."""
         store: Store = self._runtime.store
         newest: RunRecord = await self._check_queued(
             thread_id, text, mode, model, speed, once, picks, approvals, agent_id, source
@@ -3409,6 +3419,9 @@ class RunManager:
             mode_audit=mode_audit,
         )
         await self._queue_changed(thread_id, None, None, None)
+        if await self.stopped_since_entry(thread_id):
+            await self._hold_for_owner(thread_id)
+            return message
         holder: RunHandle | None = self._active_on(thread_id)
         if holder is not None:
             # A run that holds for the answers to its questions ends instead: this message starts the next one.
@@ -3503,7 +3516,6 @@ class RunManager:
         if thread.team_id is not None:
             return None
         chat_id: str = thread_id if thread.lane_of is None else thread.lane_of
-        stops: tuple[int, int] = (self._stops_epoch, self._chat_stops.get(chat_id, 0))
         separate: bool = await is_separate(
             self._runtime.router,
             self._runtime.main_model.current(),
@@ -3514,11 +3526,7 @@ class RunManager:
         )
         # The run at work may have ended while the main model answered: the chat is free then, and the queue starts the
         # message there at once, as it would have (the pre-push review).
-        if (
-            not separate
-            or self._active_on(thread_id) is not holder
-            or (self._stops_epoch, self._chat_stops.get(chat_id, 0)) != stops
-        ):
+        if not separate or self._active_on(thread_id) is not holder or await self.stopped_since_entry(thread_id):
             return None
         run: RunRecord | None
         if self._runtime.config.agent.chat_tasks > 1:
@@ -3748,7 +3756,6 @@ class RunManager:
         open_tasks: list[ChatTask] = [task for task in tasks if task.at_work or task.asked is not None]
         if not open_tasks:
             return None
-        stops: tuple[int, int] = (self._stops_epoch, self._chat_stops.get(chat_id, 0))
         verdict: RouteVerdict = await route_message(
             self._runtime.router,
             self._runtime.main_model.current(),
@@ -3761,7 +3768,7 @@ class RunManager:
             text,
         )
         # A Stop of the chat while the main model answered: the message goes where it went before, to a held queue.
-        if verdict.task is None or (self._stops_epoch, self._chat_stops.get(chat_id, 0)) != stops:
+        if verdict.task is None or await self.stopped_since_entry(thread_id):
             return None
         log.info("message_routed", thread_id=chat_id, task=verdict.task, tasks=len(open_tasks))
         if verdict.task == 0:
@@ -4298,7 +4305,7 @@ class RunManager:
             None,
             run.source,
         )
-        await self.stop(run_id)
+        await self._stop_run(run_id)
         # Its end is waited for, so that its place in the chat is free for the task its words start.
         stopped: RunHandle | None = self._handles.get(run_id)
         if stopped is not None:
@@ -4481,7 +4488,7 @@ class RunManager:
         if handle is not None:
             self._sent_now.add(handle.run_id)
             try:
-                await self.stop(handle.run_id)
+                await self._stop_run(handle.run_id)
             except RunConflict:
                 # It ended in that moment. An end still to be followed finds the mark and starts the message; one
                 # followed already may have held the queue again, which the press lets go here.
@@ -4762,11 +4769,22 @@ class RunManager:
         and the process that lives and drives one of the others (a ``dotx`` command, :meth:`elsewhere_run_ids`) is
         asked to, which it does within ``ASK_CHECK_S`` (:meth:`_answer_asks`). A run that is still being launched (its
         ``run_queued`` was told and its handle is not registered yet, item 2716) is waited for first, as :meth:`wait`
-        does: a Stop in that moment is no "not active", which the phone takes for a run already over. Raises
-        ``RunConflict`` for a run that is not at work."""
-        launching: asyncio.Event | None = self._launching.get(run_id)
+        does: a Stop in that moment is no "not active", which the phone takes for a run already over. What was on its
+        way to the run's chat before the Stop starts no run there after it (item 3823), also when the run itself was
+        still being launched: its start finds the Stop then and ends it. Raises ``RunConflict`` for a run that is not
+        at work."""
+        at_work: RunHandle | _Launching | None = self._handles.get(run_id) or self._launching.get(run_id)
+        if at_work is not None:
+            self._note_stop(at_work.thread_id)
+        await self._stop_run(run_id)
+
+    async def _stop_run(self, run_id: str) -> None:
+        """:meth:`stop`, for what goes on in the run's chat itself once it has ended: a message sent now, a move."""
+        launching: _Launching | None = self._launching.get(run_id)
         if launching is not None:
-            await launching.wait()
+            await launching.over.wait()
+            if await self._stopped_at_its_start(run_id):
+                return
         ended_on: str | None = self._ends_to_follow.get(run_id)
         if ended_on is not None:
             # The run has ended and what its chat does next is on its way: the Stop holds that.
@@ -4778,15 +4796,24 @@ class RunManager:
             return
         self.cancel(run_id)
 
+    async def _stopped_at_its_start(self, run_id: str) -> bool:
+        """Whether the run ``run_id``, just launched, is ended already by a stop its own start found."""
+        handle: RunHandle | None = self._handles.get(run_id)
+        if handle is not None:
+            return handle.cancel.is_set()
+        return (await self._runtime.store.get_run(run_id)).status == "cancelled"
+
     async def stop_chat(self, thread_id: str) -> list[str]:
         """Stop every task of the chat ``thread_id`` (item 1984), the chat's own run and each of its lanes' (a lane
         names its chat), as the Stop of each would (:meth:`stop`): each task's queued messages are held for the owner,
         also those behind a run that has just ended (item 3722), and nothing that was being started on the chat starts.
         Returns the runs asked to stop; a run that ended meanwhile is left out."""
+        self._note_stop(thread_id)
         store: Store = self._runtime.store
         thread: ThreadRecord = await store.get_thread(thread_id)
         chat_id: str = thread_id if thread.lane_of is None else thread.lane_of
-        self._note_stop(chat_id)
+        if chat_id != thread_id:
+            self._note_stop(chat_id)
         stopped: list[str] = []
         for task_thread in (chat_id, *await store.lanes_of(chat_id)):
             await self._hold_for_owner(task_thread)
@@ -4897,6 +4924,13 @@ class RunManager:
         finally:
             del self._entered[task]
 
+    @contextmanager
+    def sending(self) -> Iterator[None]:
+        """Take all the current task does for one message the owner sent as one start: a stop that comes while the main
+        model still says where the message goes holds the message, wherever it goes then (item 3823)."""
+        with self._entering(self._stop_marks()):
+            yield
+
     def _entered_marks(self) -> StopMarks:
         """The stops as the current task read them where it entered; for a start that entered nowhere before, now."""
         return self._entered.get(asyncio.current_task(), self._stop_marks())
@@ -4906,7 +4940,7 @@ class RunManager:
         chat."""
         return () if thread_id is None else (thread_id, await self._chat_of(thread_id))
 
-    async def _stopped_since_entry(self, thread_id: str) -> bool:
+    async def stopped_since_entry(self, thread_id: str) -> bool:
         """Whether a stop since the current task entered holds what it would start on ``thread_id``. The daemon's own
         shutdown is no such stop: it leaves the queues to the next start."""
         entered: StopMarks = self._entered_marks()
@@ -5115,9 +5149,9 @@ class RunManager:
         """Block until the run is over (returns immediately for runs that already ended). A run stored but not yet
         registered is waited for too: its launch first, then its end; a caller that read its id from the store in
         between was handed it still queued."""
-        launching: asyncio.Event | None = self._launching.get(run_id)
+        launching: _Launching | None = self._launching.get(run_id)
         if launching is not None:
-            await launching.wait()
+            await launching.over.wait()
         handle: RunHandle | None = self._handles.get(run_id)
         if handle is not None:
             await handle.finished.wait()
@@ -5183,9 +5217,8 @@ class RunManager:
         """Forget the drive of the ended run ``run_id`` (its task's end, :meth:`_launch`); when it was this
         process's last, forget the stop counters and hop notices past :data:`_IDLE_COUNTERS_KEPT` (item 3102),
         which otherwise grow for the life of the process. Forgetting the counters moves ``_stops_epoch`` with
-        them: a stop capture taken while the model answered (``route_message``, ``start_beside``) reads the
-        counter with the epoch, so it still mismatches after a clear and the message is treated as stopped, as
-        a Stop during the wait requires."""
+        them: the marks a start entered with (``route_message``, ``start_beside``) hold the epoch, so they still
+        mismatch after a clear and the message is treated as stopped, as a Stop during the wait requires."""
         self._drives.pop(run_id, None)
         if self._drives:
             return
@@ -5281,7 +5314,8 @@ class RunManager:
         from.
 
         Returns the thread in whose queue the answer waits, ``None`` when a run took it. Whatever it raises, the answer
-        reached nobody, and :meth:`_carry_stored` opens the card again, so nothing after a delivery here may raise."""
+        reached nobody, and :meth:`_carry_stored` opens the card again for the errors its caller names, so nothing
+        after a delivery here may raise."""
         # A step a delegated run kept is answered to the run at the top, which delegated it (item 485).
         asked: RunRecord = await self._root_of(record.run_id)
         said: str = note.strip()
@@ -5525,13 +5559,13 @@ class RunManager:
         # the queue's next turn reaches them, and never reads as the run not started, which would start it again.
         try:
             await self._hand_queued_answers(run, asked, message.id)
-        except DotError as exc:
+        except (DotError, sqlite3.Error) as exc:  # a read the database refuses raises its own error
             log.warning(
                 "queued_answers_not_handed",
                 run_id=run.id,
                 thread_id=run.thread_id,
-                error=exc.message,
-                context=exc.context,
+                error=str(exc),
+                error_type=type(exc).__name__,
             )
         return run
 
@@ -6322,7 +6356,7 @@ class RunManager:
         # Before registration the launcher, not a worker, must end a failed or cancelled run.
         registered: bool = False
         launched: asyncio.Event = asyncio.Event()
-        self._launching[run.id] = launched
+        self._launching[run.id] = _Launching(thread_id, launched)
         try:
             if parent_run_id is None and parse_model_ref(model_ref).provider != COMMAND_PROVIDER:
                 # What the chat's next follow-up starts with, from its first run on (item 199): a move of the run
@@ -7049,7 +7083,7 @@ class RunManager:
         self._sent_now.discard(run.id)
         # A Stop since the run ended holds the queue as one that came while the end was recorded does, and nothing
         # this end would start does (item 3722).
-        if await self._stopped_since_entry(run.thread_id):
+        if await self.stopped_since_entry(run.thread_id):
             status, sent_now = "cancelled", False
         action: FollowAction | FailedFollowAction = follow_queue_action(
             status, sent_now, run.parent_run_id is not None, self._leaves_queues

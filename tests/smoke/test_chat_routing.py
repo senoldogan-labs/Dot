@@ -50,7 +50,7 @@ _LANE_MARK: str = "The new task, the owner's words:"
 class _Model(ScriptedProvider):
     """Runs that finish at their first step once the gate named by a word of their task's own words is open, with the
     answer named by the first such word (``answers``); and a router whose verdict is ``route`` (``None``:
-    it fails), each question it was asked kept in ``routed``."""
+    it fails) once ``judged`` is set, each question it was asked kept in ``routed``."""
 
     def __init__(self, gates: dict[str, asyncio.Event], answers: dict[str, str]) -> None:
         super().__init__(_PROVIDER, [])
@@ -58,10 +58,13 @@ class _Model(ScriptedProvider):
         self.answers: dict[str, str] = answers
         self.route: int | None = 0
         self.routed: list[str] = []
+        self.judged: asyncio.Event = asyncio.Event()
+        self.judged.set()
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         if any(spec.name == ROUTE_TOOL for spec in request.tools):
             self.routed.append(request.messages[-1].content)
+            await self.judged.wait()
             if self.route is None:
                 raise ProviderProtocolError("the fast model failed", {})
             verdict: ScriptedTurn = ScriptedTurn(
@@ -273,6 +276,46 @@ async def test_an_answer_to_a_task_of_another_thread_starts_its_next_run_as_carr
         model.route = None
         doubt: JsonObject = await _send(client, chat.thread_id, "And the April ones.")
         assert doubt["routed"] is None and len(await runtime.store.list_queued(chat.thread_id)) == 3
+
+
+@pytest.mark.parametrize("route", [0, 1])
+async def test_a_stop_while_the_router_answers_keeps_the_message_in_a_held_queue(
+    login_env: dict[str, str], route: int
+) -> None:
+    """The owner stopped the one task at work while the router still answered: no task starts after the stop."""
+    model: _Model = _Model({"REPORT": asyncio.Event()}, {})
+    async with _served(login_env, model, 5) as (runtime, manager, client):
+        chat: RunRecord = await manager.start(
+            "Write the REPORT.",
+            "task",
+            SCRIPTED_MODEL,
+            None,
+            UI_SOURCE,
+            None,
+            None,
+            "standard",
+            None,
+            "yolo",
+            False,
+            (),
+        )
+        model.route = route
+        model.judged.clear()
+        sending: asyncio.Task[JsonObject] = asyncio.create_task(_send(client, chat.thread_id, X_GOAL))
+
+        async def asked() -> bool:
+            return bool(model.routed)
+
+        await _until(asked, "the router's question")
+        await manager.stop(chat.id)
+        await _ended(runtime, chat.id)
+        await manager.finish_ended()
+        model.judged.set()
+        assert (await sending)["routed"] is None
+        assert [message.text for message in await runtime.store.list_queued(chat.thread_id)] == [X_GOAL]
+        assert await runtime.store.queue_hold_reason(chat.thread_id) == "owner"
+        assert await runtime.store.lanes_of(chat.thread_id) == []
+        assert (await _newest(runtime, chat.thread_id)).id == chat.id
 
 
 async def test_words_route_without_the_model_a_stop_a_quote_and_new(login_env: dict[str, str]) -> None:
