@@ -120,6 +120,7 @@ from dotagent.store.models import (
     ChatMessage,
     ChatTeam,
     Correspondent,
+    CountedStep,
     DeletedRunRecord,
     DraftChannel,
     DraftMailbox,
@@ -167,6 +168,7 @@ from dotagent.store.models import (
     SentClaim,
     SentMessage,
     ShownPage,
+    StepCount,
     StepRow,
     TeamRecord,
     ThreadRecord,
@@ -5030,12 +5032,16 @@ class Store:
     async def note_correspondents(self, addresses: Sequence[str], thread_id: str, run_id: str, at: float) -> None:
         """Keep that the run ``run_id`` of the chat ``thread_id`` wrote to ``addresses`` at ``at`` (item 926), so that a
         reply from one of them is handed to that chat; a chat that wrote again to an address is the one it names."""
+        await self._write_correspondents(addresses, thread_id, run_id, at)
+        await self._db.commit()
+
+    async def _write_correspondents(self, addresses: Sequence[str], thread_id: str, run_id: str, at: float) -> None:
+        """The statement of :meth:`note_correspondents`, inside the caller's write."""
         await self._db.executemany(
             "INSERT INTO correspondents(address, thread_id, run_id, at) VALUES (?, ?, ?, ?)"
             " ON CONFLICT(address, thread_id) DO UPDATE SET run_id = excluded.run_id, at = excluded.at",
             [(address, thread_id, run_id, at) for address in addresses],
         )
-        await self._db.commit()
 
     async def chat_that_wrote_to(self, address: str, besides: str, since: float) -> Correspondent | None:
         """The chat other than ``besides`` (the finder's own, the third pre-push review of item 926: a run that named
@@ -10142,22 +10148,51 @@ class Store:
         await self._db.execute("DELETE FROM kv WHERE key = ?", (f"{TEAM_MAIN_CHAT_KEY}{team_id}",))
         await self._db.commit()
 
-    @_writing
-    async def record_paced_action(self, host: str, pace: PaceClass, ts: float, run_id: str) -> None:
-        """Count a public or social action of ``run_id`` on ``host`` (:mod:`dotagent.policy.pace`)."""
-        await self._db.execute(
-            "INSERT INTO paced_actions(host, pace, ts, run_id) VALUES(?, ?, ?, ?)", (host, pace, ts, run_id)
-        )
-        await self._db.commit()
+    async def count_step(self, step: StepCount) -> CountedStep | None:
+        """Count what the gate counts for a step before it runs, all of it or none (item 3684). ``None``, with nothing
+        written, when the day's cap of the step's spend has no room for it: the sum is read inside the write, which no
+        other process's write comes into, so two payments cannot both take what is left of a day. A row counts from
+        here on, after a restart too, until its window passes or :meth:`uncount_step` takes it back."""
 
-    @_writing
-    async def record_spend(self, host: str, amount: float, currency: str, ts: float, run_id: str) -> None:
-        """Count a pre-approved spend against the site's day."""
-        await self._db.execute(
-            "INSERT INTO spends(host, amount, currency, ts, run_id) VALUES(?, ?, ?, ?, ?)",
-            (host, amount, currency, ts, run_id),
-        )
-        await self._db.commit()
+        async def statements() -> CountedStep | None:
+            spend_row: int | None = None
+            pace_row: int | None = None
+            if step.spend is not None:
+                if await self.spent_since(step.spend.host, step.spend.since) + step.spend.amount > step.spend.day_limit:
+                    return None
+                async with self._db.execute(
+                    "INSERT INTO spends(host, amount, currency, ts, run_id) VALUES(?, ?, ?, ?, ?)",
+                    (step.spend.host, step.spend.amount, step.spend.currency, step.ts, step.run_id),
+                ) as cursor:
+                    spend_row = cursor.lastrowid
+            if step.pace is not None:
+                async with self._db.execute(
+                    "INSERT INTO paced_actions(host, pace, ts, run_id) VALUES(?, ?, ?, ?)",
+                    (step.pace.host, step.pace.pace, step.ts, step.run_id),
+                ) as cursor:
+                    pace_row = cursor.lastrowid
+            if step.chat_id is not None:
+                await self._write_correspondents(step.addresses, step.chat_id, step.run_id, step.ts)
+            return CountedStep(run_id=step.run_id, ts=step.ts, spend_row=spend_row, pace_row=pace_row)
+
+        return await self._unit(statements)
+
+    async def uncount_step(self, counted: CountedStep) -> None:
+        """Take back the spend and the pace :meth:`count_step` counted for a step that surely did not happen (item
+        3684). The addresses of a message stay: the chat tried to write, which a reply goes to all the same. Taking
+        the same step back twice changes nothing."""
+
+        async def statements() -> None:
+            await self._db.execute(
+                "DELETE FROM spends WHERE rowid = ? AND ts = ? AND run_id = ?",
+                (counted.spend_row, counted.ts, counted.run_id),
+            )
+            await self._db.execute(
+                "DELETE FROM paced_actions WHERE rowid = ? AND ts = ? AND run_id = ?",
+                (counted.pace_row, counted.ts, counted.run_id),
+            )
+
+        await self._unit(statements)
 
     async def spent_since(self, host: str, since: float) -> float:
         """What the pre-approved spends on ``host`` after ``since`` add up to."""

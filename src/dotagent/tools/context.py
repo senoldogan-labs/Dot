@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 from dotagent.policy.payment_allow import PaymentAllowance
 from dotagent.policy.sandbox import Sandbox
 from dotagent.policy.types import ActionInfo, ApprovalMode
-from dotagent.store.models import OwnerWord, RunMode, RunRecord
+from dotagent.store.models import CountedStep, OwnerWord, RunMode, RunRecord
 from dotagent.web.documents import ReadDocuments
 from dotagent.web.refused import RefusedHosts
 
@@ -234,6 +234,9 @@ class ToolContext:
     # The owner's proven yes to this one payment click (item 2965), handed to the tool by the executor: ``browser_act``
     # clicks only the one button, on the page and at the amount it was asked at, before it lapses.
     allowance: PaymentAllowance | None = None
+    # What the gate counted for this call before it runs (item 3684), handed to the tool by the executor: a tool that
+    # knows nothing of its step happened takes it back (``Store.uncount_step``); else it stays counted.
+    counted: CountedStep | None = None
     # One model step's inbox checkpoint; uninterruptible final steps and other callers have none.
     superseded: Callable[[], bool] = bool
 
