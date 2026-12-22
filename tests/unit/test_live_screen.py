@@ -503,3 +503,20 @@ async def test_an_open_stream_ends_for_a_phone_that_may_no_longer_watch(
         assert await held.frame_from(encoders) == 200 and not held.task.done()
         held.task.cancel()
         await asyncio.gather(held.task, return_exceptions=True)
+
+
+async def test_a_mac_without_screen_recording_refuses_the_stream_and_says_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3799: a 403 with its reason, not the 500 a phone reads again for ever."""
+    import Quartz  # macOS frameworks load lazily (TID253), as the module under test does
+
+    env = await _app(tmp_path, monkeypatch)
+    monkeypatch.setattr(Quartz, "CGPreflightScreenCaptureAccess", lambda: False)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(env.app), base_url=f"http://127.0.0.1:{PORT}") as mac:
+        refused = await mac.get("/api/screen/live", headers={"Authorization": f"Bearer {TOKEN}"})
+    assert refused.status_code == 403, refused.text
+    assert refused.json() == {
+        "message": "macOS has not granted Screen Recording to the app that runs Dot",
+        "context": {"reason": "permission"},
+    }

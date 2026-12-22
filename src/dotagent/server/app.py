@@ -23,6 +23,7 @@ from dotagent.core.errors import (
     BrowserError,
     ChannelError,
     ConfigError,
+    DesktopPermissionError,
     DiskSpaceError,
     DotError,
     ElsewhereError,
@@ -155,6 +156,8 @@ _STATUS_BY_ERROR: tuple[tuple[type[DotError], int], ...] = (
     (PaymentNotProven, 403),
     (PhoneOnly, 403),
     (VaultRefused, 403),
+    # A macOS grant the owner has not given (item 3799): asking again answers the same until they give it.
+    (DesktopPermissionError, 403),
     (TooManyRequests, 429),
     (NotFoundError, 404),
     (RunConflict, 409),

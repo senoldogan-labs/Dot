@@ -288,6 +288,23 @@ final class WatchAPITests: XCTestCase {
         }
     }
 
+    /// Item 3799: the daemon's refusal for a missing grant is not tried again; its capture that failed to start is.
+    func testAScreenRefusedForNoGrantIsNotReadAgain() async {
+        let refusal: Data = Data(#"{"message": "macOS has not granted Screen Recording to the app that runs Dot", "context": {"reason": "permission"}}"#.utf8)
+        for (code, body, refused, retried) in [(403, refusal, true, false), (500, Data(#"{"message": "ScreenCaptureKit failed", "context": {}}"#.utf8), false, true)] {
+            WatchStandIn.answer = (code, body)
+            do {
+                for try await _ in api().screenLive(quality: .hd) {}
+                XCTFail("a refused stream ends with its refusal")
+            } catch let error as DaemonRequestError {
+                XCTAssertEqual(error.refusedForScreenRecording, refused)
+                XCTAssertEqual(error.isRetryable, retried)
+            } catch {
+                XCTFail("unexpected \(error)")
+            }
+        }
+    }
+
     func testInputIsPostedAndThePagesSizeRead() async throws {
         WatchStandIn.answer = (200, Data(#"{"accepted": 3, "url": "https://example.com/", "width": 1280, "height": 720}"#.utf8))
         let taken: RemoteInputResult = try await api().sendInput(run: "run_1", events: tapEvents(at: PictureFraction(x: 0.5, y: 0.5), button: .left, clicks: 1))

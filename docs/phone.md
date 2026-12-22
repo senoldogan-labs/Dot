@@ -1971,8 +1971,9 @@ web uses:
   frames a second, a fifth of the bit rate and a key frame every 2 s, for a weak link. The viewer's Automatic
   reads `light` on a link iOS calls expensive or constrained (cellular, Low Data Mode) and after twelve frames in a row
   came more than a second behind the Mac in `hd`; HD and Low data are the owner's to choose. Nothing is read while the
-  viewer is closed or the app is away; a stream that breaks is read again after 1, 2, 4, then every 8 s; a refusal (no
-  Screen Recording on the Mac) is said in the daemon's words with Try again. The status is said once: in the header
+  viewer is closed or the app is away; a stream that breaks is read again after 1, 2, 4, then every 8 s; a refusal is
+  said in the daemon's words with Try again, and the refusal for no Screen Recording on the Mac (403 with
+  `context.reason` `permission`, item 3799) in the black notice's words. The status is said once: in the header
   while a frame is live, otherwise in the centre placeholder with the full reason; an ended run's centre says
   "Task ended." The run viewer's menu is announced as Choose run, the Mac viewer's as Quality, and the picture's
   VoiceOver hint names the zoom only while watching and says "You control this page." while the page is held.
