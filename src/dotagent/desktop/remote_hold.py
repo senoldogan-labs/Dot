@@ -436,6 +436,13 @@ class RemoteHold:
     def physical_input(self) -> None:
         self._end("physical")
 
+    @_serialized
+    def held_by_another(self, phone_id: str) -> bool:
+        """Whether a phone other than ``phone_id`` holds the Mac, or has a signed hold waiting for it (item 3770)."""
+        self._expire(time.time())
+        holder: Lease | PendingHold | None = self.lease or self._pending
+        return holder is not None and holder.phone_id != phone_id
+
     @property
     @_serialized
     def agent_may_send_input(self) -> bool:

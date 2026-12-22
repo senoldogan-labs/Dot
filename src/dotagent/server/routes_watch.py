@@ -3,17 +3,20 @@
 The owner's page and paired phones read it with their key like any other answer of the API; it is a plain HTTP answer
 whose body is the stream, as the guard lets no WebSocket through. It comes in two qualities, each a capture of its own
 that starts with its first viewer and stops after its last: ``hd`` (the page's, and a phone's on a good link) and
-``light`` (a phone's on a weak link, item 1837).
+``light`` (a phone's on a weak link, item 1837). While one phone holds the Mac, another phone may not watch (item
+3770); a phone that is removed has its stream ended by the guard (item 670).
 """
 
 import asyncio
 from typing import TYPE_CHECKING, Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from starlette.responses import StreamingResponse
 
+from dotagent.core.errors import PhoneRefused
 from dotagent.core.types import FrozenModel
 from dotagent.server.context import ServerContext
+from dotagent.server.guard import PHONE_STATE
 
 if TYPE_CHECKING:
     from dotagent.desktop.live import LiveScreen, LiveSettings
@@ -64,15 +67,24 @@ def watch_router(ctx: ServerContext) -> APIRouter:
             live.end_all()
 
     @router.get("/screen/live")
-    async def live_screen(query: Annotated[WatchQuery, Query()]) -> StreamingResponse:
+    async def live_screen(query: Annotated[WatchQuery, Query()], http: Request) -> StreamingResponse:
         """The main display as H.264 frames for as long as the client reads (the format is in
         :mod:`dotagent.desktop.live`), in the quality asked. A Mac that has not granted Screen Recording answers with
-        that error rather than with an empty stream; a capture that fails to start ends the stream."""
+        that error rather than with an empty stream; a capture that fails to start ends the stream. A phone is refused
+        while another holds the Mac, and its open stream ends once another takes it."""
+        phone: object = getattr(http.state, PHONE_STATE, None)
+
+        def may_watch() -> bool:
+            return phone is None or (isinstance(phone, str) and not ctx.remote_hold.held_by_another(phone))
+
+        if not may_watch():
+            raise PhoneRefused("another phone holds the Mac", {})
         live: LiveScreen = screen(query.quality)
         if not ending:
             ending.append(asyncio.ensure_future(end_on_stop()))
         live.check_allowed()
-        return StreamingResponse(live.frames(notices=query.notices), media_type=_TYPE, headers=_HEADERS)
+        frames = live.frames(notices=query.notices, allowed=may_watch)
+        return StreamingResponse(frames, media_type=_TYPE, headers=_HEADERS)
 
     return router
 
