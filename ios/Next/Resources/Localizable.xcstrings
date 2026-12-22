@@ -15058,6 +15058,17 @@
         }
       }
     },
+    "Not sent yet": {
+      "comment": "Unsent notice: a message, answer or stop is still on the phone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz gönderilmedi"
+          }
+        }
+      }
+    },
     "Not sent: %@": {
       "comment": "Draft card: why the last send failed; the argument is the application's words\nDraft: the application refused the send; its words\nToast: Send to the chat failed; the argument is the Mac's words\nUnder an owner's message the Mac refused; the argument is the Mac's own words",
       "localizations": {
@@ -27589,6 +27600,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görevlerin kim olduğun hakkında kaydettikleri, en yenisi önce. Dot'un okuduğu bir sayfadan kaydedilen not, doğru olduğunu söyleyene kadar görevlere verilmez."
+          }
+        }
+      }
+    },
+    "What you sent is still on this phone. Open Dot to send it, or to see why it did not go.": {
+      "comment": "Unsent notice: what sends what waits on the phone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderdiğin şey hâlâ bu telefonda. Göndermek ya da neden gitmediğini görmek için Dot'u aç."
           }
         }
       }

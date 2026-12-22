@@ -1388,7 +1388,9 @@ beside *Pending* stops it and puts the words and the files back in the box, as a
 saying why. A message the Mac refuses or does not answer is never left *Pending* (item 2108): 507 (the Mac's disk is
 below the floor Dot keeps free, `[store] min_free_gb`) and 413 make it *Not sent* at once, with the reason and **Try
 again**; another 5xx, 408 or 429 after three tries, no answer while the link is up after five. If the link drops, the
-outbox resumes when it returns. The outbox keeps a video as a file of its own beside its record, so a message waiting
+outbox resumes when it returns. When you leave Dot or lock the phone right after Send, the message still goes, within
+the 22 seconds the app asks of iOS for it; if it could not, a notification says **Not sent yet**. Open Dot, and it goes, or says
+why the Mac refused it (item 3901). The outbox keeps a video as a file of its own beside its record, so a message waiting
 for the link does not hold it in memory. After cancellation, tap **Try again** to retry the message; a transfer that
 was cut leaves no part of the file on the Mac. On the Mac, choose **+ › Add files** in the web composer or drop the
 video onto it. Dot keeps uploaded videos in the run's workspace, where `watch_video` can open them.
@@ -1687,7 +1689,8 @@ Dot Next checks for waiting asks when the list stream opens, after a notice, or 
 network while idle. Older versions and background wakes still use the 20-second long poll.
 The answer goes to `POST /api/phone/asks/{id}` as `{"answer": ...}` (204). Only a paired phone's own key reaches either
 route (403 for the Mac's token); another phone's ask or one whose run stopped waiting is 404, and an unreadable
-answer is 422. When the app goes to the background it closes its live streams. An ask the phone does not take within
+answer is 422. When the app goes to the background it closes its live streams, after up to 22 seconds in which it sends
+what still waits; in that time it says neither the phone's place nor a contact (item 3901). An ask the phone does not take within
 6 seconds, or does not answer within 75 (the first time, the owner answers iOS's permission question first), fails
 with words that say so. The asks live in the daemon's memory: a restart drops them, and the runs that waited are told.
 

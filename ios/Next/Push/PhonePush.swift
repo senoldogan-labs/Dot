@@ -502,7 +502,7 @@ final class PhonePush {
         let cards: [Activity<DotFleetAttributes>] = Activity<DotFleetAttributes>.activities
         guard !cards.isEmpty else { return }
         // The owner may lock the phone right after the switch: iOS is asked for the time the cards take.
-        let hold: BackgroundHold = BackgroundHold(name: "generic cards")
+        let hold: BackgroundHold = BackgroundHold(name: "generic cards", short: {})
         Task {
             for card in cards { await Self.hideWords(of: card) }
             hold.end()
@@ -758,14 +758,24 @@ final class PhonePush {
     }
 }
 
-/// Time asked of iOS to finish something as the app leaves the front; given back at `end`, or when iOS wants it back.
+/// Time asked of iOS to finish something as the app leaves the front; given back at `end`. When iOS wants it back
+/// sooner, `short` is told, so that it can close what is open, and the time is given back a second later at the latest.
 @MainActor
-private final class BackgroundHold {
+final class BackgroundHold {
+    /// iOS gives about 30 seconds: what is left after these is for closing the streams and the notice.
+    static let secondsForSending: Double = 22
+
     private var id: UIBackgroundTaskIdentifier = .invalid
 
-    init(name: String) {
+    init(name: String, short: @escaping @MainActor () -> Void) {
         id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            MainActor.assumeIsolated { self?.end() }
+            MainActor.assumeIsolated {
+                short()
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    self?.end()
+                }
+            }
         }
     }
 
