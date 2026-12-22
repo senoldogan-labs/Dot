@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from dotagent.claude_code.session import LimitWindow, limit_of
+from dotagent.claude_code.session import LimitWindow, limit_of, result_text
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData
@@ -299,7 +299,7 @@ def read_line(line: str) -> ClaudeEvent | None:
                 session_id=_str(item.get("session_id")),
                 is_error=item.get("is_error") is not False,
                 subtype=_str(item.get("subtype")),
-                text=_str(item.get("result")) or ", ".join(_names(item.get("errors"))),
+                text=result_text(item),
                 fast_off=_str(item.get("fast_mode_disabled_reason")) if item.get("fast_mode_state") == "off" else "",
             )
     return None

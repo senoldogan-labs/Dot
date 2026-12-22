@@ -16,6 +16,7 @@ also HTTP 400, with the reason ``API_KEY_INVALID`` in the body (measured, item 3
 """
 
 import json
+from collections.abc import Iterable
 
 import httpx
 from pydantic import JsonValue
@@ -37,6 +38,12 @@ _POLICY: RetryPolicy = RetryPolicy(attempts=2, base_delay_s=0.5, max_delay_s=2.0
 # A Score has at least two levels and at most ten, as the judge's questions have always kept them.
 MIN_LEVELS: int = 2
 MAX_LEVELS: int = 10
+
+# How far an answer may stand from its own probabilities. How the service rounds is not known, so only a plain
+# contradiction is refused: numbers that are no distribution, a score half a level off, an option another one beats.
+_SUM_SLACK: float = 0.1
+_SCORE_SLACK: float = 0.5
+_CHOICE_SLACK: float = 0.01
 
 
 class NoulQuestion(FrozenModel):
@@ -87,6 +94,25 @@ def _number(value: JsonValue, low: float, high: float) -> float | None:
     return float(value)
 
 
+def _by_id(asked: list[tuple[str, JsonObject]]) -> JsonObject:
+    """The questions of a request by their ids. Two with one id would go as one, and both would read its answer."""
+    questions: JsonObject = dict(asked)
+    if len(questions) != len(asked) or "" in questions:
+        raise ValueError(f"every question needs an id of its own: {[name for name, _ in asked]}")
+    return questions
+
+
+def _is_distribution(probabilities: Iterable[float]) -> bool:
+    return abs(sum(probabilities) - 1.0) <= _SUM_SLACK
+
+
+def _contradiction(url: str, question: str, answer: JsonValue) -> ProviderProtocolError:
+    return ProviderProtocolError(
+        "The judge service's answer contradicts its own probabilities",
+        {"url": url, "question": question, "answer": answer},
+    )
+
+
 def _probabilities(reply: JsonObject, questions: tuple[NoulQuestion, ...], url: str) -> dict[str, float]:
     """The probability of yes for each question, by its id, read from the service's answer."""
     answers: JsonObject = get_obj(reply, "answers")
@@ -121,9 +147,11 @@ def _scores(reply: JsonObject, questions: tuple[ScoreQuestion, ...], url: str) -
                 "The judge service's answer has no score for a question",
                 {"url": url, "question": question.id, "answer": answer},
             )
-        found[question.id] = ScoreAnswer(
-            score=score, probabilities=tuple(p for p in probabilities if p is not None), confidence=confidence
-        )
+        weights: tuple[float, ...] = tuple(p for p in probabilities if p is not None)
+        expected: float = sum(level * weight for level, weight in enumerate(weights))
+        if not _is_distribution(weights) or abs(score - expected) > _SCORE_SLACK:
+            raise _contradiction(url, question.id, answer)
+        found[question.id] = ScoreAnswer(score=score, probabilities=weights, confidence=confidence)
     return found
 
 
@@ -149,11 +177,10 @@ def _choices(reply: JsonObject, questions: tuple[ChoiceQuestion, ...], url: str)
                 "The judge service's answer has no choice for a question",
                 {"url": url, "question": question.id, "answer": answer},
             )
-        found[question.id] = ChoiceAnswer(
-            choice=choice,
-            probabilities={option: p for option, p in probabilities.items() if p is not None},
-            confidence=confidence,
-        )
+        weights: dict[str, float] = {option: p for option, p in probabilities.items() if p is not None}
+        if not _is_distribution(weights.values()) or weights[choice] < max(weights.values()) - _CHOICE_SLACK:
+            raise _contradiction(url, question.id, answer)
+        found[question.id] = ChoiceAnswer(choice=choice, probabilities=weights, confidence=confidence)
     return found
 
 
@@ -169,7 +196,7 @@ class DecisionsClient:
     async def nouls(self, state: JsonValue, questions: tuple[NoulQuestion, ...]) -> dict[str, float]:
         """Ask ``questions`` about ``state`` in one request; the probability of yes for each, by its id."""
         reply: JsonObject = await self._post(
-            state, {question.id: {"type": "noul", "instructions": question.instructions} for question in questions}
+            state, [(question.id, {"type": "noul", "instructions": question.instructions}) for question in questions]
         )
         return _probabilities(reply, questions, self._url)
 
@@ -177,14 +204,13 @@ class DecisionsClient:
         """Ask ``questions`` about ``state`` in one request; the score answer to each, by its id."""
         reply: JsonObject = await self._post(
             state,
-            {
-                question.id: {
-                    "type": "score",
-                    "instructions": question.instructions,
-                    "criteria": [*question.levels],
-                }
+            [
+                (
+                    question.id,
+                    {"type": "score", "instructions": question.instructions, "criteria": [*question.levels]},
+                )
                 for question in questions
-            },
+            ],
         )
         return _scores(reply, questions, self._url)
 
@@ -192,18 +218,18 @@ class DecisionsClient:
         """Ask ``questions`` about ``state`` in one request; the choice answer to each, by its id."""
         reply: JsonObject = await self._post(
             state,
-            {
-                question.id: {
-                    "type": "choice",
-                    "instructions": question.instructions,
-                    "criteria": dict(question.options),
-                }
+            [
+                (
+                    question.id,
+                    {"type": "choice", "instructions": question.instructions, "criteria": dict(question.options)},
+                )
                 for question in questions
-            },
+            ],
         )
         return _choices(reply, questions, self._url)
 
-    async def _post(self, state: JsonValue, questions: JsonObject) -> JsonObject:
+    async def _post(self, state: JsonValue, asked: list[tuple[str, JsonObject]]) -> JsonObject:
+        questions: JsonObject = _by_id(asked)
         text: str = state if isinstance(state, str) else json.dumps(state, ensure_ascii=False)
         payload: JsonObject = {"model": self._model, "input": text, "questions": questions}
         return await post_json(self._client, self._url, self._headers, payload, classify_google, _POLICY, "gemini")
