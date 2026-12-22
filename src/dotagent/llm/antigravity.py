@@ -28,7 +28,7 @@ from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.connector import StreamCodec, parse_event_object, post_json, retry_with_reset, stream_model_reply
 from dotagent.llm.http import SseEvent, build_client, request_context
-from dotagent.llm.provider_errors import classify_generic
+from dotagent.llm.provider_errors import WireError, classify_generic, error_from_stream, wire_error_from_object
 from dotagent.llm.traits import ModelTraits, choose_effort, info_from_traits
 from dotagent.llm.types import (
     ChatRequest,
@@ -488,12 +488,9 @@ def _fold(
     state: StreamState, event: SseEvent, context: JsonObject, origin: str
 ) -> tuple[StreamState, tuple[StreamDelta, ...]]:
     parsed: JsonObject = parse_event_object(event, context)
-    error: JsonObject = get_obj(parsed, "error")
-    if error:
-        raise ProviderProtocolError(
-            "the Antigravity route reported an error inside the stream",
-            {**context, "code": get_int(error, "code"), "message": get_str(error, "message")[:500]},
-        )
+    failure: WireError | None = wire_error_from_object(parsed)
+    if failure is not None:
+        raise error_from_stream(failure, context, classify_generic)
     response: JsonObject = get_obj(parsed, "response") or parsed
     deltas: list[StreamDelta] = []
     for candidate in get_objects(response, "candidates"):
@@ -657,6 +654,7 @@ class AntigravityProvider:
             if not renew_login:
                 raise
             tokens.forget()
+        await sink(StreamDelta(kind="reset", text=""))
         return await self._run(body, model, sink, False)
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:

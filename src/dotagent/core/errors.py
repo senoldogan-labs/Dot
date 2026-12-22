@@ -87,6 +87,14 @@ class ProviderRateLimitError(ProviderHttpError):
         self.retry_after_s: float | None = retry_after_s
 
 
+class ProviderBusyError(ProviderHttpError):
+    """A server error (5xx, 529) that named how long to wait before asking again (item 3755)."""
+
+    def __init__(self, message: str, status: int, retry_after_s: float, context: Mapping[str, JsonValue]) -> None:
+        super().__init__(message, status, context)
+        self.retry_after_s: float = retry_after_s
+
+
 class ProviderQuotaError(ProviderHttpError):
     """Credits, spend limit or usage allowance exhausted: retrying in a few seconds cannot help."""
 

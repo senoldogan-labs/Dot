@@ -9,12 +9,15 @@ code below decides whether a failure is worth retrying by choosing the error cla
 import json
 import re
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 
 from pydantic import JsonValue
 
 from dotagent.core.errors import (
     ProviderAccessError,
     ProviderAuthError,
+    ProviderBusyError,
     ProviderCreditError,
     ProviderHttpError,
     ProviderQuotaError,
@@ -24,7 +27,7 @@ from dotagent.core.errors import (
 )
 from dotagent.core.text import redact_secrets
 from dotagent.core.types import FrozenModel, JsonObject
-from dotagent.llm.wire import get_obj, get_scalar_text, get_str
+from dotagent.llm.wire import get_obj, get_objects, get_scalar_text, get_str
 
 _MESSAGE_CHARS: int = 300
 
@@ -36,6 +39,8 @@ class WireError(FrozenModel):
     code: str
     message: str
     limit_name: str
+    # The wait the error names in its own body, in seconds.
+    retry_after_s: float | None = None
 
 
 type StatusClassifier = Callable[[int, WireError | None, float | None, JsonObject], ProviderHttpError]
@@ -95,6 +100,23 @@ _OLLAMA_RUNNER_LOST: re.Pattern[str] = re.compile(
 # How Anthropic words a spent prepaid balance, which it answers with HTTP 400 and the type invalid_request_error.
 _ANTHROPIC_NO_CREDIT: str = "credit balance is too low"
 
+# Google answers a key it does not know with HTTP 400 and this reason (measured, item 3191).
+_GOOGLE_KEY_INVALID: str = "API_KEY_INVALID"
+# How Google's 429 names a quota counted by the day ("GenerateRequestsPerDayPerProjectPerModel-FreeTier"). The delay the
+# same answer names is seconds long and does not say when the day's count starts again.
+_GOOGLE_DAILY: re.Pattern[str] = re.compile(r'"quotaId"\s*:\s*"[^"]*PerDay')
+# Google writes the wait of a ``RetryInfo`` detail as seconds with an "s" ("38s", "1.5s").
+_GOOGLE_DELAY: re.Pattern[str] = re.compile(r"(\d+(?:\.\d+)?)s")
+# Ollama gives an error inside a stream as words alone. These say which HTTP status the same words come with.
+_OLLAMA_SAID: tuple[tuple[str, int], ...] = (
+    (_OLLAMA_PLAN_SPENT, 429),
+    (_OLLAMA_LIMIT_REACHED, 429),
+    ("too many requests", 429),
+    ("unauthorized", 401),
+    ("was retired", 410),
+)
+
+_SERVER_STATUS: int = 500
 # The statuses of an error that a stream's error code may be itself.
 _LEAST_STATUS: int = 400
 _MOST_STATUS: int = 599
@@ -123,6 +145,15 @@ _STREAM_STATUS: dict[str, int] = {
 }
 
 
+def _body_wait(source: JsonObject) -> float | None:
+    """The wait an error object names itself, in a ``RetryInfo`` detail of Google's."""
+    for detail in get_objects(source, "details"):
+        delay: re.Match[str] | None = _GOOGLE_DELAY.fullmatch(get_str(detail, "retryDelay"))
+        if delay is not None:
+            return float(delay.group(1))
+    return None
+
+
 def wire_error_from_object(obj: JsonObject) -> WireError | None:
     """Read an error description from an already-parsed JSON object, in any of the known shapes."""
     metadata: JsonObject = get_obj(obj, "metadata")
@@ -140,6 +171,7 @@ def wire_error_from_object(obj: JsonObject) -> WireError | None:
         code=get_scalar_text(source, "code"),
         message=get_str(source, "message"),
         limit_name=get_str(metadata, "limitName"),
+        retry_after_s=_body_wait(source),
     )
 
 
@@ -156,21 +188,33 @@ def parse_wire_error(body: str) -> WireError | None:
     return wire_error_from_object(parsed) if isinstance(parsed, dict) else None
 
 
-def parse_retry_after(headers: Mapping[str, str]) -> float | None:
-    """The server's minimum wait in seconds (``retry-after-ms`` first, then ``retry-after``)."""
-    milliseconds: str | None = headers.get("retry-after-ms")
-    if milliseconds is not None:
-        try:
-            return max(0.0, float(milliseconds) / 1000.0)
-        except ValueError:
-            return None
-    seconds: str | None = headers.get("retry-after")
-    if seconds is None:
-        return None
+def _number_of(text: str) -> float | None:
     try:
-        return max(0.0, float(seconds))
+        return float(text)
     except ValueError:
         return None
+
+
+def _until_date(text: str, now: float) -> float | None:
+    """The seconds from ``now`` until an HTTP date (RFC 9110), ``None`` for a text that is none."""
+    try:
+        when: datetime = parsedate_to_datetime(text)
+    except ValueError:
+        return None
+    return (when if when.tzinfo is not None else when.replace(tzinfo=UTC)).timestamp() - now
+
+
+def parse_retry_after(headers: Mapping[str, str], now: float) -> float | None:
+    """The server's minimum wait in seconds from ``now``: ``retry-after-ms``, else ``retry-after`` as seconds or as an
+    HTTP date. A header that reads as neither is passed over."""
+    milliseconds: float | None = _number_of(headers.get("retry-after-ms", ""))
+    if milliseconds is not None:
+        return max(0.0, milliseconds / 1000.0)
+    text: str = headers.get("retry-after", "")
+    seconds: float | None = _number_of(text)
+    if seconds is None:
+        seconds = _until_date(text, now)
+    return None if seconds is None else max(0.0, seconds)
 
 
 def error_message(status: int, wire: WireError | None) -> str:
@@ -185,7 +229,7 @@ def classify_generic(
 ) -> ProviderHttpError:
     """401 is a refused key, 402 a model the plan does not include (payment required: terminal, like a spent quota),
     403 a refused access (the key is known, what it asked is not allowed), 429 a rate limit, anything else a plain
-    HTTP failure."""
+    HTTP failure, which keeps the wait a server error named."""
     message: str = error_message(status, wire)
     if status == 401:
         return ProviderAuthError(message, status, detail)
@@ -195,7 +239,23 @@ def classify_generic(
         return ProviderAccessError(message, status, detail)
     if status == 429:
         return ProviderRateLimitError(message, status, retry_after_s, detail)
+    if status >= _SERVER_STATUS and retry_after_s is not None:
+        return ProviderBusyError(message, status, retry_after_s, detail)
     return ProviderHttpError(message, status, detail)
+
+
+def classify_google(
+    status: int, wire: WireError | None, retry_after_s: float | None, detail: JsonObject
+) -> ProviderHttpError:
+    """Google: a 400 whose body gives the reason ``API_KEY_INVALID`` is a refused key, and a 429 for a quota counted by
+    the day is a spent window, which the connector does not retry as a burst."""
+    body: JsonValue = detail.get("response_body")
+    said: str = body if isinstance(body, str) else ""
+    if status == 400 and _GOOGLE_KEY_INVALID in said:
+        return ProviderAuthError(error_message(status, wire), status, detail)
+    if status == 429 and _GOOGLE_DAILY.search(said):
+        return ProviderWindowError(error_message(status, wire), status, None, detail)
+    return classify_generic(status, wire, retry_after_s, detail)
 
 
 def runner_lost(message: str) -> bool:
@@ -333,4 +393,13 @@ def error_from_stream(wire: WireError, context: JsonObject, classify: StatusClas
         **context,
         "stream_error": {"type": wire.kind, "code": wire.code, "message": redact_secrets(wire.message)[:1000]},
     }
-    return classify(status_for_stream_error(wire), wire, None, detail)
+    return classify(status_for_stream_error(wire), wire, wire.retry_after_s, detail)
+
+
+def error_from_ollama_stream(wire: WireError, context: JsonObject) -> ProviderHttpError:
+    """:func:`error_from_stream` for Ollama, whose words alone say what kind of error it is."""
+    said: str = wire.message.lower()
+    status: int | None = next((status for words, status in _OLLAMA_SAID if words in said), None)
+    if status is not None and not wire.code:
+        wire = wire.model_copy(update={"code": str(status)})
+    return error_from_stream(wire, context, classify_ollama)

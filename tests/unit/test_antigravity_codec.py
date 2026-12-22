@@ -7,6 +7,9 @@ things this file pins down: a function call's ``thoughtSignature`` goes back wit
 
 import json
 
+import pytest
+
+from dotagent.core.errors import ProviderAccessError, ProviderAuthError, ProviderHttpError, ProviderRateLimitError
 from dotagent.core.types import JsonObject
 from dotagent.llm.antigravity import (
     _fold,
@@ -14,6 +17,7 @@ from dotagent.llm.antigravity import (
     _to_reply,
     assumed_traits,
     build_request_body,
+    cloud_code_stream,
     is_chat_model,
     traits_of,
 )
@@ -245,3 +249,17 @@ def test_a_model_the_listing_does_not_name_still_gets_traits() -> None:
 
 def test_a_delta_is_text_not_something_else() -> None:
     assert StreamDelta(kind="text", text="x").text == "x"
+
+
+@pytest.mark.parametrize(
+    ("code", "kind"),
+    [(401, ProviderAuthError), (403, ProviderAccessError), (429, ProviderRateLimitError), (500, ProviderHttpError)],
+)
+def test_an_error_inside_the_stream_is_the_error_of_its_code(code: int, kind: type[ProviderHttpError]) -> None:
+    stream = cloud_code_stream("gemini-3-flash")
+    error: JsonObject = {"code": code, "message": "refused", "details": [{"retryDelay": "90s"}]}
+    event: SseEvent = SseEvent(event=None, data=json.dumps({"error": error}))
+    with pytest.raises(kind) as failed:
+        stream.fold(stream.initial("gemini-3-flash"), event, {})
+    assert isinstance(failed.value, kind) and failed.value.status == code
+    assert getattr(failed.value, "retry_after_s", 90.0) == 90.0, "the wait the stream names is kept"

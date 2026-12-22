@@ -16,9 +16,10 @@ The click questions are asked in every mode: what they find is the user's in the
 The judge never decides a step and never grants anything: it adds flags that make the policy ask, stops a claim the
 goal checker would have examined, or puts numbers above a page the model reads anyway. What it sends has its secrets
 masked, and a page's address goes without its query and fragment. It asks through the :class:`JudgeService` of the
-runtime, which the judge_items tool shares: a missing key or an outage makes the service unavailable for ``[models]
-helper_cooldown_s``, with a ``judge_unavailable`` event, and meanwhile the patterns and the goal checker decide alone; a
-request the service rejects is a ``judge_error`` of this code, logged with the request, and does not pause the service.
+runtime, which the judge_items tool shares: a missing key or an outage makes the service unavailable for the wait the
+provider named, else ``[models] helper_cooldown_s``, with a ``judge_unavailable`` event, and meanwhile the patterns and
+the goal checker decide alone; a request the service rejects is a ``judge_error`` of this code, logged with the request,
+and does not pause the service.
 
 With ``[judge] second_opinion`` each question is asked a second time, in a separate request with an independent
 phrasing (:data:`SECOND_CLICK_QUESTIONS`, :data:`SECOND_CLAIM_QUESTION`), and the judge acts on the two answers
@@ -40,9 +41,12 @@ from dotagent.core.errors import (
     DotError,
     MissingSecretError,
     ProviderAuthError,
+    ProviderBusyError,
     ProviderError,
     ProviderHttpError,
     ProviderProtocolError,
+    ProviderQuotaError,
+    ProviderRateLimitError,
 )
 from dotagent.core.logs import get_logger
 from dotagent.core.text import redact_json
@@ -56,7 +60,7 @@ from dotagent.llm.decisions import (
     ScoreAnswer,
     ScoreQuestion,
 )
-from dotagent.llm.router import unavailable_reason
+from dotagent.llm.router import MAX_PAUSE_S, unavailable_reason
 from dotagent.secrets import require_secret
 
 log = get_logger(__name__)
@@ -340,10 +344,10 @@ class JudgeService:
     removed in Settings, which also ends a pause).
 
     Its failures are told apart. An outage (a refused or missing key, a spent quota, a rate limit, an overloaded
-    service, a timeout, a transport error) pauses the service for ``cooldown_s`` with a ``judge_unavailable`` event,
-    and meanwhile every request answers ``None``. A request the service rejects (HTTP 400) or an answer that is not what
-    its reference documents is an error of this code or of the model, logged with the request as ``judge_error`` and
-    raised to the caller; the service stays on.
+    service, a timeout, a transport error) pauses the service for the wait the provider named, else ``cooldown_s``,
+    with a ``judge_unavailable`` event, and meanwhile every request answers ``None``. A request the service rejects
+    (HTTP 400) or an answer that is not what its reference documents is an error of this code or of the model, logged
+    with the request as ``judge_error`` and raised to the caller; the service stays on.
     """
 
     def __init__(self, config: JudgeConfig, cooldown_s: float, bus: EventBus) -> None:
@@ -447,7 +451,7 @@ class JudgeService:
             await self._bus.emit(run_id, JUDGE_ERROR_EVENT, {"error": message[:_ERROR_CHARS]}, True)
             raise error
         reason: str = unavailable_reason(error) or ("timed out" if isinstance(error, TimeoutError) else "failed")
-        until: float = time.time() + self._cooldown_s
+        until: float = time.time() + _pause_s(error, self._cooldown_s)
         self._unavailable_until = until
         message, context = _described(error)
         log.warning(
@@ -464,12 +468,22 @@ class JudgeService:
         )
 
 
+def _pause_s(error: Exception, cooldown_s: float) -> float:
+    """How long an outage pauses the service: the wait the provider named (at most a day), else ``cooldown_s``."""
+    named: float | None = (
+        error.retry_after_s
+        if isinstance(error, ProviderQuotaError | ProviderRateLimitError | ProviderBusyError)
+        else None
+    )
+    return cooldown_s if named is None or not named > 0 else min(named, MAX_PAUSE_S)
+
+
 def request_error(error: Exception) -> bool:
     """Whether ``error`` is the service rejecting the request (HTTP 400) or answering outside its reference: an error of
     this code or of the model, not an outage of the service."""
     if isinstance(error, ProviderHttpError):
         # A key Google does not know is a 400 too, classified as a refused key: an outage of the judge, not a request
-        # error (llm/decisions.classify_decisions).
+        # error (llm/provider_errors.classify_google).
         return error.status == _REJECTED_STATUS and not isinstance(error, ProviderAuthError)
     return isinstance(error, ProviderProtocolError)
 

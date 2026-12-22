@@ -295,7 +295,7 @@ from dotagent.help.listed import SkillListing, listed_skills, skill_text, tools_
 from dotagent.help.meaning import HelpVectorsCold
 from dotagent.llm.calls import CallOrigin
 from dotagent.llm.decisions import ChoiceAnswer
-from dotagent.llm.http import is_retryable_provider_error
+from dotagent.llm.http import is_retryable_provider_error, retry_after_hint
 from dotagent.llm.ollama import is_cloud_model, num_ctx_for
 from dotagent.llm.provider_errors import WireError, parse_wire_error, wire_error_from_object
 from dotagent.llm.reach import OFFLINE, host_of, out_of_reach
@@ -4213,7 +4213,11 @@ async def _wait_unreachable_model(
         if spent is not None
         else None
         if offline is not None
-        else _retry_delay(next_state.asked_again, config.model_wait_s, left_s)
+        # A server that named a wait is not asked sooner (item 3755).
+        else max(
+            _retry_delay(next_state.asked_again, config.model_wait_s, left_s),
+            min(retry_after_hint(error) or 0.0, left_s),
+        )
     )
     asked_again: int = next_state.asked_again + (1 if offline is None else 0)
     log.warning(
