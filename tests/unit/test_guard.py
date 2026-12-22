@@ -129,7 +129,8 @@ def test_every_classifier_that_knows_a_message_goes_out_says_so() -> None:
     assert "message_send" in assessment_for(naming_reasons(Element(role="button", name="Send"))).flags
     assert "message_send" in assessment_for(["send"]).flags
     assert (
-        "message_send" in assess_applescript('tell application "Mail" to send theMessage', _HOME, _HOME, (), ()).flags
+        "message_send"
+        in assess_applescript('tell application "Mail" to send theMessage', "AppleScript", _HOME, _HOME, (), ()).flags
     )
     assert "message_send" in assess_shell("echo hi | mail -s Hi ada@example.com", _HOME, _HOME, (), ()).flags
     assert "message_send" in assess_shell("sendmail ada@example.com < note.txt", _HOME, _HOME, (), ()).flags
@@ -366,7 +367,7 @@ _READING: list[str] = [
 def test_a_script_that_may_send_through_words_the_guard_cannot_read_asks_as_a_message(script: str) -> None:
     """The guard reads a script's words: a script that says nothing it can read of what it sends is asked about as a
     send, whatever spelling it hides the verb in, in the tool of a run and in an osascript line alike."""
-    assessment = assess_applescript(script, _HOME, _HOME, (), ())
+    assessment = assess_applescript(script, "AppleScript", _HOME, _HOME, (), ())
     assert {"external_send", "message_send"} <= set(assessment.flags), assessment
     assert assessment.risk == "high"
     info: ActionInfo = ActionInfo(
@@ -392,7 +393,7 @@ def test_a_script_that_may_send_through_words_the_guard_cannot_read_asks_as_a_me
 
 @pytest.mark.parametrize("script", _READING)
 def test_a_plain_read_of_mail_and_messages_goes_on_without_a_question(script: str) -> None:
-    assessment = assess_applescript(script, _HOME, _HOME, (), ())
+    assessment = assess_applescript(script, "AppleScript", _HOME, _HOME, (), ())
     assert "message_send" not in assessment.flags and assessment.risk == "medium", assessment
     info: ActionInfo = ActionInfo(
         tool="apple_script",
@@ -415,7 +416,7 @@ def test_a_plain_read_of_mail_and_messages_goes_on_without_a_question(script: st
 def test_a_script_of_the_bridge_that_reaches_neither_mail_nor_messages_is_no_message(script: str) -> None:
     """The bridge is how a script calls the system by any name, so it is high risk, but only a script that can reach the
     two applications may send through it."""
-    assessment = assess_applescript(script, _HOME, _HOME, (), ())
+    assessment = assess_applescript(script, "AppleScript", _HOME, _HOME, (), ())
     assert "message_send" not in assessment.flags and assessment.risk == "high", assessment
 
 
@@ -505,7 +506,7 @@ _BUILDING_A_SHELL_LINE: list[str] = [
 
 @pytest.mark.parametrize("script", _BUILDING_A_SHELL_LINE)
 def test_a_script_that_runs_a_shell_line_it_builds_is_code_the_guard_cannot_read(script: str) -> None:
-    assessment = assess_applescript(script, _HOME, _HOME, (), ())
+    assessment = assess_applescript(script, "AppleScript", _HOME, _HOME, (), ())
     assert {"destructive", "outside_workspace", "external_send", "message_send"} <= set(assessment.flags), assessment
     assert assessment.risk == "high"
     _asks_in_every_preset(
@@ -530,14 +531,14 @@ def test_a_script_that_runs_a_shell_line_it_builds_is_code_the_guard_cannot_read
     ],
 )
 def test_a_script_that_runs_a_shell_line_it_shows_is_judged_by_the_line(script: str) -> None:
-    assessment = assess_applescript(script, _HOME, _HOME, (), ())
+    assessment = assess_applescript(script, "AppleScript", _HOME, _HOME, (), ())
     assert "message_send" not in assessment.flags and assessment.risk == "medium", assessment
 
 
 def test_a_name_javascript_writes_with_escapes_is_read_as_the_letters_it_stands_for() -> None:
     """JXA's escapes were read for the clipboard's names alone: ``m["s\\x65nd"]`` is ``m["send"]`` to the guard too."""
     for script in ('m["s\\x65nd"]("hi")', 'm["\\u0073end"]("hi")', 'm["\\u{73}end"]("hi")'):
-        assert "message_send" in assess_applescript(script, _HOME, _HOME, (), ()).flags, script
+        assert "message_send" in assess_applescript(script, "JavaScript", _HOME, _HOME, (), ()).flags, script
 
 
 def test_a_drag_is_judged_where_it_lets_go_as_well_as_where_it_takes() -> None:

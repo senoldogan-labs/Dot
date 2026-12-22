@@ -471,7 +471,7 @@ def test_the_forms_the_review_found_are_asked_about_at_least_in_ask_and_auto(com
 
 def test_a_jxa_script_that_drives_a_terminal_is_judged_by_the_line_it_types(tmp_path: Path) -> None:
     script: str = 'Application("Terminal").doScript("rm -rf ~/Documents")'
-    assessment: ShellAssessment = assess_applescript(script, tmp_path, tmp_path, (), ())
+    assessment: ShellAssessment = assess_applescript(script, "JavaScript", tmp_path, tmp_path, (), ())
     assert {"destructive", "outside_workspace"} <= set(assessment.flags)
 
 

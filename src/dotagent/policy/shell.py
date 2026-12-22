@@ -34,6 +34,7 @@ from dotagent.policy.paths import (
     mentions_protected,
     within,
 )
+from dotagent.policy.script_press import PressLanguage, presses_to_pay
 from dotagent.policy.types import Flag, Risk
 
 _RISK_ORDER: dict[Risk, int] = {"safe": 0, "low": 1, "medium": 2, "high": 3}
@@ -4749,7 +4750,11 @@ def _hides_a_send(script: str, text: str) -> str | None:
     return None
 
 
-def _applescript_findings(script: str, scope: ShellScope) -> list[Finding]:
+def _payment_findings(script: str, language: PressLanguage) -> list[Finding]:
+    return [_finding("high", ("financial",), "presses a control that pays")] if presses_to_pay(script, language) else []
+
+
+def _applescript_findings(script: str, scope: ShellScope, language: PressLanguage) -> list[Finding]:
     flags: list[Flag] = []
     reasons: list[str] = []
     risk: Risk = "medium"
@@ -4776,7 +4781,10 @@ def _applescript_findings(script: str, scope: ShellScope) -> list[Finding]:
         risk = "high" if risk != "high" else risk
         reasons.append("deletes data")
     reason: str = "; ".join(reasons) if reasons else "runs AppleScript"
-    findings: list[Finding] = [_finding(risk, tuple(dict.fromkeys(flags)), reason)]
+    findings: list[Finding] = [
+        _finding(risk, tuple(dict.fromkeys(flags)), reason),
+        *_payment_findings(unescaped, language),
+    ]
     for statement in _shell_statements(script):
         findings.extend(_shell_statement_findings(statement, scope))
     if _AS_CLIPBOARD.search(script) or _AS_CLIPBOARD.search(unescaped):
@@ -4790,10 +4798,31 @@ def _applescript_findings(script: str, scope: ShellScope) -> list[Finding]:
     return findings
 
 
+# The options of osascript that take a value of their own.
+_OSASCRIPT_VALUES: frozenset[str] = frozenset({"-e", "-l", "-s"})
+
+
 def _osascript_source(args: list[str]) -> str | None:
     """The inline script of an osascript call (its -e arguments), or None when it runs a file or reads stdin."""
     parts: list[str] = [args[index + 1] for index, arg in enumerate(args[:-1]) if arg == "-e"]
     return "\n".join(parts) if parts else None
+
+
+def _osascript_reads_input(args: list[str]) -> bool:
+    """Whether an osascript call with no ``-e`` reads its script from the standard input: it names no file, or ``-``."""
+    names: list[str] = [
+        arg
+        for index, arg in enumerate(args)
+        if (arg == "-" or not arg.startswith("-")) and (index == 0 or args[index - 1] not in _OSASCRIPT_VALUES)
+    ]
+    return not names or names[0] in {"-", "/dev/stdin"}
+
+
+def _osascript_language(args: list[str]) -> PressLanguage:
+    """The language an osascript call names (``-l JavaScript``), AppleScript when it names none."""
+    options: str = " ".join(arg for index, arg in enumerate(args) if index == 0 or args[index - 1] != "-e")
+    named: re.Match[str] | None = re.search(r"(?i)(?:^| )-l ?javascript\b", options)
+    return "JavaScript" if named is not None else "AppleScript"
 
 
 def _unreadable_script(why: str) -> list[Finding]:
@@ -4824,11 +4853,11 @@ def _assess_osascript(args: list[str], scope: ShellScope, given: _Input) -> list
     puts together as the line runs (``-e "$S"``, ``-e "...$(printf se)nd..."``, a here-document that holds ``$V``,
     ``xargs osascript -e``), is a script the guard cannot read, however little of it the line shows (item 561)."""
     source: str | None = _osascript_source(args)
-    if source is None and not _positional(args) and given.text is not None:
+    if source is None and _osascript_reads_input(args) and given.text is not None:
         source = given.text
     if source is None:
         return _unreadable_script("runs a script file that cannot be inspected")
-    findings: list[Finding] = _applescript_findings(source, scope)
+    findings: list[Finding] = _applescript_findings(source, scope, _osascript_language(args))
     if _in_javascript(args) or _AS_ASKS_AN_APP.search(_AS_ASIDE.sub(_set_aside, source)):
         # As the apple_script tool's answer is: a mail, an event or a page others wrote (item 3896).
         findings.append(_fetching("medium", (), "reads what an application holds"))
@@ -5605,10 +5634,15 @@ def assess_typed(
 
 
 def assess_applescript(
-    script: str, cwd: Path, workspace: Path, protected: tuple[Path, ...], dot_paths: tuple[Path, ...]
+    script: str,
+    language: PressLanguage,
+    cwd: Path,
+    workspace: Path,
+    protected: tuple[Path, ...],
+    dot_paths: tuple[Path, ...],
 ) -> ShellAssessment:
     """Classify an AppleScript or JXA ``script``; the shell commands it spells out are judged like shell lines."""
-    return _merge(_applescript_findings(script, _scope(cwd, workspace, protected, dot_paths)))
+    return _merge(_applescript_findings(script, _scope(cwd, workspace, protected, dot_paths), language))
 
 
 def script_reaches_shell(script: str) -> bool:

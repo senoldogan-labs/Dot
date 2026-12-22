@@ -200,7 +200,7 @@ def _classify(args: AppleScriptArgs, ctx: ToolContext, identities: Mapping[str, 
     # refused unread, as a command line is (item 2648).
     refuse_long_line(args.script, ctx)
     assessment: ShellAssessment = assess_applescript(
-        args.script, ctx.workspace, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
+        args.script, args.language, ctx.workspace, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
     )
     risk: Risk = assessment.risk
     flags: tuple[Flag, ...] = assessment.flags

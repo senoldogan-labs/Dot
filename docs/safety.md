@@ -406,15 +406,20 @@ yolo and free mode are what keep runs off those files.
    nobody started, a helper (item 2140, your word of 2026-11-28: every payment waits for your explicit approval, per
    transaction). No model, no rule of yours and no "don't ask again" answers it. In a run nobody watches the card
    goes on its chat and to your phone, the run shows "Waiting for you" until `[policy] approval_timeout_s`, and the
-   payment unanswered is refused or kept for you as `[policy] unanswered` says; it is never made without you. A
-   payment is read from a control of a page or an application (below) and from the name of an MCP tool ([Extending
-   Dot](extending.md)); a command that pays through a service's API (`curl` to it), an MCP tool whose name does not say
-   it pays (a plain order, a trade), a page's script that presses a pay button (`browser_eval`, or JavaScript sent to a
-   browser through AppleScript) and the tools of an outside coding agent Dot hands work to are not read as one; so a
-   `browser_eval` script's press on a control that pays is stopped in the page, in every mode, `yolo` and free mode
-   too (item 2976, below), while a script that calls a page's payment API is still not read as a payment. A
-   payment under the caps of its site (above) is a question to you instead of a hand-off, unless one of your rules
-   hands that step to you (item 385); over them it is a hand-off. A
+   payment unanswered is refused or kept for you as `[policy] unanswered` says; it is never made without you.
+   A payment is read from a control of a page or an application (below), from the name a script writes for the
+   control it presses through System Events (item 3870: `click button "Pay now"`, a variable that holds the name or
+   the button, a loop that compares each button's name with it, in AppleScript and in JavaScript, also from
+   `osascript`) and from the name of an MCP tool ([Extending Dot](extending.md)); a command that pays through a
+   service's API (`curl` to it), an MCP tool whose name does not say it pays (a plain order, a trade), a page's
+   script that presses a pay button (`browser_eval`, or JavaScript sent to a browser through AppleScript), a script
+   that presses a control by its place, a key or a name it builds as it runs or reaches in another way than those
+   (`click button 1`, `click at {400, 300}`, `keystroke return`) or a script file, and the tools of an outside coding
+   agent Dot hands work to are not read as one; so a `browser_eval` script's press on a control that pays is stopped
+   in the page, in every mode, `yolo` and free mode too (item 2976, below), while a script that calls a page's
+   payment API is still not read as a payment.
+   A payment under the caps of its site (above) is a question to you instead of a hand-off, unless one of your rules hands that
+   step to you (item 385); over them it is a hand-off. A
    click is about money when its control's label asks for it: at the start of the label or of a sentence in it, after a
    stop, a dot, a bar, a dash, a colon or a new line ("Pay $19.90", "Buy", "Order now", "Lamp — $9.90 — Buy", "Öde",
    "Maksa"), anywhere in it ("Place order", "Confirm and pay", "Complete checkout", "Satın al"), or with an amount in

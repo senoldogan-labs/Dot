@@ -158,7 +158,7 @@ def test_a_script_of_the_apple_script_tool_that_names_the_clipboard_asks_in_ever
     script: str, tmp_path: Path
 ) -> None:
     protected: tuple[Path, ...] = expand_protected(load_default_config().policy.refused_paths, ())
-    assessment: ShellAssessment = assess_applescript(script, tmp_path, tmp_path, protected, ())
+    assessment: ShellAssessment = assess_applescript(script, "AppleScript", tmp_path, tmp_path, protected, ())
     info: ActionInfo = ActionInfo(
         tool="apple_script",
         kind="app_control",
