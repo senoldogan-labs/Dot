@@ -1939,6 +1939,8 @@ async def _add_missing_columns(connection: aiosqlite.Connection) -> None:
     await connection.execute("CREATE INDEX IF NOT EXISTS runs_thread ON runs(thread_id, created_at)")
     await connection.execute("CREATE INDEX IF NOT EXISTS runs_parent ON runs(parent_run_id, created_at)")
     await connection.execute("CREATE INDEX IF NOT EXISTS runs_agent ON runs(agent_id, created_at)")
+    # The runs that ended in a day, which every read of Activity asks for (item 3636).
+    await connection.execute("CREATE INDEX IF NOT EXISTS runs_finished ON runs(finished_at)")
     # The chats of a schedule, whose runs its next firing reads (item 257).
     await connection.execute("CREATE INDEX IF NOT EXISTS threads_schedule ON threads(schedule_id)")
     # The chats of a team (item 610), which its page and its card list.
@@ -4788,6 +4790,21 @@ class Store:
         )
         return [_run(row) for row in rows]
 
+    async def runs_ended_between(
+        self, since: float, until: float, but: Collection[str], but_source: str, limit: int
+    ) -> list[RunRecord]:
+        """The ``limit`` runs that ended from ``since`` until before ``until``, the last to end first and the later
+        made of an instant first (item 3636), without the runs ``but`` names, those of ``but_source`` and those a
+        rewind took out of their chat (item 282)."""
+        rows = await self._all(
+            "SELECT * FROM runs WHERE finished_at >= ? AND finished_at < ? AND rewound_at IS NULL"
+            " AND status IN ('done', 'failed', 'cancelled')"
+            f" AND source != ? AND id NOT IN ({', '.join('?' * len(but))})"
+            " ORDER BY finished_at DESC, rowid DESC LIMIT ?",
+            (since, until, but_source, *but, limit),
+        )
+        return [_run(row) for row in rows]
+
     async def chat_has_working_run(self, thread_id: str) -> bool:
         """Whether a run of the chat ``thread_id`` (not a helper's, which works in a chat of its own) is at work: the
         runs that start a run in that chat are refused while it is (item 1951)."""
@@ -6011,13 +6028,13 @@ class Store:
         return await self.get_approval(approval_id)
 
     @_writing
-    async def reopen_kept(self, approval_id: str) -> ApprovalRecord:
-        """Open again an ask kept for the owner whose yes could not be delivered (items 483, 3724): ``left`` as it was,
-        the yes and the payment's proof gone in the one write; one whose yes was spent meanwhile keeps it."""
+    async def reopen_card(self, approval_id: str) -> ApprovalRecord:
+        """Open again a card left for the owner whose answer could not be delivered (items 483, 3724, 3730): ``left``
+        as it was, the decision and the payment's proof gone in the one write; one whose yes was spent keeps it."""
         await self._db.execute(
             "UPDATE approvals SET status = 'left', decided_at = NULL, decided_by = NULL, note = '',"
             " permit_until = NULL, payment_proof = NULL"
-            " WHERE id = ? AND status = 'approved' AND kept_until IS NOT NULL AND used_at IS NULL",
+            " WHERE id = ? AND status IN ('approved', 'denied') AND used_at IS NULL",
             (approval_id,),
         )
         await self._db.commit()
@@ -6131,6 +6148,20 @@ class Store:
                 status=decided.status,
             )
         return decided
+
+    @_writing
+    async def answer_left(
+        self, approval_id: str, status: Literal["approved", "denied"], decided_by: str, note: str
+    ) -> bool:
+        """Store the owner's answer to a card that still waits (``left``). Returns whether this call stored it, so that
+        one answer alone carries the work on (item 3730): the stored row cannot tell two same answers apart."""
+        cursor = await self._db.execute(
+            "UPDATE approvals SET status = ?, decided_at = ?, decided_by = ?, note = ?"
+            " WHERE id = ? AND status = 'left'",
+            (status, time.time(), decided_by, note, approval_id),
+        )
+        await self._db.commit()
+        return cursor.rowcount == 1
 
     @_writing
     async def approve_kept(self, approval_id: str, decided_by: str, note: str) -> bool:

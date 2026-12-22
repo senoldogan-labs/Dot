@@ -190,7 +190,7 @@ async def test_the_runs_and_approvals_are_indexed_for_their_lookups(tmp_path: Pa
         }
     finally:
         connection.close()
-    assert {"runs_thread", "runs_parent", "runs_agent", "approvals_status"} <= names
+    assert {"runs_thread", "runs_parent", "runs_agent", "runs_finished", "approvals_status"} <= names
 
 
 async def test_the_steps_of_a_run_come_back_as_they_were_stored_with_what_their_arguments_named(

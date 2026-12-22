@@ -1080,6 +1080,9 @@ final class ChatUITests: XCTestCase {
             app.descendants(matching: .any)["chat.hero"].waitForExistence(timeout: 10),
             "the empty chat's hero stands")
         XCTAssertFalse(app.staticTexts["Syncing…"].exists, "no spinner over a loaded empty chat")
+        // Nothing to send, stop or confirm: the round button is the microphone (item 3802).
+        XCTAssertTrue(app.buttons["composer.mic"].exists, "the empty composer dictates")
+        XCTAssertFalse(app.buttons["composer.send"].exists, "and offers no Send")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "empty-chat"
         shot.lifetime = .keepAlways

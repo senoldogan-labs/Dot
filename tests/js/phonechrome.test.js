@@ -62,7 +62,8 @@ test("the chat header mascot stands on the chat, larger and lower, with no bar o
   assert.match(header, /\.accessibilityIdentifier\("botChat\.pill"\)/);
   assert.match(header, /\.accessibilityIdentifier\("botChat\.menu"\)/);
   assert.equal(header.match(/\.sharedBackgroundVisibility\(\.hidden\)/g).length, 2);
-  assert.match(header, /frame\(width: Metric\.hit, height: Metric\.hit\)\s*\n\s*\.interactiveGlass\(in: Circle\(\)\)/);
+  // The call and ⋯ share one capsule (item 3802), which with ⋯ alone is a circle.
+  assert.match(header, /\.accessibilityIdentifier\("botChat\.menu"\)\s*\n\s*\}\s*\n\s*\.interactiveGlass\(in: Capsule\(\)\)/);
 });
 
 test("the composer's @ rows wear each agent's own coloured face (item 3508)", () => {

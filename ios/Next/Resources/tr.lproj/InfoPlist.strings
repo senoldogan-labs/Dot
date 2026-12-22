@@ -4,5 +4,6 @@
 "NSCalendarsFullAccessUsageDescription" = "Dot, sen istediğinde ya da verdiğin bir iş gerektirdiğinde takvimlerini okur.";
 "NSLocationWhenInUseUsageDescription" = "Dot, Dot Next açıkken, sen istediğinde ya da verdiğin bir iş konumunu gerektirdiğinde bu iPhone’un nerede olduğuna bakar.";
 "NSContactsUsageDescription" = "Dot, Dot Next açıkken, sen istediğinde ya da verdiğin bir iş bir telefon numarası, bir e-posta veya bir adres gerektirdiğinde kişilerinde arama yapar.";
-"NSFaceIDUsageDescription" = "Dot, hiçbir görevin sana bir şey sormadığı serbest mod bu iPhone’dan açılmadan önce bu iPhone bir göreve teslim edilmeden önce ve bir ödeme onaylanmadan önce Face ID ister.";
+"NSFaceIDUsageDescription" = "Dot, hiçbir görevin sana bir şey sormadığı serbest mod bu iPhone’dan açılmadan önce, bu iPhone bir göreve teslim edilmeden önce ve bir ödeme onaylanmadan önce Face ID ister.";
 "NSPhotoLibraryAddUsageDescription" = "Dot yalnızca Fotoğraflara Kaydet’e dokunduğunda arşivine bir fotoğraf ekler.";
+"NSSpeechRecognitionUsageDescription" = "Dot, mikrofona bastığında söylediklerini bu iPhone’da mesajın sözlerine çevirir.";

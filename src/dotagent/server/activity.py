@@ -16,8 +16,9 @@ from dotagent.store.models import (
     RunRecord,
     ScheduleRecord,
 )
+from dotagent.store.stats import local_day_start
 
-# How many of the newest runs are read for the ones that ended today.
+# How many of the runs that ended today are shown, the last to end first.
 _RECENT_RUNS: int = 60
 _TITLE_CHARS: int = 120
 _ENDED: frozenset[str] = frozenset({"done", "failed", "cancelled"})
@@ -26,15 +27,6 @@ _ENDED: frozenset[str] = frozenset({"done", "failed", "cancelled"})
 def _title(text: str) -> str:
     first: str = text.strip().splitlines()[0] if text.strip() else "Untitled"
     return first if len(first) <= _TITLE_CHARS else f"{first[: _TITLE_CHARS - 1]}…"
-
-
-def start_of_today(now: float) -> float:
-    today: datetime = datetime.fromtimestamp(now).astimezone()
-    return today.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-
-
-def _end_of_today(now: float) -> float:
-    return start_of_today(now) + 86400.0
 
 
 def _clock(moment: float) -> str:
@@ -135,11 +127,11 @@ def _due_schedule_row(schedule: ScheduleRecord, due: float) -> ActivityRow:
 
 async def _due_today(store: Store, now: float) -> list[ActivityRow]:
     """The schedules that fire before the day ends, soonest first."""
-    end: float = _end_of_today(now)
+    tomorrow: float = local_day_start(now, -1)
     rows: list[ActivityRow] = [
         _due_schedule_row(schedule, schedule.next_run_at)
         for schedule in await store.list_schedules()
-        if schedule.enabled and schedule.next_run_at is not None and schedule.next_run_at <= end
+        if schedule.enabled and schedule.next_run_at is not None and schedule.next_run_at < tomorrow
     ]
     rows.sort(key=lambda row: row.since)
     return rows
@@ -163,7 +155,7 @@ async def activity_view(store: Store, manager: RunManager, now: float) -> Activi
     working (the live runs that wait for nothing: a schedule about to fire is no work yet, and is under due, item 608),
     ended_delegated (the runs that
     the runs of working delegated and that have ended, oldest first), recent (the runs that ended today but those,
-    newest first) and due (the schedules due before the day ends)."""
+    the last to end first) and due (the schedules due before the day ends)."""
     waiting: list[ActivityRow] = []
     working: list[ActivityRow] = []
     live: dict[str, RunRecord] = await live_runs(store, manager)
@@ -194,16 +186,9 @@ async def activity_view(store: Store, manager: RunManager, now: float) -> Activi
             child for child in await store.list_child_runs(run.id) if child.id not in live and child.status in _ENDED
         )
     under: set[str] = {child.id for child in children}
-    today: float = start_of_today(now)
-    ended_today: list[RunRecord] = [
-        run
-        for run in await store.list_runs(_RECENT_RUNS, None)
-        if run.status in _ENDED
-        and run.finished_at is not None
-        and run.finished_at >= today
-        and run.id not in under
-        and run.source != REVIEW_SOURCE
-    ]
+    ended_today: list[RunRecord] = await store.runs_ended_between(
+        local_day_start(now, 0), local_day_start(now, -1), under, REVIEW_SOURCE, _RECENT_RUNS
+    )
     rows: list[RunRecord] = [*live.values(), *children, *ended_today]
     channels: dict[str, str] = await store.last_result_channels([run.id for run in rows])
     root_threads: dict[str, str] = await store.delegated_root_threads(
@@ -224,7 +209,6 @@ async def activity_view(store: Store, manager: RunManager, now: float) -> Activi
     ]
     waiting.sort(key=lambda row: row.since)
     working.sort(key=lambda row: row.since)
-    recent.sort(key=lambda row: row.since, reverse=True)
     return ActivityView(
         waiting=waiting,
         working=working,
