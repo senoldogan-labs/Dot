@@ -217,6 +217,13 @@ async def test_the_routes_save_list_pin_restore_and_delete(store: Store, tmp_pat
             await client.post(f"/api/saved/{output_id}/restore", json={"revision": 0, "expected_revision": 3})
         ).status_code == 422
 
+        other = await store.create_thread("Travel", "test")
+        sibling = await store.save_page((await _page(store, await _run(store, other.id), page.title, "keep")).id)
         assert (await client.delete(f"/api/saved/{output_id}")).status_code == 204
         assert (await client.delete(f"/api/saved/{output_id}")).status_code == 404
         assert (await client.get(f"/api/saved/{output_id}")).status_code == 404
+        assert [row["id"] for row in (await client.get("/api/saved")).json()] == [sibling.id]
+        assert (await store.get_shown_page(page.id)).html == "<p>v1</p>"
+        assert (await store.get_thread(thread.id)).id == thread.id
+        revisions = await store._all("SELECT output_id FROM saved_output_revisions", ())
+        assert [r["output_id"] for r in revisions] == [sibling.id]
