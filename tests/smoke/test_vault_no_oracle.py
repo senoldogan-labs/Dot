@@ -20,6 +20,7 @@ run's own in ``test_vault_items_fill.py``, where the sites and the Chrome are.
 import asyncio
 import dataclasses
 import itertools
+import json
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 
@@ -234,6 +235,39 @@ async def test_a_note_that_holds_the_password_is_saved_with_it_masked_and_one_th
         assert not result.is_error and RIGHT not in result.text
     notes = [note.content for note in await lab.runtime.store.list_memories(10, 0)]
     assert sorted(notes) == sorted([said.replace(RIGHT, "***"), said.replace(RIGHT, WRONG)])
+
+
+async def test_a_filled_code_is_in_no_result_approval_event_or_note_and_a_longer_number_is_left(lab: _Lab) -> None:
+    """Item 3776: a code or a PIN is shorter than the passwords the masks began at; a fill holds it as
+    ``tools/browser.py`` does a one-time code."""
+    code: str = "482913"
+    order: str = "4829131"
+    secrets.hold_filled(code)
+    ctx, gate = await _context(lab.runtime, "ask")
+    command: str = f"echo code {code}, order {order}"
+    rule = await lab.runtime.store.add_rule("ask", "shell", "order", "ask before a command about an order")
+    call: ToolCall = ToolCall(id="call-1", name="shell", arguments={"command": command})
+    running = asyncio.create_task(execute_calls([call], lab.runtime.registry, {}, ctx, gate, 1, lambda outcome: None))
+    asked: list[str] = []
+    async with asyncio.timeout(30):
+        while not running.done():
+            for one in await lab.runtime.store.list_approvals(None, 50):
+                if one.run_id == ctx.run_id and one.status == "pending":
+                    asked.append(f"{one.summary}\n{json.dumps(one.args)}")
+                    await lab.runtime.approvals.resolve(one.id, True, UI_SOURCE, "", None)
+            await asyncio.sleep(0.05)
+    (outcome,) = await running
+    await lab.runtime.store.delete_rule(rule.id)
+    assert asked and all(f"code ***, order {order}" in card for card in asked), asked
+    assert outcome.result.text.count("code ***, order 4829131") == 1, outcome.result.text
+    events = await lab.runtime.store.list_events(ctx.run_id, 0, 500)
+    stored: str = json.dumps([event.data for event in events])
+    assert f"code ***, order {order}" in stored and f"code {code}" not in stored
+    said: JsonObject = {"action": "save", "content": f"The code was {code} for order {order}.", "tags": []}
+    ctx, gate = await _context(lab.runtime, "yolo")
+    assert code + "." not in (await _call(ctx, gate, "memory", said)).text
+    notes: list[str] = [note.content for note in await lab.runtime.store.list_memories(50, 0)]
+    assert f"The code was *** for order {order}." in notes
 
 
 async def test_an_owner_line_that_holds_the_password_is_given_to_a_run_with_it_masked(lab: _Lab) -> None:

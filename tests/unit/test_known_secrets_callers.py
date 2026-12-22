@@ -230,7 +230,7 @@ def test_a_caller_that_refuses_does_not_look_for_a_value_a_page_was_given_and_on
     (tmp_path / ".env").write_text(f"SHOP_KEY={kept}\n", encoding="utf-8")
     password: str = "S3cret-Passw0rd!"
     secrets.hold_filled(password, "short")
-    assert known_secrets(filled=True) == (kept, password)
+    assert known_secrets(filled=True) == (kept, password, "short")
     assert known_secrets(filled=False) == (kept,)
     # What masks has them all, and what refuses does not look for the password.
     text: str = f"{kept} {password}"
@@ -245,11 +245,11 @@ def test_mask_filled_masks_the_values_a_page_was_given_and_nothing_else(monkeypa
     assert mask_filled(f"the password is S3cret-Passw0rd! and the key is {key}") == (
         f"the password is S3cret-Passw0rd! and the key is {key}"
     ), "nothing filled, nothing masked"
-    secrets.hold_filled("S3cret-Passw0rd!", "tiny")
+    secrets.hold_filled("S3cret-Passw0rd!", "tin")
     assert mask_filled(f"the password is S3cret-Passw0rd! and the key is {key}") == (
         f"the password is *** and the key is {key}"
     ), "the key's form is the business of redact_secrets, not of this"
-    assert mask_filled("a tiny word") == "a tiny word", "a value too short to mask is left"
+    assert mask_filled("a tin word") == "a tin word", "a value too short to mask is left"
 
 
 # Where the code compares text with a value a page was given (a password, a one-time code) and does something because

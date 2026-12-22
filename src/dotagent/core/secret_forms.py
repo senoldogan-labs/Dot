@@ -80,6 +80,9 @@ def _spelled(value: str) -> set[str]:
     }
 
 
+_ENCODED: re.Pattern[str] = re.compile(r"%[0-9A-F]{2}")
+
+
 @lru_cache(maxsize=_FORMS_KEPT)
 def forms_of(value: str) -> frozenset[str]:
     """``value`` as a page, a script, a tool or a log may write it back: as it is; in an address, as a form, a script's
@@ -88,7 +91,9 @@ def forms_of(value: str) -> frozenset[str]:
     where a log line carries a JSON text as a string); as HTML escapes it;
     as base64 (standard and URL-safe, padded and not, at each of the three alignments); and each of the others with
     its runs of blanks made one space, as a line of a view is written."""
-    written: set[str] = _spelled(value)
+    spelled: set[str] = _spelled(value)
+    # A page may write the two digits of ``%3D`` in small letters.
+    written: set[str] = spelled | {_ENCODED.sub(lambda found: found.group().lower(), form) for form in spelled}
     return frozenset(written | {" ".join(form.split()) for form in written} | _base64_forms(value))
 
 
@@ -105,6 +110,48 @@ def _ordered(values: frozenset[str], min_chars: int) -> tuple[str, ...]:
 def held_forms(values: Iterable[str], min_chars: int) -> tuple[str, ...]:
     """The forms :func:`mask_values` masks for ``values``, the longest first."""
     return _ordered(frozenset(values), min_chars)
+
+
+# What an escape right before a value looks like, each of one length: ``=`` in an address and in one written in another,
+# and a line end or any character in a JSON text.
+_ESCAPES: tuple[str, ...] = (r"%[0-9A-Fa-f]{2}", r"%25[0-9A-Fa-f]{2}", r"\\[bfnrt]", r"\\u[0-9A-Fa-f]{4}")
+
+
+def _as_word(form: str) -> str:
+    """``form`` as a pattern that finds it only where it is no part of a longer word or number: a letter or a digit at
+    its edge may not touch one of the text's. An escape before it (``%3D``, ``%253D``, ``\\n``,
+    ``\\u003d``) parts them, though it ends in one.
+    The literal stands first, so that the search runs to it before anything else is looked at."""
+    literal: str = re.escape(form)
+    before: str = (
+        "(?:" + "|".join((rf"(?<![^\W_]{literal})", *(rf"(?<={escape}{literal})" for escape in _ESCAPES))) + ")"
+        if form[0].isalnum()
+        else ""
+    )
+    after: str = r"(?![^\W_])" if form[-1].isalnum() else ""
+    return f"{literal}{before}{after}"
+
+
+@lru_cache(maxsize=_SETS_KEPT)
+def _word_patterns(values: frozenset[str], min_chars: int) -> tuple[tuple[str, re.Pattern[str]], ...]:
+    return tuple((form, re.compile(_as_word(form))) for form in _ordered(values, min_chars))
+
+
+def mask_words(text: str, values: Iterable[str], mask: str, min_chars: int) -> str:
+    """:func:`mask_values` for short values (item 3776): each form is masked only where it stands as a word of its own,
+    so that the digits of a code inside a longer number stay. The patterns of a set of values are compiled once."""
+    for form, pattern in _word_patterns(frozenset(values), min_chars):
+        if form in text:
+            text = pattern.sub(mask, text)
+    return text
+
+
+def forget_forms() -> None:
+    """Empty every cache that keeps a value's forms or patterns, so that a value let go is kept by none of them."""
+    forms_of.cache_clear()
+    _ordered.cache_clear()
+    _word_patterns.cache_clear()
+    re.purge()
 
 
 def mask_values(text: str, values: Iterable[str], mask: str, min_chars: int) -> str:

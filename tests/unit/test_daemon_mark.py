@@ -10,6 +10,7 @@ import structlog
 
 from dotagent.core.errors import ConfigError
 from dotagent.core.logs import configure_logging, get_logger
+from dotagent.secrets import mask_filled
 from dotagent.server.daemon import instance_lock, running_mark
 
 
@@ -60,7 +61,7 @@ def test_a_log_file_that_cannot_be_opened_is_said_once_and_logging_goes_on(
     # The logging of the tests that run after this one in the same process is put back as it was.
     saved: dict[str, object] = structlog.get_config()
     try:
-        configure_logging("info", False, blocked / "dot.log")
+        configure_logging("info", False, blocked / "dot.log", mask_filled)
         get_logger("test").info("still_logged")
     finally:
         structlog.configure(**saved)

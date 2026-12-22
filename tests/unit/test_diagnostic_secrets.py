@@ -183,7 +183,7 @@ async def test_a_secondary_diagnostic_failure_withholds_the_whole_fault(
 
     prior = structlog.get_config()
     try:
-        configure_logging("error", True, None)
+        configure_logging("error", True, None, secrets.mask_filled)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=_AnswerFaults(crash)), base_url="http://test"
         ) as api:
@@ -302,7 +302,7 @@ def test_start_creates_or_tightens_owner_only_log_dir_and_files(
     assert stat.S_IMODE(log_dir().stat().st_mode) == 0o700
     prior = structlog.get_config()
     try:
-        configure_logging("info", True, logs / "dotx.log")
+        configure_logging("info", True, logs / "dotx.log", secrets.mask_filled)
         get_logger("test").info("started")
         deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline and "started" not in (logs / "dotx.log").read_text(encoding="utf-8"):

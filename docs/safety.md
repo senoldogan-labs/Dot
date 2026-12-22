@@ -965,18 +965,25 @@ checks hold for such a run, and neither asks you:
   - **A held secret is masked in each form a text writes it in (item 1292).** As it is, JSON-escaped, URL-encoded
     (`%20` and `+`), form-encoded, HTML-escaped and as base64 (standard and URL-safe, padded or not, at each of the
     three byte alignments inside a longer base64 text), by the one function every mask of a held value uses
-    (`core/secret_forms.py`): a tool's text, an event, the tail of a log, a note, the stream of what the model says,
-    and the pages a login filled. Held secrets from 4 characters on are masked by their exact value and forms in
-    command output, tool results and chat text (item 3782); elsewhere short values, including those a password manager
-    or Dot's vault filled (item 3776), stay unmasked under 8 characters (2 for the vault's pages, where a value a vault
-    or password manager filled is a secret however short, a PIN of three digits too; base64 forms under 8 characters are
-    left, as a short run of a picture's base64 would stand by chance). A form not listed is not found.
+    (`core/secret_forms.py`): a tool's text, an event, a log line, a note, the stream of what the model says,
+    and the pages a login filled. A form not listed is not found, and base64 forms under 8 characters are left, as a
+    short run of a picture's base64 would stand by chance.
+  - **How short a value is masked.** A value a card holds is masked wherever it stands from 4 characters on in command
+    output, tool results, events and streamed text (item 3782). A value a password manager or Dot's vault filled into a
+    page, and a card's value in log lines, notes and approval summaries, is masked wherever it stands from 8 characters
+    on, and from 4 to 7 characters only where it is a word of its own, with no letter or digit at either side (item
+    3776): a filled code `482913` is masked, and `order 4829131` is left as it is. Four is the shortest, a card's and a
+    usual PIN's: three characters would stand for too many ordinary words and numbers. The views of a page a vault or
+    password manager filled mask its value from 2 characters on wherever it stands (a PIN of three digits too), and a
+    key check's diagnostics mask one of any length. A code glued to letters or digits (`482913ms`) is not found outside
+    those views.
   - The run reads only its name. The folder of the chats' files is guarded as `.env` is: outside `yolo` no command
     or file tool reads or changes it, so a chat's command reads its own secrets from its environment alone. A `yolo`
     run may read any file, this one too, and what it reads of a value is masked; a name it writes there that the
     shell or the loader reads is not given to a command.
-  - A mask lasts while the secret holds and while the daemon runs: after 24 hours, a daemon started again masks it
-    no more, and a copy a command made of it (in a project's `.env`, a tool's login) prints bare then.
+  - A mask lasts at least 24 hours from when the value was last given or filled (item 3776), and a daemon started
+    again while a chat still holds a card's value masks it again. Then the daemon forgets it: a copy a command made of
+    it (in a project's `.env`, a tool's login) prints bare.
   - The card's plain decision refuses a yes with no value. A value shorter than 4 characters is refused, with that reason
     on the card and in the run's tool result, and the spaces and line ends around a value are dropped. A name the shell, the loader or a
     connection reads (`PATH`, `HOME`, `DYLD_*`, `LD_*`, `GIT_*`, `HTTPS_PROXY`, `SSLKEYLOGFILE` and the like) is
@@ -1117,12 +1124,16 @@ checks hold for such a run, and neither asks you:
     where a form asks (it reads them as it reads any words, and a step that sends them somewhere is judged as ever: a
     run that read outside content needs the review of its step). No tool returns a value, and none lists a card.
   - **How a login reaches a page.** Dot reads it from the Keychain when the fill is made, after your yes, and types it
-    itself. From then on its password is among the secrets Dot holds (`known_secrets`), so that everywhere a secret is
-    masked it is masked: what the model says and thinks, an approval, an event, the tail of a log, a note a run saves,
-    and the results of the browser tools. It is a mask and no more: nothing refuses, blocks or answers differently
-    because a text holds it, since the run never saw it, and an answer that differs by whether a guess is the password
-    would tell the run the password (a tainted run found one in 13 calls from a list of 1,640 words; the review found
-    one in *memory save*). So the check of item 525, which refuses a step of a run that read outside content when it
+    itself. From then on its password (a one-time code too) is among the secrets Dot holds (`known_secrets`), so that
+    everywhere a secret is masked it is masked: what the model says and thinks, an approval, an event, a log line, a
+    note a run saves, and the results of the browser tools (how short a value is masked, above). The daemon keeps the
+    value for this for 24 hours from its last fill, far past the run that filled it, or until it stops, and then lets it
+    go (item 3776); the browser keeps what a chat's page was filled with until the daemon stops. Log lines, events and
+    notes are masked as they are written, so that forgetting a value shows it in none of them; a text that is masked
+    only as it is shown (a file's changes, read from the disk each time) shows it again then. It is a mask and no
+    more: nothing refuses, blocks or answers differently because a text holds it, since the run never saw it, and an
+    answer that differs by whether a guess is the password would tell the run the password (a tainted run found one in
+    13 calls from a list of 1,640 words; the review found one in *memory save*). So the check of item 525, which refuses a step of a run that read outside content when it
     would send a secret Dot holds out of the Mac, goes by the keys Dot keeps and not by what a vault filled; a note
     (*memory save*, *memory update*, a pin) that holds it is saved with it masked, and a line of the owner section that
     holds it reaches a prompt masked, an agent that holds it is exported masked:
@@ -1199,7 +1210,10 @@ checks hold for such a run, and neither asks you:
     GET, is refused the request if it is. The masks of the notes it saves are texts it reads back in the same way:
     *memory save* takes every word, and the note it is told it saved (`Saved: …`) and finds again with `memory_search`
     shows `***` in the place of the word if it is the password, as a line of the owner section that reaches its prompt
-    does. A weak password can be found so, a word at a time; a long one cannot.
+    does. A weak password can be found so, a word at a time; a long one cannot. A code or a PIN of 4 to 7 characters
+    (item 3776) is short enough to try every one: a command that prints every number of four digits shows `***` at the
+    one that was filled. The mask keeps the digits out of what Dot stores, logs and sends on by chance, and not from a
+    run that looks for them.
   - **The rule, and where Dot keeps to it.** A check that decides by a password a login filled is an oracle wherever
     the run can act and watch. So Dot decides by that value in the documents of the tab it was typed into alone, where
     no script of the run runs (the guard of requests, and the marking of a field again), and nowhere else: your rules,

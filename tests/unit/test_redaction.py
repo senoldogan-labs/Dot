@@ -159,15 +159,15 @@ def test_a_field_named_for_a_secret_is_masked_whatever_its_value_looks_like() ->
 
 def test_a_value_dot_holds_is_masked_wherever_it_stands_the_longest_first() -> None:
     """Review Y3: a secret Dot holds is masked word for word in any text, whatever stands around it; the longest of two
-    that start alike is masked whole; one too short to tell from a word is left alone."""
+    that start alike is masked whole; one under eight characters is masked only as a word of its own."""
     held: str = "MARKER-a1b2c3d4e5"
     longer: str = f"{held}f6g7"
     text: str = (
         f'use {held} in https://x.test/?k={held}&q=1, as \'{held}\' and {{"note": "{held}"}}, then {longer}; '
         "a MARKER alone; password: hunter2"
     )
-    assert redact_known(text, (held, longer, "MARKER")) == (
-        'use *** in https://x.test/?k=***&q=1, as \'***\' and {"note": "***"}, then ***; a MARKER alone; password: ***'
+    assert redact_known(text, (held, longer, "MARKER", "alon")) == (
+        'use *** in https://x.test/?k=***&q=1, as \'***\' and {"note": "***"}, then ***; a *** alone; password: ***'
     )
     assert redact_known(text, ()) == redact_secrets(text)
 

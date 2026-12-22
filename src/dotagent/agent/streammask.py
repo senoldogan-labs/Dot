@@ -123,6 +123,7 @@ class StreamMask:
     def __init__(self, show: DeltaSink, window_s: float) -> None:
         self._show: DeltaSink = show
         self._known: tuple[str, ...] = ()
+        self._held: tuple[str, ...] = ()
         self._forms: tuple[str, ...] = ()
         self._kind: Literal["text", "thinking"] = "text"
         self._waiting: str = ""
@@ -144,8 +145,13 @@ class StreamMask:
     def begin(self, known: Sequence[str]) -> None:
         """The stream of the next step: masked with the secrets ``known`` (:func:`dotagent.secrets.known_secrets`);
         what the last one left waiting is dropped."""
+        self.begin_held(known, ())
+
+    def begin_held(self, known: Sequence[str], held: Sequence[str]) -> None:
+        """:meth:`begin` for a chat whose cards hold ``held``, masked wherever they stand (item 3782)."""
         self._known = tuple(value for value in known if len(value) >= HELD_SECRET_MIN_CHARS)
-        self._forms = held_forms(self._known, HELD_SECRET_MIN_CHARS)
+        self._held = tuple(held)
+        self._forms = held_forms((*self._known, *self._held), HELD_SECRET_MIN_CHARS)
         self._waiting = ""
         self._introductions = {}
         self._failed = None
@@ -153,8 +159,8 @@ class StreamMask:
         self._drop_heard()
 
     def _redact(self, text: str) -> str:
-        """``text`` with the held secrets masked, from :data:`HELD_SECRET_MIN_CHARS` characters on (item 3782)."""
-        return redact_held(text, self._known)
+        """``text`` masked as the step's stored message is (:func:`~dotagent.core.text.redact_held`)."""
+        return redact_held(text, self._known, self._held)
 
     async def __call__(self, delta: StreamDelta) -> None:
         self._raise_failed()

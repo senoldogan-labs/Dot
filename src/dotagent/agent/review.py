@@ -73,7 +73,7 @@ from dotagent.llm.types import (
 )
 from dotagent.policy.drafting import DraftedRule, RuleDraft, rule_from_draft
 from dotagent.policy.types import ActionInfo
-from dotagent.secrets import known_secrets
+from dotagent.secrets import known_secrets, mask_filled
 from dotagent.tools.schema import tool_parameters_schema
 
 log = get_logger(__name__)
@@ -1643,7 +1643,7 @@ def playbook_writer_for(
 
 def shorten_reason(reason: str) -> str:
     """A verdict's reason as it is stored and shown: secrets masked, kept short."""
-    return truncate_middle(redact_secrets(reason.strip()), _REASON_CHARS)
+    return truncate_middle(redact_secrets(mask_filled(reason.strip())), _REASON_CHARS)
 
 
 # ---------------------------------------------------------------------------------- the roles of the harness (item 390)

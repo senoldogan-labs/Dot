@@ -477,10 +477,10 @@ def test_a_value_filled_goes_to_a_new_set_and_never_into_the_one_a_worker_is_rea
     """The worker threads that mask what Dot holds iterate what was filled while a run fills another value: the set is
     replaced under a lock, never added to."""
     secrets.hold_filled("first-value", "")
-    reading: frozenset[str] = secrets._filled
+    reading: frozenset[tuple[str, float]] = secrets._filled
     secrets.hold_filled("second-value", "first-value")
-    assert reading == frozenset({"first-value"})
-    assert secrets._filled == frozenset({"first-value", "second-value"})
+    assert [value for value, _ in reading] == ["first-value"]
+    assert sorted(value for value, _ in secrets._filled) == ["first-value", "second-value"]
     assert secrets._filled is not reading
     assert set(secrets.known_secrets(filled=True)) >= {"first-value", "second-value"}
 

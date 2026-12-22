@@ -10,6 +10,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -19,8 +20,8 @@ from dotagent.core.errors import ConfigError, MissingSecretError
 from dotagent.core.files import link_target
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import env_file_path
-from dotagent.core.secret_forms import mask_values
-from dotagent.core.text import KNOWN_SECRET_MIN_CHARS, mask_known, redact_secrets
+from dotagent.core.secret_forms import forget_forms, mask_values
+from dotagent.core.text import HELD_SECRET_MIN_CHARS, KNOWN_SECRET_MIN_CHARS, mask_known, redact_secrets
 from dotagent.core.types import FrozenModel
 
 KEYCHAIN_SERVICE: str = "dot-agent"
@@ -46,10 +47,13 @@ log = get_logger(__name__)
 
 # The values :func:`resolve_secret` returned in this process, for :func:`known_secrets`.
 _resolved: set[str] = set()
-# The values of the owner's password manager and of Dot's own vault that were filled into a page in this process
-# (:func:`hold_filled`), for :func:`known_secrets`. One set that is never changed, only replaced under the lock: the
-# worker threads that read the secrets Dot holds never iterate a set that another thread is adding to.
-_filled: frozenset[str] = frozenset()
+# How long a value filled into a page, or given on a card, is masked after the last time it was (item 3776): far past
+# the run that filled it, and no shorter than a chat holds a card's value (``held_secrets.HOLD_S``).
+FILLED_KEPT_S: float = 24 * 3600.0
+# The values of the owner's password manager, of Dot's own vault and of the chats' cards that were held in this process
+# (:func:`hold_filled`), each once, with the monotonic time it is let go at. One set that is never changed, only
+# replaced under the lock: the worker threads that read it never iterate one that another thread is adding to.
+_filled: frozenset[tuple[str, float]] = frozenset()
 _filled_lock: threading.Lock = threading.Lock()
 
 
@@ -282,20 +286,36 @@ def optional_secret(name: str) -> str | None:
 
 def hold_filled(*values: str) -> None:
     """Note values that a login of a password manager or of Dot's vault gave a page (item 621): they are among
-    :func:`known_secrets` (``filled`` true) from then on, for as long as this process runs, so that every place that
-    masks the secrets Dot holds masks them too (what a model says, an approval, an event, the tail of a log, a note a
-    run saves). They are masks and no more: a run that cannot have seen them is not judged by them, and nothing
-    refuses or chooses by them (``known_secrets(filled=False)``)."""
+    :func:`known_secrets` (``filled`` true) for :data:`FILLED_KEPT_S` from then, so that every place that masks the
+    secrets Dot holds masks them too (what a model says, an approval, an event, a log line, a note a run saves). They
+    are masks and no more: a run that cannot have seen them is not judged by them, and nothing refuses or chooses by
+    them (``known_secrets(filled=False)``)."""
     global _filled
+    fresh: frozenset[str] = frozenset(value for value in values if value)
     with _filled_lock:
-        _filled = _filled | frozenset(value for value in values if value)
+        until: float = time.monotonic() + FILLED_KEPT_S
+        _filled = frozenset(pair for pair in _filled if pair[0] not in fresh) | {(value, until) for value in fresh}
+
+
+def _filled_values() -> tuple[str, ...]:
+    """The filled values still masked. Those whose time ran out are let go here, with every cache of their forms, so
+    that the process keeps them no longer than it masks them."""
+    global _filled
+    now: float = time.monotonic()
+    held: frozenset[tuple[str, float]] = _filled
+    if any(until <= now for _, until in held):
+        with _filled_lock:
+            _filled = held = frozenset(pair for pair in _filled if pair[1] > now)
+            forget_forms()
+    return tuple(value for value, _ in held)
 
 
 def known_secrets(*, filled: bool) -> tuple[str, ...]:
     """The secrets Dot holds (review Y3): the values :func:`resolve_secret` returned in this process, every value of
     ``<home>/.env`` and, with ``filled`` true, the values filled into a page from a vault (:func:`hold_filled`), each
-    once, the longest first, none shorter than :data:`~dotagent.core.text.KNOWN_SECRET_MIN_CHARS`. None of them is ever
-    logged or put in an error.
+    once, the longest first. None is shorter than :data:`~dotagent.core.text.KNOWN_SECRET_MIN_CHARS` but a filled one,
+    which is listed from :data:`~dotagent.core.text.HELD_SECRET_MIN_CHARS` on (a code, a PIN; item 3776). None of them
+    is ever logged or put in an error.
 
     ``filled`` has no default, so that each caller says which it is (item 621). A caller that *masks* (text shown,
     logged, stored or sent on with the values replaced, :func:`dotagent.core.text.redact_known`) passes true: a value a
@@ -305,8 +325,9 @@ def known_secrets(*, filled: bool) -> tuple[str, ...]:
     A caller that does both refuses by false and then stores or shows the text with every value masked
     (:func:`mask_filled`, or true)."""
     saved: dict[str, str] = _read_env_file_cached(env_file_path())
-    held: frozenset[str] = _filled if filled else frozenset()
-    values: set[str] = {value for value in (*_resolved, *held, *saved.values()) if len(value) >= KNOWN_SECRET_MIN_CHARS}
+    values: set[str] = {value for value in (*_resolved, *saved.values()) if len(value) >= KNOWN_SECRET_MIN_CHARS}
+    if filled:
+        values.update(value for value in _filled_values() if len(value) >= HELD_SECRET_MIN_CHARS)
     return tuple(sorted(values, key=len, reverse=True))
 
 
@@ -316,7 +337,7 @@ def diagnostic_mask(typed: str | None = None) -> Callable[[str], str]:
     resolved as a credential or filled into a page is always masked here. An unreadable store raises."""
     saved = _read_env_file_cached(env_file_path())
     saved_values = frozenset(value for value in saved.values() if len(value) >= _DIAGNOSTIC_SAVED_MIN_CHARS)
-    values = saved_values.union(_resolved, _filled, (typed,) if typed else ())
+    values = saved_values.union(_resolved, _filled_values(), (typed,) if typed else ())
 
     def mask(text: str) -> str:
         return redact_secrets(mask_values(text, values, "***", 1))
@@ -328,7 +349,7 @@ def mask_filled(text: str) -> str:
     """``text`` with the values filled into a page masked where they stand, and nothing else (item 621): for a text
     that is stored or shown after a check that did not look at them (a note, a harness text, a line of the owner
     section, an exported agent). The values are in memory, so it reads no file and may be called on the event loop."""
-    return mask_known(text, tuple(_filled))
+    return mask_known(text, _filled_values())
 
 
 def _tail(value: str) -> str:

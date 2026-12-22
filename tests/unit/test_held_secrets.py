@@ -306,8 +306,8 @@ def test_a_six_character_secret_is_held_masked_and_refusals_name_their_reason(ho
     saved = save_secret(THREAD, "MAC_PASS", "Mac password", f" {SHORT} ", now=1000.0)
     assert saved.name == "MAC_PASS" and held_values(THREAD, now=1001.0) == {"MAC_PASS": SHORT}
     assert SHORT in all_held_values(now=1001.0) and HELD_SECRET_MIN_CHARS == 4
-    assert mask_held(f"echo {SHORT} done", (SHORT,)) == "echo *** done"
-    assert mask_known(f"echo {SHORT} done", (SHORT,)) == f"echo {SHORT} done", "the generic floor stays 8"
+    assert mask_held(f"echo x{SHORT} done", (), (SHORT,)) == "echo x*** done"
+    assert mask_known(f"echo x{SHORT} done", (SHORT,)) == f"echo x{SHORT} done", "the floor of glued text stays 8"
     for value, why in (("abc", "too_short"), ("  ", "empty"), ("x" * 8193, "too_long"), ("one\ntwo", "not_one_line")):
         with pytest.raises(InvalidValueError) as refused:
             save_secret(THREAD, "MAC_PASS", "Mac password", value)

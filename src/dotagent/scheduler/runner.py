@@ -125,6 +125,7 @@ from dotagent.scheduler.watch import decide as decide_watch
 from dotagent.scheduler.watch import keep_done as keep_watch_done
 from dotagent.scheduler.watch import read_state as read_watch_state
 from dotagent.scheduler.watch import write_state as write_watch_state
+from dotagent.secrets import mask_filled
 from dotagent.store.db import AGENT_DELETED_STATUS, Store, command_unreadable
 from dotagent.store.endings import PARTIAL, classify_ending
 from dotagent.store.maintenance import STORE_MAINTENANCE_INTERVAL_S, maintain_store
@@ -1041,7 +1042,7 @@ class Scheduler:
                 await self._fire(current, now)
         except DotError as exc:
             log.error("schedule_fire_failed", schedule_id=record.id, error=exc.message, context=exc.context)
-            failed: str = f"failed to fire: {exc.message}"
+            failed: str = f"failed to fire: {mask_filled(exc.message)}"
             await self._runtime.store.set_schedule_status(record.id, failed)
             await record_firing_failure(self._runtime.store, record.id, now, failed)
         except Exception as exc:
@@ -1607,7 +1608,7 @@ class Scheduler:
                     await store.set_schedule_status(record.id, BUSY_STATUS)
                 return
             log.error("schedule_start_failed", schedule_id=record.id, error=exc.message, context=exc.context)
-            failed: str = f"failed to start: {exc.message}"
+            failed: str = f"failed to start: {mask_filled(exc.message)}"
             if one_time:
                 # An owner's edit or switch can end the claim. In that case the notice below still reports the error.
                 await store.keep_schedule_due(record.id, due, now, failed)

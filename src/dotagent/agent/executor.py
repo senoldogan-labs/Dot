@@ -1012,8 +1012,9 @@ async def _execute_one(
     # shows it masked. Read again after the call, so that a secret given while it waited is among them, with every
     # chat's from their files: a `dotx run` is a process of its own, and a secret given on the daemon's page is masked
     # in the daemon's memory alone.
-    known = (*await asyncio.to_thread(known_secrets, filled=True), *await asyncio.to_thread(all_held_values))
-    seen: str = mask_held(result.text, known)
+    known = await asyncio.to_thread(known_secrets, filled=True)
+    held: tuple[str, ...] = await asyncio.to_thread(all_held_values)
+    seen: str = mask_held(result.text, known, held)
     clipped: ToolResult = result.model_copy(update={"text": truncate_middle(seen, ctx.output_chars)})
     seconds: float = time.monotonic() - started
     # What the owner is shown. A result that carries a second picture (a browser screenshot whose model picture is
@@ -1022,7 +1023,7 @@ async def _execute_one(
     files: list[str] = await ctx.runtime.store.save_images(kept_images) if kept_images else []
     # The step as its record shows it: a command or an address carries the secrets Dot holds as the call's arguments do,
     # masked there and so here (item 551). What the loop and the peers read of the call stays as it is.
-    shown: ActionInfo | None = None if action is None else masked_action(action, known)
+    shown: ActionInfo | None = None if action is None else masked_action(action, (*known, *held))
     await ctx.runtime.bus.emit(
         ctx.run_id,
         "tool_result",
@@ -1037,7 +1038,7 @@ async def _execute_one(
             # a step handed to them are neither (docs/freedom.md): the run goes on without them.
             "refused": clipped.refused,
             "steered": clipped.steered,
-            "text": truncate_middle(redact_held(clipped.text, known), _EVENT_TEXT_CHARS),
+            "text": truncate_middle(redact_held(clipped.text, known, held), _EVENT_TEXT_CHARS),
             "images": list(files),
             "seconds": round(seconds, 2),
             "waited_s": round(waited_s, 2),
@@ -1050,7 +1051,7 @@ async def _execute_one(
             "kind": action.kind if action is not None else "",
             "risk": action.risk if action is not None else "",
             "target": shown.target if shown is not None else "",
-            "site": redact_known(_site(call, action), known),
+            "site": redact_known(_site(call, action), (*known, *held)),
             "steps": batch_steps(call.arguments),
             # What the steps of an act call came to, counted (item 1744): the run's account reads it.
             "tally": None if clipped.tally is None else clipped.tally.model_dump(mode="json"),

@@ -8,7 +8,7 @@ from datetime import datetime
 
 from pydantic import JsonValue
 
-from dotagent.core.secret_forms import mask_values
+from dotagent.core.secret_forms import mask_values, mask_words
 
 # What a pattern matches is masked; one with two groups keeps them (a URL up to the colon before its password, the
 # name of a secret and what stands between it and its value, or a header up to its credentials) and masks the rest.
@@ -224,11 +224,13 @@ _SHORT_VALUE_CHARS: int = 8
 _SECRET_SIGNS: re.Pattern[str] = re.compile(r"\d|[_\-./+=~]|[a-z].*[A-Z]|[A-Z].*[a-z]")
 # A value is masked from this many characters on (a password's from one).
 _MIN_VALUE_CHARS: int = 4
-# The values known to be secrets (:func:`redact_known`) are masked from this many characters on: a shorter one would
-# mask words of every text it is in.
+# The values known to be secrets (:func:`redact_known`) are masked wherever they stand from this many characters on: a
+# shorter one, masked so, would cut words of every text it is in.
 KNOWN_SECRET_MIN_CHARS: int = 8
 # The shortest value a card holds as a secret (item 3782): shorter values are refused with the reason shown on the card,
-# and a held value from this length on is masked by its exact value where commands print it and the chat shows it.
+# and a held value from this length on is masked by its exact value where commands print it and the chat shows it. It
+# is the shortest value filled into a page that is masked too (item 3776), as a word of its own: four digits are a PIN,
+# and three characters would stand for too many ordinary words and numbers.
 HELD_SECRET_MIN_CHARS: int = 4
 
 # The marks of Markdown a plain line leaves out (``plain_line``): a fence's line whole; a heading's, a quote's and a
@@ -333,8 +335,9 @@ def mask_known(text: str, known: Sequence[str]) -> str:
     """``text`` with every value of ``known`` (secrets Dot holds, :func:`dotagent.secrets.known_secrets`) masked where
     it stands, the longest first, and nothing else: as it is and in each form a tool, a page or a log writes it back
     (:func:`dotagent.core.secret_forms.forms_of`: JSON-escaped, URL-encoded, form-encoded, HTML-escaped, base64). A
-    value shorter than :data:`KNOWN_SECRET_MIN_CHARS` is left alone."""
-    return mask_values(text, known, "***", KNOWN_SECRET_MIN_CHARS)
+    value from :data:`HELD_SECRET_MIN_CHARS` characters up to :data:`KNOWN_SECRET_MIN_CHARS` (a code, a PIN or a short
+    password filled into a page, item 3776) is masked only where it is a word of its own, a shorter one not at all."""
+    return mask_held(text, known, ())
 
 
 def redact_known(text: str, known: Sequence[str]) -> str:
@@ -343,17 +346,19 @@ def redact_known(text: str, known: Sequence[str]) -> str:
     return redact_secrets(mask_known(text, known))
 
 
-def mask_held(text: str, known: Sequence[str]) -> str:
-    """:func:`mask_known` with the floor of a held secret (item 3782): every value of ``known`` from
-    :data:`HELD_SECRET_MIN_CHARS` characters on is masked. ``known`` is :func:`dotagent.secrets.known_secrets` (none
-    shorter than :data:`KNOWN_SECRET_MIN_CHARS`) and the values the chats' cards hold, so a short ordinary word is never
-    among them."""
-    return mask_values(text, known, "***", HELD_SECRET_MIN_CHARS)
+def mask_held(text: str, known: Sequence[str], held: Sequence[str]) -> str:
+    """:func:`mask_known`, with the values the chats' cards hold (``held``, item 3782) masked wherever they stand from
+    :data:`HELD_SECRET_MIN_CHARS` characters on: a command that prints one may glue it to other words. The long values
+    of both go in one pass, the longest first, so that a value inside another is masked with it."""
+    exact: tuple[str, ...] = (*(value for value in known if len(value) >= KNOWN_SECRET_MIN_CHARS), *held)
+    short: tuple[str, ...] = tuple(value for value in known if len(value) < KNOWN_SECRET_MIN_CHARS)
+    masked: str = mask_values(text, exact, "***", HELD_SECRET_MIN_CHARS)
+    return mask_words(masked, short, "***", HELD_SECRET_MIN_CHARS)
 
 
-def redact_held(text: str, known: Sequence[str]) -> str:
-    """:func:`mask_held`, then :func:`redact_secrets`, as :func:`redact_known` is for longer values (item 3782)."""
-    return redact_secrets(mask_held(text, known))
+def redact_held(text: str, known: Sequence[str], held: Sequence[str]) -> str:
+    """:func:`mask_held`, then :func:`redact_secrets`."""
+    return redact_secrets(mask_held(text, known, held))
 
 
 def secret_value(name: str, value: str, prose: bool) -> bool:

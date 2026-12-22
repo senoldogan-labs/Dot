@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import TextIO, cast
 
 import structlog
-from structlog.typing import FilteringBoundLogger, Processor
+from structlog.typing import EventDict, FilteringBoundLogger, Processor
 
 LOG_LIMIT_BYTES: int = 10 * 1024 * 1024
 # The lines a log holds for its thread to write (:class:`QueuedLog`): about 30 MB of lines, more than a minute of the
@@ -40,6 +40,15 @@ _OLDER_SUFFIX: str = ".1"
 _LOG_DIR_MODE: int = 0o700
 _LOG_FILE_MODE: int = 0o600
 
+# The fields of a line that are never masked: Dot's code writes them, never from a value, and the readers of the log
+# go by them (a filled PIN may be this year's number, a short password the word "info").
+_OWN_FIELDS: frozenset[str] = frozenset({"event", "level", "timestamp"})
+# And the fields of one event alone: the name of a ``dotx`` command, by which its count and the daemon's failure are
+# found (elsewhere ``command`` is what a run typed).
+_OWN_FIELDS_OF: dict[str, frozenset[str]] = {
+    "command_failed": frozenset({"command"}),
+    "cli_command_ran": frozenset({"command"}),
+}
 _LEVELS: dict[str, int] = {
     "debug": logging.DEBUG,
     "info": logging.INFO,
@@ -249,9 +258,37 @@ def _handing(sink: QueuedLog) -> Callable[..., QueuedLog]:
     return factory
 
 
-def configure_logging(level: str, json_output: bool, log_file: Path | None) -> None:
+def _masked_value(value: object, mask: Callable[[str], str]) -> object:
+    """A field of a log line with ``mask`` applied to all that is written of it, its JSON shape kept: a number the mask
+    changes becomes the masked text."""
+    if isinstance(value, str):
+        return mask(value)
+    if isinstance(value, dict):
+        return {_masked_value(key, mask): _masked_value(item, mask) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_masked_value(item, mask) for item in value]
+    if value is None or isinstance(value, bool):
+        return value
+    written: str = str(value) if isinstance(value, int | float) else repr(value)
+    shown: str = mask(written)
+    return value if shown == written else shown
+
+
+def _masking(mask: Callable[[str], str]) -> Processor:
+    """The step that masks a line before it is written (item 3776), so that the file holds no value that the process
+    forgets later."""
+
+    def masked_fields(_logger: object, _method: str, event: EventDict) -> EventDict:
+        own: frozenset[str] = _OWN_FIELDS | _OWN_FIELDS_OF.get(str(event.get("event")), frozenset())
+        return {key: value if key in own else _masked_value(value, mask) for key, value in event.items()}
+
+    return masked_fields
+
+
+def configure_logging(level: str, json_output: bool, log_file: Path | None, mask: Callable[[str], str]) -> None:
     """Configure structlog once per process: JSON lines to ``log_file`` (:class:`QueuedLog`), or, without one, to
-    stderr, as JSON when ``json_output`` and for a person to read else."""
+    stderr, as JSON when ``json_output`` and for a person to read else. Every field of every line goes through ``mask``
+    (:func:`dotagent.secrets.mask_filled`) before it is written."""
     renderer: Processor = (
         structlog.processors.JSONRenderer(ensure_ascii=False)
         if (json_output or log_file is not None)
@@ -275,6 +312,7 @@ def configure_logging(level: str, json_output: bool, log_file: Path | None) -> N
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=False),
             structlog.processors.format_exc_info,
+            _masking(mask),
             renderer,
         ],
         wrapper_class=structlog.make_filtering_bound_logger(_LEVELS[level]),
