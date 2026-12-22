@@ -79,6 +79,7 @@ from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.notify.private_preview import PreviewKeys, keep_opt_in, opted_in
 from dotagent.notify.push import push_event, read_or_create_keys
 from dotagent.notify.settings import PushSettings, keep_push_settings
+from dotagent.phone.asks import PhoneLink
 from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE, UNWATCHED_SOURCES
 from dotagent.runtime import _guarded_files
 from dotagent.scheduler import (
@@ -593,7 +594,7 @@ async def test_an_iphone_paired_again_is_told_once_and_every_push_names_the_pair
         await watch.on_event(_event(run.id, "run_finished", {"status": "done", "result": "x"}), _NOW + 2)
         assert [alert["phone"] for alert in _alerts_to(apple, _DEVICE)] == ["again"]
         assert [alert["phone"] for alert in _alerts_to(apple, _OTHER_DEVICE)] == ["other"]
-        assert await wake_phones(store, watch._sender) == 2
+        assert await wake_phones(store, watch._sender, PhoneLink(asyncio.get_running_loop().time).present_within) == 2
         woken: list[JsonObject] = [
             body for _, headers, body in apple.posted if headers["apns-push-type"] == "background"
         ]
