@@ -120,8 +120,8 @@ Paths are under `/api`, files are `S/routes_<name>.py`. First those the builds a
 - `runs`: `runs/{id}/coding-work`, `.../skill`, `.../events`, `.../chat-context`, `.../takeover`, `GET approvals`,
   `GET stream`.
 - `queue`: `GET threads/{id}/queue`. `reactions`: `GET threads/{id}/reactions`. `threads`: `threads/{id}/helpers`.
-- `system`: `push/key`, `push/subscriptions`. `snapshots`: `snapshots/claim`. `voice`: `voice/allow` and the
-  `/voice/static` mount. `vaultitems`: `vault/items/remove`, `vault/shown`, `vault/card-photo`. `teach`: all eight.
+- `system`: `push/key`, `push/subscriptions`. `snapshots`: `snapshots/claim`. `voice`: the `/voice/static`
+  mount. `vaultitems`: `vault/items/remove`, `vault/shown`, `vault/card-photo`. `teach`: all eight.
 - No caller even today: `prompt` (three), `completion`, `capabilities`, `updates/check`, `branched-from`, and of
   `system` the learned skills' list, `versions`, `restore`, `pin`, `rest`, `left-out`, `skills/elsewhere/import`.
   `activity/count` serves only the desktop's menu bar. `desktop_hold`'s six wait for their phone screen: keep them.

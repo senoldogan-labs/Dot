@@ -561,7 +561,7 @@ protected_paths = [
   "~/.pypirc",
   "~/.cargo/credentials",
   "~/.cargo/credentials.toml",
-  # The keys that sign the updates of an app built with Tauri, Dot's desktop app among them (docs/operations.md).
+  # The keys that sign the updates of an app built with Tauri.
   "~/.tauri",
   "~/.gem/credentials",
   "~/.docker/config.json",

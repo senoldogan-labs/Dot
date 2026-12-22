@@ -152,8 +152,8 @@ _PROMPT_NAMES: frozenset[str] = frozenset(
         "corelocationagent",
     }
 )
-# Dot's own desktop shell (``identifier`` of desktop/src-tauri/tauri.conf.json): its window shows the approvals, the
-# rules and the settings that decide what a run may do.
+# The Mac app Dot had until item 3851: a copy that is still installed shows the approvals, the rules and the settings
+# that decide what a run may do.
 _DOT_BUNDLE: str = "dev.dot.desktop"
 _DOT_NAME: str = "dot"
 # The title Dot's web UI gives its page ("Dot", "<page> · Dot", "(2) Dot" while two things wait for the user), as a

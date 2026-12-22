@@ -33,7 +33,6 @@ logs), `DOT_CHROME_DIR` (where your own Chrome keeps its profiles, which Dot rea
 | `workspace/`                                     | the working directory of the shell and the file tools                |
 | `skills/`, `plugins/`                            | skills and plugins Dot always reads (more via `[skills]`/`[plugins]` dirs) |
 | `plugins-data/`                                  | each plugin's own files, its `${CLAUDE_PLUGIN_DATA}` (`plugins-data/<name>`) |
-| `runtime/`                                       | what the desktop app installs: Dot's package, the Python it runs on, uv's cache, the links to the tools the app carries and the marker of the install (item 575; a run's commands cannot change it) |
 | `web-research/`                                  | the crawl jobs of the web-research server that comes with Dot (a run's commands cannot change them) |
 | `updates/`                                       | what the day's check of the programs Dot keeps up to date found (`state.json`) and the program a `cargo install` replaced (`kept/`), put back when the new one fails its check (item 2488; a run's commands cannot change it) |
 | `playbooks/`                                     | the skills you saved from a run (`learned-<kind>`) or taught Dot (`taught-<kind>`), the retired ones under `.retired` |

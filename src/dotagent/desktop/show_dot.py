@@ -1,10 +1,10 @@
-"""Dot's window brought to the front after a capture of Snapshots (item 414), with the capture in its box: the desktop
-app when it runs; else the tab of a browser that shows Dot's pages, found and chosen with AppleScript (Safari, Chrome
-and the browsers built on it, Arc), the browser the page that took the last capture runs in first; else Dot opened in
-the default browser. macOS asks once whether Dot may drive a browser (Privacy & Security › Automation); a browser it
-may not drive, or Firefox, which has no words for its tabs, is only brought to the front. Blocking: the service calls
-it off the event loop. The applications and the screen are asked by the functions that need them, so that the name of
-the desktop app loads where macOS's frameworks are not (item 1270)."""
+"""Dot's window brought to the front after a capture of Snapshots (item 414), with the capture in its box: the tab of a
+browser that shows Dot's pages, found and chosen with AppleScript (Safari, Chrome and the browsers built on it, Arc),
+the browser the page that took the last capture runs in first; else Dot opened in the default browser. macOS asks once
+whether Dot may drive a browser (Privacy & Security › Automation); a browser it may not drive, or Firefox, which has no
+words for its tabs, is only brought to the front. Blocking: the service calls it off the event loop. The applications
+and the screen are asked by the functions that need them, so that this module loads where macOS's frameworks are not
+(item 1270)."""
 
 import subprocess
 import time
@@ -18,8 +18,6 @@ from dotagent.desktop.types import AppInfo, WindowInfo
 
 log = get_logger(__name__)
 
-# The desktop app (desktop/, its bundle identifier in tauri.conf.json).
-DESKTOP_APP: str = "dev.dot.desktop"
 type TabWords = Literal["chrome", "safari", "arc"]
 # The browsers whose tabs AppleScript reaches, by bundle identifier, and the words of each.
 BROWSERS: dict[str, TabWords] = {
@@ -191,16 +189,13 @@ def _front_frame(pid: int | None, before: int | None) -> Frame | None:
 
 
 def show_dot(addresses: Sequence[str], fallback_url: str, agent: str | None) -> Frame | None:
-    """Bring Dot's window to the front: the desktop app, a browser's tab that shows one of ``addresses`` (the browser
+    """Bring Dot's window to the front: a browser's tab that shows one of ``addresses`` (the browser
     of the page's User-Agent ``agent`` first), else ``fallback_url`` opened in the default browser. Returns the frame
     of the window that came to the front, None when none did."""
     from dotagent.desktop import apps
 
     running: dict[str, AppInfo] = {app.bundle_id: app for app in apps.list_apps() if app.bundle_id is not None}
     before: int | None = apps.frontmost_pid()
-    if DESKTOP_APP in running:
-        _open(["-b", DESKTOP_APP])
-        return _front_frame(running[DESKTOP_APP].pid, before)
     if agent is not None and "Firefox/" in agent and _FIREFOX in running:
         # Firefox has no words for its tabs: it comes to the front as it is, Dot's tab most likely the one it shows.
         _open(["-b", _FIREFOX])

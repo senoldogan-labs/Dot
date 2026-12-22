@@ -1428,9 +1428,9 @@ checks hold for such a run, and neither asks you:
   agree: its own code (the folder its package is imported from, the Python environment it runs in and the Python under
   that, the files of the launchd jobs that start the daemon and its watchdog, item 2642, and the program the daemon's
   job starts it with: `Dot.app` in Dot's home and the folder it is built in, item 561, and the `runtime` folder of
-  Dot's home that the desktop app installs Dot in, item 575), its plugins and their own files, the data folder of the web-research server that comes
-  with Dot (`web-research`, item 583), the folder the daemon builds the program that writes your recordings down in and
-  runs it from (`voice`, item 626), its skills (with the
+  Dot's home that the removed Mac app installed Dot in, item 575), its plugins and their own files, the data folder of
+  the web-research server that comes with Dot (`web-research`, item 583), the folder the daemon builds the program that
+  writes your recordings down in and runs it from (`voice`, item 626), its skills (with the
   `[skills] dirs` and `[plugins] dirs` folders, and the copies of the skills you added from other agents), Dot's records
   of the MCP servers you added from other agents and on Settings › Connect apps, the home of the OpenCode server it starts,
   the playbooks (its saved skills) and the file of its emergency stop. The file tools ask you before they write there
@@ -1597,10 +1597,10 @@ checks hold for such a run, and neither asks you:
   in Dot's home, the app that starts the daemon, and the folder it is built in, are closed to a command's writes, new
   files and renames, so a command cannot put a program there and then end the daemon (launchd keeps its job and starts
   it again) to have it run outside the sandbox with your rights (item 561). Dot builds the app itself, from outside the
-  sandbox, when `dotx service install` runs. The same holds for the `runtime` folder of Dot's home, where the desktop
-  app installs Dot's package and Python (item 575): the app runs `uv` from its own bundle and Dot's Python from there
-  at its start, outside the sandbox, so a command may not write there, or move the folder, whether it exists or not
-  yet. `uv` is run with no `uv.toml` read, since the one under `~/.config/uv` is a file a command can write.
+  sandbox, when `dotx service install` runs. The same holds for the `runtime` folder of Dot's home, where the
+  removed Mac app installed Dot's package and Python (item 575): a copy of the app that is still installed runs Dot's
+  Python from there at its start, outside the sandbox, so a command may not write there, or move the folder, whether it
+  exists or not.
 - What the sandbox does not cover: Apple Events, which macOS does not hold a `sandbox-exec` profile to (measured on
   macOS 26: with a rule over the Finder, the terminal apps, System Events and the rest, a script still drove the Finder
   and started an application that was not running), so an AppleScript can have another application act for it, with that

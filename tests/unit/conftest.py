@@ -30,7 +30,7 @@ MACOS_ONLY: tuple[str, ...] = (
     "test_page_by_path.py",
     "test_plan_proof.py",
     "test_read_pdf.py",
-    "test_service_install_from_a_terminal.py",
+    "test_service_install.py",
     "test_shell_assess_characterization.py",
     "test_shell_guard_awk.py",
     "test_shell_guard_git.py",

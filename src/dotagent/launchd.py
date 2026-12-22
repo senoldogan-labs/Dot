@@ -27,7 +27,6 @@ from dotagent.core.heap import SPACE_EFFICIENT_ENV
 from dotagent.core.logs import get_logger
 from dotagent.core.runenv import RESTART_ASKER_MARKER
 from dotagent.core.types import FrozenModel
-from dotagent.dot_app import tools_path
 
 log = get_logger(__name__)
 
@@ -47,11 +46,6 @@ RESTART_WAIT_LIMIT_S: float = 2 * 60 * 60
 RESTART_NIGHT_LIMIT_S: float = 3 * 60 * 60
 # What launchd gives a job is only /usr/bin:/bin:/usr/sbin:/sbin; shell commands of the agent get the login shell's own.
 SERVICE_PATH: str = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-# The folder of the tools the desktop app carries (ripgrep, uv; item 575), put before SERVICE_PATH in a job's PATH when
-# ``dotx service install`` is started with it set, or finds it in Dot's home (``dot_app.tools_path``), so that Dot's
-# search finds ripgrep with no Homebrew.
-TOOLS_ENV: str = "DOT_APP_TOOLS"
-
 _LAUNCHCTL: str = "/bin/launchctl"
 # ``bootout`` waits until the job has exited, which may take as long as the job's exit timeout.
 _LAUNCHCTL_TIMEOUT_S: float = 60.0
@@ -208,29 +202,10 @@ def restart_job_path(home: Path) -> Path:
     return home / f"{RESTART_LABEL}.plist"
 
 
-def service_path(environ: Mapping[str, str], home: Path | None = None) -> str:
-    """The ``PATH`` of a job: :data:`SERVICE_PATH`, with the folder of the desktop app's tools before it. That folder is
-    the one ``environ`` names in :data:`TOOLS_ENV`, which only the desktop app's own steps set; else, with Dot's
-    ``home`` given, the one the app keeps in it, when it is there: a ``dotx service install`` typed in a terminal on an
-    install of the app, as the README tells, writes the job with ripgrep on its path all the same. A folder is one
-    full path (a ``:`` would make it two, a newline would break the property list's line); one found in ``home`` that
-    is not is left out."""
-    tools: str = environ.get(TOOLS_ENV, "")
-    if tools == "" and home is not None:
-        kept: str = str(tools_path(home))
-        if tools_path(home).is_dir() and kept.startswith("/") and ":" not in kept and "\n" not in kept:
-            tools = kept
-    if tools == "":
-        return SERVICE_PATH
-    if not tools.startswith("/") or ":" in tools or "\n" in tools:
-        raise ServiceError(f"{TOOLS_ENV} is not one full path", {"value": _clip(tools, _OUTPUT_CHARS)})
-    return f"{tools}:{SERVICE_PATH}"
-
-
 def _job_environment(home: Path, logs: Path, environ: Mapping[str, str]) -> dict[str, str]:
     """What a job of Dot runs with: launchd's own environment has no ``/opt/homebrew``; ``DOT_HOME`` and
     ``DOT_LOG_DIR`` are handed on when ``environ`` sets them."""
-    environment: dict[str, str] = {"PATH": service_path(environ, home)}
+    environment: dict[str, str] = {"PATH": SERVICE_PATH}
     if environ.get("DOT_HOME", "") != "":
         environment["DOT_HOME"] = str(home)
     if environ.get("DOT_LOG_DIR", "") != "":
@@ -472,8 +447,7 @@ def _write_plist(path: Path, content: bytes) -> None:
     The new file is made by ``mkstemp`` in the same folder, which makes a name that is not there and so writes through
     no link, and ``os.replace`` puts it at the name, replacing what is there without following it. The restart job's
     list is in Dot's home, a place a command of a run may write, and the staging name used to be a fixed one: a link
-    left at it was written through, and the file it led to was given the list's mode (item 441, which the upgrade of the
-    desktop app (item 575) runs at every update)."""
+    left at it was written through, and the file it led to was given the list's mode (item 441)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, staging = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:

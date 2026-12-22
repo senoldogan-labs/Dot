@@ -191,7 +191,6 @@ async def test_handler_mac_only_refusals_answer_the_same_shape(tmp_path: Path, m
         ("POST", "/api/vault/connect", None),
         ("POST", "/api/vault/token", {"token": "ops_" + "x" * 24}),
         ("POST", "/api/vault/items/item-1/reveal", {"part": "password"}),
-        ("POST", "/api/voice/allow", {"pane": "microphone"}),
         ("GET", "/api/phone/pair-qr", None),
     ]
     with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as client:
