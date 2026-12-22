@@ -35,6 +35,9 @@ PRICED_PROVIDERS: dict[str, str] = {
 # Dot's providers that are a subscription: what their tokens cost is the plan's, not a price per token.
 PLAN_PROVIDERS: frozenset[str] = frozenset({"claude_code", "opencode_go", "antigravity"})
 _PER_TOKENS: float = 1_000_000.0
+# OpenRouter's variants of a model that the list does not name: these two choose the provider by speed or price, and the
+# model's price stands. ``:online`` adds a search fee the list does not give, so it stays unknown (item 3748).
+_ROUTING_VARIANTS: frozenset[str] = frozenset({"nitro", "floor"})
 
 type PriceKind = Literal["priced", "plan", "local", "unknown"]
 
@@ -182,6 +185,17 @@ def _is_local_ollama(model: str) -> bool:
     return not (model.endswith(":cloud") or model.endswith("-cloud"))
 
 
+def _openrouter_price(prices: dict[str, Price], name: str) -> Price | None:
+    """The price of an OpenRouter model: the list's own, else what its variant suffix says."""
+    listed: Price | None = prices.get(name)
+    if listed is not None:
+        return listed
+    base, _, variant = name.rpartition(":")
+    if variant == "free":
+        return Price(input=0.0, output=0.0, cache_read=None, cache_write=None, tiers=())
+    return prices.get(base) if variant in _ROUTING_VARIANTS else None
+
+
 def price_kind(book: PriceBook | None, model: str | None) -> tuple[PriceKind, Price | None]:
     """How the tokens of ``model`` (a ``provider:model`` reference) are paid for, and its price when it is priced."""
     if model is None:
@@ -194,7 +208,8 @@ def price_kind(book: PriceBook | None, model: str | None) -> tuple[PriceKind, Pr
     catalogue_name: str | None = PRICED_PROVIDERS.get(provider)
     if book is None or catalogue_name is None:
         return "unknown", None
-    price: Price | None = book.prices.get(catalogue_name, {}).get(name)
+    prices: dict[str, Price] = book.prices.get(catalogue_name, {})
+    price: Price | None = _openrouter_price(prices, name) if provider == "openrouter" else prices.get(name)
     return ("unknown", None) if price is None else ("priced", price)
 
 

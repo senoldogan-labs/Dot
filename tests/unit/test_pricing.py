@@ -97,3 +97,19 @@ def test_a_plan_or_local_model_adds_no_dollars_and_an_unknown_one_makes_it_unkno
     # Without any prices yet, a priced provider's model is unknown too.
     nothing: CostEstimate = estimate(None, [_use("openai:gpt-6", 0, 1_000_000, 0, 0, 0)], ())
     assert (nothing.usd, nothing.unknown_models, nothing.prices_at) == (None, ("openai:gpt-6",), None)
+
+
+@pytest.mark.parametrize(
+    ("variant", "usd"),
+    [(":nitro", 1.0), (":floor", 1.0), (":free", 0.0), (":online", None)],
+)
+def test_an_openrouter_variant_is_priced_by_what_its_suffix_says(variant: str, usd: float | None) -> None:
+    book: PriceBook = _book()
+    sizes: tuple[int, ...] = tier_sizes(book)
+
+    def cost(model: str) -> float | None:
+        return estimate(book, [_use(model, 0, 1_000_000, 1_000_000, 0, 0)], sizes).usd
+
+    base: float | None = cost("openrouter:deepseek/deepseek-v4")
+    assert base is not None
+    assert cost(f"openrouter:deepseek/deepseek-v4{variant}") == (None if usd is None else base * usd)
