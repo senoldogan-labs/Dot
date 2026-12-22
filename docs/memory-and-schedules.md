@@ -347,6 +347,13 @@ about 0.19 s with OpenAI against 0.04 s with the local model, because every sear
 
 ## Schedules
 
+Dot also has its own timed maintenance: the plugin scout, repair look, program updates and health report.
+On its first start after a job’s time, Dot waits for the next firing. It remembers that first start across restarts:
+if Dot opens at 08:00 two mornings in a row, a never-run 03:00 job is caught up once on the second morning.
+A manual success counts as before. Off means no automatic job; changing its time or time zone does not backfill
+slots from the old setting. A fresh start resets this timing history. Dot saves each attempt **before** dispatch:
+if the process dies between those steps, that slot can be missed, but restarting will not attempt it twice.
+
 ```bash
 dotx schedule add --name "Morning digest" --cron "0 9 * * 1-5" "Summarise what is new on the pages I follow and notify me"
 dotx schedule add --name "Renew reminder" --at 2026-10-06T09:30 --mode research "Check whether the invoice portal lists a new bill"
