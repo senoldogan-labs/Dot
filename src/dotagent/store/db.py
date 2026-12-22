@@ -6131,6 +6131,19 @@ class Store:
         return decided
 
     @_writing
+    async def approve_kept(self, approval_id: str, decided_by: str, note: str) -> bool:
+        """Store the yes to a payment kept for the owner that still waits (``left``) with the owner's proof on it.
+        Returns whether this call stored it, so that one answer alone carries the work on (item 3819): the stored row
+        cannot tell two same answers apart. A card opened again lost its proof, and takes no yes proven before that."""
+        cursor = await self._db.execute(
+            "UPDATE approvals SET status = 'approved', decided_at = ?, decided_by = ?, note = ?"
+            " WHERE id = ? AND status = 'left' AND kept_until IS NOT NULL AND payment_proof IS NOT NULL",
+            (time.time(), decided_by, note, approval_id),
+        )
+        await self._db.commit()
+        return cursor.rowcount == 1
+
+    @_writing
     async def keep_payment_proof(self, approval_id: str, proof: str) -> None:
         """Keep the owner's proof of a yes to the payment card ``approval_id`` (item 2342) with it, before the yes is
         stored, so that wherever the yes is used it is judged again."""
