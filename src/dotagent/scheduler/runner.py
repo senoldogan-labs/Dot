@@ -126,6 +126,7 @@ from dotagent.scheduler.watch import (
     Looked,
     WatchDecision,
     WatchState,
+    WatchWake,
     after_quiet,
     after_wake,
     look_sources,
@@ -133,8 +134,8 @@ from dotagent.scheduler.watch import (
 )
 from dotagent.scheduler.watch import decide as decide_watch
 from dotagent.scheduler.watch import keep_done as keep_watch_done
+from dotagent.scheduler.watch import keep_look as keep_watch_look
 from dotagent.scheduler.watch import read_state as read_watch_state
-from dotagent.scheduler.watch import write_state as write_watch_state
 from dotagent.secrets import mask_filled
 from dotagent.store.db import AGENT_DELETED_STATUS, Store, command_unreadable
 from dotagent.store.endings import PARTIAL, classify_ending
@@ -1141,7 +1142,9 @@ class Scheduler:
         if await self._blocked_before_start(record, window, now) or not self._claim_late_slot(window.late, now):
             return
         try:
-            gates: tuple[CheckVerdict | None, str] | None = await self._firing_gates(record, window, now, zone)
+            gates: tuple[CheckVerdict | None, WatchWake | None] | None = await self._firing_gates(
+                record, window, now, zone
+            )
             if gates is None:
                 return
             woken, watched = gates
@@ -1255,19 +1258,18 @@ class Scheduler:
 
     async def _firing_gates(
         self, record: ScheduleRecord, window: FiringWindow, now: float, zone: ZoneInfo
-    ) -> tuple[CheckVerdict | None, str] | None:
+    ) -> tuple[CheckVerdict | None, WatchWake | None] | None:
         """Run ``record``'s precheck and watched-sources look; ``None`` when either moved the firing on."""
         woken: CheckVerdict | None = None
         if record.options.precheck is not None:
             woken = await self._woken(record, record.options.precheck, window.due, window.missed, now, zone)
             if woken is None:
                 return None
-        watched: str = ""
+        watched: WatchWake | None = None
         if record.options.watch:
-            said: str | None = await self._watched(record, window.due, now, zone)
-            if said is None:
+            watched = await self._watched(record, window.due, now, zone)
+            if watched is None:
                 return None
-            watched = said
         return woken, watched
 
     async def _waits_for_chat(self, record: ScheduleRecord) -> bool:
@@ -1326,10 +1328,11 @@ class Scheduler:
         await store.record_schedule_quiet(record.id, due, _following(record, read_again(now), zone), QUIET_STATUS)
         return None
 
-    async def _watched(self, record: ScheduleRecord, due: float, now: float, zone: ZoneInfo) -> str | None:
-        """What the run of a firing of ``record`` is told of its watched sources (item 2138) when the look at them
-        wakes it; ``None`` when every source looks as it did after the schedule's last run that ended done, the firing
-        moved on to its next time as quiet, with no model call. A source that could not be read wakes the run."""
+    async def _watched(self, record: ScheduleRecord, due: float, now: float, zone: ZoneInfo) -> WatchWake | None:
+        """The look of a firing of ``record`` at its watched sources (item 2138) when it wakes the run, which keeps
+        nothing yet (:meth:`_keep_woken`); ``None`` when every source looks as it did after the schedule's last run that
+        ended done, the firing moved on to its next time as quiet, with no model call, and counted once it was. A source
+        that could not be read wakes the run."""
         store: Store = self._runtime.store
         state: WatchState = await read_watch_state(store, record.id)
         looked: Looked = await look_sources(record.options.watch, self._runtime.accounts, None)
@@ -1339,12 +1342,26 @@ class Scheduler:
         if not decision.wake:
             log.info("schedule_watch_quiet", schedule_id=record.id, sources=len(record.options.watch))
             looked_at: float = read_again(now)
-            await write_watch_state(store, record.id, after_quiet(state, looked_at))
-            await store.record_schedule_quiet(record.id, due, _following(record, looked_at, zone), WATCH_QUIET_STATUS)
+            following: float | None = _following(record, looked_at, zone)
+            if await store.record_schedule_quiet(record.id, due, following, WATCH_QUIET_STATUS):
+                sources: tuple[str, ...] = record.options.watch
+                await keep_watch_look(store, record.id, sources, lambda kept: after_quiet(kept, looked_at))
             return None
         log.info("schedule_watch_woke", schedule_id=record.id, why=decision.why, sources=list(decision.sources))
-        await write_watch_state(store, record.id, after_wake(state, record.options.watch, looked))
-        return watch_opening(decision, looked.failed)
+        return WatchWake(opening=watch_opening(decision, looked.failed), looked=looked)
+
+    async def _keep_woken(self, record: ScheduleRecord, watched: WatchWake | None) -> None:
+        """Keep what the look that woke a firing of ``record`` read, now that the firing's claim stands. A store that
+        fails it is logged and the firing goes on: the next look sees the same change."""
+        if watched is None:
+            return
+        sources: tuple[str, ...] = record.options.watch
+        try:
+            await keep_watch_look(
+                self._runtime.store, record.id, sources, lambda kept: after_wake(kept, sources, watched.looked)
+            )
+        except DotError as exc:
+            log.error("schedule_watch_not_kept", schedule_id=record.id, error=exc.message, context=exc.context)
 
     async def _adopt_resumed(self, record: ScheduleRecord) -> None:
         """Keep as the schedule's run at work one that was resumed by hand (item 553): the daemon's end cut a firing's
@@ -1658,7 +1675,7 @@ class Scheduler:
         try:
             carried: tuple[str, ...] = await self._carried(digest, made, thread_id)
             opening: str = firing_opening(retry_goal(record.goal, pending, zone), digest)
-            started = await self._start(record, opening, thread_id, carried)
+            started = await self._start(record, opening, thread_id, carried, digest.wait_noted)
         except DotError as exc:
             if not _chat_busy(exc):
                 raise
@@ -1717,14 +1734,14 @@ class Scheduler:
         now: float,
         zone: ZoneInfo,
         woken: CheckVerdict | None,
-        watched: str,
+        watched: WatchWake | None,
     ) -> None:
         """Start the run of the firing of ``record`` that ``window`` times, once :meth:`_fire` let it: the firing is
         written (its next time, its chat) before the run starts, so a crash can lose a firing but never repeat one.
         A pause of its agent made while the firing was being prepared holds it, as one made before. ``woken`` is what
         the schedule's check said when it woke the firing (item 1855), which the run reads; ``None`` for a schedule
-        without one. ``watched`` is what the look at its watched sources said when it woke the firing (item 2138), read
-        before the goal; "" without sources."""
+        without one. ``watched`` is the look at its watched sources that woke the firing (item 2138), whose words are
+        read before the goal and whose finds are kept once the claim stands; ``None`` without sources."""
         store: Store = self._runtime.store
         # The schedule's next time as the store has it, which the claim compares; ``occurrence`` is the newest firing.
         due: float = window.due
@@ -1758,14 +1775,15 @@ class Scheduler:
         if late:
             log.warning("schedule_fired_late", schedule_id=record.id, overdue_s=round(window.overdue_s), missed=missed)
         said: str = caught_up_goal(record.goal, occurrence, now, zone, told) if late else record.goal
-        if watched:
-            said = f"{watched}\n\n{said}"
+        if watched is not None:
+            said = f"{watched.opening}\n\n{said}"
         started: RunRecord | None = None
         try:
             # Read inside the try (item 785): a store that fails here keeps a one-time schedule due, as a run that did
             # not start does, where the firing above had switched it off for good.
             carried: tuple[str, ...] = await self._carried(digest, made, thread_id)
-            started = await self._start(*_with_check(record, firing_opening(said, digest), woken), thread_id, carried)
+            checked: tuple[ScheduleRecord, str] = _with_check(record, firing_opening(said, digest), woken)
+            started = await self._start(*checked, thread_id, carried, digest.wait_noted)
         except DotError as exc:
             if _chat_busy(exc):
                 # A run that started in the schedule's chat after :meth:`_waits_for_chat` looked (the owner's message in
@@ -1775,6 +1793,7 @@ class Scheduler:
                     log.info("schedule_waits_chat_busy", schedule_id=record.id, error=exc.message, raced=True)
                     await store.set_schedule_status(record.id, BUSY_STATUS)
                 return
+            await self._keep_woken(found, watched)
             log.error("schedule_start_failed", schedule_id=record.id, error=exc.message, context=exc.context)
             failed: str = f"failed to start: {mask_filled(exc.message)}"
             if one_time:
@@ -1799,6 +1818,8 @@ class Scheduler:
             if started is None and one_time:
                 await store.keep_schedule_due(record.id, due, now, "interrupted")
         run: RunRecord = started
+        # Before the run is followed, so that its end finds what the look read.
+        await self._keep_woken(found, watched)
         await self._note_fired(run.id, fired_as(found, following is not None, False))
         await self._track(record.id, run, self._level(record))
         _log_missed(record, missed, due, occurrence, "collapsed_into_newest")
@@ -1882,7 +1903,7 @@ class Scheduler:
                 # Inside the try, as a firing's (item 785): a store that fails here drops the chat made for the run.
                 carried: tuple[str, ...] = await self._carried(digest, made, thread_id)
                 checked: tuple[ScheduleRecord, str] = _with_check(record, firing_opening(goal, digest), woken)
-                started = await self._start(*checked, thread_id, carried)
+                started = await self._start(*checked, thread_id, carried, digest.wait_noted)
             finally:
                 if started is None and made:
                     await self._drop_chat(record.id, thread_id)
@@ -1962,7 +1983,9 @@ class Scheduler:
         last: tuple[str, ...] = tuple(run.id for run in await self._runtime.store.list_runs(1, thread_id))
         return tuple(dict.fromkeys((*last, *digest.run_ids)))
 
-    async def _start(self, record: ScheduleRecord, opening: str, thread_id: str, carried: tuple[str, ...]) -> RunRecord:
+    async def _start(
+        self, record: ScheduleRecord, opening: str, thread_id: str, carried: tuple[str, ...], wait_noted: bool
+    ) -> RunRecord:
         """Start the run of a firing of ``record`` in the chat ``thread_id`` with the schedule's own choices and skills
         (item 666), as the owner's agent the schedule names, within that agent's bounds (item 462), or as Dot. A command
         schedule's firing runs its command with no model (item 2323)."""
@@ -1975,7 +1998,7 @@ class Scheduler:
         kept: Effort | None = await self._corrected_effort(record, model)
         if kept != asked:
             options = options.model_copy(update={"effort": kept})
-        run: RunRecord = await self._started(record, options, opening, thread_id, carried, speed)
+        run: RunRecord = await self._started(record, options, opening, thread_id, carried, speed, wait_noted)
         if kept != asked and kept is not None and asked is not None:
             await self._runtime.bus.emit(
                 run.id,
@@ -2038,6 +2061,7 @@ class Scheduler:
         thread_id: str,
         carried: tuple[str, ...],
         speed: Speed,
+        wait_noted: bool,
     ) -> RunRecord:
         """The run of a firing of ``record`` with ``options``, as Dot or as the agent they name."""
         if options.agent_id is None:
@@ -2056,6 +2080,7 @@ class Scheduler:
                 options.skills,
                 options.from_outside,
                 spoken=firing_spoken(record),
+                wait_noted=wait_noted,
             )
         agent: AgentRecord = await self._runtime.store.get_agent(options.agent_id)
         return await self._manager.start_firing_for_agent(
@@ -2074,6 +2099,7 @@ class Scheduler:
             options.skills,
             options.from_outside,
             spoken=firing_spoken(record),
+            wait_noted=wait_noted,
         )
 
     async def _note_fired(self, run_id: str, fired: FiredAs) -> None:

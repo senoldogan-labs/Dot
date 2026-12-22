@@ -30,23 +30,24 @@ import html
 import ipaddress
 import re
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from dotagent.connectors import google, graph
 from dotagent.connectors.http import AccountApi
 from dotagent.connectors.types import MailList
-from dotagent.core.errors import DotError, InvalidValueError
+from dotagent.core.errors import DotError, InvalidValueError, NotFoundError, StoreError
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.oauth.accounts import Accounts
 from dotagent.oauth.tokens import Account
 from dotagent.proactive.github import GITHUB_TOKEN_NAME, Notifications, read_notifications
+from dotagent.scheduler.records import read_record
 from dotagent.secrets import optional_secret
 from dotagent.store.db import Store
 
@@ -95,6 +96,14 @@ class WatchState(FrozenModel):
 
 
 NO_STATE: WatchState = WatchState()
+
+
+class WatchWake(FrozenModel):
+    """A look that woke a firing: the ``opening`` its run is told, and what was ``looked`` at, which is kept once the
+    firing's claim stands."""
+
+    opening: str
+    looked: Looked
 
 
 class WatchDecision(FrozenModel):
@@ -386,17 +395,46 @@ def _key(schedule_id: str) -> str:
     return f"{_STATE_KEY}{schedule_id}"
 
 
-def _state_of(stored: str | None) -> WatchState:
-    return NO_STATE if stored is None else WatchState.model_validate_json(stored)
+def _parse(raw: str) -> WatchState:
+    """The state kept as ``raw``; a :class:`StoreError` for one that cannot be read."""
+    try:
+        return WatchState.model_validate_json(raw)
+    except ValidationError as exc:
+        # Without the cause and its text, which quote what was stored: the addresses the owner watches.
+        raise StoreError("a schedule's watch state cannot be read", {"errors": exc.error_count()}) from None
+
+
+def _changed(raw: str | None, change: Callable[[WatchState], WatchState]) -> str:
+    return dumps_compact(change(NO_STATE if raw is None else _parse(raw)).model_dump(mode="json"))
 
 
 async def read_state(store: Store, schedule_id: str) -> WatchState:
-    """What the schedule ``schedule_id`` keeps between firings; nothing for one that never looked."""
-    return _state_of(await store.kv_get(_key(schedule_id)))
+    """What the schedule ``schedule_id`` keeps between firings; nothing for one that never looked. A state that cannot
+    be read is moved aside (:func:`read_record`), so that the next firing is a first look."""
+    return await read_record(store, _key(schedule_id), _parse, NO_STATE)
 
 
-async def write_state(store: Store, schedule_id: str, state: WatchState) -> None:
-    await store.kv_set(_key(schedule_id), dumps_compact(state.model_dump(mode="json")))
+async def _sources_of(store: Store, schedule_id: str) -> tuple[str, ...] | None:
+    """What the schedule watches now; ``None`` when it was deleted."""
+    try:
+        return (await store.get_schedule(schedule_id)).options.watch
+    except NotFoundError:
+        return None
+
+
+async def keep_look(
+    store: Store, schedule_id: str, sources: tuple[str, ...], change: Callable[[WatchState], WatchState]
+) -> None:
+    """Write what a firing's look at ``sources`` makes of the state as it is now (``change``), not as it was before the
+    look. Nothing is written for a schedule that was deleted or watches other sources since."""
+    if await _sources_of(store, schedule_id) != sources:
+        log.info("schedule_watch_look_dropped", schedule_id=schedule_id)
+        return
+    await read_state(store, schedule_id)
+    await store.kv_update(_key(schedule_id), lambda raw: _changed(raw, change))
+    # A delete that came between the check and the write forgot the state before it was written.
+    if await _sources_of(store, schedule_id) is None:
+        await forget_state(store, schedule_id)
 
 
 async def keep_done(store: Store, schedule_id: str) -> None:
@@ -404,12 +442,10 @@ async def keep_done(store: Store, schedule_id: str) -> None:
 
     if await store.kv_get(_key(schedule_id)) is None:
         return
-
-    def update(stored: str | None) -> str:
-        return dumps_compact(after_done(_state_of(stored)).model_dump(mode="json"))
-
-    await store.kv_update(_key(schedule_id), update)
+    await read_state(store, schedule_id)
+    await store.kv_update(_key(schedule_id), lambda raw: _changed(raw, after_done))
 
 
 async def forget_state(store: Store, schedule_id: str) -> None:
     await store.kv_delete(_key(schedule_id))
+    await store.kv_delete(f"{_key(schedule_id)}.unreadable")

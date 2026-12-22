@@ -646,6 +646,7 @@ class _OwnerSwitchesTheOtherOff(RunManager):
         from_outside: bool = False,
         *,
         spoken: bool,
+        wait_noted: bool,
     ) -> RunRecord:
         self.started.append(goal)
         for other, schedule_id in self._schedule_of.items():
@@ -762,6 +763,7 @@ class _StartsAndEnds(RunManager):
         from_outside: bool = False,
         *,
         spoken: bool,
+        wait_noted: bool,
     ) -> RunRecord:
         self.goals.append(goal)
         self.from_outside.append(from_outside)
@@ -812,6 +814,7 @@ class _Starts(_StartsAndEnds):
         from_outside: bool = False,
         *,
         spoken: bool,
+        wait_noted: bool,
     ) -> RunRecord:
         self.started.append(opening)
         return await super().start_firing(
@@ -827,6 +830,7 @@ class _Starts(_StartsAndEnds):
             carried,
             owner_words,
             spoken=spoken,
+            wait_noted=wait_noted,
         )
 
 
@@ -883,6 +887,7 @@ class _FailsThenStarts(_StartsAndEnds):
         from_outside: bool = False,
         *,
         spoken: bool,
+        wait_noted: bool,
     ) -> RunRecord:
         if self.failures:
             raise self.failures.pop(0)
@@ -899,6 +904,7 @@ class _FailsThenStarts(_StartsAndEnds):
             carried,
             owner_words,
             spoken=spoken,
+            wait_noted=wait_noted,
         )
 
 
@@ -945,7 +951,7 @@ async def test_switching_off_a_claimed_one_time_schedule_keeps_it_off(
     scheduler: Scheduler = Scheduler(runtime, RunManager(runtime))
 
     async def disable_during_start(
-        record: ScheduleRecord, _opening: str, _thread_id: str, _carried: tuple[str, ...]
+        record: ScheduleRecord, _opening: str, _thread_id: str, _carried: tuple[str, ...], _wait_noted: bool
     ) -> RunRecord:
         assert (await runtime.store.get_schedule(record.id)).last_status == "starting"
         await disable_schedule(runtime.store, record.id)

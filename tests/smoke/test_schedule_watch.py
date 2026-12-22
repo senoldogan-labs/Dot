@@ -6,23 +6,33 @@ schedule's only once its run ended done, so that a change is never skipped."""
 import asyncio
 import threading
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
 import pytest
 import pytest_asyncio
+from structlog.testing import capture_logs
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
 from dotagent.core.errors import DotError, InvalidValueError
 from dotagent.llm.types import Effort, Speed
+from dotagent.oauth.accounts import Accounts
 from dotagent.policy.types import ApprovalMode
 from dotagent.runtime import Runtime, build_runtime, close_runtime
-from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule, remove_schedule
+from dotagent.scheduler import SCHEDULE_RUN_ENDED_EVENT, SCHEDULE_SOURCE, runner
+from dotagent.scheduler.plans import (
+    UNSET_OPTIONS,
+    ScheduleRequest,
+    create_schedule,
+    disable_schedule,
+    edit_schedule,
+    remove_schedule,
+)
 from dotagent.scheduler.runner import Scheduler
-from dotagent.scheduler.watch import QUIET_STATUS, keep_done, read_state
+from dotagent.scheduler.watch import QUIET_STATUS, Looked, WatchState, keep_done, look_sources, read_state
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.store.models import OwnerWord, RunMode, RunRecord, RunStatus, ScheduleRecord
@@ -131,6 +141,7 @@ class _Started(RunManager):
         from_outside: bool = False,
         *,
         spoken: bool,
+        wait_noted: bool,
     ) -> RunRecord:
         self.openings.append(opening)
         raise DotError("kept for the test", {})
@@ -332,3 +343,147 @@ async def test_the_results_of_a_routine_and_of_the_week_count_verified_ends_and_
     week: dict[str, object] = usage.json()["results"]
     assert (week["runs"], week["verified"], week["tokens"], week["quiet"]) == (3, 2, 4_500, 1)
     assert isinstance(week["cost"], dict)
+
+
+_MARKER: str = "stored-content-marker"
+_DAMAGED: str = f'{{"prints": "{_MARKER}"}}'
+
+
+def _key(schedule_id: str) -> str:
+    return f"scheduler.watch.{schedule_id}"
+
+
+async def test_a_state_that_cannot_be_read_is_moved_aside_and_the_firing_is_a_first_look(
+    runtime: Runtime, page: str
+) -> None:
+    """Item 3733: it raised at every firing, which never advanced and told nobody."""
+    manager: _Started = _Started(runtime)
+    record: ScheduleRecord = await _schedule(runtime, (page,))
+    await runtime.store.kv_set(_key(record.id), _DAMAGED)
+    with capture_logs() as logs:
+        _, opening = await _fire(runtime, manager, record.id)
+    assert opening is not None and "read for the first time" in opening
+    assert (await read_state(runtime.store, record.id)).pending is not None
+    assert await runtime.store.kv_get(f"{_key(record.id)}.unreadable") == _DAMAGED
+    assert any(record.id in str(entry) and entry["log_level"] in ("warning", "error") for entry in logs)
+    assert _MARKER not in str(logs)
+    await remove_schedule(runtime.store, record.id)
+    assert await runtime.store.kv_get(_key(record.id)) is None
+    assert await runtime.store.kv_get(f"{_key(record.id)}.unreadable") is None
+
+
+class _Ends(_Started):
+    """A manager whose firing's run starts, and ends done once ``release`` is set."""
+
+    def __init__(self, runtime: Runtime) -> None:
+        super().__init__(runtime)
+        self.release: asyncio.Event = asyncio.Event()
+
+    async def start_firing(
+        self,
+        goal: str,
+        opening: str,
+        mode: RunMode,
+        model: str | None,
+        thread_id: str,
+        effort: Effort | None,
+        speed: Speed,
+        approvals: ApprovalMode | None,
+        goal_mode: bool | None,
+        carried: tuple[str, ...],
+        owner_words: tuple[OwnerWord, ...],
+        skills: tuple[str, ...] = (),
+        from_outside: bool = False,
+        *,
+        spoken: bool,
+        wait_noted: bool,
+    ) -> RunRecord:
+        return await self._runtime.store.create_run(
+            thread_id, goal, mode, "ollama:llama3", None, SCHEDULE_SOURCE, "medium", speed, None, "ask", False,
+            None, None,
+        )  # fmt: skip
+
+    async def wait(self, run_id: str) -> RunRecord:
+        await self.release.wait()
+        await self._runtime.store.finish_run(run_id, "done", "Two new jobs.")
+        return await self._runtime.store.get_run(run_id)
+
+
+async def test_the_end_of_a_done_run_is_told_when_its_watch_state_cannot_be_read(runtime: Runtime, page: str) -> None:
+    manager: _Ends = _Ends(runtime)
+    scheduler: Scheduler = Scheduler(runtime, manager)
+    request: ScheduleRequest = _request((page,), "0 9 * * *", None)
+    record: ScheduleRecord = await create_schedule(
+        runtime.store,
+        runtime.config.scheduler,
+        runtime.schedule_zone,
+        request.model_copy(update={"options": request.options.model_copy(update={"notify": "always"})}),
+        time.time(),
+        None,
+    )
+    assert record.next_run_at is not None
+    async with runtime.bus.subscribe_kinds(frozenset({SCHEDULE_RUN_ENDED_EVENT})) as ended:
+        await scheduler.tick(record.next_run_at + 5)
+        await runtime.store.kv_set(_key(record.id), _DAMAGED)
+        manager.release.set()
+        await scheduler.drain()
+        async with asyncio.timeout(10.0):
+            assert (await ended.queue.get()).data["schedule_id"] == record.id
+    assert await read_state(runtime.store, record.id) == WatchState()
+
+
+async def _remove(runtime: Runtime, record: ScheduleRecord) -> None:
+    await remove_schedule(runtime.store, record.id)
+
+
+async def _disable(runtime: Runtime, record: ScheduleRecord) -> None:
+    await disable_schedule(runtime.store, record.id)
+
+
+async def _watch_elsewhere(runtime: Runtime, record: ScheduleRecord) -> None:
+    await edit_schedule(
+        runtime.store,
+        runtime.config.scheduler,
+        runtime.schedule_zone,
+        record.id,
+        _request((record.options.watch[0].replace("/jobs", "/moved"),), "0 9 * * *", None),
+        True,
+        time.time(),
+    )
+
+
+@pytest.mark.parametrize("change", [_remove, _disable, _watch_elsewhere])
+@pytest.mark.parametrize("item", ["One", "Two"], ids=["quiet", "woken"])
+async def test_a_schedule_changed_while_its_sources_are_read_keeps_its_state(
+    runtime: Runtime,
+    page: str,
+    monkeypatch: pytest.MonkeyPatch,
+    change: Callable[[Runtime, ScheduleRecord], Awaitable[None]],
+    item: str,
+) -> None:
+    """Item 3733: the state was written from before the look, whether or not the firing went ahead: a deleted schedule
+    got it back, and a disabled or edited one had its quiet count and pending change used up."""
+    manager: _Started = _Started(runtime)
+    record: ScheduleRecord = await _schedule(runtime, (page,))
+    await _fire(runtime, manager, record.id)
+    await _done(runtime, record.id)
+    await _fire(runtime, manager, record.id)
+    before: WatchState = await read_state(runtime.store, record.id)
+    assert before.quiet_in_row == 1 and len(before.quiet_at) == 1
+    _Page.body = f"<html><body><h1>Jobs</h1><ul><li>{item}</li></ul></body></html>"
+
+    async def changed_meanwhile(
+        sources: Sequence[str], accounts: Accounts, transport: httpx.AsyncBaseTransport | None
+    ) -> Looked:
+        looked: Looked = await look_sources(sources, accounts, transport)
+        await change(runtime, record)
+        return looked
+
+    monkeypatch.setattr(runner, "look_sources", changed_meanwhile)
+    due: ScheduleRecord = await runtime.store.get_schedule(record.id)
+    assert due.next_run_at is not None
+    await Scheduler(runtime, manager).tick(due.next_run_at + 5)
+    if change is _remove:
+        assert await runtime.store.kv_get(_key(record.id)) is None
+    else:
+        assert await read_state(runtime.store, record.id) == before

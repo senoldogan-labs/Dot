@@ -113,6 +113,7 @@ class _Started(RunManager):
         from_outside: bool = False,
         *,
         spoken: bool,
+        wait_noted: bool,
     ) -> RunRecord:
         self.openings.append((opening, from_outside))
         raise DotError("kept for the test", {})

@@ -208,7 +208,14 @@ from dotagent.agent.refusal import (
     refusal_switch_note,
 )
 from dotagent.agent.restating import missing_lines, restates, rewrites, said_again
-from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT, Resumption, origin_source, resumed_event_data
+from dotagent.agent.resume import (
+    RESUME_SOURCE,
+    RESUMED_EVENT,
+    Resumption,
+    origin_run,
+    origin_source,
+    resumed_event_data,
+)
 from dotagent.agent.review import (
     CheckpointJudge,
     CheckpointRequest,
@@ -345,7 +352,7 @@ from dotagent.policy.types import ApprovalMode
 from dotagent.proactive import INITIATIVE_SOURCE, NOTICE_SOURCE, UNWATCHED_SOURCES, WATCHER_SOURCE
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
-from dotagent.scheduler.history import OWNER_WAIT_OPEN, condensed_chat
+from dotagent.scheduler.history import OWNER_WAIT_NOTED_EVENT, condensed_chat
 from dotagent.scheduler.plans import schedule_timing
 from dotagent.scheduler.timing import format_local
 from dotagent.scopes import authorising_if_readable
@@ -657,6 +664,9 @@ class RunOpening(FrozenModel):
     spoken: bool = False
     # The kept helpers whose report ``text`` holds (item 3728): the run that wakes a chat to read them.
     helper_reports: tuple[DetachedHelper, ...] = ()
+    # A schedule's firing whose ``text`` begins with the note that the owner was asked already (item 1952): the
+    # scheduler's word, which the run keeps (``OWNER_WAIT_NOTED_EVENT``).
+    wait_noted: bool = False
 
 
 @dataclass(frozen=True)
@@ -2250,16 +2260,15 @@ async def emit_evidence_reminder(agent: AgentRun, facts: RunFacts) -> None:
 async def _owner_blocked_end(
     agent: AgentRun,
     verdict: GoalVerdict,
-    goal: Message,
     settled: RunOutcome,
     ended: RunOutcome,
     hold: bool = True,
 ) -> RunOutcome:
     """``settled``, or the end of a run blocked on the owner (:func:`owner_wait_end`): the goal check said the goal
     cannot be reached, and the owner is what it waits on. A schedule's firing waits on them when its own finish says
-    what it needs from them, or it began under the note that they were asked already (:data:`OWNER_WAIT_OPEN`, which
-    the scheduler writes into the run's first message, where only Dot's words are; item 1952). Any other run at the top
-    of a chat waits on them when its finish says what it needs from them, or it left them a card still open: an
+    what it needs from them, or it began under the note that they were asked already (the scheduler's mark on the
+    firing's run, :data:`OWNER_WAIT_NOTED_EVENT`, which a resume of it goes on from; item 1952). Any other run at the
+    top of a chat waits on them when its finish says what it needs from them, or it left them a card still open: an
     approval, a question or a step kept for them (item 2070), whose answer carries the work on. A helper (its need is
     the run's that asked it) fails, and so does a run that cannot reach its goal and asked nothing of the owner."""
     if verdict.decision != "blocked":
@@ -2267,7 +2276,7 @@ async def _owner_blocked_end(
     asked: bool = ended.needs.strip() != ""
     noted: bool = False
     if await _is_firing(agent.runtime, agent.run):
-        noted = OWNER_WAIT_OPEN in goal.content
+        noted = await _began_under_wait_note(agent.runtime, agent.run)
         waits: bool = asked or noted
     elif agent.run.parent_run_id is not None:
         waits = False
@@ -2278,6 +2287,12 @@ async def _owner_blocked_end(
     # What made it a wait goes with the end (item 2502): the cards still open, or the schedule's note that asked.
     questions, approvals = await _pending_counts(agent.runtime, agent.run)
     return await _wait_end(agent, ended, shorten_reason(verdict.reason), questions, approvals, noted, hold)
+
+
+async def _began_under_wait_note(runtime: Runtime, run: RunRecord) -> bool:
+    """Whether the firing ``run`` is, or goes on from, started under the note of a wait on the owner."""
+    origin: RunRecord | None = await origin_run(runtime, run)
+    return origin is not None and await runtime.store.last_event(origin.id, OWNER_WAIT_NOTED_EVENT) is not None
 
 
 async def asked_owner_end(agent: AgentRun, ended: RunOutcome, hold: bool) -> RunOutcome:
@@ -2994,7 +3009,7 @@ async def check_goal(
     patience: int = agent.runtime.config.agent.goal_patience
     plain: RunOutcome | SendBack = _after_verdict(asked, ended, sent_back, patience)
     settled: RunOutcome | SendBack = (
-        await _owner_blocked_end(agent, asked, goal, plain, ended, hold) if isinstance(plain, RunOutcome) else plain
+        await _owner_blocked_end(agent, asked, plain, ended, hold) if isinstance(plain, RunOutcome) else plain
     )
     # An end that waits on the owner stands; any other is held to the owner's condition (item 2200).
     if settled is plain and held_goal(agent.run.goal, limits_of(agent.runtime.config.agent, agent.run.mode)):
@@ -3058,9 +3073,7 @@ async def _check_goal_at_limit(
         True,
     )
     # Past its limit the run cannot be sent back to work, so it does not wait for answers (they carry the work on).
-    limited: RunOutcome = await _owner_blocked_end(
-        agent, asked, goal, _after_limit_verdict(asked, ended), ended, hold=False
-    )
+    limited: RunOutcome = await _owner_blocked_end(agent, asked, _after_limit_verdict(asked, ended), ended, hold=False)
     return await _agree_owner_wait(agent, limited, hold=False)
 
 
