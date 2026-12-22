@@ -964,7 +964,9 @@ gets and how long it has to start and to answer. The folders and files `plugin.j
 `mcpServers`, and `skills/` and `.mcp.json` themselves, must be in the plugin's folder: a path that is absolute, holds
 `..` or leads out of it through a link is not read, is named in what was left out, and the rest of the plugin is used
 (links inside a skills folder are followed, as in any skills folder). The plugin's `name` also names its data folder, so
-a plugin named `.` or `..`, or with a `/` in its name, is left out whole (item 3737). Dot always looks in
+a plugin named `.` or `..`, with a `/` in its name or
+with one longer than 255 bytes, is left out whole (item 3737), and so is the second of two whose names differ only in
+letter case, as they would share a data folder (item 3826). Dot always looks in
 `<home>/plugins`; `[plugins] dirs` lists more directories (each holds plugins, or is one plugin itself; `~` expands).
 Plugins are read when Dot starts, and again when the gallery installs one or Remove plugin takes one out (item 542);
 skills are read at the start of every run: a `SKILL.md` whose file has not changed since it was read is not parsed

@@ -11,7 +11,14 @@ from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.paths import plugin_approvals_path, plugins_data_dir, plugins_dir, workspace_dir
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.plugins.approval import NO_APPROVALS, PluginApprovals, definition_of, read_approvals
-from dotagent.plugins.manifest import PluginVariables, inside, parse_manifest, parse_servers_file, to_server_config
+from dotagent.plugins.manifest import (
+    PluginVariables,
+    folder_key,
+    inside,
+    parse_manifest,
+    parse_servers_file,
+    to_server_config,
+)
 from dotagent.plugins.types import (
     MANIFEST_DIR,
     MANIFEST_FILE,
@@ -219,10 +226,10 @@ def _approvals(path: Path) -> tuple[PluginApprovals, tuple[PluginProblem, ...]]:
 
 
 def load_plugins(config: PluginsConfig, configured_servers: Sequence[McpServerConfig]) -> PluginCatalog:
-    """Read every plugins directory. A folder that is not a plugin, a plugin name used twice, or a server whose name
-    a ``[[mcp]]`` table or another plugin already uses is reported and left out; the other plugins still load. A
-    server the owner has not approved as it stands is no server of its plugin: it is listed as waiting, and reported
-    (item 3735)."""
+    """Read every plugins directory. A folder that is not a plugin, a plugin name used twice (in another letter
+    case too, :func:`folder_key`), or a server whose name a ``[[mcp]]`` table or another plugin already uses is reported
+    and left out; the other plugins still load. A server the owner has not approved as it stands is no server of its
+    plugin: it is listed as waiting, and reported (item 3735)."""
     plugins: dict[str, Plugin] = {}
     problems: list[PluginProblem] = []
     taken: dict[str, str] = {server.name: "config.toml" for server in configured_servers}
@@ -248,19 +255,21 @@ def load_plugins(config: PluginsConfig, configured_servers: Sequence[McpServerCo
             except PluginError as exc:
                 problems.append(PluginProblem(path=folder, reason=_reason(exc)))
                 continue
-            if reading.plugin.name in plugins:
-                other: Path = plugins[reading.plugin.name].root
+            except OSError as exc:  # this folder's own trouble (its data folder cannot be made): the others load
+                problems.append(PluginProblem(path=folder, reason=f"the plugin's files cannot be used: {exc}"))
+                continue
+            key: str = folder_key(reading.plugin.name)
+            if key in plugins:
+                other: Plugin = plugins[key]
                 problems.append(
-                    PluginProblem(
-                        path=folder, reason=f"another plugin is already called {reading.plugin.name}: {other}"
-                    )
+                    PluginProblem(path=folder, reason=f"another plugin is already called {other.name}: {other.root}")
                 )
                 continue
             problems.extend(reading.problems)
             named, clashes = _without_taken_servers(reading, taken)
             plugin, waits = _gated(named, approvals)
             problems.extend((*clashes, *waits))
-            plugins[plugin.name] = plugin
+            plugins[key] = plugin
     return PluginCatalog(plugins=tuple(plugins.values()), problems=tuple(problems))
 
 
