@@ -14,7 +14,7 @@ apps, files and browser to work toward it, with a record of what it did.
 - **No telemetry.** Your chosen models and the services a task uses still receive the data sent to them.
   [What leaves this Mac](docs/safety.md#what-leaves-this-mac)
 
-Install from source with [uv and the checkout prerequisites](docs/index.md#from-source).
+Install from source with [uv and the checkout prerequisites](docs/index.md#install-from-source).
 
 ```sh
 git clone https://github.com/senoldogann/Dot.git

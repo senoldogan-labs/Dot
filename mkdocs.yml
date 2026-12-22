@@ -58,8 +58,8 @@ nav:
       - Development: development.md
       - Nightly QA: nightly-qa.md
       - Releasing and measuring the agent: operations.md
-      - Daemon and desktop shell: daemon.md
-      - Removing the web interface and desktop app: removing-web-and-desktop.md
+      - Daemon and web UI: daemon.md
+      - Removing the web interface: removing-web-and-desktop.md
       - Problems: repair.md
       - Pull request reviewer: pr-review.md
       - Maturity: maturity.md

@@ -1,4 +1,4 @@
-# The daemon, the web UI and the desktop shell
+# The daemon and the web UI
 
 ## The daemon, the web UI and the service
 
@@ -374,12 +374,12 @@ listens (item 605), as a phone's apps do. It listens one of two ways, which the 
 969):
 
 - by recording the voice and streaming it to the Mac, which writes it down as it is said: on every device whose Mac can
-  (a Mac's browser, the desktop app, an iPhone, an iPad, a browser with no speech recognition, Firefox, which then shows
+  (a Mac's browser, an iPhone, an iPad, a browser with no speech recognition, Firefox, which then shows
   a microphone it never had). The microphone hears from the moment it opens, where a browser's recognition lost the
   first second or two while its engine started, the words come a moment after the tick, and the voice stays on the Mac
   (item 969, the owner's choice). Below, the recording;
-- with the browser's own speech recognition (`SpeechRecognition` or Safari's `webkitSpeechRecognition`: Safari, Chrome
-  and the desktop app's web view), a dictation, where the Mac cannot write down.
+- with the browser's own speech recognition (`SpeechRecognition` or Safari's `webkitSpeechRecognition`: Safari and
+  Chrome), a dictation, where the Mac cannot write down.
 
 The recorder holds:
 
@@ -406,24 +406,9 @@ the browser begins to listen, not while it asks for the microphone and its speec
 asks twice). A press while it still asks drops the dictation, and one the browser starts anyway once you allow it is
 stopped at once, so the microphone is not left on (item 603). A
 microphone that is refused says so and where to allow it: in a Mac's browser, the browser for the address and in System
-Settings › Privacy & Security › Microphone; in the desktop app, which macOS gives the microphone and speech recognition
-only once the app asks for them (a Dot.app built before item 594 cannot), Dot in System Settings, the toast naming macOS
-and Dot, not a browser (item 593); and on a phone, the browser's and the device's settings, with no word of a Mac's. On
+Settings › Privacy & Security › Microphone; and on a phone, the browser's and the device's settings, with no word of a Mac's. On
 a Mac they name macOS Dictation (the Dictation key, or Fn twice), on a phone the keyboard's own microphone, which type
-into the box meanwhile. In the desktop app the refusal does more than say where to look (item 636). The page asks the
-daemon to show System Settings at the pane where Dot is switched on (`POST /api/voice/allow`): Microphone, or Speech
-Recognition when the engine's message names speech recognition. It does so for a dictation macOS refuses (`not-allowed`,
-`service-not-allowed`) and for a recording whose microphone it refuses (`NotAllowedError`, `PermissionDeniedError`,
-`SecurityError`), and one toast says what came of it, calm, since it is help and not an error: "System Settings is open
-at Microphone: switch Dot on there, and under Speech Recognition too." (or the same at Speech Recognition, naming
-Microphone), with the sentence about macOS Dictation. A Dot.app built before item 594 cannot be helped that way: it
-names no reason for the microphone and has no entitlement to it, so WebKit refuses it before macOS is asked, and System
-Settings can list Dot as allowed all the same. For that Dot.app the daemon shows nothing, and the toast says it was
-built before Dot asked macOS for the microphone, that macOS gives it none whatever System Settings shows, and that the
-next Dot.app asks for it and is offered by the app's updater as soon as it is out. One toast comes for a press; when the
-daemon cannot be asked, or fails, it is the words of item 593. A browser on the Mac and a phone keep their words and ask
-for nothing: only the desktop app has a System Settings the daemon opens for it. A dictation that ends by itself having
-heard nothing says so and what to check (the microphone's permission, on a Mac the input in System Settings › Sound, the
+into the box meanwhile. A dictation that ends by itself having heard nothing says so and what to check (the microphone's permission, on a Mac the input in System Settings › Sound, the
 language), where it ended without a word before; one you stop says nothing. Safari's way of saying it, "aborted" where
 Chrome says "no-speech", counts the same (item 616). On an iPhone or an iPad, Safari hears the first dictation after the
 page loads, and at times a later one opens the microphone and hears nothing (WebKit bugs 317741 and 321436): the wave
@@ -1115,7 +1100,7 @@ value (item 378: this Dot, how it acts, what it works with and its models), the 
 their own). Which folds are open is kept in the browser. A card that folds keeps its head on its ground, so that
 folded it is a row of the page, as a group of the health checks is (item 576).
 In a Mac's window the sidebar is the settings' nav while they are open (item 562): its first row holds the button that
-hides the sidebar where the chats' head holds it (in the desktop app beside the traffic lights, item 577), under it a
+hides the sidebar where the chats' head holds it, under it a
 search of the settings (item 1336: `/` takes the focus while the settings are open, Escape clears it, Enter opens the
 first match; it reads each page's name, its line and its words), then the settings' groups of rows (item 999, the phone's
 sheet), and at its foot **Back to chats**, to the chat last open (item 852). Every page that configures Dot is a row:
@@ -1440,9 +1425,8 @@ plan's step at work, and the light over the words of a thought being written (a 
 rise and fade, item 643). Dot's mark is a ball of black with the character's eyes in white and a faint white hairline
 round it (item 1081: flat, as the phone's icon, the owner's ask that the new mark be everywhere; item 642's ball of
 obsidian with eyes of gold before it), the o of the wordmark "dot" between a d and a t drawn in one line
-(`static/index.html`); the menu bar's icons are drawn from it (`desktop/icons/render.py`), and the
-wordmark heads the sign-in card. The icons of an app are the app icon of item 2970 (below), the web app's, the home
-screen's, the iPhone app's and, on the macOS tile, the desktop app's alike. A window
+(`static/index.html`), and the wordmark heads the sign-in card. The icons of an app are the app icon of item 2970
+([below](#the-app-icon)), the web app's, the home screen's and the iPhone app's alike. A window
 that opens the UI plays the opening once: the d and the t hop up, the dot drops in with its eyes shut, bounces twice,
 opens its eyes and blinks, and the page shows through, 1.3 s in all; a click or a key cuts it short, it takes no
 pointer, and it plays neither on a reload nor under reduced motion. The look, the scheme and the density you chose are
@@ -1515,12 +1499,12 @@ does not take is asked for again, a daemon that does not answer is to be started
 running, and the page shows that error. Pages are served with a strict content security policy and no CORS headers.
 
 The token goes only to the daemon. Before `dotx open`, `dotx url` and `dotx service permissions` hand it over, and
-before each request of the page and each poll of the desktop shell that carries it, the client sends a fresh nonce to
+before each request of the page that carries it, the client sends a fresh nonce to
 `GET /api/proof` and checks the answer: an HMAC-SHA256 of the nonce keyed with the token, which only a holder of the
 token can give. A program that took the port while the daemon was down cannot, so it is sent nothing: the command stops
-and names the one that shows what listens on the port, the page asks for the token again, and the menu bar item says
-that something else answers at the daemon's address. What the check cannot cover is a page that such a program served at
-that address: it reads what the browser keeps for the address, the token among it.
+and names the one that shows what listens on the port, and the page asks for the token again. What the check cannot
+cover is a page that such a program served at that address: it reads what the browser keeps for the address, the token
+among it.
 
 ```bash
 dotx service install     # a launchd agent: starts the daemon at every login and after a crash, never after a clean stop
@@ -1645,8 +1629,7 @@ dotx service uninstall   # stop the daemon and remove the job
   channels start their runs as ever, and no run is ended for the restart. A flag older than the daemon that reads it
   (a restart by hand, the watchdog's) is none. The list is written to a new file made in Dot's home
   and put in place in one step, and the one that was there is read without following a link or waiting for a FIFO (a
-  command of a run may leave either in Dot's home, and the upgrade of the desktop app, item 575, asks for this restart
-  at every update). The phone asks the same way (item 3367): `POST /api/system/restart/when-idle` loads the same job through the same decision and answers whether one waits, whether one was on its way already, and what the command tells; `GET /api/system/restart/when-idle` reads back whether one waits. A daemon run by hand is refused as restart now is, and no service is the command's refusal. Asking while one is on its way changes nothing
+  command of a run may leave either in Dot's home). The phone asks the same way (item 3367): `POST /api/system/restart/when-idle` loads the same job through the same decision and answers whether one waits, whether one was on its way already, and what the command tells; `GET /api/system/restart/when-idle` reads back whether one waits. A daemon run by hand is refused as restart now is, and no service is the command's refusal. Asking while one is on its way changes nothing
   (replacing it could stop it between unloading the daemon's job and loading it again), so there is never more than one;
   `service status` shows a `restart` line that says whether one waits, and `service uninstall` cancels it. A job that a
   run made with `launchctl submit` is started again by launchd each time its script exits, which restarted the daemon
@@ -1671,8 +1654,7 @@ dotx service uninstall   # stop the daemon and remove the job
   is not made from this package's source, so a change of it alone leaves that app as it is); otherwise it stays as it
   is, with what you granted it. A run's commands cannot
   change it: the sandbox closes `Dot.app` and the folder it is built in to their writes (item 561, see
-  [Safety](safety.md#safety)). It is not the desktop
-  shell's window app (`desktop/`, `dev.dot.desktop`), which also bears the name. Moving from the Python job, grant the
+  [Safety](safety.md#safety)). Moving from the Python job, grant the
   permissions to Dot once; the `python3.13` rows in System Settings can go. Settings › System in the
   web UI reports what the daemon itself has, and `dotx desktop check` what your terminal has.
 
@@ -1807,7 +1789,7 @@ The REST API (all under `/api`; bodies and replies are JSON, event streams are s
 | `POST /channels/imessage/code` (`{"handle": "+358401234567"}`), `POST /channels/imessage/confirm` (`{"code": "482 913"}`), `POST /channels/imessage/remove` (`{"handle": …}`), `POST /channels/imessage/check`, `POST /channels/imessage/poll` | send a pairing code to a number (with its country code) or an address through Messages; pair it when the code is typed back (422 for a wrong one, with the tries left, and for one out of date or used up); forget a paired one; show macOS's question whether Dot may control Messages, a minute for the answer; look at Messages' database now (Check now, item 595): a poll like the loop's, never reading a row twice with it, when the channel is on and a number paired, else a look that reads no message |
 | `GET /snapshots`, `POST /snapshots/settings` (`{"key": "sound", "value": "pop"}`), `POST /snapshots/claim` | Snapshots (item 405): the settings as they stand, whether the Command key is watched and the captures waiting; a setting changed, live and in the config file; the captures a composer takes into its draft |
 | `GET /desktop/permissions`, `POST /desktop/permissions`, `POST /desktop/permissions/open` (`{"pane": "screen_recording"}`), `POST /system/restart`, `GET /system/restart/when-idle`, `POST /system/restart/when-idle` | the desktop permissions as macOS reports them, make macOS ask for the missing ones, show a pane, start the service's daemon again (item 409), read back whether a restart waits for Dot to be idle, and ask for one (item 3367) |
-| `POST /voice/allow` (`{"pane": "microphone"}` or `{"pane": "speech"}`)         | for the composer's microphone in the desktop app (item 636): show System Settings at the pane where Dot.app is allowed the microphone, or speech recognition, from this Mac's own address with the installation's token only (422 from any other address and for any other pane; a phone's key gets the Mac-only 403, item 3288). It reads the Dot.app that runs first and answers `{"opened", "app"}`: `ready`, it asks macOS for the microphone, and the pane is shown; `old`, it was built before it asked, so macOS gives it none whatever System Settings shows, and nothing is shown (`opened` false); `unknown`, none was found running, and the pane is shown all the same. A Dot.app or a `codesign` that cannot be read is an error (500), not an answer. It changes no setting: you switch Dot on |
+| `POST /voice/allow` (`{"pane": "microphone"}` or `{"pane": "speech"}`)         | for the microphone of the Mac app that is gone (items 636 and 3851), so no page asks for it any more: show System Settings at the pane where Dot.app is allowed the microphone, or speech recognition, from this Mac's own address with the installation's token only (422 from any other address and for any other pane; a phone's key gets the Mac-only 403, item 3288). It reads the Dot.app that runs first and answers `{"opened", "app"}`: `ready`, it asks macOS for the microphone, and the pane is shown; `old`, it was built before it asked, so macOS gives it none whatever System Settings shows, and nothing is shown (`opened` false); `unknown`, none was found running, and the pane is shown all the same. A Dot.app or a `codesign` that cannot be read is an error (500), not an answer. It changes no setting: you switch Dot on |
 
 `POST /runs`, `POST /runs/{id}/steer` and `POST /threads/{id}/queue` take a `key` of the caller's own (16 to 64 letters,
 digits and dashes), which the pages send with each new message. The same message sent again with its key is not done
@@ -1831,7 +1813,7 @@ too** on (`double_tap`, off by default: item 814, so that a Command key pressed 
 the Command key tapped twice, captures the window in front and puts
 it in the box of the open chat (or of the new chat) as a picture, without switching to Dot; a short sound says it was
 taken, a soft white flash goes over the window (`flash`), and a card with the picture lifts off it and flies to Dot's
-window as it comes to the front (`open_dot`): the desktop app, or the tab of a browser that shows Dot's pages, chosen
+window as it comes to the front (`open_dot`): the tab of a browser that shows Dot's pages, chosen
 with AppleScript (Safari, Chrome and the browsers built on it, Arc; macOS asks once whether Dot may drive the browser,
 and one it may not is brought to the front as it is), else Dot opened in the default browser; the browser of the page
 that took the last capture is asked first. A helper process draws the flash and the flight (`python -m
@@ -1844,7 +1826,7 @@ model reads a window, come as a Markdown file beside the picture. The keys are w
 listen-only event tap once macOS has granted Accessibility to the app that runs Dot; it reads only whether a Command key
 went down or up (the left and the right apart) and whether another key was pressed meanwhile (⌘C ⌘V is two shortcuts,
 not a capture), never which key. Only the pages of this Mac take captures: a phone's page, reached through `[server]
-reach`, does not take one away from the Mac's box. Dot's own window (the desktop app, or a browser showing Dot) and a
+reach`, does not take one away from the Mac's box. Dot's own window (a browser showing Dot) and a
 password manager's are never captured; what lies over the window shows in the picture, as on the screen. A box on screen
 takes the capture as it comes; with none on screen (another page open) the daemon keeps it until a box is made. Settings
 › Snapshots switches it (`[snapshots] enabled`), the text (`app_text`), the sound (`sound`: click, pop, glass or off),
@@ -1895,252 +1877,25 @@ no check and no install starts; one under way ends its install, its check and it
 The packages Dot pins it does not update: the `npx` and `uvx` packages of its catalogue (Firecrawl Local's
 `firecrawl-mcp` among them), pinned so a new release reaches your Mac only once someone read it (item 695), and the
 web-research server, which comes with Dot's own lock and so with a Dot update. Their newest releases are read with the
-day's check and shown beside the pins. Chrome updates itself, and Playwright and the programs the desktop app carries
-(`desktop/tools.lock`, pinned by hash) come with a Dot release.
+day's check and shown beside the pins. Chrome updates itself, and Playwright comes with a Dot
+release.
 
 `[updates] auto = false` checks and reports only; `skip = ["opencode"]` leaves a program alone (`"claude_code"`,
 `"opencode"`, `"firecrawl_local"`); `time = "off"` stops the checks too. `dotx doctor` shows a row for each program and
 one for the pinned packages from the last check (it asks no registry); `dotx updates` checks now, with your terminal's
 `PATH`, and prints the same rows, installing nothing and writing nothing.
 
-## The desktop shell
+## The app icon
 
-`desktop/` is the Mac app, built with Tauri 2: a menu bar item, the web UI in a web view, and on macOS 26 and later a
-SwiftUI window in front of it (**The native window**, below). The daemon stays owned by launchd (`dotx service install`); the shell connects to it and never runs
-the agent itself. On a Mac that has no Dot, the shell installs one first (**Installing Dot**, below).
-
-- **The native window** (item 3051). On macOS 26 and later the shell loads
-  `Contents/Frameworks/libDotWorkspace.dylib` (`desktop/Sources/DotWorkspace`, a SwiftUI window on the iPhone app's
-  engine, `ios/DotEngine`) and shows it in place of the web view. The web view stays loaded, hidden, as the full
-  interface. Start a chat from the toolbar (⌘N) and search chats with ⌘F. The gear opens Settings (⌘,). The More
-  menu opens connected apps, memory and the full interface (⇧⌘O). A run's full steps open there too.
-  The window follows Dot's language
-  (`[desktop_app] language`). On older macOS, or when the library cannot be loaded, the shell shows the web UI as before.
-  `desktop/run-workspace.sh` builds and opens a development bundle, and `desktop/test-workspace.sh` runs the window's
-  tests against a throwaway `ios/Next/scripts/e2e_daemon.py`. Its look (the mascot's clips, the still and the icon set)
-  comes from `ios/DotLook`, the package the iPhone app shares (item 3056). Its resources ship
-  as `Contents/Resources/DotLook_DotLook.bundle`, found by DotLook's `LookResources`, and `desktop/release.sh`
-  refuses an app without them.
-- **Installing Dot** (item 575). With no Dot on the Mac, the app has no daemon to connect to, and it makes one. Its
-  window is the page **Set up Dot** (`desktop/ui/installer.html`, bundled with the app, in the look of the down page),
-  in a window of its own, and it is shown only when nothing of Dot is here: no launchd job of Dot's, no daemon that
-  answers, no `config.toml` and no token in Dot's home (but for an install of the app's own that stopped, items 4 and
-  5). Where any is (the owner's checkout, a Dot installed by hand), the app shows what it always showed, the UI or
-  the page that says Dot is down, and never the installer; each step asks again before it runs, so a Dot that
-  appears while the page is open stops the install. The steps, from the shell
-  (`desktop/src-tauri/src/installer.rs`), with the output of each kept in `installer.log` of Dot's log folder (the key
-  masked) and listed on the page:
-  1. **What the Mac has**: macOS 15.2 or later (older only warns: the desktop tools need it, nothing else does),
-     Google Chrome (missing only warns, with a button to Chrome's download page: the browser tools need it) and that
-     the app runs from where an app stays (not from its disk image, nor the place macOS runs a downloaded app from
-     before it is moved).
-  2. **The models**: what `dotx setup` offers, less OpenCode's own agent (the list is `providers.json`, which a test
-     keeps equal to `CHOICES` of `cli_setup.py`): Ollama, when it answers on 127.0.0.1:11434 (its models are listed; a
-     cloud model needs `ollama signin` once), or an API key of OpenAI, Anthropic, OpenRouter, Google (the Gemini models,
-     free within their daily limits) or OpenCode Go, in a password field.
-  3. **Install**, one button, four steps. `uv --no-config tool install --constraints <constraints.txt in the app's
-     Resources> --python 3.13 dotagent-macos==<the app's version>`, with the `uv` the app carries (the constraints file
-     pins every dependency of the package to the version of the `uv.lock` the release was built and tested with, so a
-     Mac installs the same versions on any day; a development build that carries none installs as it did before the
-     file existed) and `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`, `UV_PYTHON_INSTALL_DIR` and
-     `UV_CACHE_DIR` under `runtime/` of Dot's home, only Pythons that uv downloads (`UV_PYTHON_PREFERENCE =
-     only-managed`) and no `uv.toml` read; then `dotx setup --model provider:model --no-service` with the key on
-     standard input (`--key-stdin`), never in an argument, an environment variable or a log; then `dotx service install
-     --launcher <the launcher in the app's Resources>`, which copies the program of Dot.app, built and signed in the
-     release, in place of the clang build (so Xcode's Command Line Tools are not needed); then the window waits for
-     the daemon to prove itself and opens the UI as it always does. Dot's commands run with the Python of the package's
-     environment (`python -P -m dotagent`), as the job runs the daemon. Each program is started with a short list of
-     the app's environment (home, temporary folder, language, Dot's folders, and the proxy and certificate settings
-     uv needs behind a company's network) and what the step sets, and nothing else. The job's `PATH` begins with
-     `runtime/app-tools`, a folder of two links, to `rg` and `uv` of the tools in the app's Resources and to nothing
-     else, which the app makes again at every start where the app is: Dot's search finds ripgrep with no Homebrew,
-     moving the app does not lose it, and nothing else that lies in the app's tools folder is on the `PATH` of a
-     daemon that holds the keys of your accounts.
-  4. **A step that fails** says which, what it printed (the key masked) and what to do, and **Try again** goes on from
-     it; the steps that are done are not run again, whichever step failed (the service step too, when launchd loaded the
-     job and the daemon was slow to answer). Before the package is installed nothing is made, and a failed install
-     leaves no marker. A package that PyPI does not have yet (a version reaches PyPI some minutes before its app is
-     published, see [Releasing](operations.md#releasing)) is said as that.
-  5. **The marker, and what makes the install complete.** `runtime/app-install.json` records each of the first three
-     steps as it finishes: the package installed (written once `uv` succeeded, with its version), the models set up, and
-     the service installed. The install is **complete when its service is installed**. The fourth step, the wait for the
-     daemon's first answer, is shown to you and decides nothing: when it runs out (the first start can wait for macOS to
-     ask whether Dot may use a folder) and the app is quit, the install is complete all the same, and nothing depends on
-     the app having seen the daemon answer. At every start of the app, a complete install shows what the app always
-     showed, the UI, or the page that says Dot is down where the daemon does not answer, and its package is kept in step
-     (see Updates below). An install with a step missing shows the installer, which goes on from the first step that is
-     not done, as long as no daemon answers and the job is not another program's; with the models done it asks for none
-     and goes on at the service, and `dotx setup` is never run again over a config of yours (a choice of models that
-     reaches it then is refused in words, and **Change the models** is not offered: change them in Settings once Dot is
-     open). What is on the disk adds to what the marker records: a `config.toml` is the models done, a launchd job that
-     is the app's own is the service installed, and the package counts only while its Python is there. A marker that an
-     older build wrote recorded no steps, and what it said instead (that the daemon had answered) is not believed: it is
-     read by the disk alone, each step done only where the disk shows it, so that a marker that claims everything over a
-     package alone leaves the installer to go on and the package alone as it is.
-     **The job is the app's own** when its property list, read as launchd reads it and not as text, is a dictionary with
-     the label of Dot's service and no `Program` of its own, whose `ProgramArguments` begin with Dot.app's program in
-     Dot's home and, exactly, the Python of the package's environment in the runtime folder, as `dotx service install`
-     writes them when the app runs it. A job of a checkout on the same home, whose `PATH` names `runtime/app-tools`, a
-     list that mentions the runtime folder in a comment or in another key, and a job of another program that has that
-     Python for an argument are not it: they are another Dot's, which the installer never runs over and the upgrade
-     never restarts. **A file that a command of a run may have put something else at is not trusted**: the marker, the
-     job's property list and the installer's log are opened without following a link and without waiting for a FIFO (the
-     open does not block, and what was opened is checked to be a plain file), and read only up to the few kilobytes they
-     hold. What is not a plain file is read as no marker, as another program's job and as no log (the app says so of the
-     log on its standard error); it holds nothing up.
-  The page's commands are the shell's own (`installer_inspect`, `installer_status`, `installer_start`,
-  `installer_retry`, `installer_open`), which only the page of that window may call (below). The runtime folder is Dot's
-  own code to the sandbox, like Dot.app: a run's commands cannot change it.
-- **One interface.** The window is the web UI, first at the size the screenshot tour reviews (1280 × 860, down to a
-  phone's 390 wide), then where you left it: its place and size, and whether it was zoomed, are kept in
-  `~/Library/Application Support/dev.dot.desktop/window.json` as it hides, loses the focus or the app quits, only when
-  they changed, and a place no display shows any more (a display taken away) is not used. The system draws only the
-  traffic lights over the page, on the centre line of the top bars with room above and below them; the page keeps room for them in the sidebar's head, as tall as the top bar so that its
-  button stands on the same line (the settings' nav has the same head, item 577, and Back to chats at its foot, item
-  852), or in
-  the top bar while the sidebar is away, and the window drags by those bars.
-  The themes, the colour scheme and the density are the web UI's own settings.
-- **Signed in by itself.** The shell reads the daemon's address from `config.toml` (`[server]`, or the defaults without
-  that file) and the token from the token file under the home directory, and opens the UI with the token in the
-  fragment, never typed, once the daemon has proven that it holds that token (see the server above; each poll checks it
-  again before it sends the token). A daemon listening on IPv6, such as `[server] host = "::1"`, keeps its exact
-  address and port for the shell's commands. Only the address that is the daemon's now is granted those commands
-  and the microphone, and the window navigates nowhere else but that address and the down page: a navigation
-  anywhere else, the address the daemon used to be at among them, is refused where it stands, and only a link
-  opened in a new window goes to the default browser, without its fragment (item 2963). While the daemon is
-  down, the window shows Dot's wordmark and the command that starts it (`dotx service install`, written `uv run dotx service install` in a clone), and opens the UI by itself when
-  the daemon answers. When the shell could not read one of those files, that page and the menu bar item's tip say which
-  and why instead, and the shell guesses no address: a `config.toml` that is not valid TOML, with the line and column
-  of the fault; a file it may not read, in the system's words; no token file yet, which the daemon makes the first time
-  it starts. When something answers at the address without the proof (another program holds the port, or a daemon of
-  another Dot home or of an older version), the page says "Something else answers at" that address and gives the `lsof`
-  line that shows what (item 558), not the command that starts the daemon, which would be refused. The window leaves
-  the UI for that page only after ten polls in a row go unanswered (item 200): a restart of the daemon, a few seconds,
-  and one slow answer of a busy daemon leave the open page, which says that it reconnects and reads again what changed
-  once the daemon is back.
-- **The menu bar item** is Dot's mark in the state of the whole of Dot (looking at you at rest, glancing up while a
-run works, a blue pastille while something waits for you) with the count of what waits for you beside it, read from
-`GET /api/activity/count` every second, and set again only when what it shows changes. That answer counts the live
-runs and the open asks alone, never the rest of the Activity view (item 2172), so a busy daemon answers it in
-milliseconds and the window does not leave the UI over a daemon that runs. A click opens the window;
-the menu has Open Dot, Message Dot (New chat until item 2609), Check for Updates… and Quit. Closing the window keeps the shell in the menu bar.
-- **At login.** Settings › General › Desktop app › Open Dot.app at login (`[desktop_app] start_at_login`, on by
-  default) gives the shell a login item: `~/Library/LaunchAgents/dev.dot.desktop.plist`, which opens the app at each
-  login with `--at-login`, in the menu bar with its window hidden, so that the count, the menu and ⌘⇧Space are there
-  after a restart of the Mac without opening Dot. The shell reads the setting from `config.toml` at each poll and writes
-  or removes the file when it changes; writing it starts nothing at once. Only an app run from its bundle where it
-  stays has a login item: not one run from its disk image or the copy macOS makes of a downloaded app, nor a build run
-  from `target/`.
-- **Its own words** (the menu, the tip, the page shown while the daemon is down, the update dialogs) are in the language
-  of the web UI in its window, English or Turkish (Settings › General › Language): the page writes that language into
-  `[desktop_app] language` when it opens in the shell and the config holds another, and the shell redraws its menu and
-  its page within a second. The words of the system and of the TOML parser it quotes stay as they are.
-- **⌘⇧Space** anywhere brings the window up on the home, Dot's chat, with the cursor in the box. When another app
-  holds the shortcut, the shell starts without it and its menu says so; Message Dot stays in the menu. While the window
-  shows the page of a daemon that is down, Message Dot brings it up as it is, and what the page says stays.
-- **Links** that a page opens in a new window, such as the links of a model's answer, open in the default browser;
-  the shell opens no window of its own for them, and only web addresses (`http`, `https`).
-- **Notifications** are the system's: the web UI sends them through the shell (Settings › General › Notifications,
-  the same switch). A click brings Dot to the front, where Waiting for you leads to the run.
-- **Only Dot's pages call the shell.** The shell's own pages and the pages of the daemon's address may call the shell,
-  to send a notification or drag the window (by its bars, and zoom it with a double click there): the address it reads
-  from `config.toml`, and any it read there before since it started. They get no other command of Tauri's core (item
-  561): not the image commands, which read a file from disk, nor the menu bar item's and the app menu's, nor events. A
-  page of any other address, another port of the Mac among them, gets nothing from it. The commands of the installer
-  (item 575) are named in the app's manifest (`build.rs`), so each needs a permission of its own, and only
-  `capabilities/installer.json` grants them: to the window `installer` and to local pages, with no remote entry. The
-  window `main` (the UI, the down page), the daemon's pages and any other address are refused, which a test asks of
-  the app built with its real capabilities. The installer window shows its own page and nothing else: it refuses any
-  other address and any new window, and gives its page nothing it asks of the web view (the microphone, the camera,
-  where the Mac is), since wry grants every request no one answers (item 594).
-- **Files** drop into the composer as in the browser.
-- **The microphone** (item 594). The composer's microphone records the voice and streams it to the Mac where the Mac can
-  write down (item 969), as in a browser, and is WebKit's speech recognition where it cannot (item 574); either macOS
-  gives an app only once it says why it asks (its `Info.plist`: the microphone and speech recognition) and, under the
-  hardened runtime, is entitled to the microphone (`Dot.entitlements`, the runtime's one exception the app asks for).
-  macOS asks you the first time the microphone is pressed, and System Settings › Privacy & Security › Microphone and
-  Speech Recognition list Dot after. The shell gives the microphone to a page of the daemon's own address alone, and
-  nothing else a page asks of the web view, to any page. It is told what is asked, not by which frame, and judges the
-  window's page; the UI's frames (a page a run showed, a drawing of a file) are sandboxed, which WebKit refuses before
-  the shell is asked. The page given the microphone records sound with it (`getUserMedia`) for the Mac to write down,
-  and the voice stays on the Mac; where the Mac cannot write down, what you say may go to Apple to be recognized, as in
-  Safari ([Safety](safety.md)). A Dot.app built before it can do neither: its composer says so and names macOS Dictation
-  (item 593), and does not send you to System Settings, which would fix nothing (item 636). For a Dot.app that does ask,
-  a refused microphone has the daemon show System Settings at the pane where Dot is switched on. The daemon tells the
-  two apart by reading the Dot.app that runs, found by its bundle identifier (`dev.dot.desktop`) with
-  `NSRunningApplication`: its `Info.plist` must give both reasons in words, and its signature (`codesign -dv` and
-  `codesign -d --entitlements - --xml`) must have no hardened runtime or carry `com.apple.security.device.audio-input`.
-  What it read is kept while the app's `Info.plist` and the seal of its signature stay as they were, so an update is
-  seen at the next press.
-- **Updates** (item 432). As it starts, once a day after while it runs (by the wall clock, so a day the Mac slept
-  counts), and from **Check for Updates…**, the shell reads `latest.json` of the latest
-  release on GitHub (`plugins.updater` in `desktop/src-tauri/tauri.conf.json`). A newer version is offered in a dialog:
-  **Install and Restart** downloads it, checks that it is signed with the updater's key and that the signature names the
-  version offered, puts it in place of the app and starts the shell again; **Later** leaves it for the next look.
-  While it downloads, the menu bar item shows how far it is beside the count (`↓ 45%`, or the megabytes when the release
-  gives no size) and its tip says it downloads, then installs. The look at start and the daily one say something only
-  when they find a newer Dot; the one from the menu also says when this Dot is the newest, or why it could not look, and
-  that Dot is looking already (or downloading, and how far) while a look is under way, so that an update is never
-  installed twice. The dialogs are the system's, shown by the shell itself: no page can show one. The daemon stays
-  as it was installed, from its checkout or from PyPI, with one exception (item 575): in an install the app made, its
-  package follows the app. At its start, when the package installed (read from its metadata folder) is older than the
-  app, which has just updated itself, the shell runs `uv --no-config tool install --reinstall --constraints <the
-  app's constraints.txt> dotagent-macos==<the app's version>` and then `dotx service restart --when-idle`, so that the
-  daemon starts again
-  with it once no run works. Only an install the app made and finished (its marker, with the service installed: item 5
-  above) is ever upgraded, whether or not the daemon answers at that start, never a checkout or a Dot installed by
-  hand, and a package newer than the app is left alone. Nothing is done, and `installer.log` says why, while the app
-  runs from where it does not stay (the disk image it came on, or the copy macOS makes of a downloaded app): the links
-  to its tools would point into it, and into nothing once it is ejected, and the daemon would lose `rg`. Nothing is
-  done either while the service's job is another Dot's (a checkout's `dotx service install` took its place: its
-  daemon is not the app's to restart). A failure is told in a dialog with the log's place (`installer.log`). `uv`
-  replaces the environment in place, so a failure part way (a download that stopped) can leave one that does not start:
-  after a failed upgrade the shell starts the environment once (`python -P -c "import dotagent.server.daemon"`, which
-  imports what the daemon is made of), and when it does not start, installs the version that was there before, under the
-  same constraints (without them only when uv says that older version cannot be installed under these, which the log
-  says; a version it cannot read is not installed), and starts it again. The dialog says what is left: the package as it
-  was, put back, left as it is for the next start (it still starts, but uv had begun to replace it), or, when even that failed,
-  that Dot will not start until it is installed again. The marker says the
-  older version throughout, so that the next start of the app tries the upgrade again. The marker's version is the
-  upgrade that finished: it is written once `uv` ended well, and the daemon is asked to restart only after it is
-  written. A marker that cannot be written is said in the dialog: no restart is asked, and the next start installs the
-  engine again. An upgrade cut part way (item 2394) is done again, whole, at the next start. That holds where the
-  package's metadata folder already names the app's version (uv names it before it has installed the rest), and where
-  no folder names one (uv removed the old packages and had not installed the new ones). The package is upgraded when
-  it is older than the app, or when the marker is behind the app and the package is not newer or names no version. A
-  redo that fails puts back the marker's version, never the app's own. Quitting the app ends the upgrade's `uv` and
-  the put back after a failed one (the app waits up to three seconds for them, as for an install). A cut upgrade runs
-  no further command, shows no dialog, and `installer.log` says it was cut. The restart, asked once the marker says the
-  new version, is not ended by the quit: the app waits up to the same three seconds for it, and a restart that fails
-  while the app quits is said in `installer.log`, not in a dialog.
-
-Build it on your Mac with the Rust toolchain, Node and Xcode 26 (Swift tools 6.2) installed: the shell's build script
-(`desktop/src-tauri/build.rs`) compiles the native window with `desktop/build-workspace.sh`, so `npm run build`,
-`npm run dev`, `cargo test` and `cargo clippy` all need it, though the app it makes still runs on macOS 13:
-
-```sh
-cd desktop
-npm install
-npm run build      # desktop/src-tauri/target/release/bundle/macos/Dot.app (and a .dmg)
-npm run dev        # a debug window with live reload of the shell
-```
-
-That build is signed ad hoc, for this Mac, and carries none of the tools the installer needs (`uv`, `rg` and the launcher
-of Dot.app, which `desktop/fetch-tools.sh` puts in `desktop/src-tauri/resources/tools`): it never shows the installer,
-and shows what it always showed. The app other Macs install, signed with a Developer ID, notarized and
-updating itself, with those tools in its Resources, signed too, is a release's, which `desktop/release.sh` builds (see
-[Releasing](operations.md#releasing)). The
-app icon (item 2970) is a picture, a cream hexagon face on graphite, whose 1024 px master is the iPhone app's
+The app icon (item 2970) is a picture, a cream hexagon face on graphite, whose 1024 px master is the iPhone app's
 (`ios/Next/Resources/Assets.xcassets/AppIcon.appiconset`), beside a second one, the plush face on brown
-(`AppIcon-Plush.appiconset`): `uv run python desktop/icons/render.py` scales them with `sips` to the tab's icon, the web
+(`AppIcon-Plush.appiconset`): `uv run python scripts/render_icons.py` scales them with `sips` to the tab's icon, the web
 app's icons and its maskable one (the same 512 px picture: the face reaches 0.76 of the half width from the middle,
-inside the 0.8 circle a phone may cut it to), the home screen's touch icons (the
-second's under `static/icons/plush`) and the desktop app's icon (the default on the macOS tile), cuts each to a palette
-so it stays small, and draws the three menu bar icons, which keep Dot's character (their hairline wider, so the ball
-holds on a dark bar); `npm run icons` makes the bundle's set from the app icon. Settings › Appearance › App icon
+inside the 0.8 circle a phone may cut it to) and the home screen's touch icons (the second's under
+`static/icons/plush`), and cuts each to a palette so it stays small. Settings › Appearance › App icon
 chooses the icon of a browser (kept in it, as the other looks are): the tab wears it, with an amber spot in its corner
 while Dot works and a spot in Dot's own colour (the colour of its look, Settings › Dot's look; item 2983) while something waits for you, and so do the page's notifications, the service worker's
 pushes (the page names the choice in the worker's address) and the home screen's icon of a phone that adds Dot next. The manifest names only PNGs, the 180 px touch icon among them (item 661): iOS 26 opens what is
 added to the Home Screen as a web app and takes its icon from the manifest, where an SVG of any size outranked every
 picture and was not drawn, so an iPhone added Dot with the letter D. A phone that had Dot on its Home Screen keeps the
-icon it took then: remove Dot from the Home Screen and add it again for the new one. The app's own icon changes with the next build of Dot.app.
+icon it took then: remove Dot from the Home Screen and add it again for the new one.

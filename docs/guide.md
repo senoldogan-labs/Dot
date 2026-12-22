@@ -6,7 +6,7 @@ Dot is an assistant that works on your Mac. You say what you want in ordinary wo
 writes files, opens apps, uses a browser and, once you connect them, your mail and calendar. It writes down every step,
 and it asks you before the steps that matter.
 
-You need a Mac with macOS 15.2 or later. You do not need Terminal, and there is no account to create.
+You need a Mac with macOS 15.2 or later. You use Terminal once, to install it, and there is no account to create.
 
 ## What Dot is
 
@@ -23,23 +23,18 @@ You need a Mac with macOS 15.2 or later. You do not need Terminal, and there is 
 
 ### Install Dot
 
-1. On your Mac, open the [latest release](https://github.com/senoldogann/Dot/releases/latest) and download the file
-   whose name ends in `universal.dmg`.
-2. Open it and drag **Dot** into **Applications**. Open Dot from Applications.
-3. The **Set up Dot** window checks the Mac: macOS 15.2 or later, and Google Chrome for the browser work. Without
-   Chrome it offers **Get Chrome**, and the setup goes on. Press **Continue**.
-4. Choose where Dot's AI comes from. A *model* is the AI that does the thinking.
+1. On your Mac, open **Terminal** and follow [Install from source](index.md#install-from-source): it installs a few free
+   tools, then Dot. Google Chrome is needed for the browser work.
+2. `uv run dotx setup` asks where Dot's AI comes from. A *model* is the AI that does the thinking.
    - **Ollama**, a free app that runs models on your Mac or in its cloud. Open Ollama first; sign in to it for its
      cloud models.
    - Or a key from OpenAI, Anthropic, OpenRouter or OpenCode Go. A *key* is a long code you copy from the service's
      website; it stays on your Mac and goes only to that service.
-5. Press **Install Dot** and wait. Each step is listed. If one fails, it says what to do, and **Try again** goes on.
-6. When Dot is ready, its window opens by itself and Dot sits in the menu bar. You do not install anything else first.
+3. When it ends, Dot runs in the background and starts again at each login. There is no Dot window to keep open.
 
 ### Sign in
 
-There is no Dot account. The Dot app signs you in when it opens its window. If a browser shows Dot's sign-in page,
-open the Dot app instead.
+There is no Dot account. `uv run dotx open` opens Dot in your browser, signed in.
 
 ### Your first chat on the Mac
 
@@ -48,9 +43,8 @@ open the Dot app instead.
 3. When it is done, the answer appears. The answer's foot has **Show steps**, which opens the steps it took (the line **Worked for …** under it is off until you turn on Settings › General › Chat › **Show working time**).
 4. Ask a follow-up in the same box: "Make it fit in a carry-on." Dot remembers the conversation.
 5. To give Dot a document or a picture, press **+** and choose **Add files**.
-6. From any app, ⌘⇧Space opens a new chat with Dot.
 
-You can close the window while Dot works. It keeps going, and the answer waits in the chat.
+You can close the page while Dot works. It keeps going, and the answer waits in the chat.
 
 ### Your first chat on the iPhone
 

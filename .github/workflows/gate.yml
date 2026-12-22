@@ -1,7 +1,7 @@
 # The gate. A pull request runs its Linux jobs (item 1886): the format check, the lint, mypy, the checks of the
 # interface, the item records, the portable offline smoke tests (item 2703: no macOS, browser, network or model) and the
 # unit tests but those that need macOS (item 1270; the marker on the PyObjC dependencies lets `uv sync` install there),
-# and the desktop checks and zizmor when their files change. It runs no browser test and no iPhone test: the long UI
+# and zizmor when its files change. It runs no browser test and no iPhone test: the long UI
 # suites are their own workflows (the owner's decision of 2026-12-09, items 3039 and 3040, which replaced the night-only
 # rule of 2026-12-06, item 2723): browser.yml, ios.yml and smoke-macos.yml run every night, and on a pull request the
 # browser suite runs at night and by hand only (no browser test before a merge, item 3190), while ios.yml
@@ -24,9 +24,8 @@ name: gate
 # the scorecard are checked against, docs/freedom.md), and a skill's SKILL.md under src/, which Dot reads, does too
 # (item 2553). Only Markdown is prose: a schema under docs/ that a test reads runs the gate. A pull request that changes
 # this workflow or the classifier runs it whatever the answer, so a branch cannot loosen the check that decides its own
-# gate. The desktop shell's checks (desktop.yml) and zizmor's audit of the workflows (zizmor.yml) run from here for a
-# pull request that changes what they read (item 1189), so that `ci` waits for them, and from their own workflows for a
-# push to main.
+# gate. zizmor's audit of the workflows (zizmor.yml) runs from here for a pull request that changes what it reads (item
+# 1189), so that `ci` waits for it, and from its own workflow for a push to main.
 #
 # A pull request starts this workflow even when it changes prose alone: branch protection requires `ci`, and a workflow
 # a path filter skips reports no check at all, so that pull request would wait on a check nothing would ever report. The
@@ -511,14 +510,14 @@ jobs:
           path: .ci/impact-map.json
           key: impact-map-v2-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # What of a pull request, or of a push to main (item 1886), can affect the macOS jobs of the gate, the desktop shell
-  # and the workflows. A pull request is read against its base (the first parent of the merge its run checks). A push
+  # What of a pull request, or of a push to main (item 1886), can affect the macOS jobs of the gate and the
+  # workflows. A pull request is read against its base (the first parent of the merge its run checks). A push
   # to main is read against the commit of the gate's last run on main that passed: runs of main that wait replace one
   # another (item 1011), so the push before this one may never have run, and what changed since main was last green is
   # what this run must test.
   # A release and a run started by hand do not ask, and run everything; so does a run whose answer cannot be read,
   # which is the failure that still tests the change. The release calls this gate from the push of its tag, so the
-  # event alone does not tell main's push: the ref does. desktop.yml and zizmor.yml run on their own for a push.
+  # event alone does not tell main's push: the ref does. zizmor.yml runs on its own for a push.
   changes:
     needs: [prose]
     if: >-
@@ -535,7 +534,6 @@ jobs:
       actions: read
     outputs:
       python: ${{ steps.decide.outputs.python }}
-      desktop: ${{ steps.decide.outputs.desktop }}
       workflows: ${{ steps.decide.outputs.workflows }}
       engine: ${{ steps.decide.outputs.engine }}
     steps:
@@ -551,7 +549,7 @@ jobs:
           persist-credentials: false
           # The merge a pull request's run checks, and its first parent: main as the merge has it.
           fetch-depth: 2
-      - name: Which files run the gate's macOS jobs, the desktop checks and zizmor
+      - name: Which files run the gate's macOS jobs and zizmor
         id: decide
         env:
           EVENT: ${{ github.event_name }}
@@ -561,10 +559,9 @@ jobs:
         run: |
           decide() {
             {
-              echo "desktop=$1"
-              echo "workflows=$2"
-              echo "python=$3"
-              echo "engine=$4"
+              echo "workflows=$1"
+              echo "python=$2"
+              echo "engine=$3"
             } >> "$GITHUB_OUTPUT"
           }
           # A pull request is read against the first parent of the merge its run checks: the event's base sha stays
@@ -590,27 +587,20 @@ jobs:
           fi
           if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
             echo "the base is not a sha; everything runs"
-            decide true true true true
+            decide true true true
             exit 0
           fi
           if ! git fetch --no-tags --depth=1 origin "$BASE"; then
             echo "the base could not be fetched; everything runs"
-            decide true true true true
+            decide true true true
             exit 0
           fi
           if ! files="$(git diff --name-only --no-renames "$BASE" HEAD)"; then
             echo "the changed files could not be listed; everything runs"
-            decide true true true true
+            decide true true true
             exit 0
           fi
-          # The desktop checks read desktop/ and their workflow, which the gate calls; zizmor reads all of .github/. The
-          # packages the Mac window links (ios/DotEngine, ios/DotLook) run `engine` below, which compiles and tests them
-          # for the Mac, and desktop.yml on main's push (item 3812): no Mac app work is taken now, and the job held
-          # Dot's own Macs over three minutes for every phone change.
-          desktop=false
-          if printf '%s\n' "$files" | grep -qE '^(desktop/|\.github/workflows/(desktop|gate)\.yml$)'; then
-            desktop=true
-          fi
+          # zizmor reads all of .github/.
           workflows=false
           if printf '%s\n' "$files" | grep -q '^\.github/'; then
             workflows=true
@@ -621,7 +611,7 @@ jobs:
             '^(ios/DotEngine/|ios/DotLook/|docs/schemas/thread-sync\.schema\.json$|tests/fixtures/needs_owner\.json$|\.github/workflows/gate\.yml$)'; then
             engine=true
           fi
-          echo "desktop: $desktop, workflows: $workflows, engine: $engine"
+          echo "workflows: $workflows, engine: $engine"
           # The gate's macOS jobs (scripts/python_ci.py): skipped only when every file is one nothing of them reads.
           if ! python="$(printf '%s\n' "$files" | python3 scripts/python_ci.py)"; then
             echo "the gate's macOS jobs: their check failed, so they run"
@@ -632,7 +622,7 @@ jobs:
           else
             echo "the gate's macOS jobs: $python"
           fi
-          decide "$desktop" "$workflows" "$python" "$engine"
+          decide "$workflows" "$python" "$engine"
 
   gate:
     # Not on a pull request (item 1886): it runs on the push to main that merges one. A push whose files nothing of
@@ -747,7 +737,7 @@ jobs:
   # the gate's red holds merges (the owner's decision of 2026-12-06); the night's workflows keep fix items of their
   # own. Not for a pull request, which runs no macOS job, nor for a release.
   main-health:
-    needs: [prose, checks, plan, tests, impact-map, changes, gate, smoke, desktop, zizmor, ci]
+    needs: [prose, checks, plan, tests, impact-map, changes, gate, smoke, zizmor, ci]
     if: ${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -767,18 +757,6 @@ jobs:
           SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
         run: python3 scripts/main_macos_green.py report --sha "$SHA" --this-run "$RUN_ID"
-
-  # The desktop shell's checks (desktop.yml) for a pull request that changes desktop/ or their workflow (item 1189).
-  # Called from here rather than started by their own path filter, so that `ci`, the check main's protection requires,
-  # waits for them and no merge goes through with them red. A push to main runs desktop.yml on its own. A decision that
-  # failed runs them.
-  desktop:
-    needs: [changes, prose]
-    if: >-
-      ${{ !cancelled() && github.event_name == 'pull_request'
-      && needs.prose.outputs.prose_only != 'true'
-      && (needs.changes.result != 'success' || needs.changes.outputs.desktop == 'true') }}
-    uses: $/.github/workflows/desktop.yml
 
   # The iPhone engine's `swift test` for a pull request that changes what it reads (item 2971): an engine test that
   # failed from its first commit went into main and kept ios.yml red all day (AnswerOnceTests, 2026-12-08). This gate job
@@ -823,12 +801,13 @@ jobs:
       - name: swift test (DotLook)
         working-directory: ios/DotLook
         # Swift Build compiles the icon catalog; this Xcode's default native build system only copies it, so the
-        # icons would not load. The Mac app's build (desktop/build-workspace.sh) uses the same build system.
+        # icons would not load.
         run: swift test --build-system swiftbuild
 
   # zizmor's audit of the workflows and Dependabot's file (zizmor.yml, item 487) for a pull request that changes
-  # .github/, for the same reason as the desktop checks: `ci` waits for it. A push to main, the week and a demand run
-  # zizmor.yml on its own.
+  # .github/. Called from here rather than started by its own path filter, so that `ci`, the check main's protection
+  # requires, waits for it and no merge goes through with it red. A push to main, the week and a demand run zizmor.yml on
+  # its own. A decision that failed runs it.
   zizmor:
     needs: [changes, prose]
     if: >-
@@ -838,10 +817,10 @@ jobs:
     uses: $/.github/workflows/zizmor.yml
 
   # The check main's protection should require, in place of the job names. It passes when every job it waits for
-  # passed or did not run, and fails when one failed: a skipped desktop check or audit is not a failure, and a red one
+  # passed or did not run, and fails when one failed: a skipped audit is not a failure, and a red one
   # is. A pull request that changes prose alone reaches it with every heavy job skipped, and passes.
   ci:
-    needs: [prose, guards, fast-lane, checks, plan, tests, gate, smoke, desktop, engine, zizmor]
+    needs: [prose, guards, fast-lane, checks, plan, tests, gate, smoke, engine, zizmor]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -856,12 +835,11 @@ jobs:
           SMOKE: ${{ needs.smoke.result }}
           PLAN: ${{ needs.plan.result }}
           TESTS: ${{ needs.tests.result }}
-          DESKTOP: ${{ needs.desktop.result }}
           ENGINE: ${{ needs.engine.result }}
           ZIZMOR: ${{ needs.zizmor.result }}
         run: |
           fail=0
-          for name in PROSE GUARDS FAST_LANE CHECKS PLAN TESTS GATE SMOKE DESKTOP ENGINE ZIZMOR; do
+          for name in PROSE GUARDS FAST_LANE CHECKS PLAN TESTS GATE SMOKE ENGINE ZIZMOR; do
             result="${!name}"
             echo "$name $result"
             case "$result" in

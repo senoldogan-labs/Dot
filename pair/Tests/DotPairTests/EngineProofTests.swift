@@ -98,7 +98,7 @@ private final class PairProofReply: URLProtocol, @unchecked Sendable {
 }
 
 @Test func installationProofUsesTheDaemonContract() {
-    // Same independent fixed example as tests/unit/test_server_guard.py and the desktop shell.
+    // Same independent fixed example as tests/unit/test_server_guard.py.
     let nonce = String(repeating: "0123456789abcdef", count: 4)
     let tag = "4aea8baff569980b8b9dceb16e4d02f89d6563a252c47dcf94912b82ae440020"
     #expect(acceptsInstallationProof(tag, token: "MARKER-0123456789abcdef", nonce: nonce))

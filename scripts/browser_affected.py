@@ -16,9 +16,9 @@ this reuses rather than repeats:
 
 A change nothing can place selects the full suite: a file under no rule, a Python module with no importer at all, a
 change to what every test sees (a conftest, the lock, ``pyproject.toml``, the recorder) or to the map's own rules.
-A change that no browser test can see, whatever its place, selects none: prose, item records, the iPhone app, the
-desktop app, the workflows and the scripts no browser test names, and the unit tests. A pull request with only those
-runs no browser test.
+A change that no browser test can see, whatever its place, selects none: prose, item records, the iPhone app,
+the workflows and the scripts no browser test names, and the unit tests. A pull request with only those runs no browser
+test.
 
 The selection is pure (:func:`select`): the paths and the text of the files are its arguments. The command line reads
 them from git: ``uv run python scripts/browser_affected.py plan --base origin/main [--map <file>]``.
@@ -79,7 +79,6 @@ INERT_FOLDERS: tuple[str, ...] = (
     ".claude/",
     ".github/",
     "changes/",
-    "desktop/",
     "docs/",
     "integrations/",
     "ios/",

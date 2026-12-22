@@ -9,9 +9,8 @@ run by hand run them always, and the Linux unit and smoke tests (`tests`) run fo
 them (scripts/test_impact.py) and every push to main.
 
 The list: the iPhone app (`ios/`, tested by ios.yml), the item records (`roadmap/`, `changes/`, which Linux tests read),
-prose (`docs/`, the Markdown at the root, the issue and pull request templates) and the workflows of other checks
-(ios.yml, desktop.yml). The desktop shell (`desktop/`) is not in it: smoke tests load its pages (`desktop/ui`); nor
-is `docs/freedom.md`, which a test that runs on macOS alone reads.
+prose (`docs/`, the Markdown at the root, the issue and pull request templates) and the workflow of another check
+(ios.yml). `docs/freedom.md` is not in it: a test that runs on macOS alone reads it.
 
 The script reads the changed paths on stdin, one per line, and prints ``true`` or ``false``. It is stdlib only, so the
 job that asks it needs no ``uv sync``.
@@ -26,7 +25,6 @@ _NOT_READ_UNDER: tuple[str, ...] = ("ios/", "roadmap/", "changes/", "docs/", ".g
 _NOT_READ: frozenset[str] = frozenset(
     {
         ".github/workflows/ios.yml",
-        ".github/workflows/desktop.yml",
         ".github/pull_request_template.md",
     }
 )

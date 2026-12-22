@@ -977,7 +977,7 @@ keeps the key's SHA-256, the phone's name (iPhone, iPad, Android phone, read fro
 and last used, in `<home>/phones.json`, readable by you only. The phone proves the daemon with its key as with any token
 (the proof is keyed with the key's hash, the one thing the daemon holds of it): before the first request of a connection
 that carries the key, Dot Next asks what answers at the saved address to prove it holds the key (`GET /api/proof`, item
-2957, as the desktop shell asks), and sends the key only when the proof matches, so a tailnet name that moved to another
+2957, as Dot Pair asks), and sends the key only when the proof matches, so a tailnet name that moved to another
 device is never sent it. The proof is kept for the connection until a request or a stream of it fails for want of an
 answer or the app leaves the screen; a new address proves again. An address that answers with the proof of another key
 says "This address did not prove it holds this phone's key. Pair again if this phone was removed." and offers Pair
@@ -1081,8 +1081,8 @@ of them (item 3658). This page keeps the phone's row until it is loaded again, s
 404 says nothing of the phone is left. A phone paired before item 670 holds the installation's own token, which
 does not expire, and is not in the list. Take such a phone off your tailnet in Tailscale's admin console, which cuts it
 off at once. To make the token it holds worthless too, delete `<home>/api-token` and run `dotx service restart`: the
-daemon makes a new token, every browser and phone signs in or pairs again (`dotx open` opens the web UI signed in), and
-the desktop app reads the new one from the file. `tailscale serve reset` stops presenting Dot on the tailnet, and taking
+daemon makes a new token, every browser and phone signs in or pairs again (`dotx open` opens the web UI signed
+in). `tailscale serve reset` stops presenting Dot on the tailnet, and taking
 the name out of `[server] reach`, then restarting the daemon, stops it answering to that name.
 
 In Dot Next, open **Settings › Devices** to see this iPhone, the Mac's connection, **Setup checks** (any failing or

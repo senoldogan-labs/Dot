@@ -6,7 +6,7 @@ Dot, Mac'inizde çalışan bir yardımcıdır. Ne istediğinizi gündelik sözle
 yazar, uygulama açar, tarayıcı kullanır; bağladığınızda e-postanız ve takviminizle de çalışır. Attığı her adımı yazar
 ve önemli adımlardan önce size sorar.
 
-macOS 15.2 veya sonrası olan bir Mac yeterli. Terminal gerekmez, açmanız gereken bir hesap da yok.
+macOS 15.2 veya sonrası olan bir Mac yeterli. Terminal yalnızca kurarken gerekir, açmanız gereken bir hesap da yok.
 
 ## Dot nedir?
 
@@ -23,24 +23,19 @@ macOS 15.2 veya sonrası olan bir Mac yeterli. Terminal gerekmez, açmanız gere
 
 ### Dot'u kurun
 
-1. Mac'inizde [son sürümü](https://github.com/senoldogann/Dot/releases/latest) açın ve adı `universal.dmg` ile biten
-   dosyayı indirin.
-2. Dosyayı açın, **Dot**'u **Uygulamalar** (Applications) klasörüne sürükleyin. Dot'u Uygulamalar'dan açın.
-3. **Set up Dot** penceresi Mac'i denetler: macOS 15.2 veya sonrası ve tarayıcı işleri için Google Chrome. Chrome yoksa
-   **Get Chrome** (Chrome'u indir) sunar ve kurulum yine sürer. **Continue**'ya (Devam) basın.
-4. Dot'un yapay zekâsının nereden geleceğini seçin. *Model*, düşünen yapay zekâdır.
+1. Mac'inizde **Terminal**'i açın ve [Install from source](index.md#install-from-source) (kaynaktan kurulum) adımlarını
+   izleyin: önce birkaç ücretsiz araç, sonra Dot kurulur. Tarayıcı işleri için Google Chrome gerekir.
+2. `uv run dotx setup`, Dot'un yapay zekâsının nereden geleceğini sorar. *Model*, düşünen yapay zekâdır.
    - **Ollama**: modelleri Mac'inizde ya da kendi bulutunda çalıştıran ücretsiz bir uygulama. Önce Ollama'yı açın;
      bulut modelleri için Ollama'da oturum açın.
    - Ya da OpenAI, Anthropic, OpenRouter veya OpenCode Go'dan bir anahtar. *Anahtar*, hizmetin sitesinden kopyaladığınız
      uzun bir koddur; Mac'inizde kalır ve yalnızca o hizmete gider.
-5. **Install Dot**'a (Dot'u kur) basın ve bekleyin. Her adım listelenir. Biri başarısız olursa ne yapacağınızı söyler,
-   **Try again** (Yeniden dene) kaldığı yerden sürdürür.
-6. Dot hazır olunca penceresi kendiliğinden açılır ve Dot menü çubuğunda durur. Önceden başka bir şey kurmanız gerekmez.
+3. Bitince Dot arka planda çalışır ve her oturum açışınızda yeniden başlar. Açık tutmanız gereken bir Dot penceresi
+   yoktur.
 
 ### Oturum açın
 
-Dot hesabı yoktur. Dot uygulaması penceresini açarken oturumunuzu da açar. Bir tarayıcı Dot'un oturum açma sayfasını
-gösterirse onun yerine Dot uygulamasını açın.
+Dot hesabı yoktur. `uv run dotx open`, Dot'u tarayıcınızda oturumu açılmış olarak açar.
 
 ### Mac'te ilk sohbet
 
@@ -49,9 +44,8 @@ gösterirse onun yerine Dot uygulamasını açın.
 3. Bitince yanıt görünür. **… çalıştı** satırı, attığı adımları açar.
 4. Aynı kutuda devam edin: "Kabin bagajına sığsın." Dot konuşmayı hatırlar.
 5. Dot'a bir belge ya da resim vermek için **+**'ya basıp **Dosya ekle**'yi seçin.
-6. Hangi uygulamada olursanız olun, ⌘⇧Space Dot'la yeni bir sohbet açar.
 
-Dot çalışırken pencereyi kapatabilirsiniz. İş sürer, yanıt sohbette sizi bekler.
+Dot çalışırken sayfayı kapatabilirsiniz. İş sürer, yanıt sohbette sizi bekler.
 
 ### iPhone'da ilk sohbet
 

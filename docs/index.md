@@ -3,13 +3,7 @@
 Install Dot on a Mac running macOS 15.2 or later. Dot runs on the Mac and you can chat with it from your browser or
 phone.
 
-## Install the Mac app
-
-Download the universal DMG from the [latest release](https://github.com/senoldogann/Dot/releases/latest), drag Dot
-into Applications and open it. **Set up Dot** installs the background service and asks you to choose a model.
-[Installation details](overview.md#with-the-app-no-terminal)
-
-### From source
+## Install from source
 
 Install [uv](https://docs.astral.sh/uv/), Python 3.13, ripgrep and Xcode's Command Line Tools. You can install uv and
 ripgrep with `brew install uv ripgrep`, Python with `uv python install 3.13` and the Command Line Tools with
@@ -22,7 +16,7 @@ uv run dotx setup
 ```
 
 The last command installs the project dependencies, lets you choose a model and sets up the service. Run
-`uv run dotx open` to open the web UI signed in. [Checkout setup details](overview.md#from-a-checkout-for-development)
+`uv run dotx open` to open the web UI signed in. [Checkout setup details](overview.md#install)
 
 ## Connect a model
 

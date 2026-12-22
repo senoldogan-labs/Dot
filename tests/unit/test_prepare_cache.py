@@ -37,13 +37,6 @@ def test_setup_uv_saves_its_cache_only_outside_pull_requests() -> None:
 
 def test_called_workflows_save_no_cache_in_pull_requests() -> None:
     root = _ACTION.parents[3]
-    desktop = yaml.safe_load((root / ".github" / "workflows" / "desktop.yml").read_text(encoding="utf-8"))
-    desktop_steps = desktop["jobs"]["desktop"]["steps"]
-    (rust_cache,) = [step for step in desktop_steps if _uses(step) == "Swatinem/rust-cache"]
-    assert rust_cache["with"]["save-if"] == "${{ " + _OUTSIDE_PRS + " }}"
-    (desktop_uv,) = [step for step in desktop_steps if _uses(step) == "astral-sh/setup-uv"]
-    assert desktop_uv["with"]["save-cache"] == "${{ " + _OUTSIDE_PRS + " }}"
-
     zizmor = yaml.safe_load((root / ".github" / "workflows" / "zizmor.yml").read_text(encoding="utf-8"))
     (zizmor_uv,) = [step for step in zizmor["jobs"]["zizmor"]["steps"] if _uses(step) == "astral-sh/setup-uv"]
     assert zizmor_uv["with"]["save-cache"] == "${{ " + _OUTSIDE_PRS + " }}"

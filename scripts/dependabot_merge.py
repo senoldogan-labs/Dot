@@ -21,17 +21,12 @@ import re
 import sys
 from pathlib import Path
 
-# The locks, manifests and toolchain file a version bump writes.
+# The locks and manifests a version bump writes.
 _MANIFESTS: frozenset[str] = frozenset(
     {
         "uv.lock",
         "package.json",
         "package-lock.json",
-        "desktop/package.json",
-        "desktop/package-lock.json",
-        "desktop/src-tauri/Cargo.toml",
-        "desktop/src-tauri/Cargo.lock",
-        "desktop/src-tauri/rust-toolchain.toml",
     }
 )
 # An action's workflow: a bump of an action rewrites the workflows that name it.
