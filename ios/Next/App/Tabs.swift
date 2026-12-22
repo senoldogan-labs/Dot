@@ -137,19 +137,25 @@ func homeBarGap(viewportBottom: CGFloat, barTop: CGFloat?, gap: CGFloat) -> CGFl
 
 extension EnvironmentValues {
     @Entry fileprivate var floatingHomeBarTop: CGFloat? = nil
+    /// The floating bar's own height, 0 where none stands.
+    @Entry fileprivate var floatingHomeBarHeight: CGFloat = 0
 }
 
 private struct FloatingHomeBar<Bar: View>: ViewModifier {
     let visible: Bool
     @ViewBuilder let bar: () -> Bar
     @State private var barTop: CGFloat? = nil
+    @State private var barHeight: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
             .environment(\.floatingHomeBarTop, visible ? barTop : nil)
+            .environment(\.floatingHomeBarHeight, visible ? barHeight : 0)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if visible {
-                    bar().onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
+                    bar()
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
                 }
             }
     }
@@ -167,6 +173,16 @@ private struct RootScrollEnd: ViewModifier {
     }
 }
 
+/// A page pushed inside a root's stack gets none of the bar's inset (item 3893), so it takes the bar's whole height.
+/// It measures nothing on the page: `RootScrollEnd` used there left about half the room the bar needs.
+private struct PushedScrollEnd: ViewModifier {
+    @Environment(\.floatingHomeBarHeight) private var barHeight: CGFloat
+
+    func body(content: Content) -> some View {
+        content.safeAreaPadding(.bottom, barHeight > 0 ? barHeight + Space.s : 0)
+    }
+}
+
 extension View {
     func floatingHomeBar<Bar: View>(visible: Bool, @ViewBuilder bar: @escaping () -> Bar) -> some View {
         modifier(FloatingHomeBar(visible: visible, bar: bar))
@@ -176,6 +192,9 @@ extension View {
     @ViewBuilder func clearHomeBarAtScrollEnd(_ enabled: Bool = true) -> some View {
         if enabled { modifier(RootScrollEnd()) } else { self }
     }
+
+    /// Apply to a page pushed inside a root's stack.
+    func clearHomeBarOnPushedPage() -> some View { modifier(PushedScrollEnd()) }
 }
 
 /// The floating glass bar of the three roots (item 3615): icons alone, no words under them (item 3804, the owner's

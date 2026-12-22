@@ -30,6 +30,7 @@ struct NeedBox: View {
     let shelf: TemplateShelf
     let made: (AgentRecord) -> Void
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.clearNestedPushes) private var clearPushes: Bool
     @State private var need: String = ""
     @State private var found: FoundNeed?
     @State private var looking: Bool = false
@@ -142,7 +143,7 @@ struct NeedBox: View {
     /// A pick: the template's face, name and role, its line on why, and a tap that opens its page as the gallery's rows do.
     private func pickRow(_ pick: PickedTemplate) -> some View {
         NavigationLink {
-            BotTemplatePage(template: pick.template, made: made)
+            BotTemplatePage(template: pick.template, made: made).pushedPageChrome(clearPushes)
         } label: {
             HStack(spacing: Space.s) {
                 BotFace(id: pick.template.id, look: pick.template.look, size: 32).accessibilityHidden(true)

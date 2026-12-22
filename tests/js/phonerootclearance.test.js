@@ -16,6 +16,24 @@ test("only root scroll content makes up a missing floating-bar inset", () => {
   assert.ok(!source("App/ChatTasks").includes(".clearHomeBarAtScrollEnd()"), "the current Tasks sheet has no root bar");
 });
 
+test("a pushed page takes the floating bar's whole height (item 3893)", () => {
+  const tabs = source("App/Tabs");
+  assert.ok(tabs.includes("$0.size.height } action: { barHeight = $0 }"), "measure the bar's own height");
+  assert.ok(tabs.includes("visible ? barHeight : 0"), "no reservation for a hidden bar");
+  assert.ok(tabs.includes(".safeAreaPadding(.bottom, barHeight > 0 ? barHeight + Space.s : 0)"), "the page reads nothing of itself");
+  const chrome = source("Settings/SettingsKit").split("func pushedPageChrome")[1]?.split("\n}")[0] ?? "";
+  assert.ok(chrome.includes(".clearHomeBarOnPushedPage()"), "every pushed page of Settings, in one place");
+  // The pages pushed below another page, each by its own link.
+  const pushes = [
+    ["App/Live", "HiddenChatsList(scope: scope, query: hiddenQuery).textArea(.list)"],
+    ["App/NeedBox", "BotTemplatePage(template: pick.template, made: made)"],
+    ["Activity/ActivityHome", "MacPage()"],
+    ["Activity/ActivityHome", "InitiativePage(actions: actions)"],
+    ["Activity/ActivityHome", "WatchersPage(actions: actions)"],
+  ];
+  for (const [file, page] of pushes) assert.ok(source(file).includes(`${page}.pushedPageChrome(clearPushes)`), page);
+});
+
 test("only pushed settings and the bot profile lose the full-width edge, not the native back button", () => {
   const kit = source("Settings/SettingsKit");
   const chrome = kit.split("func pushedPageChrome")[1]?.split("\n}")[0] ?? "";

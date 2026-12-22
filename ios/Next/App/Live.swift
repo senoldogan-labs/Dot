@@ -299,6 +299,7 @@ struct ChatListView: View {
     /// The search the list opens on (the `n2-chats-end` scene, item 3583); empty in the app.
     var startsSearch: String = ""
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.clearNestedPushes) private var clearPushes: Bool
     @State private var query: String = ""
     @State private var renaming: ThreadRow?
     @State private var newTitle: String = ""
@@ -352,7 +353,9 @@ struct ChatListView: View {
         .toastHost($toast, seconds: 5) { message in
             if let thread = undoHides.removeValue(forKey: message.id) { model.perform(.hide(thread: thread, hidden: false)) }
         }
-        .navigationDestination(isPresented: $showsHidden) { HiddenChatsList(scope: scope, query: hiddenQuery).textArea(.list) }
+        .navigationDestination(isPresented: $showsHidden) { 
+            HiddenChatsList(scope: scope, query: hiddenQuery).textArea(.list).pushedPageChrome(clearPushes)
+        }
         .onAppear { if query.isEmpty { query = startsSearch } }
         .onChange(of: selection) { _, thread in
             if let thread { Task { await model.engine?.supervisor.pickedChat(thread) } }

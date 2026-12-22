@@ -526,7 +526,9 @@ struct ChatScreen: View {
                 model.galleryShow = nil
             }
             .task(id: galleryFocus) { if let item = galleryFocus { await focusGallery(item) } }
-            .toastHost($toast, seconds: 4) { _ in }
+            // The debug scene of a recovery keeps its toast standing: a slow run's first look at it comes more than
+            // 4 s after the launch (item 3893).
+            .toastHost($toast, seconds: showsRecoveredWords ? 60 : 4) { _ in }
             // The queue sheet, while it is up, says them itself: this toast would stand under it.
             .onChange(of: model.refusedDoings(in: thread), initial: true) { _, refused in
                 if panel != .queue, let said = model.tellRefused(refused) { toast = said }

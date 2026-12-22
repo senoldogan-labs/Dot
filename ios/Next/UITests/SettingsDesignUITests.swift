@@ -128,6 +128,26 @@ final class SettingsDesignUITests: XCTestCase {
         }
     }
 
+    /// Item 3893: a page pushed from the Settings root scrolls its end clear above the floating bar.
+    func testAPushedPagesEndClearsTheFloatingBar() throws {
+        let app: XCUIApplication = XCUIApplication()
+        app.launchArguments = ["-DotNextScene", "settings-home", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let appearance: XCUIElement = app.buttons["Appearance"]
+        XCTAssertTrue(appearance.waitForExistence(timeout: 10))
+        appearance.tap()
+        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+        let bar: XCUIElement = app.descendants(matching: .any)["home.tabBar"].firstMatch
+        XCTAssertTrue(bar.exists, "the bar stands over the pushed page")
+        // The footer of Reading width is the page's last line. Eight fast swipes reach the end of the page.
+        let last: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "On iPad and other wide windows")).firstMatch
+        for _ in 0..<8 { app.swipeUp(velocity: .fast) }
+        sleep(1)
+        XCTAssertTrue(last.exists, "the last line of Appearance")
+        XCTAssertLessThanOrEqual(last.frame.maxY, bar.frame.minY, "the page's end clears the bar")
+        shot(app, "appearance-end-over-bar")
+    }
+
     /// Settings › Agents draws group chats and bots together without separate headings.
     func testTheAgentsPageShowsTheBotsAndTheGroupChats() throws {
         let app: XCUIApplication = XCUIApplication()
