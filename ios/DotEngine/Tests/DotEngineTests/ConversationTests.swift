@@ -203,6 +203,22 @@ final class ConversationTests: XCTestCase {
         }
     }
 
+    /// Item 3762: a summary of the older messages that may have lost some of them says so where it was made; a clean one
+    /// says nothing.
+    func testOnlyAFlawedSummaryOfTheOlderMessagesIsTold() {
+        let live: ChatProjection = chat(status: "done", [
+            event(10, "compacted", ["method": .string("mechanical"), "check": .null]),
+            event(11, "compacted", ["method": .string("model"), "check": .object(["ok": .bool(false)])]),
+            event(12, "compacted", ["method": .string("model"), "check": .object(["ok": .bool(true)])]),
+            event(14, "run_finished", ["status": .string("done"), "result": .string("Done.")]),
+        ], pageEvents: nil)
+        let expected: [TranscriptItem] = [.condensed(id: "cp:10", flaw: .unwritten), .condensed(id: "cp:11", flaw: .unsure)]
+        for mode in ToolCallMode.allCases {
+            let items: [TranscriptItem] = transcript(of: live, pending: [], mode: mode, streaming: true, context: .none)
+            XCTAssertEqual(items.filter { if case .condensed = $0 { true } else { false } }, expected, "\(mode)")
+        }
+    }
+
     /// A schedule's replay (item 2742) is one line where it ran, in every mode: how many steps went and, when it stopped,
     /// before which step and why.
     func testAScheduleReplayStandsWhereItRan() {

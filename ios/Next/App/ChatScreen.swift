@@ -1096,6 +1096,8 @@ struct ChatScreen: View {
             DotNoteRow(text: String(localized: "A task's result reached this chat: \(shown)", comment: "Chat: the result of a task the owner handled in another chat reached this one; the argument is the task, who did it and the result's start"))
         case .modelSwitched(_, let from, let to, let reason):
             ChatEvent(text: modelSwitchWords(from: from, to: to, reason: reason, label: model.modelLabel))
+        case .condensed(_, let flaw):
+            ChatEvent(text: summaryFlawWords(flaw))
         case .agentEnded(_, let name, let status):
             ChatEvent(text: agentEndedWords(name: name, status: status))
         case .jobReplay(_, let steps, let seconds, let stoppedAt, let reason):

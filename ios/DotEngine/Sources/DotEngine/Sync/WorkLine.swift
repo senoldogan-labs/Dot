@@ -25,6 +25,9 @@ public enum WorkNow: Sendable, Equatable {
     case waitingAway
     /// The provider has not answered. The retry is a wall-clock timestamp, not a countdown from when the chat opened.
     case modelWait(ModelWaitReason, retryAt: Double?)
+    /// The older part of the chat is being summarised before the next step (a `compacting` event, item 3762), which can
+    /// take minutes.
+    case compacting
     /// Stop was pressed and the run has not ended.
     case stopping
 }
@@ -53,6 +56,13 @@ private func modelWait(_ events: [EventRecord]) -> (line: WorkNow, since: Double
         return delay >= 0 && date.isFinite && date >= 0 && date <= Date.distantFuture.timeIntervalSince1970 ? date : nil
     }
     return (.modelWait(reason, retryAt: retryAt), event.ts, step)
+}
+
+/// Whether the run is summarising the older part of its chat: its `compacting` event stands until the summary is kept, a
+/// message to the run cuts it short, or the run goes on in any other way.
+private func compacting(_ events: [EventRecord]) -> Bool {
+    let ends: Set<String> = ["compacted", "steer", "assistant", "model_waiting", "model_switched", "step_route_failed"]
+    return events.last { $0.kind == "compacting" || ends.contains($0.kind) }?.kind == "compacting"
 }
 
 /// The tools whose call hands work to another run: the agent's name is said when the call names one.
@@ -93,6 +103,7 @@ public func workNow(of chat: ChatProjection, run: String, stopping: Bool) -> Wor
     }
     if let words: String = chat.writing[run], !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .writing }
     if let thought: LiveThought = chat.thinking[run], !thought.text.isEmpty { return .thinking }
+    if compacting(events) { return .compacting }
     let lastStep: Int? = events.lastIndex { $0.kind == "assistant" }
     // What the newest message said it does next stands while its calls run and the model is asked again (item 1131).
     if let step: Int = lastStep, let told: String = toldWords(events[step]) { return .told(told) }
@@ -123,7 +134,7 @@ public func workSummary(of chat: ChatProjection, run: String) -> String? {
 public func summarySays(_ now: WorkNow) -> Bool {
     switch now {
     case .typing, .thinking, .tool, .handoff, .told: true
-    case .queued, .writing, .waitingForYou, .waitingAway, .modelWait, .stopping: false
+    case .queued, .writing, .waitingForYou, .waitingAway, .modelWait, .compacting, .stopping: false
     }
 }
 

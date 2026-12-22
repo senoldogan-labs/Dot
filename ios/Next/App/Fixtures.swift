@@ -38,6 +38,8 @@
         /// at every text size; `-DotNextWaitingOpen NO` keeps it folded until a tap.
         case waiting = "n2-waiting"
         case modelWait = "n2-model-wait"
+        /// A long chat whose older part is being summarised, after a summary no model could write (item 3762).
+        case compacting = "n2-compacting"
         case queueIdle = "n2-queue-idle"
         case queueOffline = "n2-queue-offline"
         /// A queued message being edited in the composer.
@@ -523,6 +525,9 @@
             if self == .emptyChat { return "[]" }
             if self == .modelWait {
                 return #"[{"id":19,"run_id":"run_b","ts":\#(now - 3),"kind":"first_words","data":{"text":"Looking into it…"}},{"id":20,"run_id":"run_b","ts":\#(now),"kind":"model_waiting","data":{"spent":"rate limited","retry_in_s":600,"offline":null}}]"#
+            }
+            if self == .compacting {
+                return #"[{"id":19,"run_id":"run_b","ts":\#(now - 90),"kind":"compacted","data":{"method":"mechanical","check":null}},{"id":20,"run_id":"run_b","ts":\#(now - 60),"kind":"assistant","data":{"text":"Next week's calendar is read; the dentist's page is next.","step":4,"tool_calls":[]}},{"id":21,"run_id":"run_b","ts":\#(now),"kind":"compacting","data":{"summarised_messages":120}}]"#
             }
             if self == .failedEnds { return failedEndsEventsJSON(now: now) }
             if self == .runEnds { return runEndsEventsJSON(now: now) }

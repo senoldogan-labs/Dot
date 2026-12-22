@@ -450,6 +450,19 @@ final class WorkLogTests: XCTestCase {
         XCTAssertNil(now([started, event(8, "run_finished", ["status": .string("done")])]), "an ended run has no line")
     }
 
+    /// Item 3762: a summary under way is said until it is kept, a message cuts it short, or the run goes on.
+    func testASummaryUnderWayIsSaidUntilTheRunGoesOn() {
+        let told: EventRecord = event(1, "assistant", ["text": .string("Next the tests."), "tool_calls": .array([.string("shell")])])
+        let writing: EventRecord = event(2, "compacting", ["summarised_messages": .int(40)])
+        XCTAssertEqual(now([told, writing]), .compacting, "never the words of the step before it")
+        XCTAssertEqual(now([told, writing, event(3, "work_words", ["text": .string("Testler")])]), .compacting)
+        XCTAssertEqual(now([writing], stopping: true), .stopping)
+        for kind in ["compacted", "steer", "assistant", "model_waiting"] {
+            XCTAssertNotEqual(now([writing, event(3, kind, [:])]), .compacting, kind)
+        }
+        XCTAssertFalse(summarySays(.compacting), "the fast model's words are of the step before")
+    }
+
     func testModelWaitComesFromTheLastEventOfThisRunAndSurvivesReopening() throws {
         let earlier = event(2, "model_waiting", ["spent": .string("rate limited"), "retry_in_s": .int(600)])
         let back = event(3, "model_back", [:])
