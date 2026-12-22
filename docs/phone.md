@@ -256,7 +256,8 @@ check from the simulator with no Google key. The same by hand:
    signs the pushes with a key pair it makes on first start (`<home>/vapid-key.pem`), naming the project's page as
    who sends them (Apple refuses an address it cannot reach, item 992; the signing library's own check, narrower
    than RFC 8292, is off so that it takes a page's address, item 1019), and logs what a push service that refuses one
-   answers; subscriptions live in the store
+   answers, naming the subscription by its address's host alone (item 3727: the rest of the address is its secret, and a
+   paired phone reads the logs); subscriptions live in the store
    and go when their push service says they are gone; a service that is busy or failing (429, 5xx) is asked once
    more a second later. A subscription whose keys cannot encrypt a message is refused
    (422), and one stored before that check is dropped with a warning while the others still get theirs. A subscription
@@ -270,7 +271,12 @@ check from the simulator with no Google key. The same by hand:
    subscription stored at a host that is not on the list (before this check, or a host taken off) is not sent to, and
    is kept, with a warning in the log. A subscription made with a phone's own key belongs to that phone and goes when
    the phone is removed, as its APNs device does; one made with the Mac's token belongs to none and stays. Settings ›
-   General › Notifications off drops the subscription.
+   General › Notifications off drops the subscription. Only the key that registered a subscription changes it (item
+   3727): another's `DELETE` is answered 404, as for an address nothing holds, and its `POST` of that address 409, and
+   the subscription stays as it was; the Mac's token changes those of no phone. A browser keeps its subscription when it
+   signs out, so one that signed in with another key meets that: switching notifications on then gives up the address and
+   subscribes anew, and switching them off ends the browser's own subscription, while what Dot keeps of the old address
+   goes when its push service says it is gone, or with the phone that registered it.
 
 4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. Three roots
    stand under a floating glass bar at the foot (item 3615): **Chats**, **Tasks** and **Settings**, as icons
