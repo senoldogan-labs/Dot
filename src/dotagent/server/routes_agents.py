@@ -42,7 +42,6 @@ from dotagent.llm.router import ModelRef, parse_model_ref
 from dotagent.llm.types import answers_single_question
 from dotagent.secrets import known_secrets
 from dotagent.server import REVIEW_SOURCE, UI_SOURCE
-from dotagent.server.activity import start_of_today
 from dotagent.server.context import ServerContext
 from dotagent.server.routes_system import learned_skill_view
 from dotagent.server.routes_teams import team_only_agents
@@ -87,6 +86,7 @@ from dotagent.store.models import (
     WorkOrderRecord,
 )
 from dotagent.store.provenance import MAIN_CHAT_RUNS
+from dotagent.store.stats import local_day_start
 from dotagent.tools.registry import ACTION_GRANTS, current_tool_names
 from dotagent.tools.team import MESSAGE_AGENT_TOOL, find_agent
 from dotagent.web.text import decode_body
@@ -260,7 +260,7 @@ def _known(ctx: ServerContext) -> frozenset[str]:
 
 async def _team_view(store: Store) -> TeamView:
     """Today's messages between agents, oldest first."""
-    return TeamView(messages=await team_messages(store, await store.team_runs(start_of_today(time.time()))))
+    return TeamView(messages=await team_messages(store, await store.team_runs(local_day_start(time.time(), 0))))
 
 
 def _tool_names(ctx: ServerContext) -> list[str]:
