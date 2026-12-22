@@ -415,7 +415,7 @@ struct BotHeader: ToolbarContent {
 
     /// The bot's face and name in a pill, or a group chat's faces and name; a tap opens the profile or the team's sheet.
     private var pill: some View {
-        let line: String? = headerLine(atWork: atWork, team: chat.team?.members?.map(\.name), role: shownRole(chat.record))
+        let line: String? = headerLine(atWork: atWork, team: groupNames(chat.team), role: shownRole(chat.record))
         return Button(action: chat.openProfile) {
             HStack(spacing: Space.xs) {
                 if let team = chat.team {
@@ -538,11 +538,17 @@ struct BotHeader: ToolbarContent {
 }
 
 /// The line under a name in a chat's header (pure, item 3802): what is at work, unless the chat below says it better
-/// (`MascotAtWork.showsWords`), else a group chat's bots, else the bot's role; `nil` for a bot with none.
+/// (`MascotAtWork.showsWords`), else a group chat's bots, else the bot's role; `nil` for a bot with none, and for a
+/// group whose bots the Mac did not send (an empty `team`), never the role of the bot that leads it.
 func headerLine(atWork: MascotAtWork?, team: [String]?, role: String) -> String? {
     if let atWork, atWork.showsWords { return atWork.words }
     let line: String = team?.formatted(.list(type: .and)) ?? role
     return line.isEmpty ? nil : line
+}
+
+/// The names of a group chat's bots; none when the Mac did not send them, `nil` for a chat that is no group's.
+func groupNames(_ team: TeamSummary?) -> [String]? {
+    team.map { $0.members?.map(\.name) ?? [] }
 }
 
 /// The system's share sheet for a file.

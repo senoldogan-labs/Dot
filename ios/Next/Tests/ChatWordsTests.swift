@@ -49,13 +49,15 @@ final class ChatWordsTests: XCTestCase {
     }
 
     /// Item 3802: the line under a chat's name says the work, unless the chat below says it better; else who it is.
-    func testTheHeadersLineSaysTheWorkElseWhoTheBotIs() {
+    func testTheHeadersLineSaysTheWorkElseWhoTheBotIs() throws {
         let writing: MascotAtWork = MascotAtWork(.writing, line: .none, allowsWords: true)
         let kept: MascotAtWork = MascotAtWork(.writing, line: .none, allowsWords: false)
         XCTAssertEqual(headerLine(atWork: writing, team: nil, role: "Finds leads"), writing.words)
         XCTAssertEqual(headerLine(atWork: kept, team: nil, role: "Finds leads"), "Finds leads")
         XCTAssertEqual(headerLine(atWork: nil, team: ["Scout"], role: "Your assistant"), "Scout")
         XCTAssertNil(headerLine(atWork: nil, team: nil, role: ""))
+        let bare: TeamSummary = try JSONDecoder().decode(TeamSummary.self, from: Data(#"{"record":{"id":"team_1","name":"Desk","purpose":""},"home":null}"#.utf8))
+        XCTAssertNil(headerLine(atWork: nil, team: groupNames(bare), role: "Your assistant"), "a group whose bots are not known is not its lead")
     }
 
     /// Item 3620: the box names the bot it writes to, in Turkish with the name's own dative suffix — back and front

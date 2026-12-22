@@ -1276,7 +1276,7 @@ with a message.
 
 The composer is a messenger's (item 3802): a round **+**, the box, and one round button beside it. The button is the
 microphone while there is nothing to send, **Send** as soon as there is, and **Stop** while a task works and the box is
-empty; the microphone then stands in the box. The empty box also has the camera, one tap away.
+empty; the microphone then stands in the box. While nothing works, the empty box has the camera there, one tap away.
 
 In the composer a photo or a video stands as a tile: the picture (a video's first frame), its length at the foot, a play
 glyph over a video and a × at the corner; while a video is re-encoded its tile is already there with a ring that fills
