@@ -981,6 +981,17 @@ async def test_a_message_the_models_safeguards_flagged_ends_the_run_as_a_failure
     assert isinstance(error, dict) and error["kind"] == "lasting" and error["context"]["model"] == MODEL
 
 
+async def test_an_ended_sign_in_to_the_plan_says_to_sign_in_again_and_is_not_tried_again(room: Room) -> None:
+    """Item 3753: the account file still names the account once its sign-in ended, so a run started and ended as a
+    session that broke off, a failure that passes: a schedule tried it again and the chat showed the program's words."""
+    ended: RunRecord = await _run_as(room, "Look at the signed out page.", "schedule")
+    assert ended.status == "failed", ended.result
+    assert "run 'claude' once in Terminal on the Mac and sign in again" in ended.result, ended.result
+    (finished,) = await room.runtime.store.events_of_kind(ended.id, "run_finished", 5)
+    error: object = finished.data["error"]
+    assert isinstance(error, dict) and error["kind"] == "lasting"
+
+
 def _short_bridge(monkeypatch: pytest.MonkeyPatch, left_out: str) -> None:
     """Fake the bridge's list: the door Dot's bridge answers a program with has all its tools but ``left_out``. (The
     bridge's server holds its ``_list`` from its first start, so the door each request finds is what is replaced.)"""
@@ -1905,6 +1916,27 @@ async def test_a_run_whose_session_grows_past_the_ceiling_goes_on_in_a_new_sessi
         kept: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(ended.thread_id))
         assert kept is not None and kept.tokens == inputs[-1] and not kept.stopped and kept.summary is None
         assert not await place.runtime.store.run_ever_tainted(ended.id)
+
+
+async def test_the_note_a_move_wrote_stays_with_the_chat_and_covers_only_what_came_before_the_run(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """Item 3753: the note a move wrote was dropped as the run ended, so the chat's next renewal asked for one again.
+    It is kept, counted in the chat's messages: it was counted in the run's record, which the chat does not keep."""
+    note: str = "Dot read the logs, then wrote step-1.txt to step-3.txt."
+    writer: ScriptedProvider = ScriptedProvider(_SCRIPTED, [ScriptedTurn(text=note, calls=())])
+    async with _renewing(tmp_path_factory, "claude-code-move-note", writer, "") as place:
+        thread: ThreadRecord = await place.runtime.store.create_thread("Logs, then files", UI_SOURCE)
+        said: list[Message] = [
+            user_message("Look at the logs of last week.", ()),
+            assistant_message("The logs say nothing unusual.", None, ()),
+        ]
+        await place.runtime.store.append_messages(thread.id, said)
+        ended: RunRecord = await _owner_run(place, _GROWING, thread.id)
+        assert ended.status == "done", ended.result
+        kept: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(thread.id))
+        assert kept is not None and kept.summary is not None
+        assert (kept.summary.text, kept.summary.covers) == (note, len(said))
 
 
 async def test_with_no_ceiling_a_run_grows_its_session_to_its_end(tmp_path_factory: pytest.TempPathFactory) -> None:

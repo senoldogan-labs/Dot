@@ -4876,6 +4876,13 @@ class Store:
         )
         return [_run(row) for row in rows]
 
+    async def run_was_resumed(self, run_id: str) -> bool:
+        """Whether a run goes on from the run ``run_id``: one whose ``resumed`` event names it."""
+        row = await self._one(
+            "SELECT 1 FROM events WHERE kind = 'resumed' AND json_extract(data, '$.from_run_id') = ? LIMIT 1", (run_id,)
+        )
+        return row is not None
+
     async def chat_has_working_run(self, thread_id: str) -> bool:
         """Whether a run of the chat ``thread_id`` (not a helper's, which works in a chat of its own) is at work: the
         runs that start a run in that chat are refused while it is (item 1951)."""
@@ -9640,8 +9647,17 @@ class Store:
     ) -> bool:
         """Write a firing of ``schedule_id`` as :meth:`record_schedule_fire` does, only while the schedule is still on
         and still due at ``due``: an edit, a switch-off or a delete made while the firing was being prepared is kept,
-        and nothing starts (the review of 2026-11-01), as is one whose goal or times changed while its time stayed (a
-        one-time schedule edited at its own time). Whether the firing was written."""
+        and nothing starts (the review of 2026-11-01), as is one whose goal, times, mode or options changed from
+        ``record`` while its time stayed (a one-time schedule edited at its own time, an edit of its approvals, agent,
+        command or model). Whether the firing was written."""
+        # Read and written in one transaction, so that no other process edits the row in between. The options are
+        # compared as read, not as stored text, which an older build may have written another way.
+        await self._db.execute("BEGIN IMMEDIATE")
+        row = await self._one("SELECT * FROM schedules WHERE id = ?", (schedule_id,))
+        current: ScheduleRecord | None = None if row is None else _schedule(row)
+        if current is None or (current.mode, current.options) != (record.mode, record.options):
+            await self._db.commit()
+            return False
         cursor: aiosqlite.Cursor = await self._db.execute(
             "UPDATE schedules SET last_run_at = ?, next_run_at = ?, thread_id = ?, last_status = 'starting',"
             " enabled = CASE WHEN ? IS NULL THEN 0 ELSE enabled END WHERE id = ? AND enabled = 1 AND next_run_at IS ?"

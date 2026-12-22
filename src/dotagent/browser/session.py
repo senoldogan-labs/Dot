@@ -49,6 +49,8 @@ from dotagent.browser.devtools import devtools_switches, port_is_taken, port_tak
 from dotagent.browser.driver import (
     MAY_HAVE_LANDED,
     NEVER_PRESSED,
+    PAGE_TEXT_CHARS,
+    SCRIPT_VALUE_CHARS,
     Navigation,
     PageLines,
     Pulse,
@@ -57,8 +59,7 @@ from dotagent.browser.driver import (
     bring_to_front,
     capture_page,
     cookie_secrets,
-    cut_page_text,
-    cut_script_value,
+    cut_masked,
     document_of,
     element_now,
     fill_login_field,
@@ -82,6 +83,7 @@ from dotagent.browser.driver import (
     tab_answers,
     text_in_frames,
     text_shown,
+    told_cut,
     upload_files,
     visible_text,
     wait_dom_quiet,
@@ -228,7 +230,7 @@ from dotagent.policy.elements import Element
 from dotagent.secrets import FILLED_KEPT_S
 from dotagent.store.models import BrowserMode
 from dotagent.vault.hosts import SameOrigin
-from dotagent.vault.masking import in_address, mask_error, masked
+from dotagent.vault.masking import in_address, longest_form, mask_error, masked
 from dotagent.web.addresses import is_private_text, non_public_address, unread_or_non_public
 
 _log = get_logger("dotagent.browser.session")
@@ -3763,10 +3765,14 @@ class BrowserSession:
         async with self._locked(thread_id) as thread:
             tab: Tab = await self._current_tab(thread)
             # Masked before it is cut into slices, so that no slice holds a part of a value (items 493 and 533).
-            page_text: str = await self._read_held(
+            page_text, cut = await self._read_held(
                 tab, lambda: visible_text(tab.page, ref, _ms(self._config.action_timeout_s))
             )
-            text: str = squeeze_text(cut_page_text(self.held_back(thread_id, page_text), len(page_text)))
+            text: str = squeeze_text(
+                told_cut(self._held_back_cut(thread_id, page_text, PAGE_TEXT_CHARS))
+                if cut
+                else self.held_back(thread_id, page_text)
+            )
             return TextView(
                 url=tab.page.url, text=text[offset : offset + max_chars], offset=offset, total_chars=len(text)
             )
@@ -4951,6 +4957,12 @@ class BrowserSession:
             masked(text, self._vault_values.get(thread_id, ())), self._cookie_values.get(thread_id, ()), HIDDEN_VALUE
         )
 
+    def _held_back_cut(self, thread_id: str, text: str, most: int) -> str:
+        """:meth:`held_back` of a ``text`` that was cut short in the page, at most ``most`` characters of it, with no
+        part of a value left where it was cut (:func:`cut_masked`)."""
+        held: set[str] = {*self._vault_values.get(thread_id, ()), *self._cookie_values.get(thread_id, ())}
+        return cut_masked(text, lambda part: self.held_back(thread_id, part), longest_form(held), most)
+
     def holds_back(self, thread_id: str) -> bool:
         """Whether anything is held back from the thread's results (:meth:`held_back`)."""
         return bool(self._vault_values.get(thread_id) or self._cookie_values.get(thread_id))
@@ -5109,10 +5121,11 @@ class BrowserSession:
                     requests=sum(sent.values()),
                     hosts=", ".join(sorted({line.split(" ", 1)[1].split("/", 1)[0] for line in sent})),
                 )
-            given: str = self.held_back(thread_id, text)
             return ScriptRun(
                 end=end,
-                text=cut_script_value(given) if cut else given,
+                text=self._held_back_cut(thread_id, text, SCRIPT_VALUE_CHARS)
+                if cut
+                else self.held_back(thread_id, text),
                 cut=cut,
                 url=self.held_back(thread_id, current.page.url),
                 surprise=None if told is None else self.held_back(thread_id, told),

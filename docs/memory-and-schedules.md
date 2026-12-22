@@ -649,7 +649,9 @@ earlier runs.
   watchdog, empty replies): 15 seconds after its end, or at the next start of Dot. One the Claude plan's usage limit
   stopped starts again a minute after the plan's reset, when that is at most 12 hours away. The schedule says
   `retrying at …` meanwhile. The try is kept before anything else is written of the task's end, so a failure or a
-  restart there does not lose it (item 3685). The try is a new task of the schedule, started as a firing is, with its own choices, in
+  restart there does not lose it (item 3685). At a start Dot finds the task a crash or restart cut by the run the
+  schedule kept of it, so runs made in its chat since do not hide it; one you resumed by hand goes on as that run, which
+  the schedule counts as its own, and is not tried as well (item 3731). The try is a new task of the schedule, started as a firing is, with its own choices, in
   the chat a firing goes in (one made for it is titled `… · retry`, which its **History** lists); its first message
   says what it tries again and why, and its page shows a line that leads to that task. It starts from the beginning
   rather than going on from the cut task's last step, which a half-done call would invite it to repeat.
@@ -672,7 +674,7 @@ earlier runs.
   (the schedule says `waiting: a run is working in its chat`). A try is claimed in the store before its run starts, so a
   crash loses it rather than starting it twice. Its failure counts in the schedule's row of failures as any run's.
   Your stop, the emergency stop, a run's limit of minutes or tokens, its own report of failure and a lasting error (a
-  key, credits, a message the model's safeguards flagged, which the same model declines again: item 1761) are not
+  key, credits, an ended sign-in to the Claude plan, a message the model's safeguards flagged, which the same model declines again: item 1761) are not
   tried again. Your own chats are not either: only tasks of a schedule are.
 - The scheduler goes on past a failure: the schedules and its other jobs (the nights, the store's upkeep, the embedding
   of notes) are each looked at on their own at every tick, one that fails (the store) is logged, and the next tick tries again. Only 20 ticks in a
@@ -700,7 +702,9 @@ earlier runs.
   cannot fire at all (its time zone or its record cannot be read) is tried again a minute later, then twice as long
   each time, an hour at most, as a one-time one is, its status saying why (item 899). A firing is written only while
   its schedule is still on and still due at that time: a change, a switch-off or a delete made while it was being
-  prepared stands, and nothing starts (item 899). A one-time schedule is never
+  prepared stands, and nothing starts (item 899). A change of its mode or of how it runs (its approvals, bot, model or
+  command) counts too: the firing stays due and starts at a later tick as the schedule then reads. A pause of its bot
+  made meanwhile holds it as one made before (item 3731). A one-time schedule is never
   switched off by it. Switching a schedule on again, or changing it, starts its row afresh.
 - A one-time schedule that fired has no run left: its row says **ran once**, in grey beside how its run ended, and has
   no switch to press (item 723); it read "switched off", as one you had switched off, and switching it on was refused.

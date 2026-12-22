@@ -174,6 +174,8 @@ from dotagent.claude_code.stream import (
     listed_tools,
     read_line,
     refusal_said,
+    signed_out_message,
+    signed_out_said,
     tool_prefix,
     user_line,
 )
@@ -183,6 +185,7 @@ from dotagent.core.errors import (
     ClaudeCodeBroke,
     ClaudeCodeCut,
     ClaudeCodeError,
+    ClaudeCodeMissing,
     ClaudeCodeRefused,
     ClaudeCodeRenewalFailed,
     ClaudePlanLimitError,
@@ -1161,6 +1164,8 @@ class _Follow:
                     f"{event.text}",
                     {**context, "model": self.agent.run.model},
                 )
+            if signed_out_said(event.text):
+                raise ClaudeCodeMissing(signed_out_message(event.text), context)
             raise ClaudeCodeBroke(f"Claude Code's session failed: {event.text or event.subtype}", context)
         if not self.inited:
             raise ClaudeCodeError(
@@ -1846,22 +1851,12 @@ async def _pause(cancel: asyncio.Event, seconds: float, run_id: str) -> None:
     raise RunCancelled("the run was stopped", {"run_id": run_id})
 
 
-def _drop_stale(queue: asyncio.Queue[_Item]) -> None:
-    """Take out of the run's queue what a program that is gone left in it, its end and its silence, which would end the
-    run of the one that goes on; the owner's messages, a stop and the error of a call wait where they are."""
-    kept: list[_Item] = []
-    while not queue.empty():
-        item: _Item = queue.get_nowait()
-        if not isinstance(item, _Ended | _Silent):
-            kept.append(item)
-    for item in kept:
-        queue.put_nowait(item)
-
-
 def _drop_ended(queue: asyncio.Queue[_Item]) -> None:
-    """Take out of the run's queue all that a program Dot ended at a move (item 2634) left in it: the lines of the step
-    it was dropped in, its end and its silence, none of which the new session said; the owner's messages, a stop and
-    the error of a call wait where they are."""
+    """Take out of the run's queue all that a program that is gone left in it, whether it was cut (item 1581), could
+    not take its session up (item 2434) or was ended at a move (item 2634): its lines, its end and its silence, none of
+    which the program that goes on said. A late result would end the run with the old answer, and a late echo would
+    count one of the new program's messages as taken in (item 3753). The owner's messages, a stop and the error of a
+    call wait where they are."""
     kept: list[_Item] = []
     while not queue.empty():
         item: _Item = queue.get_nowait()
@@ -1942,6 +1937,15 @@ class _Cuts:
     continued: int = 0
     # Whether the program was cut after the model's finish: the run ends as the finish says, with nothing continued.
     at_finish: bool = False
+
+    def carried(self) -> SessionSummary | None:
+        """The note the chat's kept session carries on, counted in the chat's own messages. One a move wrote (item 2634)
+        counts the run's record as well, which the chat does not keep as it is: it is said to cover the chat only up to
+        the run, whose messages the next renewal tells after it (item 3753). ``None`` when that is no message."""
+        if self.summary is None:
+            return None
+        covers: int = min(self.summary.covers, len(self.earlier))
+        return self.summary.model_copy(update={"covers": covers}) if covers > 0 else None
 
     async def after(self, error: ClaudeCodeError, current: _Program) -> tuple[_Program, list[_Pending]] | None:
         """What the run does when ``error`` ended the program ``current`` before its result: the program that goes on,
@@ -2028,7 +2032,7 @@ class _Cuts:
             raise RunCancelled("the run was stopped", {"run_id": agent.run.id})
         log.warning("claude_code_resume_refused", run_id=agent.run.id, session=follow.session_id, said=said)
         await _retire(current)
-        _drop_stale(self.launch.queue)
+        _drop_ended(self.launch.queue)
         started: _Program = await self.launch.start(None, continuing=False)
         try:
             lost: list[_Pending] = await follow.restart(started.stdin)
@@ -2110,7 +2114,7 @@ class _Cuts:
         agent: AgentRun = self.agent
         waited: float = continue_after_s(self.continued)
         await _retire(current)
-        _drop_stale(self.launch.queue)
+        _drop_ended(self.launch.queue)
         await _pause(agent.cancel, waited, agent.run.id)
         self.continued += 1
         started: _Program = await self.launch.start(None if fresh else follow.session_id, continuing=True, fresh=fresh)
@@ -2159,6 +2163,14 @@ def starts_tainted(resumed: ChatSession | None, renewal: Renewal | None, own_wor
     if renewal is not None:
         return renewal.tainted and not own_words
     return resumes_tainted(resumed, own_words)
+
+
+def _note_told(resumed: ChatSession | None, renewal: Renewal | None) -> SessionSummary | None:
+    """The note of the chat a run's session begins with: the one it was renewed with, or the one the session it resumes
+    carries on."""
+    if renewal is not None:
+        return renewal.summary
+    return None if resumed is None else resumed.summary
 
 
 def first_text(opening: str, earlier: list[Message], resumed: ChatSession | None, renewal: Renewal | None) -> str:
@@ -2360,11 +2372,11 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     kept: bool = False
     # The note of the chat the session carries on (item 2474): the one it was renewed with now, or the one the resumed
     # session was, until a renewal writes another.
-    summary: SessionSummary | None = (
-        renewal.summary if renewal is not None else None if resumed is None else resumed.summary
-    )
+    summary: SessionSummary | None = _note_told(resumed, renewal)
     # The run's following of the program, once it has one: a stop that comes before has no session to keep.
     following: _Follow | None = None
+    # And its cuts and moves, which hold the note the session at work carries on once a move wrote one (item 3753).
+    moving: _Cuts | None = None
     try:
         async with provider.bridge.opened(door) as url, _private_folder() as folder:
             config_file: Path = await asyncio.to_thread(write_mcp_config, folder, mcp_config(door, url))
@@ -2404,7 +2416,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
             )
             following = follow
             opening: str = after_stop(f"{goal.content}\n\n{noted.content}", chat)
-            cuts: _Cuts = _Cuts(
+            moving = cuts = _Cuts(
                 agent=agent,
                 follow=follow,
                 launch=launch,
@@ -2431,7 +2443,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
             follow,
             shares_session=shares_session,
             resumed=resumed,
-            summary=summary,
+            summary=summary if moving is None else moving.carried(),
             tainted=agent.gate.tainted,
             stopped=False,
         )
@@ -2448,7 +2460,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
             None if kept else following,
             shares_session=shares_session,
             resumed=resumed,
-            summary=summary,
+            summary=summary if moving is None else moving.carried(),
             tainted=agent.gate.tainted,
             stopped=True,
         )
