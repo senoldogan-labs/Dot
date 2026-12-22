@@ -23,6 +23,7 @@ from dotagent.agent.review import ReviewRequest, ReviewVerdict
 from dotagent.browser.types import ActOutcome, PageView, Step, TextView
 from dotagent.config import PaceConfig, load_default_config
 from dotagent.core.errors import ToolExecutionError, ToolInputError
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.events import EventBus
 from dotagent.llm.types import ToolCall
 from dotagent.policy.engine import checked_when_tainted, decide
@@ -202,6 +203,7 @@ def _context(run: tuple[Store, EventBus, RunRecord], workspace: Path, gate: RunG
         dot_paths=(),
         # The owner's free mode is off (item 922).
         approvals=SimpleNamespace(free=False),
+        desktop=SimpleNamespace(remote_hold=RemoteHold(lambda *_: False)),
     )
     return ToolContext(
         runtime=runtime,  # type: ignore[arg-type]

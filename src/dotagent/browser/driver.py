@@ -2342,7 +2342,9 @@ async def _elements_of(page: Page, refs: Sequence[str]) -> tuple[Frame, list[Ele
     return frames[0], handles
 
 
-async def run_script(page: Page, script: str, timeout_s: float, refs: Sequence[str] = ()) -> tuple[ScriptEnd, str]:
+async def run_script(
+    page: Page, script: str, timeout_s: float, refs: Sequence[str], starting: Callable[[], None]
+) -> tuple[ScriptEnd, str]:
     """Run ``script`` in the page's own JavaScript world (item 263) and wait at most ``timeout_s`` for its value:
     Playwright calls a function and evaluates anything else, and waits for a promise either gives. With ``refs`` (item
     738), refs of the latest snapshot, the script is a function called with their elements, in that order, in the frame
@@ -2350,8 +2352,10 @@ async def run_script(page: Page, script: str, timeout_s: float, refs: Sequence[s
     as it is, not found again by a selector. Returns how it ended and the JSON of its value (``null`` for ``undefined``;
     a value JSON cannot hold, a DOM node, comes as Playwright writes it) or the message it threw. A script still
     running when the wait ends goes on in the page. The elements are found before the wait starts: a wait that ends
-    while they are found would say a script runs that never began."""
+    while they are found would say a script runs that never began. ``starting`` is called once they are, right before
+    the script is given to the page, and what it raises keeps the script out."""
     elements: tuple[Frame, list[ElementHandle]] | None = await _elements_of(page, refs) if refs else None
+    starting()
     try:
         async with asyncio.timeout(timeout_s):
             if elements is not None:

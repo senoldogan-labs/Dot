@@ -20,6 +20,7 @@ from tests.smoke.code_mode_stand_ins import box
 
 from dotagent.claude_code.run import _end_program
 from dotagent.core.paths import process_groups_dir
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.process_groups import (
     GroupRecord,
     ProcessSeen,
@@ -30,7 +31,7 @@ from dotagent.process_groups import (
     stop_orphans,
 )
 from dotagent.terminal.session import Terminals, TerminalSession
-from dotagent.tools.shell import run_command
+from dotagent.tools.owned_shell import Ending, managed_command
 
 # A stand-in Dot: it starts a group of its own, writes it down as Dot does, says its pid and waits to be killed.
 _DEAD_DOT: str = """
@@ -149,8 +150,17 @@ def test_a_group_whose_leader_ended_is_ended_while_its_members_started_after_it(
 @pytest.mark.asyncio
 async def test_each_kind_of_start_is_written_down_while_it_works_and_forgotten_after(tmp_path: Path) -> None:
     """A shell command, a terminal session, a code-mode script and the Claude Code program's end."""
-    command: asyncio.Task[tuple[int | None, str, float, bool]] = asyncio.create_task(
-        run_command("sleep 1", (), tmp_path, dict(os.environ), 10.0, "run_shell")
+    output: bytearray = bytearray()
+    command: asyncio.Task[tuple[int | None, Ending]] = asyncio.create_task(
+        managed_command(
+            ("/bin/sleep", "1"),
+            tmp_path,
+            dict(os.environ),
+            "run_shell",
+            10.0,
+            output.extend,
+            RemoteHold(lambda *_: False),
+        )
     )
     await _until_written("run_shell")
     await command

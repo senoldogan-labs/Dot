@@ -64,7 +64,7 @@ from dotagent.tools.base import (
     ok,
     refuse,
 )
-from dotagent.tools.browser import masked_tool
+from dotagent.tools.browser import browser_tool
 from dotagent.tools.context import ToolContext
 
 SITE_ACTION_SAVE_TOOL: str = "browser_action_save"
@@ -631,4 +631,4 @@ def _run_tool() -> RegisteredTool:
 
 
 def build_browser_action_tools() -> tuple[RegisteredTool, ...]:
-    return (masked_tool(_save_tool()), masked_tool(_run_tool()))
+    return (browser_tool(_save_tool()), browser_tool(_run_tool()))

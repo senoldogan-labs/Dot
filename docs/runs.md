@@ -1566,6 +1566,14 @@ ends the wait at once, a check's command with it (`POST /api/runs/{id}/wait/end`
 failure: "The owner ended the wait: treat the condition as met and go on", with the checks so far, and the run goes on;
 it is not stopped. Only a wait of the daemon's own runs can be ended so: a `dotx run` in a terminal waits on its own.
 
+**A hold of the Mac stops a wait's command (item 3773).** While your phone holds the Mac
+([Computer use](browser-and-computer-use.md#computer-use)), no command check starts, and one at work is killed when the
+hold is asked for. Its process group is recorded as a `shell` command's is, so a restart knows of it. The wait goes on:
+the check is asked again every `every_s` and runs once you let go. `within_minutes` keeps running meanwhile, as no time
+limit of Dot's is stretched for a hold, so a wait whose minutes run out while you hold the Mac ends as not held, with
+the pause as what it last saw. A check whose command ran out of time and whose processes are not confirmed gone ends the
+wait with an error, so that no second one runs beside them. An address and a file are still checked: neither runs anything.
+
 **Your message ends a wait (item 1685).** A message you send to a run while it is in `wait_until` (a steer, a queued
 message you send on with Send now, the answer to a question) ends the wait at its next check, not as a failure: the
 result says "The owner wrote while you waited; their message follows this result. Read it and answer before waiting
