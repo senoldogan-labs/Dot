@@ -299,9 +299,10 @@ log = get_logger(__name__)
 # The calls of a run whose arguments the trace of its notes reads (item 1715), the newest.
 _TRACED_CALLS: int = 200
 # A request of its own sent to a chat at work (item 915): the event of the line that leads to its chat, how long the
-# main model has to say so (the owner's send waits for it, so a little only), and how much of the message the line says.
+# main model has to say so (the owner's send waits for it; it answers in about 2 s, and a later answer leaves the
+# message where it was sent), and how much of the message the line says.
 STARTED_BESIDE_EVENT: str = "started_beside"
-_BESIDE_JUDGE_S: float = 12.0
+_BESIDE_JUDGE_S: float = 5.0
 _BESIDE_LINE_CHARS: int = 160
 # What a lane's first run is given of its chat (item 1984): the chat's newest runs of the owner's (its tasks' too), each
 # the owner's words and Dot's reply, so much of each.
