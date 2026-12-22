@@ -171,8 +171,14 @@ async def test_a_write_whose_read_back_differs_fails_the_call_naming_the_path_an
     login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Item 2568: a file that, read back after the write, does not hold the bytes written is a failed call, never a
-    quiet success. The disk is simulated here: the read-back returns five bytes whatever was written."""
-    monkeypatch.setattr(files, "_held_bytes", lambda path: b"short")
+    quiet success. The disk is simulated here: the read-back returns five bytes for whatever was written."""
+    held_bytes = files._held_bytes
+
+    def lost(path: Path, most: int) -> bytes:
+        held: bytes = held_bytes(path, most)
+        return held if held == b"old\n" else b"short"
+
+    monkeypatch.setattr(files, "_held_bytes", lost)
     write: ScriptedCall = ScriptedCall(tool="write_file", arguments={"path": "lost.txt", "content": "the whole text\n"})
     edit: ScriptedCall = ScriptedCall(tool="edit_file", arguments={"path": "kept.txt", "old": "old", "new": "newer"})
     async with _session(login_env, (write, edit)) as (runtime, manager):

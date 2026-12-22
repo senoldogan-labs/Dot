@@ -10,10 +10,12 @@ import re
 import secrets
 import shutil
 import stat
+import threading
 from collections.abc import Iterator
 from itertools import islice
 from pathlib import Path
 from typing import BinaryIO, TextIO
+from weakref import WeakValueDictionary
 
 from pydantic import AliasChoices, Field, JsonValue
 
@@ -49,6 +51,7 @@ from dotagent.tools.base import (
 )
 from dotagent.tools.context import ToolContext, run_sandbox
 from dotagent.tools.third_party import holds_third_party, matches_third_party
+from dotagent.tools.write_turn import WriteStopped, WriteTurn, in_write_turn
 from dotagent.undo.journal import JournalTarget, note_change, run_journal
 
 _IMAGE_SUFFIXES: frozenset[str] = frozenset(
@@ -60,6 +63,7 @@ _DEFAULT_LINE_LIMIT: int = 2000
 _MAX_LINE_CHARS: int = 2000
 _TEXT_CHUNK_CHARS: int = 8192
 _MAX_FILE_INPUT_BYTES: int = 64 * 1024 * 1024
+_TOO_LARGE_TO_EDIT: str = "nothing was changed: the file is too large for edit_file; change it with the shell instead"
 # Line separators recognized by str.splitlines(), for the text extracted by a document reader.
 _EXTRACTED_BREAK: re.Pattern[str] = re.compile(r"\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
 _HEADROOM_CHARS: int = 200  # room next to a page for the line that says where it continues
@@ -373,11 +377,12 @@ def journal_for(ctx: ToolContext, tool: str) -> JournalTarget:
     )
 
 
-def replace_in(folder: int, name: str, data: bytes) -> None:
+def replace_in(folder: int, name: str, data: bytes, turn: WriteTurn) -> None:
     """Put ``data`` in the file ``name`` of the open folder ``folder`` through a temporary file beside it that takes
     its place at once: what is at ``name`` is replaced, never followed. A file that is there keeps its permission bits;
     a new one gets those of any program's new file, ``0o666`` less the umask, which the kernel takes off as it makes
-    the file (item 556: a private ``0o600`` was no one's choice). Blocking."""
+    the file (item 556: a private ``0o600`` was no one's choice). Once the call of ``turn`` has ended, nothing is
+    replaced (item 3703). Blocking."""
     try:
         held: os.stat_result | None = os.stat(name, dir_fd=folder, follow_symlinks=False)
     except FileNotFoundError:
@@ -389,8 +394,9 @@ def replace_in(folder: int, name: str, data: bytes) -> None:
             if held is not None and stat.S_ISREG(held.st_mode):
                 os.fchmod(stream.fileno(), held.st_mode & 0o777)
             stream.write(data)
+        turn.begin()
         os.replace(temp, name, src_dir_fd=folder, dst_dir_fd=folder)
-    except OSError:
+    except (OSError, WriteStopped):
         with contextlib.suppress(FileNotFoundError):
             os.unlink(temp, dir_fd=folder)
         raise
@@ -399,11 +405,44 @@ def replace_in(folder: int, name: str, data: bytes) -> None:
 def atomic_write(path: Path, content: str, journal: JournalTarget) -> int:
     """Replace ``path`` with ``content`` through a temporary file (:func:`replace_in`). The change is noted in
     ``journal`` first; when that fails, the file is not changed."""
-    return atomic_write_bytes(path, content.encode("utf-8"), journal)
+    return atomic_write_bytes(path, content.encode("utf-8"), journal, WriteTurn())
 
 
-def atomic_write_bytes(path: Path, data: bytes, journal: JournalTarget) -> int:
+# One lock for each file being written (item 3703): between an edit's look that the file is still what it read and the
+# replace, no other write of Dot's gets in. Per file, so a write that hangs on a dead disk holds up no other file's.
+_writing: WeakValueDictionary[Path, threading.Lock] = WeakValueDictionary()
+_writing_guard: threading.Lock = threading.Lock()
+
+
+def _lock_of(path: Path) -> threading.Lock:
+    """The lock of the resolved ``path``, kept while a write holds or awaits it."""
+    with _writing_guard:
+        lock: threading.Lock = _writing.get(path) or threading.Lock()
+        _writing[path] = lock
+        return lock
+
+
+def atomic_write_bytes(path: Path, data: bytes, journal: JournalTarget, turn: WriteTurn) -> int:
     """:func:`atomic_write` for bytes: a picture, which no text encoding makes."""
+    with _lock_of(path):
+        return _replace_noted(path, data, journal, turn)
+
+
+def _replace_read(path: Path, held: bytes, data: bytes, journal: JournalTarget, turn: WriteTurn) -> None:
+    """:func:`atomic_write_bytes` for a change worked out from ``held``, the bytes read from ``path`` before it:
+    refused when it holds anything else by now (item 3703), so what another program or run wrote there meanwhile stays.
+    Its bytes are compared, since a time stamp also moves when nothing in the file did."""
+    with _lock_of(path):
+        if _held_bytes(path, len(held) + 1) != held:
+            raise ToolExecutionError(
+                "nothing was changed: the file changed since this edit read it; read it again and repeat the edit",
+                {"path": str(path)},
+            )
+        _replace_noted(path, data, journal, turn)
+
+
+def _replace_noted(path: Path, data: bytes, journal: JournalTarget, turn: WriteTurn) -> int:
+    """Note the change of ``path`` in ``journal`` and replace it with ``data``, the file's lock held."""
     with contextlib.suppress(FileNotFoundError, NotADirectoryError):
         if stat.S_ISDIR(os.lstat(path).st_mode):
             raise ToolExecutionError("path is a directory", {"path": str(path)})
@@ -416,18 +455,18 @@ def atomic_write_bytes(path: Path, data: bytes, journal: JournalTarget) -> int:
     except OSError as exc:
         raise _not_opened(path, exc) from exc
     try:
-        replace_in(folder, path.name, data)
+        replace_in(folder, path.name, data, turn)
     finally:
         os.close(folder)
     return len(data)
 
 
-def _held_bytes(path: Path) -> bytes:
-    """The bytes the regular file at the resolved ``path`` holds, opened as ``read_file`` opens it (:func:`_opened`).
-    Blocking."""
+def _held_bytes(path: Path, most: int) -> bytes:
+    """The first ``most`` bytes the regular file at the resolved ``path`` holds, opened as ``read_file`` opens it
+    (:func:`_opened`): one more than are expected tells a longer file too, and never takes in a huge one. Blocking."""
     with os.fdopen(_opened(path), "rb") as handle:
         try:
-            return handle.read()
+            return handle.read(most)
         except OSError as exc:
             raise ToolExecutionError("the file could not be read", {"path": str(path), "error": str(exc)}) from exc
 
@@ -441,7 +480,7 @@ def read_back(path: Path, data: bytes) -> None:
     write meant to put there (item 2568): a write so read back is held by its own record, and one that is not is a
     failed call, never a quiet success. It says that the bytes landed, not that they are the right ones. Blocking."""
     try:
-        held: bytes = _held_bytes(path)
+        held: bytes = _held_bytes(path, len(data) + 1)
     except ToolExecutionError as exc:
         raise ReadBackError(
             "the file could not be read back after the write, so the write is not shown to have held; read it",
@@ -466,10 +505,10 @@ def unheld_write(error: ReadBackError) -> ToolResult:
     return fail(str(error)).model_copy(update={"unheld_write": True})
 
 
-def _write_blocking(path: Path, content: str, journal: JournalTarget) -> int:
+def _write_blocking(path: Path, content: str, journal: JournalTarget, turn: WriteTurn) -> int:
     """Write ``content`` to ``path`` (:func:`atomic_write`) and read it back (:func:`read_back`): the bytes written."""
     data: bytes = content.encode("utf-8")
-    written: int = atomic_write_bytes(path, data, journal)
+    written: int = atomic_write_bytes(path, data, journal, turn)
     read_back(path, data)
     return written
 
@@ -490,7 +529,8 @@ def _write_file_tool() -> RegisteredTool:
     async def run(args: WriteFileArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
         path: Path = Path(authorized.target)
         try:
-            written: int = await asyncio.to_thread(_write_blocking, path, args.content, journal_for(ctx, "write_file"))
+            journal: JournalTarget = journal_for(ctx, "write_file")
+            written: int = await in_write_turn(path, lambda turn: _write_blocking(path, args.content, journal, turn))
         except ReadBackError as exc:
             return unheld_write(exc)
         lines: int = args.content.count(chr(10)) + 1
@@ -513,6 +553,10 @@ def _write_file_tool() -> RegisteredTool:
 
 # How many lines an ambiguous edit names at most (item 1181).
 _MAX_LINES_NAMED: int = 20
+# How much of a file the search for the lines closest to a text that is not there reads (item 3703): weighing each of
+# millions of lines, or one of megabytes, would take the call's whole time.
+_MAX_LINES_WEIGHED: int = 20_000
+_MAX_CHARS_WEIGHED: int = 4 * 1024 * 1024
 
 
 class EditFileArgs(ToolArgs):
@@ -530,10 +574,13 @@ class EditFileArgs(ToolArgs):
 
 
 def _closest_lines(text: str, needle: str) -> str:
+    """The lines of ``text`` closest to the first of ``needle``, among its first :data:`_MAX_LINES_WEIGHED` that are no
+    longer than a line ``read_file`` shows whole."""
     stripped: str = needle.strip()
-    first: str = stripped.splitlines()[0] if stripped else ""
+    first: str = stripped.splitlines()[0][:_MAX_LINE_CHARS] if stripped else ""
+    lines: list[str] = text[:_MAX_CHARS_WEIGHED].splitlines()[:_MAX_LINES_WEIGHED]
     candidates: list[str] = difflib.get_close_matches(
-        first, [line.strip() for line in text.splitlines()], n=3, cutoff=0.6
+        first, [line.strip() for line in lines if len(line) <= _MAX_LINE_CHARS], n=3, cutoff=0.6
     )
     return "; ".join(repr(candidate) for candidate in candidates)
 
@@ -544,9 +591,13 @@ def _lines_of(text: str, needle: str) -> list[int]:
     it from the lines it read rather than reading the file again. Numbers only, so a third party's file says nothing of
     its own through them."""
     found: list[int] = []
+    line: int = 1
+    counted: int = 0
     start: int = text.find(needle)
     while start != -1 and len(found) < _MAX_LINES_NAMED:
-        found.append(text.count("\n", 0, start) + 1)
+        line += text.count("\n", counted, start)
+        counted = start
+        found.append(line)
         start = text.find(needle, start + len(needle))
     return found
 
@@ -561,14 +612,33 @@ def _with_crlf(snippet: str) -> str:
     return snippet.replace("\r\n", "\n").replace("\n", "\r\n")
 
 
-def _edit_blocking(path: Path, old: str, new: str, replace_all: bool, journal: JournalTarget, workspace: Path) -> str:
+def _editable_bytes(path: Path) -> bytes:
+    """What the file at ``path`` holds, for an edit of it; one too large is refused before it is read (item 3703)."""
+    with os.fdopen(_opened(path), "rb") as handle:
+        try:
+            return _bounded_payload(handle, path)
+        except ToolExecutionError as exc:
+            raise ToolExecutionError(_TOO_LARGE_TO_EDIT, exc.context) from exc
+
+
+def _raise_if_too_large(path: Path, text: str, old: str, new: str, replaced: int) -> None:
+    """Refuse an edit whose result would be larger than a file ``edit_file`` takes, before it is built."""
+    size: int = len(text) + replaced * (len(new) - len(old))
+    if size > _MAX_FILE_INPUT_BYTES:
+        raise ToolExecutionError(
+            _TOO_LARGE_TO_EDIT, {"path": str(path), "chars_after": size, "limit": _MAX_FILE_INPUT_BYTES}
+        )
+
+
+def _edit_blocking(
+    path: Path, old: str, new: str, replace_all: bool, journal: JournalTarget, workspace: Path, turn: WriteTurn
+) -> str:
     """Replace ``old`` with ``new`` in the file and leave every other byte as it was: a file that breaks its lines with
     CRLF keeps them, and the old and the new text are taken with CRLF too (``read_file`` shows lines without it). Only
     UTF-8 text is edited; a file in another encoding is refused, saying so, rather than guessed at. When ``old`` is not
     found, the error names the file's closest lines, but for a file third parties wrote (item 494): an error does not
     mark the run untrusted."""
-    with os.fdopen(_opened(path), "rb") as handle:
-        held: bytes = handle.read()
+    held: bytes = _editable_bytes(path)
     try:
         text: str = held.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -592,8 +662,10 @@ def _edit_blocking(path: Path, old: str, new: str, replace_all: bool, journal: J
             f"the text occurs {occurrences} times; add surrounding context or set replace_all",
             {"path": str(path), "at_lines": at_lines},
         )
-    updated: str = text.replace(old, new) if replace_all else text.replace(old, new, 1)
-    _write_blocking(path, updated, journal)
+    _raise_if_too_large(path, text, old, new, occurrences)
+    data: bytes = (text.replace(old, new) if replace_all else text.replace(old, new, 1)).encode("utf-8")
+    _replace_read(path, held, data, journal, turn)
+    read_back(path, data)
     return (
         f"Edited {path}: replaced {occurrences if replace_all else 1} occurrence(s); read back, the file holds the "
         "change"
@@ -605,15 +677,12 @@ def _edit_file_tool() -> RegisteredTool:
         return _write_action("edit_file", resolve_path(args.path, ctx), ctx, "Edit")
 
     async def run(args: EditFileArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
+        path: Path = Path(authorized.target)
+        journal: JournalTarget = journal_for(ctx, "edit_file")
         try:
-            message: str = await asyncio.to_thread(
-                _edit_blocking,
-                Path(authorized.target),
-                args.old,
-                args.new,
-                args.replace_all,
-                journal_for(ctx, "edit_file"),
-                ctx.workspace,
+            message: str = await in_write_turn(
+                path,
+                lambda turn: _edit_blocking(path, args.old, args.new, args.replace_all, journal, ctx.workspace, turn),
             )
         except ReadBackError as exc:
             return unheld_write(exc)

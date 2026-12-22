@@ -24,6 +24,7 @@ from dotagent.tools.browser import upload_copies
 from dotagent.tools.context import ToolContext
 from dotagent.tools.files import _edit_blocking, _read_blocking, _walk, atomic_write, build_file_tools
 from dotagent.tools.pages import page_file
+from dotagent.tools.write_turn import WriteTurn
 from dotagent.undo.journal import JournalTarget
 
 
@@ -63,7 +64,7 @@ def test_a_file_tool_follows_no_link_put_on_the_path_it_checked(tmp_path: Path) 
     with pytest.raises(UndoError, match="Not a directory"):
         atomic_write(checked, "planted\n", _journal(tmp_path))
     with pytest.raises(ToolExecutionError):
-        _edit_blocking(checked, "secret", "planted", False, _journal(tmp_path), workspace)
+        _edit_blocking(checked, "secret", "planted", False, _journal(tmp_path), workspace, WriteTurn())
     with pytest.raises(ToolExecutionError, match="is a link now"):
         atomic_write(workspace / "notes" / "new.txt", "planted\n", _journal(tmp_path))
     assert sorted(path.name for path in secret.iterdir()) == ["a.txt"]

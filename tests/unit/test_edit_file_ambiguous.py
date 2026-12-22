@@ -7,6 +7,7 @@ import pytest
 from dotagent.core.errors import ToolExecutionError
 from dotagent.policy.paths import expand_path
 from dotagent.tools.files import _edit_blocking
+from dotagent.tools.write_turn import WriteTurn
 from dotagent.undo.journal import JournalTarget
 
 
@@ -23,6 +24,6 @@ def test_an_ambiguous_edit_names_the_lines_of_its_text(tmp_path: Path) -> None:
         body: str = newline.join(["# Title", "Read more", "", "text", "Read more", ""])
         path.write_bytes(body.encode("utf-8"))
         with pytest.raises(ToolExecutionError) as raised:
-            _edit_blocking(path, "Read more", "Read on", False, journal, workspace)
+            _edit_blocking(path, "Read more", "Read on", False, journal, workspace, WriteTurn())
         assert raised.value.context["at_lines"] == [2, 5]
         assert path.read_bytes() == body.encode("utf-8")

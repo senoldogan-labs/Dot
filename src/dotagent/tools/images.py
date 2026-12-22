@@ -57,6 +57,8 @@ from dotagent.tools.base import (
 )
 from dotagent.tools.context import ToolContext
 from dotagent.tools.files import atomic_write_bytes, journal_for, write_action
+from dotagent.tools.write_turn import in_write_turn
+from dotagent.undo.journal import JournalTarget
 
 if TYPE_CHECKING:
     from dotagent.agent.attachments import AttachedFile, StoredAttachment
@@ -315,7 +317,8 @@ def _generate_image_tool() -> RegisteredTool:
             png, how = await (_photo(args, ctx) if args.photo is not None else _drawing(args, ctx))
         except MissingSecretError as error:
             return fail(_no_key_words(str(error.context.get("name", "GOOGLE_API_KEY"))))
-        written: int = await asyncio.to_thread(atomic_write_bytes, path, png, journal_for(ctx, GENERATE_IMAGE_TOOL))
+        journal: JournalTarget = journal_for(ctx, GENERATE_IMAGE_TOOL)
+        written: int = await in_write_turn(path, lambda turn: atomic_write_bytes(path, png, journal, turn))
         text: str = f"Saved {path} ({written:,} bytes): {how} It is shown in the conversation."
         view, whole = await asyncio.to_thread(lambda: (_model_view(png), _png_image(png)))
         return ok_with_images(text, (view,), (whole,))

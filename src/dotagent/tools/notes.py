@@ -21,6 +21,7 @@ from dotagent.policy.types import ActionInfo
 from dotagent.tools.base import TASK_MODES, RegisteredTool, ToolArgs, ToolResult, make_tool, ok
 from dotagent.tools.context import ToolContext
 from dotagent.tools.files import journal_for, replace_in
+from dotagent.tools.write_turn import WriteTurn, in_write_turn
 from dotagent.undo.journal import JournalTarget, note_change
 
 NOTES_TOOL: str = "write_notes"
@@ -91,7 +92,9 @@ def _existing(folder: int, name: str) -> str:
         return stream.read().decode("utf-8")
 
 
-def _write_notes(folder: Path, name: str, content: str, append: bool, journal: JournalTarget) -> tuple[Path, int]:
+def _write_notes(
+    folder: Path, name: str, content: str, append: bool, journal: JournalTarget, turn: WriteTurn
+) -> tuple[Path, int]:
     """Write ``content`` to the notes file ``name`` of ``folder``, or add it at the end; the file's path and its size.
     Blocking."""
     path: Path = folder / name
@@ -106,7 +109,7 @@ def _write_notes(folder: Path, name: str, content: str, append: bool, journal: J
         # Noted with every link resolved, as the file tools note their paths, so that ``dotx undo`` sees a link that
         # comes above it later for what it is.
         note_change(journal, path, data)
-        replace_in(descriptor, name, data)
+        replace_in(descriptor, name, data, turn)
     finally:
         os.close(descriptor)
     return path, len(data)
@@ -134,8 +137,10 @@ def _notes_tool() -> RegisteredTool:
         folder: Path = await asyncio.to_thread(
             _notes_folder, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
         )
-        path, size = await asyncio.to_thread(
-            _write_notes, folder, f"{ctx.run_id}.md", args.content, args.append, journal_for(ctx, NOTES_TOOL)
+        name: str = f"{ctx.run_id}.md"
+        journal: JournalTarget = journal_for(ctx, NOTES_TOOL)
+        path, size = await in_write_turn(
+            folder / name, lambda turn: _write_notes(folder, name, args.content, args.append, journal, turn)
         )
         if args.append:
             return ok(f"Added to the notes; {path} is now {size} bytes")

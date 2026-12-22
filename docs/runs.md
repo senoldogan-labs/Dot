@@ -434,7 +434,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   (a theme), a picture `generate_image` shows the model as it writes it, a helper's report. So is a file `write_file`
   or `edit_file` wrote (item 2568): after its write each reads the file back from disk and compares it with the bytes
   it meant to write, and a file that does not hold them fails the call with the path, the size written and the size
-  read; the file changed all the same, so it stays an act the run must look at before it ends done. Models forgot the read after many edits, and 16 runs in four days on the owner's Mac ended not verified with
+  read; the file changed all the same, so it stays an act the run must look at before it ends done. So does a write
+  that ran out of time once it had begun to change the file; one stopped before that changes nothing (item 3703).
+  Models forgot the read after many edits, and 16 runs in four days on the owner's Mac ended not verified with
   their work in place. The read-back says the bytes landed, not that they are the right ones: whether the change does
   what the goal asked is still the goal check's to judge, as it was after a read. A file a command writes (a
   redirect) is the command's own record, as before. A failed call proves
