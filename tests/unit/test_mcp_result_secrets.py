@@ -5,6 +5,7 @@ import asyncio
 import collections
 import json
 import pprint
+import random
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -460,3 +461,53 @@ def test_an_apostrophe_in_a_secret_does_not_end_it_in_a_json_string(
         text: str = json.dumps(form(record(f"Xy9'{after}Qm\"7{FIELD}")))
         shown: str = mcp_structured.masked_text(text[: len(text) - cut], ())
         assert FIELD not in shown and "Qm" not in shown
+
+
+@pytest.mark.parametrize("before", ['5"', 'say " twice', '"', 'a", b', ': "', "it's 5\""])
+@pytest.mark.parametrize(
+    "secret", [f"it's-{FIELD}", f"-it's {FIELD}", f'ab"{FIELD}', f'ab", {FIELD}', f"ab\"-'{FIELD}"]
+)
+@pytest.mark.parametrize("padding", [0, 9000])
+def test_a_stray_quote_before_a_secret_does_not_hide_its_name(before: str, secret: str, padding: int) -> None:
+    for between in ({}, {"path": "C:\\tmp"}, {"path": "C:\\tmp", "password": "short"}):
+        for value in (secret, [secret], (secret, 1), secret.encode()):
+            record = {"note": "x " * (padding // 2), "size": before, **between, "signing_key": value, "count": 2}
+            for text in (repr(record), f"[{record!r}, {record!r}]"):
+                assert FIELD not in mcp_structured.masked_text(text, ()), text[padding:]
+
+
+_BITS: tuple[str, ...] = (
+    *("'", '"', "\\", "\n", ", ", "}", "]", ":", " ", "a", "7", "': '", '", "', "(", "{", "=", "-", "b'", "\t", "word"),
+)
+
+
+def _made_up_record(rng: random.Random) -> dict[str, str | int | bytes | list[str] | tuple[str, int]]:
+    def words(most: int) -> str:
+        return "".join(rng.choice(_BITS) for _ in range(rng.randrange(most)))
+
+    record: dict[str, str | int | bytes | list[str] | tuple[str, int]] = {}
+    for _ in range(rng.randrange(1, 5)):
+        secret: str = f"{words(6)}{FIELD}{words(6)}{rng.choice(['', ' more' * 25, FIELD])}"
+        value: str | bytes | list[str] | tuple[str, int] = rng.choice(
+            [secret, secret, [secret, "x"], (secret, 1), secret.encode()]
+        )
+        record[rng.choice(["size", "note", "path"])] = rng.choice([words(7), 3, [words(4)]])
+        record[rng.choice(["password", "signing_key", "recovery_codes", "api_key"])] = value
+    return record
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_no_mix_of_quotes_and_brackets_shows_a_secret(seed: int) -> None:
+    """Each review of item 3902 found one more mix by hand; these are 6000 made-up ones, raw and in a string of JSON,
+    whole and cut off."""
+    rng: random.Random = random.Random(seed)
+    for _ in range(1500):
+        text: str = rng.choice([repr, pprint.pformat])(_made_up_record(rng))
+        form: str = rng.choice(["raw", "json", "cut", "log"])
+        if form == "json":
+            text = json.dumps(text)
+        elif form == "cut":
+            text = json.dumps({"log": text})[: -rng.randrange(1, 4)]
+        elif form == "log":
+            text = f"log {text} and {text}\n{text}"
+        assert FIELD not in mcp_structured.masked_text(text, ()), text

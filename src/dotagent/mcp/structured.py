@@ -98,8 +98,8 @@ _JSON: json.JSONDecoder = json.JSONDecoder(object_pairs_hook=_members, parse_int
 # Where a JSON object may begin among other words. A list around it has no name to mask by.
 _OPENS: re.Pattern[str] = re.compile(r"\{\s*+\"")
 # The same in a string of other JSON, where the quotes of the object and the breaks of its lines are escaped, and in
-# either.
-_ESCAPED_OPENS: re.Pattern[str] = re.compile(r"\{(?:\s|\\++[nrt])*+\\++(?:\"|u0022)")
+# either. An even number of backslashes escapes no quote.
+_ESCAPED_OPENS: re.Pattern[str] = re.compile(r"\{(?:\s|\\++[nrt])*+(?<!\\)\\(?:\\\\)*+(?:\"|u0022)")
 _ANY_OPENS: re.Pattern[str] = re.compile(r"\{(?:\s|\\++[nrt])*+(?:\\*+\"|\\++u0022)")
 # A string of JSON that no backslash stands before. An escaped quote begins none: begun at each of them, the rest of a
 # cut-off line would be read again and again.
@@ -115,7 +115,7 @@ _QUOTE: str = r"(?:\\*+[\"']|\\++u0022)"
 # known by the quote after it alone.
 _PREFIX: str = r"(?:[rR][bB]?|[bB][rR]?|[uU])?"
 _IN_ROUND_BRACKETS: str = (
-    rf"(?:{_PREFIX}[\"']|[\d(\[{{<]|[+-](?:\d|inf|nan)|(?:None|True|False|Ellipsis|nan|inf)\s*+,"
+    rf"(?:{_PREFIX}{_QUOTE}|[\d(\[{{<]|[+-](?:\d|inf|nan)|(?:None|True|False|Ellipsis|nan|inf)\s*+,"
     r"|[A-Za-z_][\w.]*+(?:\(|\s*+,(?=[^()\"'\n]*+[\"'])))"
 )
 _NUMBER_OR_FLAG: str = r"[+-]?\d[\w.+-]*+|[Tt]rue|[Ff]alse"
@@ -139,13 +139,10 @@ _BRACKET_OR_QUOTE: re.Pattern[str] = re.compile(rf"[\[\]{{}}]|(?<!\\){_QUOTE}")
 _IN_A_TUPLE: re.Pattern[str] = re.compile(rf"[\[\]{{}}()]|(?<!\\){_QUOTE}")
 # The same in a value in angle brackets.
 _IN_ANGLES: re.Pattern[str] = re.compile(rf"[\[\]{{}}()<>]|(?<!\\){_QUOTE}")
-# A string that goes on another, on its line or the next, as Python breaks a long one up: no field's name. One that was
-# cut off ends with its line. In a string of JSON the breaks between them are escaped, and so are some of their quotes.
-_CUT: str = r"\\?(?=\n|\Z)"
-_GOES_ON_AS: re.Pattern[str] = re.compile(
-    rf"(?:\s|\\++[nrt])++{_PREFIX}(?:\"(?:[^\"\\\n]++|\\[^\n])*+(?:\"|{_CUT})|'(?:[^'\\\n]++|\\[^\n])*+(?:'|{_CUT})"
-    rf"|(?P<escaped>\\++\")(?:(?!(?P=escaped))[^\n])*+(?:(?P=escaped)|{_CUT}))(?!(?<!\\[\"'])\s*+:)"
-)
+# What opens a string that goes on another, on its line or the next, as Python breaks a long one up. In a string of JSON
+# the breaks between them are escaped, and so are some of their quotes.
+_GOES_ON_AS: re.Pattern[str] = re.compile(rf"(?:\s|\\++[nrt])++{_PREFIX}(?P<opens>{_QUOTE})")
+_NAMES: re.Pattern[str] = re.compile(r"\s*+:")
 _WHOLE_ENDS: dict[str, re.Pattern[str]] = {
     quote: re.compile(rf"(?:[^\\{quote}\n]++|\\[^\n])*+(?P<end>{quote}|\n|\Z|\\)") for quote in ('"', "'")
 }
@@ -224,23 +221,24 @@ def masked_value(value: JsonValue, known: tuple[str, ...]) -> str:
 
 
 def _record_in(string: str, known: tuple[str, ...]) -> str | None:
-    """A JSON ``string`` that holds a record a server wrote as a string, in JSON's or in Python's spelling, with that
-    masked, or ``None`` when it holds none. What it says is read, not how JSON escaped it: there an apostrophe in a
-    value of Python's looks like the value's end."""
-    if "\\" not in string:
+    """A JSON ``string`` that holds a record a server wrote as a string, with that masked, or ``None`` when it holds
+    none."""
+    if _ESCAPED_OPENS.search(string) is None:
         return None
     try:
         held: str = json.loads(string)
     except ValueError:
-        return None
-    if _ESCAPED_OPENS.search(string) is None and _LOOSE_FIELD.search(held) is None:
         return None
     masked: str = masked_text(held, known)
     return string if masked == held else dumps_compact(masked)
 
 
 def _string_ends(quote: str) -> re.Pattern[str]:
-    return re.compile(rf"(?<!\\){re.escape(quote)}|\n")
+    """A quote that ends a string ``quote`` opened, after any escaped backslashes that end the string's words, or the
+    end of its line. Each time a text is escaped again its backslashes double: a quote written ``\\"`` stands after four
+    of them for each backslash of the string, and one of the string's own after two more."""
+    written: int = 2 * (len(quote) - len(quote.lstrip("\\")) + 1)
+    return re.compile(rf"(?<!\\)(?:\\{{{written}}})*+(?P<end>{re.escape(quote)})|(?P<line>\n)")
 
 
 def _string_end(text: str, quote: str, start: int, until: int) -> tuple[int, int] | None:
@@ -257,7 +255,7 @@ def _string_end(text: str, quote: str, start: int, until: int) -> tuple[int, int
             at = text.find("\n", at, until)
         return None if at < 0 else (at, at + 1)
     ends: re.Match[str] | None = _string_ends(quote).search(text, start, until)
-    return None if ends is None else ends.span()
+    return None if ends is None else ends.span("end" if ends["line"] is None else "line")
 
 
 def _ends_there(text: str, at: int) -> bool:
@@ -297,14 +295,15 @@ class _Hidden(NamedTuple):
 
 
 def _strings_end(text: str, end: int) -> int:
-    """Where the last of the strings ends that go on the one that ended at ``end``, or its line, when the string may be
-    a cut-off one of JSON whose apostrophe looks like its end (:func:`_ends_there`)."""
+    """Where the last of the strings ends that go on the one that ended at ``end``, or its line when it was cut off."""
     after: re.Match[str] | None = _GOES_ON_AS.match(text, end)
     while after is not None:
-        end = after.end()
-        if after["escaped"] is None and text[end - 1] in "\"'" and not _ends_there(text, end - 1):
-            line: int = text.find("\n", end)
-            return len(text) if line < 0 else line
+        ends: tuple[int, int] | None = _string_end(text, after["opens"], after.end(), len(text))
+        if ends is None:
+            return len(text)
+        if _NAMES.match(text, ends[1]) is not None and text[ends[0]] != "\n":
+            return end
+        end = ends[0] if text[ends[0]] == "\n" else ends[1]
         after = _GOES_ON_AS.match(text, end)
     return end
 
@@ -350,7 +349,7 @@ def _hidden_value(text: str, found: re.Match[str]) -> _Hidden | None:
         return _Hidden(opened, len(text), "***")
     closing: str = text[slice(*ends)]
     if closing == "\n":
-        return _Hidden(opened, ends[0], "***")
+        return _Hidden(opened, _strings_end(text, ends[0]), "***")
     until: int = _strings_end(text, ends[1])
     if _AFTER_VALUE.match(text, until):
         return _Hidden(opened, until, f"***{closing}")
