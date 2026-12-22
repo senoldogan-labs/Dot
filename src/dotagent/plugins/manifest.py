@@ -50,14 +50,36 @@ def _loaded_json(path: Path, text: str) -> object:
     return loaded
 
 
+def inside(folder: Path, written: str) -> Path:
+    """``folder / written``, for a path a plugin is read from: it must be relative, without ``..``, and still in
+    ``folder`` once its links are followed. Raises PluginError naming it before anything it names is read."""
+    named: Path = folder / written
+    if (
+        "\0" in written
+        or Path(written).is_absolute()
+        or ".." in Path(written).parts
+        or not named.resolve().is_relative_to(folder.resolve())
+    ):
+        raise PluginError("a path of the plugin leads out of its folder, so it is left out", {"entry": written})
+    return named
+
+
 def parse_manifest(path: Path, text: str) -> PluginManifest:
+    """The manifest in ``text``. Its name must be one folder's name, as the plugin's data folder is called by it."""
     try:
-        return PluginManifest.model_validate(_loaded_json(path, text))
+        manifest: PluginManifest = PluginManifest.model_validate(_loaded_json(path, text))
     except ValidationError as exc:
         raise PluginError(
             "plugin.json does not follow the Claude Code plugin layout",
             {"path": str(path), "errors": _validation_errors(exc)},
         ) from exc
+    name: str = manifest.name
+    if name == ".." or Path(name).name != name or "\0" in name:
+        raise PluginError(
+            "the name in plugin.json cannot be the name of a folder, so the plugin is not used",
+            {"path": str(path), "name": name},
+        )
+    return manifest
 
 
 def parse_servers_file(path: Path, text: str) -> McpServersFile:
