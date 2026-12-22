@@ -40,8 +40,10 @@ A guard that fails says what to do; its message is the rule. What no check holds
   push stops the older run of the same pull request. `scripts/merge_pr.py` refuses while a latest run of the two is
   going, red or cancelled, or has not started for a head whose files reach it. A green run must also list every
   selected native job as passed; a skipped or missing job is named and holds the merge (item 3089). A smoke selection
-  of zero files needs no Mac job. A `Fixes-main-red:` line lets a pull
-  request past main's red gate, not past its own red UI run: fix the test, or quarantine a flaky one. A red run of
+  of zero files needs no Mac job. A run of main's gate whose jobs only waited in vain for a machine is not red (item
+  3866). Main is then pending, and the owner's update waits, until the next push, `gh run rerun <run> --failed` or
+  `gh workflow run gate.yml --ref main` tests it. A `Fixes-main-red:` line lets a pull request past main's red gate, not
+  past its own red UI run: fix the test, or quarantine a flaky one. A red run of
   `ios.yml`, `browser.yml` or `smoke-macos.yml` on main (the night's whole run, or a push's) opens the fix item
   "<workflow> is red on main"; the nights stay as they were, and the owner's deploy waits for them. A flaky UI test that
   failed and then passed at the same commit goes on `tests/quarantine.toml` (`scripts/quarantine.py add` takes the two
