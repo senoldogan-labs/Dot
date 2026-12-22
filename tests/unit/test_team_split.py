@@ -1,6 +1,7 @@
 """Item 3676: a split of a bot moves its schedules with the new bots, whole or not at all. Two connections to one
 throwaway SQLite file: the daemon's, which accepts the split, and another writer's."""
 
+import sqlite3
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +14,7 @@ import pytest_asyncio
 from dotagent.agent import team_review_service
 from dotagent.agent.orders import WorkDesk
 from dotagent.agent.team_review import SplitPart, TeamProposal, TeamReview, TeamReviewState
-from dotagent.core.errors import RunConflict
+from dotagent.core.errors import InvalidValueError, RunConflict, StoreError
 from dotagent.store.db import Store
 from dotagent.store.models import AgentRecord, ScheduleOptions, ScheduleRecord
 
@@ -193,3 +194,49 @@ async def test_a_refused_move_leaves_no_new_bot(stores: _Stores, monkeypatch: py
     assert (await stores.writer.get_schedule(gone.id)).options.agent_id == other.id
     state: TeamReviewState = await team_review_service.load(stores.writer)
     assert state.review is not None and state.review.proposals[0].status == "waiting"
+
+
+async def test_a_split_whose_card_cannot_be_stored_is_not_made_and_can_be_tried_again(
+    stores: _Stores, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3832: the write of the card fails after the bots and the moves."""
+    source: AgentRecord = await _bot(stores.daemon, "Hunter")
+    routine: ScheduleRecord = await _routine(stores.daemon, "Apply", source.id)
+    await _propose_split(stores.daemon, source, (routine,))
+    execute = stores.daemon._db.execute
+
+    def no_card(sql: str, parameters: Sequence[object] = ()) -> Awaitable[aiosqlite.Cursor]:
+        if sql.startswith("INSERT INTO kv"):
+            raise sqlite3.OperationalError("disk I/O error")
+        return execute(sql, parameters)
+
+    with monkeypatch.context() as failing:
+        failing.setattr(stores.daemon._db, "execute", no_card)
+        with pytest.raises(StoreError):
+            await _accept(stores.daemon)
+
+    assert {agent.id for agent in await stores.writer.list_agents()} == {source.id}
+    assert (await stores.writer.get_schedule(routine.id)).options.agent_id == source.id
+
+    await _accept(stores.daemon)
+
+    assert (await stores.writer.get_schedule(routine.id)).options.agent_id == await _made(stores.writer, "Part 1")
+    state: TeamReviewState = await team_review_service.load(stores.writer)
+    assert state.review is not None and state.review.proposals[0].status == "accepted"
+
+
+async def test_a_name_taken_as_the_split_starts_refuses_it(stores: _Stores, monkeypatch: pytest.MonkeyPatch) -> None:
+    source: AgentRecord = await _bot(stores.daemon, "Hunter")
+    routine: ScheduleRecord = await _routine(stores.daemon, "Apply", source.id)
+    await _propose_split(stores.daemon, source, (routine,))
+
+    async def take_the_name() -> None:
+        await _bot(stores.writer, "part 1")
+
+    _before_the_split_writes(monkeypatch, stores.daemon, take_the_name)
+
+    with pytest.raises(InvalidValueError):
+        await _accept(stores.daemon)
+
+    assert sorted(agent.name for agent in await stores.writer.list_agents()) == ["Hunter", "part 1"]
+    assert (await stores.writer.get_schedule(routine.id)).options.agent_id == source.id
