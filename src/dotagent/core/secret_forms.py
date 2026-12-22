@@ -11,7 +11,9 @@ import html
 import json
 import re
 import string
+from bisect import bisect_left
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from functools import lru_cache
 from urllib.parse import quote, quote_plus
 
@@ -154,6 +156,68 @@ def forget_forms() -> None:
     re.purge()
 
 
+# An escape with letters in its digits, which a text may write in either case.
+_HEX_ESCAPE: re.Pattern[str] = re.compile(r"%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}")
+# A character as HTML writes it: by its number, or one of the names an escaping uses.
+_ENTITY: re.Pattern[str] = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|amp|lt|gt|quot|apos);")
+
+
+@dataclass(frozen=True)
+class _Reading:
+    """A text read one way, and where its characters stand in the text itself: each place of ``joins`` (a character of
+    the reading that several of the text's were read as) moves what comes after it on by ``shifts`` in all."""
+
+    text: str
+    joins: tuple[int, ...]
+    shifts: tuple[int, ...]
+
+    def place(self, at: int) -> int:
+        """Where the reading's character ``at`` begins in the text; for the end of a run of characters, where it
+        ends."""
+        before: int = bisect_left(self.joins, at)
+        return at + (self.shifts[before - 1] if before else 0)
+
+
+def _one_case(text: str) -> str:
+    """``text``, of the same length, with the digits of its escapes in the case :func:`forms_of` writes them in."""
+    return _HEX_ESCAPE.sub(
+        lambda found: found.group().upper() if found.group()[0] == "%" else found.group().lower(), text
+    )
+
+
+def _without_entities(text: str) -> _Reading:
+    """``text`` with each character HTML wrote as an entity read back."""
+    parts: list[str] = []
+    joins: list[int] = []
+    shifts: list[int] = []
+    done: int = 0
+    length: int = 0
+    for found in _ENTITY.finditer(text):
+        character: str = html.unescape(found.group())
+        if len(character) != 1:
+            continue
+        parts += (text[done : found.start()], character)
+        length += found.start() - done + 1
+        done = found.end()
+        joins.append(length - 1)
+        shifts.append(done - length)
+    return _Reading("".join((*parts, text[done:])), tuple(joins), tuple(shifts))
+
+
+def _readings(text: str) -> Iterator[_Reading]:
+    """``text`` as it is and, where it holds such an escape, with its escapes in one case and with its entities read
+    back: a page may mix the ways it writes a value's characters, so that no list of forms holds them all."""
+    yield _Reading(text, (), ())
+    if "%" in text or "\\u" in text:
+        one_case: str = _one_case(text)
+        if one_case != text:
+            yield _Reading(one_case, (), ())
+    if "&" in text:
+        read: _Reading = _without_entities(text)
+        if read.joins:
+            yield read
+
+
 def _found(text: str, form: str) -> Iterator[tuple[int, int]]:
     """Where ``form`` stands in ``text``, places that overlap joined into one."""
     start: int = text.find(form)
@@ -169,26 +233,28 @@ def _found(text: str, form: str) -> Iterator[tuple[int, int]]:
 
 def mask_each(text: str, held: Iterable[tuple[Iterable[str], str]], min_chars: int) -> str:
     """:func:`mask_values` for values of more than one mask, each group of ``held`` with its own. Every form is looked
-    for in ``text`` as it was, and places that overlap become one, under the mask of the longest: masked one group
-    after the other, a value that stands inside a longer one would break it, and what is left of the longer one would
-    be found by no mask (item 3842)."""
-    places: list[tuple[int, int, str]] = sorted(
-        (start, end, mask)
-        for values, mask in held
-        for form in held_forms(values, min_chars)
-        for start, end in _found(text, form)
+    for in ``text`` as it was, in each way of reading it (:func:`_readings`), and places that overlap become one, under
+    the mask of the longest: masked one group after the other, a value that stands inside a longer one would break it,
+    and what is left of the longer one would be found by no mask (item 3842)."""
+    forms: list[tuple[str, str]] = [(form, mask) for values, mask in held for form in held_forms(values, min_chars)]
+    # A place, the length of the form found there (a run of places that overlap is longer), and its mask.
+    places: list[tuple[int, int, int, str]] = sorted(
+        (reading.place(start), reading.place(end), len(form), mask)
+        for reading in _readings(text)
+        for form, mask in forms
+        if form in reading.text
+        for start, end in _found(reading.text, form)
     )
     parts: list[str] = []
     done: int = 0
     index: int = 0
     while index < len(places):
-        start, end, mask = places[index]
-        longest: int = end - start
+        start, end, longest, mask = places[index]
         index += 1
         while index < len(places) and places[index][0] < end:
-            inner_start, inner_end, inner_mask = places[index]
-            if inner_end - inner_start > longest:
-                longest, mask = inner_end - inner_start, inner_mask
+            _, inner_end, length, inner_mask = places[index]
+            if length > longest:
+                longest, mask = length, inner_mask
             end = max(end, inner_end)
             index += 1
         parts += (text[done:start], mask)
@@ -198,8 +264,7 @@ def mask_each(text: str, held: Iterable[tuple[Iterable[str], str]], min_chars: i
 
 def mask_values(text: str, values: Iterable[str], mask: str, min_chars: int) -> str:
     """``text`` with each of ``values`` of ``min_chars`` characters or more replaced by ``mask`` in each of the forms
-    of :func:`forms_of`, the longest first. A shorter value is left alone: masking it would cut ordinary words. The
-    forms of a set of values are made once and kept, so a long text costs one search for each."""
-    for form in _ordered(frozenset(values), min_chars):
-        text = text.replace(form, mask)
-    return text
+    of :func:`forms_of`, however the text mixes them (:func:`mask_each`). A shorter value is left alone: masking it
+    would cut ordinary words. The forms of a set of values are made once and kept, so a long text costs one search for
+    each."""
+    return mask_each(text, ((values, mask),), min_chars)

@@ -17,7 +17,17 @@ import re
 import secrets
 import time
 from collections import Counter
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Coroutine,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, replace
 from functools import partial
@@ -222,13 +232,13 @@ from dotagent.core.outcomes import (
     url_shows,
 )
 from dotagent.core.secret_forms import forget_forms
-from dotagent.core.text import truncate_middle
+from dotagent.core.text import KNOWN_SECRET_MIN_CHARS, truncate_middle
 from dotagent.core.types import JsonObject
 from dotagent.desktop.call_stop import WorkerStop
 from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
 from dotagent.desktop.types import AppInfo
 from dotagent.policy.elements import Element
-from dotagent.secrets import FILLED_KEPT_S
+from dotagent.secrets import FILLED_KEPT_S, known_secrets
 from dotagent.store.models import BrowserMode
 from dotagent.vault.hosts import SameOrigin
 from dotagent.vault.masking import MASK, Held, in_address, longest_form, mask_error, masked, masked_each
@@ -4963,10 +4973,16 @@ class BrowserSession:
         return masked_each(text, self._held(thread_id))
 
     def _held(self, thread_id: str) -> Held:
-        return (
-            (self._vault_values.get(thread_id, ()), MASK),
-            (self._cookie_values.get(thread_id, ()), HIDDEN_VALUE),
+        filled: Collection[str] = self._vault_values.get(thread_id, ())
+        cookies: Collection[str] = self._cookie_values.get(thread_id, ())
+        # The other secrets Dot holds are masked in every tool's result after this (agent/executor.py). They stand here
+        # too, as a short value masked inside one would break it, and that pass would not find it (item 3850).
+        others: tuple[str, ...] = tuple(
+            value
+            for value in known_secrets(filled=True)
+            if len(value) >= KNOWN_SECRET_MIN_CHARS and value not in filled and value not in cookies
         )
+        return ((filled, MASK), (cookies, HIDDEN_VALUE), (others, "***"))
 
     def _held_back_cut(self, thread_id: str, text: str, most: int) -> str:
         """:meth:`held_back` of a ``text`` that was cut short in the page, at most ``most`` characters of it, with no

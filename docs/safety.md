@@ -962,8 +962,10 @@ checks hold for such a run, and neither asks you:
     (`%20` and `+`), form-encoded, HTML-escaped and as base64 (standard and URL-safe, padded or not, at each of the
     three byte alignments inside a longer base64 text), by the one function every mask of a held value uses
     (`core/secret_forms.py`): a tool's text, an event, a log line, a note, the stream of what the model says,
-    and the pages a login filled. A form not listed is not found, and base64 forms under 8 characters are left, as a
-    short run of a picture's base64 would stand by chance.
+    and the pages a login filled. A value whose characters are escaped in more than one of these ways at once, with the
+    digits of its escapes in either case, or as numbered HTML entities is found as well (item 3850). A form not listed
+    is not found (a value escaped twice in an address, say), and base64 forms under 8 characters are left, as a short
+    run of a picture's base64 would stand by chance.
   - **How short a value is masked.** A value a card holds is masked wherever it stands from 4 characters on in command
     output, tool results, events and streamed text (item 3782). A value a password manager or Dot's vault filled into a
     page, and a card's value in log lines, notes and approval summaries, is masked wherever it stands from 8 characters

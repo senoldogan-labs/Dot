@@ -266,6 +266,21 @@ def test_a_filled_value_inside_a_cookie_leaves_no_part_of_the_cookie(tmp_path: P
     assert set(kept) == {"a"}
 
 
+def test_a_filled_value_inside_another_secret_leaves_no_part_of_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The secrets Dot holds are masked in every tool's result after the browser's own pass, which would find no more
+    of one that a short filled code had broken (item 3850)."""
+    key: str = "key_live_abc12xyzDEF34567890"
+    monkeypatch.setattr("dotagent.browser.session.known_secrets", lambda *, filled: (key, "12", "1234567"))
+    session: BrowserSession = _session(tmp_path)
+    session._vault_values["chat"] = {"12": float("inf")}
+    assert session.held_back("chat", f"code 12, key {key}") == f"code {MASK}, key ***"
+    error: BrowserError = BrowserError(f"saw {key}", {})
+    session.mask_held("chat", error)
+    assert error.message == "saw ***"
+
+
 def test_a_value_is_masked_as_an_address_and_a_json_string_write_it_too() -> None:
     value: str = 'S3cret Passw0rd!"'
     text: str = 'at /home?pass=S3cret+Passw0rd%21%22 and /x/S3cret%20Passw0rd%21%22 and {"v": "S3cret Passw0rd!\\""}'
