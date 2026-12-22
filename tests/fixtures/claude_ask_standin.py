@@ -2,7 +2,8 @@
 was started with (its arguments, its environment's names, the mode of its system prompt file, its input) to the folder
 of its first argument, and answers as the program does, a JSON list of its lines, as the file ``mode`` there says:
 ``tool`` (the model was given a tool of the program's own),
-``limit`` (the plan's window refused the call) or ``text`` (a text answer). A request for its models (item 1367: no
+``limit`` (the plan's window refused the call), ``text`` (a text answer) or ``broken`` (a text answer, then an exit
+with 1). A request for its models (item 1367: no
 system prompt file, an ``initialize`` control request on its input) gets the list Claude Code 2.1.330 gave
 (``claude_models_response.json``) and nothing is written."""
 
@@ -64,6 +65,7 @@ usage: dict[str, int] = {
     "cache_read_input_tokens": 300,
     "output_tokens": 80,
 }
+plain: bool = mode in ("text", "broken")
 structured: dict[str, object] = {"answer": "A structured answer."}
 result: dict[str, object] = (
     {"type": "result", "subtype": "error", "is_error": True, "result": "You've hit your limit"}
@@ -72,10 +74,12 @@ result: dict[str, object] = (
         "type": "result",
         "subtype": "success",
         "is_error": False,
-        "result": "A plain answer." if mode == "text" else json.dumps(structured),
-        "stop_reason": "end_turn" if mode == "text" else "tool_use",
+        "result": "A plain answer." if plain else json.dumps(structured),
+        "stop_reason": "end_turn" if plain else "tool_use",
         "usage": usage,
-        **({} if mode == "text" else {"structured_output": structured}),
+        **({} if plain else {"structured_output": structured}),
     }
 )
 sys.stdout.write(json.dumps([init, window, result]))
+if mode == "broken":
+    sys.exit("the session could not be closed")

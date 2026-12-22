@@ -193,6 +193,17 @@ def _number(value: object) -> float:
     return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else 0.0
 
 
+def result_text(result: Mapping[str, object]) -> str:
+    """The words of a ``result`` line: its answer, or, when it has none, the reasons in its ``errors``."""
+    said: object = result.get("result")
+    if isinstance(said, str) and said:
+        return said
+    errors: object = result.get("errors")
+    if not isinstance(errors, list):
+        return ""
+    return ", ".join(item if isinstance(item, str) else json.dumps(item, sort_keys=True) for item in errors)
+
+
 def outcome_of(lines: Iterable[str], exit_code: int | None, timed_out: bool, stderr: str) -> ClaudeOutcome:
     """What the stream's ``lines`` say a session came to, with how the program ended. A line that is no JSON object is
     passed over: the program may write a warning among them."""
@@ -231,12 +242,11 @@ def outcome_of(lines: Iterable[str], exit_code: int | None, timed_out: bool, std
         )
     usage: object = result.get("usage")
     tokens: dict[str, object] = usage if isinstance(usage, dict) else {}
-    said: object = result.get("result")
     denied: object = result.get("permission_denials")
     return ClaudeOutcome(
         session_id=session_id,
         ok=result.get("is_error") is False and exit_code == 0 and not timed_out,
-        text=said if isinstance(said, str) else "",
+        text=result_text(result),
         cost_usd=_number(result.get("total_cost_usd")),
         input_tokens=int(
             _number(tokens.get("input_tokens"))
