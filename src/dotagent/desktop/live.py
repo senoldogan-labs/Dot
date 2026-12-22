@@ -163,7 +163,8 @@ class _Capture:
         display, shareable = _main_content()
         self._display: object = display
         hidden_ids: frozenset[int] = (
-            self._hidden.refresh(screen.windows_on_screen(), shown.on_screen(), apps.bundle_ids) or frozenset()
+            self._hidden.refresh(screen.windows_on_screen(), shown.on_screen(), apps.bundle_ids, time.monotonic())
+            or frozenset()
         )
         # Before the encoder: a window that cannot be left out raises here, with nothing to let go yet.
         self._filter: object = SCK.SCContentFilter.alloc().initWithDisplay_excludingWindows_(
@@ -234,7 +235,7 @@ class _Capture:
         """Change the running stream's filter to the hidden windows now, without restarting the stream. A close waits
         for it, at most ScreenCaptureKit's two answers."""
         windows = screen.windows_on_screen()
-        ids: frozenset[int] | None = self._hidden.refresh(windows, shown.on_screen(), apps.bundle_ids)
+        ids: frozenset[int] | None = self._hidden.refresh(windows, shown.on_screen(), apps.bundle_ids, time.monotonic())
         if ids is None:
             return
         with self._lifecycle:
