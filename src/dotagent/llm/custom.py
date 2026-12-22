@@ -8,7 +8,7 @@ The key goes to the provider's ``base_url`` alone: the client follows no redirec
 address but https or this Mac's own http (``config._custom_base_url``)."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import httpx
 
@@ -163,16 +163,40 @@ async def _discard(delta: StreamDelta) -> None:
     return None
 
 
-def _check_classifier(protocol: CustomProtocol, mask: Callable[[str], str]) -> StatusClassifier:
+def _check_classifier(
+    protocol: CustomProtocol, mask: Callable[[str], str], failed: Callable[[str], None]
+) -> StatusClassifier:
+    """:func:`classifier` for a check, whose key is typed and not yet known; ``failed`` is told each failure's words."""
     classify = classifier(protocol)
 
     def checked(status: int, wire: WireError | None, retry: float | None, detail: JsonObject) -> ProviderHttpError:
         # The classifier bounds diagnostic text. Mask first, or that bound can leave part of a key. This
         # check's error needs no raw request or response body in its retry log.
         clean = wire.model_copy(update={"message": mask(wire.message)}) if wire is not None else None
-        return classify(status, clean, retry, {})
+        error = classify(status, clean, retry, {})
+        failed(error.message)
+        return error
 
     return checked
+
+
+def _listing_check(listed: Sequence[str]) -> CallCheck:
+    """An address that lists nothing is most often not the provider's: another page may answer 200 there."""
+    if not listed:
+        return CallCheck(ok=False, detail="it answered, but lists no models: check the base URL")
+    return CallCheck(ok=True, detail=f"it lists {len(listed)} models")
+
+
+def _reply_check(model: str, reply: ModelReply, mask: Callable[[str], str]) -> CallCheck:
+    """An answer without words passes only when the model shows it worked: a model that thinks may spend the few
+    tokens allowed before its first word."""
+    said: str = " ".join(mask(reply.text).split())[:_SAID_CHARS]
+    tokens = f"{reply.usage.input_tokens} tokens in, {reply.usage.output_tokens} out"
+    if said:
+        return CallCheck(ok=True, detail=f'{mask(model)} answered "{said}" ({tokens})')
+    if reply.thinking.strip() or reply.usage.output_tokens > 0:
+        return CallCheck(ok=True, detail=f"{mask(model)} answered, without a word yet ({tokens})")
+    return CallCheck(ok=False, detail=f"{mask(model)} gave an empty answer: check the base URL and the protocol")
 
 
 async def check_call(name: str, config: CustomProviderConfig, key: str | None, model: str) -> CallCheck:
@@ -182,22 +206,22 @@ async def check_call(name: str, config: CustomProviderConfig, key: str | None, m
         mask = await asyncio.to_thread(diagnostic_mask, key)
     except (OSError, UnicodeError):
         return CallCheck(ok=False, detail="cannot check the provider while the stored keys cannot be read for masking")
-    provider = CustomProvider(name, config, key, classify=_check_classifier(config.protocol, mask), mask_error=mask)
+    failures: list[str] = []
+    classify: StatusClassifier = _check_classifier(config.protocol, mask, failures.append)
+    provider = CustomProvider(name, config, key, classify=classify, mask_error=mask)
     try:
         async with asyncio.timeout(CHECK_TIMEOUT_S):
             if model == "":
-                listed: list[str] = await provider.listed()
-                return CallCheck(ok=True, detail=f"it lists {len(listed)} models")
+                return _listing_check(await provider.listed())
             reply: ModelReply = await provider.complete(test_request(model), _discard)
     except TimeoutError:
-        return CallCheck(ok=False, detail=f"no answer within {CHECK_TIMEOUT_S:g}s")
+        last: str = f"; the last try failed: {mask(failures[-1])}" if failures else ""
+        return CallCheck(ok=False, detail=f"no answer within {CHECK_TIMEOUT_S:g}s{last}")
     except DotError as error:
         return CallCheck(ok=False, detail=mask(error.message))
     finally:
         await provider.aclose()
-    said: str = " ".join(mask(reply.text).split())[:_SAID_CHARS]
-    tokens = f"{reply.usage.input_tokens} tokens in, {reply.usage.output_tokens} out"
-    return CallCheck(ok=True, detail=f'{mask(model)} answered "{said}" ({tokens})')
+    return _reply_check(model, reply, mask)
 
 
 class CustomProvider:
@@ -256,11 +280,15 @@ class CustomProvider:
         )
         return listed_ids(answer)
 
+    def configured_models(self) -> tuple[ModelInfo, ...]:
+        """The models the configuration describes: known without asking the provider."""
+        return tuple(model_info(model) for model in self._config.models)
+
     async def list_models(self) -> tuple[ModelInfo, ...]:
         """The configured models, and with ``list_models`` those the provider lists beside them."""
-        configured: list[ModelInfo] = [model_info(model) for model in self._config.models]
+        configured: tuple[ModelInfo, ...] = self.configured_models()
         if not self._config.list_models:
-            return tuple(configured)
+            return configured
         more: list[ModelInfo] = [
             model_info(assumed_model(model)) for model in await self.listed() if model not in self._models
         ]

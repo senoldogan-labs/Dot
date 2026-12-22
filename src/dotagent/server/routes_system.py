@@ -111,6 +111,7 @@ from dotagent.help.elsewhere import (
 )
 from dotagent.launchd import JobState, inspect_job, service_runs
 from dotagent.llm.claude_code import CLAUDE_CODE_PROVIDER
+from dotagent.llm.custom import CustomProvider
 from dotagent.llm.ollama import OllamaChatModels, OllamaProvider
 from dotagent.llm.ollama_local import PullState, is_pull_name, missing_models, named_ollama_models
 from dotagent.llm.opencode import OPENCODE_PROVIDER
@@ -243,8 +244,11 @@ async def _provider_models(
     configuration (``models_config``, ``review_config``) names that it no longer has (item 2203)."""
     named_ollama: tuple[str, ...] = named_ollama_models(models_config, review_config)
     missing: tuple[str, ...] = ()
+    configured: tuple[ModelInfo, ...] = ()
     try:
         connector: ChatProvider = await router.provider(provider)
+        if isinstance(connector, CustomProvider):
+            configured = connector.configured_models()
         if isinstance(connector, OllamaProvider):
             chat: OllamaChatModels = await connector.chat_models()
             infos: tuple[ModelInfo, ...] = chat.models
@@ -253,7 +257,9 @@ async def _provider_models(
         else:
             infos = await connector.list_models()
     except DotError as exc:
-        return ProviderModels(provider=provider, models=[], error=exc.message, problem=_problem(exc))
+        # A custom provider whose list fails still serves the models the owner named for it (item 3761).
+        known: list[ModelOption] = [_option(provider, info, default_effort, {}) for info in configured]
+        return ProviderModels(provider=provider, models=known, error=exc.message, problem=_problem(exc))
     # The names of the plan's models, read once for the provider's list (item 1367); other providers' go by their id.
     labels: dict[str, str] = await asyncio.to_thread(model_labels) if provider == CLAUDE_CODE_PROVIDER else {}
     retired: list[RetiredModel] = (
