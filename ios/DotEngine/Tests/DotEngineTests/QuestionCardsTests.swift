@@ -46,7 +46,7 @@ final class QuestionCardsTests: XCTestCase {
         return EventRecord(id: at, runId: "run_a", ts: Double(at), kind: "approval_decided", data: data)
     }
 
-    /// Each state the daemon's `card_state` knows, from its status and decider alone: open while it waits, answered,
+    /// Each state a card can have, from its status and decider alone: open while it waits, answered,
     /// skipped, replaced and closed told apart by who decided, and expired for any other end. A status this phone does
     /// not know has no state, never a guessed one.
     func testEachEndIsReadFromTheStatusAndWhoDecided() {

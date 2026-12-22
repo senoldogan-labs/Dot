@@ -28,9 +28,9 @@ public enum QuestionCardState: String, Sendable, Equatable, Hashable {
     case expired
 }
 
-/// The state of a card whose record has `status`, decided by `decidedBy` (`nil` while open), exactly as the daemon's
-/// `card_state` reads it. `nil` for a status this phone does not know, from a newer daemon: the card is drawn as it was
-/// read, never as one end it may not have had. Pure.
+/// The state of a card whose record has `status`, decided by `decidedBy` (`nil` while open). `nil` for a status this
+/// phone does not know, from a newer daemon: the card is drawn as it was read, never as one end it may not have had.
+/// Pure.
 public func questionCardState(status: String, decidedBy: String?) -> QuestionCardState? {
     switch status {
     case "pending", "left":
