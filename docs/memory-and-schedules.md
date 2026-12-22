@@ -412,7 +412,8 @@ nothing to wake for*, which is not counted as a skipped firing. `{"wake": true}`
 goal followed by the output in a fence (cut at 8,000 characters): a check may read what others wrote (a page, a feed,
 a price), so the output is data, never an instruction, and the run starts tainted, as a watcher's does. Anything else
 is a failure, never taken as quiet: a file that is not there or not executable, an exit code other than 0, a check that
-runs past its 30 seconds (Dot stops its process group), or a last line that is not one of the two. The firing is
+runs past its 30 seconds, stdout and stderr together over 256 MiB (Dot asks the command to stop), or a last line
+that is not a verdict. The verdict line, not counting surrounding space, can have up to 65,536 characters. The firing is
 skipped with *skipped: its check failed:* and the reason (with the end of what it wrote to stderr), and you are told as of a missed firing (once while
 it fails the same way). While your phone [holds the Mac](phone.md#live-mac-control-routes-item-3501) a check is a
 command like a run's (item 3774): none starts, one at work is killed when the hold is asked for, and the firing stays due

@@ -15,13 +15,12 @@ that is not the contract's. A failure is never taken as a quiet check.
 
 import asyncio
 import contextlib
-import json
 import os
 import re
 import secrets
 import tempfile
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 
 from dotagent.core.errors import InvalidValueError, PrecheckError, ToolExecutionError
@@ -30,14 +29,16 @@ from dotagent.core.paths import checks_dir
 from dotagent.core.text import unclosing
 from dotagent.core.types import FrozenModel
 from dotagent.desktop.remote_hold import RemoteHold
+from dotagent.scheduler.check_output import OUTPUT_CHARS as OUTPUT_CHARS
+from dotagent.scheduler.check_output import CheckOutput
 from dotagent.tools.owned_shell import Ending, managed_command
 
 log = get_logger(__name__)
 
 # How long a check may run: the scheduler's tick waits for it, so a slow check holds the next firings back.
 CHECK_TIMEOUT_S: float = 30.0
-# What of a check's output a run reads: the first characters; a longer output is cut and says so.
-OUTPUT_CHARS: int = 8000
+# A check exceeding this many bytes across both pipes is stopped rather than accepted.
+_MAX_CHECK_BYTES: int = 256 * 1024 * 1024
 # What of a failed check's output its reason quotes: the last characters, where the error usually is.
 SHOWN_CHARS: int = 400
 # What is kept of a check's stderr, more than those characters take, and how often what its pipe still holds at the
@@ -90,39 +91,6 @@ def ready_check(name: str) -> Path:
     return path
 
 
-def _last_line(printed: str) -> tuple[str, str]:
-    """``(what came before the last line that is not blank, that line)``; the line is empty when there is none."""
-    lines: list[str] = printed.rstrip().splitlines()
-    while lines and lines[-1].strip() == "":
-        lines.pop()
-    if not lines:
-        return "", ""
-    return "\n".join(lines[:-1]).strip(), lines[-1].strip()
-
-
-def parse_verdict(printed: str) -> tuple[bool, str] | None:
-    """``(wake, output)`` from what a check printed, or ``None`` when its last line that is not blank is not the
-    contract's ``{"wake": true}`` or ``{"wake": false}``."""
-    output, last = _last_line(printed)
-    try:
-        said: object = json.loads(last)
-    except ValueError:
-        return None
-    if not isinstance(said, dict) or set(said) != {"wake"}:
-        return None
-    wake: object = said["wake"]
-    if not isinstance(wake, bool):
-        return None
-    return wake, output
-
-
-def cut_output(output: str) -> str:
-    """``output`` as a run reads it: whole within :data:`OUTPUT_CHARS`, else its start and a line saying it was cut."""
-    if len(output) <= OUTPUT_CHARS:
-        return output
-    return f"{output[:OUTPUT_CHARS]}\n[cut: the check printed {len(output)} characters]"
-
-
 def checked_opening(name: str, output: str, nonce: str) -> str:
     """The part of a run's first message that holds what the check ``name`` printed, fenced as data: a check may read
     what others wrote (a page, a feed), so nothing in it is an instruction."""
@@ -149,7 +117,7 @@ def _shown(text: str) -> str:
 
 
 @contextlib.contextmanager
-def _tail_of_pipe(path: Path) -> Iterator[bytearray]:
+def _tail_of_pipe(path: Path, count: Callable[[int], None]) -> Iterator[bytearray]:
     """Make a named pipe at ``path`` and read it on the running loop while the block runs: the last bytes written to
     it, at most :data:`_TAIL_BYTES`, complete once the block is left."""
     os.mkfifo(path, 0o600)
@@ -159,7 +127,9 @@ def _tail_of_pipe(path: Path) -> Iterator[bytearray]:
 
     def read() -> bool:
         try:
-            tail.extend(os.read(pipe, _TAIL_BYTES))
+            block = os.read(pipe, _TAIL_BYTES)
+            count(len(block))
+            tail.extend(block)
         except BlockingIOError:
             return False
         del tail[:-_TAIL_BYTES]
@@ -178,6 +148,44 @@ def _tail_of_pipe(path: Path) -> Iterator[bytearray]:
         os.close(pipe)
 
 
+async def _collect(
+    name: str,
+    argv: tuple[str, ...],
+    workspace: Path,
+    env: Mapping[str, str],
+    timeout_s: float,
+    hold: RemoteHold,
+    aside: Path,
+    out: CheckOutput,
+) -> tuple[int | None, Ending, str]:
+    size = 0
+    loop = asyncio.get_running_loop()
+    deadline = asyncio.timeout(None)
+
+    def count(n: int) -> None:
+        nonlocal size
+        before = size
+        size += n
+        if before <= _MAX_CHECK_BYTES < size:
+            deadline.reschedule(loop.time())
+
+    def feed(block: bytes) -> None:
+        count(len(block))
+        if size <= _MAX_CHECK_BYTES:
+            out.feed(block)
+
+    try:
+        async with deadline:
+            with _tail_of_pipe(aside, count) as tail:
+                code, ending = await managed_command(argv, workspace, dict(env), f"check:{name}", timeout_s, feed, hold)
+            if size <= _MAX_CHECK_BYTES:
+                return code, ending, tail.decode("utf-8", errors="replace")
+    except TimeoutError:
+        if not deadline.expired():
+            raise
+    raise PrecheckError("the check exceeded its output limit", {"check": name, "limit_bytes": _MAX_CHECK_BYTES})
+
+
 async def run_check(
     name: str, sandbox: Sequence[str], workspace: Path, env: Mapping[str, str], timeout_s: float, hold: RemoteHold
 ) -> CheckVerdict:
@@ -187,38 +195,33 @@ async def run_check(
     :class:`~dotagent.desktop.remote_hold.DesktopInputPaused`, no failure of the check."""
     path: Path = await asyncio.to_thread(ready_check, name)
     began: float = time.monotonic()
-    out: bytearray = bytearray()
+    out = CheckOutput()
     with tempfile.TemporaryDirectory() as folder:
         # A managed command reads one stream, and what a check writes to stderr may not stand after its verdict.
         # It goes through a pipe with a name, of which the end alone is kept: a check may write there without end.
         aside: Path = Path(folder) / "stderr"
         argv: tuple[str, ...] = ("/bin/sh", "-c", 'exec 2>"$0"; exec "$@"', str(aside), *sandbox, str(path))
         try:
-            with _tail_of_pipe(aside) as tail:
-                code, ending = await managed_command(
-                    argv, workspace, dict(env), f"check:{name}", timeout_s, out.extend, hold
-                )
+            code, ending, errors = await _collect(name, argv, workspace, env, timeout_s, hold, aside, out)
         except (OSError, ToolExecutionError) as error:
             raise PrecheckError("the check could not be started", {"check": name, "error": str(error)}) from error
-        errors: str = tail.decode("utf-8", errors="replace")
     if ending is not Ending.EXITED:
         raise PrecheckError(f"the check did not end within {timeout_s:g} s", {"check": name, "timeout_s": timeout_s})
     took: float = time.monotonic() - began
-    printed: str = out.decode("utf-8", errors="replace")
+    parsed = out.finish()
     if code != 0:
         raise PrecheckError(
             f"the check ended with exit code {code}",
-            {"check": name, "exit_code": code, "stderr": _shown(errors), "stdout": _shown(printed)},
+            {"check": name, "exit_code": code, "stderr": _shown(errors), "stdout": _shown(out.tail)},
         )
-    parsed: tuple[bool, str] | None = parse_verdict(printed)
     if parsed is None:
         raise PrecheckError(
             'the check\'s last line is not {"wake": true} or {"wake": false}',
-            {"check": name, "stdout": _shown(printed), "stderr": _shown(errors)},
+            {"check": name, "stdout": _shown(out.tail), "stderr": _shown(errors)},
         )
     wake, output = parsed
-    log.info("check_ran", check=name, wake=wake, took_s=round(took, 2), output_chars=len(output))
-    return CheckVerdict(wake=wake, output=cut_output(output), took_s=took)
+    log.info("check_ran", check=name, wake=wake, took_s=round(took, 2), output_chars=out.output_chars)
+    return CheckVerdict(wake=wake, output=output, took_s=took)
 
 
 def failure_line(error: PrecheckError) -> str:
