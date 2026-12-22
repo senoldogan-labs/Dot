@@ -4,7 +4,7 @@
 // the watchers), unless you are looking at that run (its page open, the tab visible, the window active; item 75), or
 // you asked to be told even then. They say what the daemon's pushes say (notify/push.py), word for word.
 
-import { api } from "./api.js";
+import { ApiError, api } from "./api.js";
 import { appIconFile, currentAppIcon, paintTabIcon } from "./appicon.js";
 import { overallState } from "./face.js";
 import { goTo } from "./hop.js";
@@ -81,21 +81,42 @@ function keyBytes(base64url) {
   return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
 }
 
-/** Subscribe this browser to the daemon's pushes, or drop the subscription; `on` says which. */
+/** Whether the daemon did what `request` asks: false when it refused it with `status`; any other failure is thrown. */
+async function unlessRefused(request, status) {
+  try {
+    await request;
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === status) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** Subscribe this browser to the daemon's pushes, or drop the subscription; `on` says which. The daemon changes a
+ * subscription only for the key that registered it (item 3727), and this browser may have signed in with another one
+ * since: a drop it refuses (404) still ends the browser's own subscription, and an address another key holds (409) is
+ * given up for a new one. */
 async function setPush(on) {
   const registration = await navigator.serviceWorker.ready;
   const current = await registration.pushManager.getSubscription();
   if (!on) {
     if (current !== null) {
-      await api.del(`/push/subscriptions?endpoint=${encodeURIComponent(current.endpoint)}`);
+      await unlessRefused(api.del(`/push/subscriptions?endpoint=${encodeURIComponent(current.endpoint)}`), 404);
       await current.unsubscribe();
     }
     writePref(PUSH_KEY, "off");
     return;
   }
   const { public_key: publicKey } = await api.get("/push/key");
-  const subscription = current ?? (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) }));
-  await api.post("/push/subscriptions", subscription.toJSON());
+  const options = { userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) };
+  const subscription = current ?? (await registration.pushManager.subscribe(options));
+  if (!(await unlessRefused(api.post("/push/subscriptions", subscription.toJSON()), 409))) {
+    await subscription.unsubscribe();
+    const renewed = await registration.pushManager.subscribe(options);
+    await api.post("/push/subscriptions", renewed.toJSON());
+  }
   writePref(PUSH_KEY, "on");
 }
 

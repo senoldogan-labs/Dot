@@ -5,9 +5,11 @@ import base64
 import json
 import stat
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 import pywebpush
+import requests
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from py_vapid import VapidException
@@ -15,6 +17,7 @@ from pywebpush import WebPushException
 from structlog.testing import capture_logs
 
 from dotagent.config import NotifyConfig, load_defaults
+from dotagent.core.errors import PushSubscriptionHeld
 from dotagent.events import SYSTEM_RUN_ID
 from dotagent.notify import push
 from dotagent.notify.keys import keys_problem
@@ -395,6 +398,66 @@ async def test_each_subscription_is_pushed_on_its_own_and_the_caller_gets_the_to
         await store.close()
 
 
+class _Echo:
+    """A refusal whose answer repeats the path it was posted to, as a push service's error page may."""
+
+    def __init__(self, status_code: int, endpoint: str) -> None:
+        self.status_code: int = status_code
+        self.text: str = f"MARKER-{status_code} for {urlsplit(endpoint).path}"
+
+
+@pytest.mark.asyncio
+async def test_no_log_line_holds_more_of_an_endpoint_than_its_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3727: an endpoint's path is the subscription's secret, a paired phone reads the logs' tails, and whole
+    endpoints were in them, the answers and the network's errors among them."""
+    statuses: dict[str, int] = {"gone": 410, "busy": 503}
+
+    def webpush(subscription_info: dict[str, str], data: str, **signing: object) -> None:
+        endpoint: str = subscription_info["endpoint"]
+        name: str = urlsplit(endpoint).path.rsplit("-", 1)[1]
+        if name in statuses:
+            raise WebPushException("Push failed", response=_Echo(statuses[name], endpoint))
+        if name == "unreachable":
+            # The address as requests spells it in its errors: not as it was given (``%2f`` becomes ``%2F``).
+            path: str = requests.Request("POST", endpoint).prepare().path_url
+            raise requests.ConnectionError(f"HTTPSConnectionPool: Max retries exceeded with url: {path} (no route)")
+        if name == "unsigned":
+            raise VapidException(f"Missing 'aud' from claims for {endpoint}")
+
+    monkeypatch.setattr(pywebpush, "webpush", webpush)
+    monkeypatch.setattr(push, "_AGAIN_AFTER_S", 0.0)
+    keys: PushKeys = read_or_create_keys(tmp_path / "vapid-key.pem")
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        p256dh, auth = _usable_keys()
+        for name in ("gone", "busy", "unreachable", "unsigned"):
+            await store.add_push_subscription(f"https://push.example/wp/SECRET-{name}", p256dh, auth)
+        quoted: str = "https://push.example/wp/SECRET%2f%53ECRET123-unreachable?q=%2fSECRET123456"
+        await store.add_push_subscription(quoted, p256dh, auth)
+        await store.add_push_subscription("https://push.example/wp/SECRET-unusable", "!!!", auth)
+        await store.add_push_subscription("https://elsewhere.example/wp/SECRET-refused", p256dh, auth)
+        with capture_logs() as logs:
+            await push_event(store, keys, _notice("daemon_restarted", {"runs_cut_off": 0}), _HOSTS)
+        assert sorted(str(entry["event"]) for entry in logs) == [
+            "push_asked_again",
+            "push_failed",
+            "push_failed",
+            "push_failed",
+            "push_failed",
+            "push_subscription_gone",
+            "push_subscription_host_refused",
+            "push_subscription_unusable",
+        ]
+        assert "SECRET" not in str(logs)
+        assert all(entry["host"] in ("push.example", "elsewhere.example") for entry in logs)
+        # What a refusal says is still there, but for the address.
+        assert "MARKER-503" in str(logs) and "no route" in str(logs)
+    finally:
+        await store.close()
+
+
 @pytest.mark.asyncio
 async def test_a_busy_push_service_is_asked_once_more(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A 503 lost the message before (the outside audit of 2026-10-17, R13); the service is asked once more, and a
@@ -597,8 +660,11 @@ async def test_a_subscription_is_the_phones_that_registered_it_and_goes_with_tha
         await store.add_push_subscription("https://push.example/one", "p", "a", "aaaaaaaaaaaa")
         await store.add_push_subscription("https://push.example/two", "p", "a", "bbbbbbbbbbbb")
         await store.add_push_subscription("https://push.example/one-more", "p", "a", "aaaaaaaaaaaa")
-        # The installation's token registering an endpoint again leaves the phone it belongs to.
-        await store.add_push_subscription("https://push.example/one", "p2", "a2")
+        # Neither the installation's token nor another phone changes what a phone holds (item 3727).
+        for other in (None, "bbbbbbbbbbbb"):
+            with pytest.raises(PushSubscriptionHeld):
+                await store.add_push_subscription("https://push.example/one", "p2", "a2", other)
+            assert not await store.delete_own_push_subscription("https://push.example/one", other)
         owners: dict[str, str | None] = {s.endpoint: s.phone_id for s in await store.list_push_subscriptions()}
         assert owners == {
             "https://push.example/mac": None,

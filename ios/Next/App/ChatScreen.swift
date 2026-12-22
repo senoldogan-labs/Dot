@@ -591,7 +591,7 @@ struct ChatScreen: View {
             .onChange(of: quoted) { _, _ in keepExtras() }
             .onChange(of: attachments) { _, _ in keepExtras() }
             .onChange(of: dock) { _, entries in shownAsks = entries }
-            .onChange(of: activeRun?.id) { _, run in if run == nil { stopping = false } }
+            .onChange(of: activeRun?.id) { _, _ in stopping = false }
             .onChange(of: items.count) { _, _ in LatencyProbe.saw(items: items, model: model) }
             .task { await model.loadModels() }
             .task { OutputBox.warmUp() }
@@ -722,6 +722,12 @@ struct ChatScreen: View {
                     }
                     switch work.line {
                     case .none: EmptyView()
+                    case .modelWait(let words):
+                        ModelWaitLine(words: words) {
+                            guard activeRun?.id == run.id, !stopping else { return }
+                            stopping = true
+                            model.perform(.stop(run: run.id, thread: thread))
+                        }
                     case .waiting(let waiting, let canEnd):
                         WaitingLine(
                             words: waiting, endsWaitOf: canEnd ? run.id : nil, detail: waitingDetail(of: chat, run: run.id),
@@ -1169,7 +1175,9 @@ struct ChatScreen: View {
                         // say so under their bubbles ("Pending", "Waiting for the link"), item 1931.
                         queued: view?.queue.messages.count ?? 0,
                         helpersDone: newestRunHelpers.filter { !helperState($0.status).isLive }.count, helpersTotal: newestRunHelpers.count,
-                        plan: newestPlan(items).map(PlanProgress.init(steps:)),
+                        plan: newestPlan(items).flatMap { steps in
+                            planIsOpen(steps, runStatus: ownRuns.last?.status, endReason: ownRuns.last?.endReason) ? PlanProgress(steps: steps) : nil
+                        },
                         link: model.visibleLink, tasks: capsuleTaskCount(view?.tasks), unreadTasks: unreadTaskCount(view?.tasks), chats: chatsAttention),
                     showsScrollToBottom: showsJump, openStatus: { panel = .inspector },
                     openPlan: { panel = .plan }, openQueue: { panel = .queue }, openHelpers: { panel = .agents }, openTasks: { panel = .tasks },

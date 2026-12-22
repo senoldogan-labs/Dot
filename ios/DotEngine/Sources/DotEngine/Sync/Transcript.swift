@@ -224,6 +224,14 @@ public func planCurrentStep(_ steps: [PlanStep]) -> Int? {
     return steps.firstIndex(where: { $0.status == "pending" }).map { $0 + 1 }
 }
 
+/// Whether the plan still has something to say over the composer (item 3805, the owner's shake report): while a step of
+/// it is open and its run works, waits on the owner, or ended failed or stopped short of the end. A plan with every step
+/// done is over, and so is one whose run ended done, ticked to the end or not. Pure.
+public func planIsOpen(_ steps: [PlanStep], runStatus: String?, endReason: String?) -> Bool {
+    guard planCurrentStep(steps) != nil else { return false }
+    return PlanEnd(runStatus: runStatus) != .done || endReason == ownerWait
+}
+
 /// Who settled an ask, as far as the phone can tell: this phone, another screen, an automatic decider or nobody. It is
 /// not how a question card ended: that is `QuestionCardState`, from the record's status and `decided_by` (item 2689).
 public enum AskDecider: Sendable, Equatable, Hashable {
