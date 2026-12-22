@@ -67,8 +67,8 @@ struct TasksRoot: View {
     @Environment(\.dynamicTypeSize) private var textSize: DynamicTypeSize
     @State private var expanded: Set<String> = []
     @State private var failsafe: Loadable<FailsafeState> = .loading
-    /// The runs asked to stop from here: their button says so until the Mac's row has changed.
-    @State private var stopping: Set<String> = []
+    /// The run asked to stop from here, by its chat: the button says so until the row has changed or the Mac refused.
+    @State private var stopping: [String: String] = [:]
 
     var body: some View {
         let day: TodayDay = todayDay(bots: bots, groups: groups)
@@ -104,6 +104,10 @@ struct TasksRoot: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("home.tasks")
         // Read again when what works changes: a stop of everything pressed on the Mac ends the work of this page.
         .task(id: day.working.map(\.id)) { await readFailsafe() }
+        // A stop the Mac refused may be pressed again; opening the chat says why it did not go.
+        .onChange(of: model.refusedDoings) { _, refused in
+            for doing in refused { stopping[doing.thread] = nil }
+        }
     }
 
     /// A read that fails after one that went leaves what that one said.
@@ -135,15 +139,14 @@ struct TasksRoot: View {
     /// composer's Stop ends in that chat: its run, its tasks and their helpers. It goes through the outbox as that one.
     private func workingRow(_ chat: TodayChat) -> some View {
         let run: String = chat.row.summary.latestRunId
-        // A stop the Mac refused may be pressed again; opening the chat says why it did not go.
-        let asked: Bool = stopping.contains(run) && model.refusedDoings(in: chat.id).isEmpty
+        let asked: Bool = stopping[chat.id] == run
         let layout: AnyLayout = textSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         return layout {
             row(chat, line: stateLine(chat))
             if stopsFromItsRow(chat.row) {
                 Button {
-                    stopping.insert(run)
+                    stopping[chat.id] = run
                     model.perform(.stopChat(thread: chat.id))
                 } label: {
                     Text(asked

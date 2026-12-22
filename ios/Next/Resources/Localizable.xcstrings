@@ -22248,6 +22248,17 @@
         }
       }
     },
+    "Something you did has not reached the Mac. Open Dot to send it, or to see why it did not go.": {
+      "comment": "Unsent notice: what sends what waits on the phone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yaptığın bir şey Mac'e ulaşmadı. Göndermek ya da neden gitmediğini görmek için Dot'u aç."
+          }
+        }
+      }
+    },
     "Sound": {
       "comment": "Snapshots: the sound of a capture",
       "localizations": {
@@ -27815,17 +27826,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görevlerin kim olduğun hakkında kaydettikleri, en yenisi önce. Dot'un okuduğu bir sayfadan kaydedilen not, doğru olduğunu söyleyene kadar görevlere verilmez."
-          }
-        }
-      }
-    },
-    "What you sent is still on this phone. Open Dot to send it, or to see why it did not go.": {
-      "comment": "Unsent notice: what sends what waits on the phone",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gönderdiğin şey hâlâ bu telefonda. Göndermek ya da neden gitmediğini görmek için Dot'u aç."
           }
         }
       }

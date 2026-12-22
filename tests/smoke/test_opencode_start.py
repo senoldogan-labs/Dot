@@ -73,6 +73,9 @@ def _stand_in(tmp_path: Path, hangs: int, monkeypatch: pytest.MonkeyPatch) -> Pa
 # first start of the test waits it out whole. A start of the test that both hang never answers, so it waits less.
 _ANSWERING_START_S: float = 30.0
 _HANGING_START_S: float = 3.0
+# How long a process may take to go: past the 30 s after which the server is looked at anyway, which is when a Python
+# whose wait for a process also waits for its output (3.13 of before June 2026) sees its end.
+_GONE_S: float = 45.0
 
 
 def _server(start_timeout_s: float) -> OpenCodeServer:
@@ -121,7 +124,7 @@ open({pid!r}, "w").write(str(child.pid))
 
 
 def _wait_gone(pid: int) -> None:
-    deadline: float = time.monotonic() + _ANSWERING_START_S
+    deadline: float = time.monotonic() + _GONE_S
     while process_seen(pid) is not None:
         assert time.monotonic() < deadline, f"process {pid} is still there"
         time.sleep(0.01)
