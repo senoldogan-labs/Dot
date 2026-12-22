@@ -746,14 +746,17 @@ async def secret_refs(page: Page, fields: tuple[SnapshotLine, ...], every_secret
     turns: asyncio.Semaphore = asyncio.Semaphore(_FIELDS_ASKED_AT_ONCE)
     until: float = time.monotonic() + _FIELDS_ASK_S
 
-    async def answer(ref: str) -> bool:
+    async def answer(ref: str) -> bool | None:
         async with turns:
-            return True if time.monotonic() > until else await _is_secret(page, ref, every_secret)
+            return None if time.monotonic() > until else await _is_secret(page, ref, every_secret)
 
-    answers: list[bool] = await asyncio.gather(*(answer(ref) for ref in refs))
-    if time.monotonic() > until:
-        _log.warning("browser_fields_not_all_asked", fields=len(refs), url=page.url, seconds=_FIELDS_ASK_S)
-    return frozenset(ref for ref, secret in zip(refs, answers, strict=True) if secret)
+    answers: list[bool | None] = await asyncio.gather(*(answer(ref) for ref in refs))
+    if None in answers:
+        _log.warning(
+            "browser_fields_not_all_asked", fields=len(refs), not_asked=answers.count(None), url=page.url,
+            seconds=_FIELDS_ASK_S,
+        )  # fmt: skip
+    return frozenset(ref for ref, secret in zip(refs, answers, strict=True) if secret is not False)
 
 
 def _held_core(text: str) -> str:

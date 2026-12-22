@@ -205,7 +205,7 @@ from dotagent.core.errors import (
     UnreadableRowError,
     failure_kind,
 )
-from dotagent.core.first_word import bind_run
+from dotagent.core.first_word import bind_run, mark_steered
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path, playbooks_dir, run_owners_dir
 from dotagent.core.text import redact_json, redact_json_by, redact_known, truncate_middle, truncate_tail
@@ -2943,6 +2943,7 @@ class RunManager:
             )
         except asyncio.QueueShutDown as exc:
             raise RunConflict("the run is not active", {"run_id": run_id}) from exc
+        mark_steered(run_id, handle.thread_id)
 
     async def steer_claimed(
         self,

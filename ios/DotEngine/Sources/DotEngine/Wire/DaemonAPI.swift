@@ -531,7 +531,7 @@ extension DaemonAPI {
     /// The picture of an image attached to a message (`GET /api/attachments/{id}/image`).
     public func attachmentPicture(_ id: String) async throws(DaemonRequestError) -> Data {
         let path: String = "/api/attachments/\(id)/image"
-        return try await data(request(method: "GET", path: path, query: [], body: nil), path: path)
+        return try await boundedFileBytes(path, query: [], limit: BoundedMedia.pictureBytes, timeout: 30)
     }
 
     /// Where a video or a sound attached to a message is played from (`GET /api/attachments/{id}/media`, served in

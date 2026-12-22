@@ -116,15 +116,16 @@ extension DaemonAPI {
     }
 
     /// The bytes of the image at `path`.
-    public func fileImage(path: String, thread: String? = nil) async throws(DaemonRequestError) -> Data {
-        try await bytes("/api/files/image", query: fileQuery(path, thread))
+    public func fileImage(path: String, thread: String? = nil, limit: Int = BoundedMedia.pictureBytes) async throws(DaemonRequestError) -> Data {
+        try await boundedFileBytes("/api/files/image", query: fileQuery(path, thread), limit: min(limit, BoundedMedia.pictureBytes), timeout: 30)
     }
 
     /// Page `number` (from 1) of the PDF at `path` as a PNG `width` pixels wide, one of the preview's `widths`.
     public func filePage(path: String, number: Int, width: Int, thread: String? = nil) async throws(DaemonRequestError) -> Data {
-        try await bytes(
+        try await boundedFileBytes(
             "/api/files/page",
-            query: fileQuery(path, thread) + [URLQueryItem(name: "number", value: String(number)), URLQueryItem(name: "width", value: String(width))])
+            query: fileQuery(path, thread) + [URLQueryItem(name: "number", value: String(number)), URLQueryItem(name: "width", value: String(width))],
+            limit: BoundedMedia.pictureBytes, timeout: 30)
     }
 
     /// Where a player streams the video or the sound at `path` from, in ranges, and the headers its requests carry: a
@@ -147,7 +148,7 @@ extension DaemonAPI {
     /// Edit from here and a Retry left in the box put the message's files back in the composer, and a document had no
     /// route that gave its bytes. A video or a sound goes by ``saveAttachmentMedia(id:to:limit:)``, never held whole.
     public func attachmentBytes(_ id: String) async throws(DaemonRequestError) -> Data {
-        try await bytes("/api/attachments/\(id)/download", query: [], timeout: 120)
+        try await boundedFileBytes("/api/attachments/\(id)/download", query: [], limit: OutgoingAttachment.maximumBytes, timeout: 120)
     }
 
     /// Copies a video or a sound attached to a message to `destination`, streamed and stopped at `limit` as
@@ -157,7 +158,7 @@ extension DaemonAPI {
     }
 
     /// Copies the video or the sound at `path` to the file `destination` on the phone, for a copy kept for Save to Files
-    /// (the player's own range reads keep none), item 2849: written to disk as it arrives in pieces of 64 KiB, never held
+    /// (the player's own range reads keep none), item 2849: written to disk as the network delivers chunks, never held
     /// whole in memory, and stopped at `limit` bytes whatever the Mac says its length is (a header may be absent or wrong).
     /// Cancelling the task that calls it stops the transfer. Whatever stops it, a failure or a cancel or the ceiling, the
     /// partial file is removed before it throws.
@@ -167,81 +168,24 @@ extension DaemonAPI {
     }
 
     func saveFileTransfer(route: String, query: [URLQueryItem], to destination: URL, limit: Int) async throws(MediaSaveFailure) {
-        do {
-            try await proveDaemon()
-        } catch {
-            throw .request(error)
-        }
-        var built: URLRequest = request(method: "GET", path: route, query: query, body: nil)
-        built.setValue("*/*", forHTTPHeaderField: "Accept")
-        built.timeoutInterval = 300
-        let bytes: URLSession.AsyncBytes
-        let response: URLResponse
-        Traffic.shared.requested(sending: 0)
-        do {
-            (bytes, response) = try await streamSession.bytes(for: built)
-        } catch let error as URLError {
-            if error.code == .cancelled { throw .cancelled }
-            throw .request(await lost(error, path: route))
-        } catch {
-            throw .request(await lost(URLError(.unknown), path: route))
-        }
-        guard let http: HTTPURLResponse = response as? HTTPURLResponse else {
-            throw .request(.transport(path: route, underlying: URLError(.badServerResponse)))
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            var body: [UInt8] = []
-            do {
-                for try await byte in bytes where body.count < 2000 { body.append(byte) }
-            } catch {
-                Self.logger.warning("the refused media's body broke off path=\(route, privacy: .public)")
-            }
-            throw .request(.status(path: route, code: http.statusCode, body: String(decoding: body, as: UTF8.self)))
-        }
-        // The length the Mac says is a promise to refuse early, not the ceiling: that is counted below.
-        if http.expectedContentLength > Int64(limit) { throw .tooLarge(limit: limit) }
-        let written: Int = try await Self.stream(bytes, to: destination, limit: limit, route: route)
-        Traffic.shared.received(written)
+        _ = try await transfer(route, query: query, to: destination, limit: limit, timeout: 300, on: streamSession)
     }
 
-    /// Writes `bytes` to `destination` in pieces, and removes the file when it stops short of the end.
-    private static func stream(_ bytes: URLSession.AsyncBytes, to destination: URL, limit: Int, route: String) async throws(MediaSaveFailure) -> Int {
-        let pieceBytes: Int = 64 * 1024
-        let handle: FileHandle
+    private func transfer(
+        _ route: String, query: [URLQueryItem], to destination: URL?, limit: Int, timeout: TimeInterval, on carrier: URLSession
+    ) async throws(MediaSaveFailure) -> BoundedMedia.Output {
+        do { try await proveDaemon() } catch { throw .request(error) }
+        var built = request(method: "GET", path: route, query: query, body: nil)
+        built.setValue("*/*", forHTTPHeaderField: "Accept")
+        built.timeoutInterval = timeout
+        Traffic.shared.requested(sending: 0)
         do {
-            try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-            guard FileManager.default.createFile(atPath: destination.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
-            handle = try FileHandle(forWritingTo: destination)
+            let output = try await BoundedMedia.transfer(built, on: carrier, to: destination, limit: limit)
+            Traffic.shared.received(output.count)
+            return output
         } catch {
-            throw .request(.undecodable(path: destination.path, detail: "the phone could not keep the file: \(error)"))
-        }
-        var piece: [UInt8] = []
-        piece.reserveCapacity(pieceBytes)
-        var total: Int = 0
-        do {
-            for try await byte in bytes {
-                total += 1
-                if total > limit { throw MediaSaveFailure.tooLarge(limit: limit) }
-                piece.append(byte)
-                if piece.count == pieceBytes {
-                    try handle.write(contentsOf: piece)
-                    piece.removeAll(keepingCapacity: true)
-                    if Task.isCancelled { throw MediaSaveFailure.cancelled }
-                }
-            }
-            if Task.isCancelled { throw MediaSaveFailure.cancelled }
-            try handle.write(contentsOf: piece)
-            try handle.close()
-            return total
-        } catch {
-            try? handle.close()
-            try? FileManager.default.removeItem(at: destination)
-            if let failure: MediaSaveFailure = error as? MediaSaveFailure { throw failure }
-            if error is CancellationError { throw .cancelled }
-            if let transport: URLError = error as? URLError {
-                throw transport.code == .cancelled ? MediaSaveFailure.cancelled : MediaSaveFailure.request(.transport(path: route, underlying: transport))
-            }
-            throw .request(.undecodable(path: destination.path, detail: "the phone could not keep the file: \(error)"))
+            if case .request(.transport(_, let cause)) = error { throw .request(await lost(cause, path: route)) }
+            throw error
         }
     }
 
@@ -261,10 +205,17 @@ extension DaemonAPI {
         [URLQueryItem(name: "path", value: path)] + (thread.map { [URLQueryItem(name: "thread", value: $0)] } ?? [])
     }
 
-    private func bytes(_ path: String, query: [URLQueryItem], timeout: TimeInterval = 30) async throws(DaemonRequestError) -> Data {
-        var built: URLRequest = request(method: "GET", path: path, query: query, body: nil)
-        built.setValue("*/*", forHTTPHeaderField: "Accept")
-        built.timeoutInterval = timeout
-        return try await data(built, path: path)
+    func boundedFileBytes(
+        _ path: String, query: [URLQueryItem], limit: Int, timeout: TimeInterval
+    ) async throws(DaemonRequestError) -> Data {
+        do {
+            return try await transfer(path, query: query, to: nil, limit: limit, timeout: timeout, on: session).bytes
+        } catch {
+            switch error {
+            case .request(let cause): throw cause
+            case .cancelled: throw .transport(path: path, underlying: URLError(.cancelled))
+            case .tooLarge(let limit): throw .undecodable(path: path, detail: "file exceeds the \(limit)-byte limit")
+            }
+        }
     }
 }

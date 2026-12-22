@@ -275,13 +275,6 @@ def with_browser_setting(text: str, key: BrowserSetting, value: SettingValue) ->
     return with_setting(text, "browser", key, value)
 
 
-def with_memory_setting(text: str, key: MemorySetting, value: bool) -> str:
-    """``text`` with ``[memory] key`` set to ``value``; nothing else changes."""
-    if not isinstance(value, bool):
-        raise ConfigError("memory setting must be a boolean", {"key": key})
-    return with_setting(text, "memory", key, value)
-
-
 def _without(settings: JsonObject, keys: tuple[str, ...]) -> JsonObject:
     """``settings`` with the one value at ``keys`` (its tables, then its key) left out, and each of its tables that this
     leaves empty too (a file without the table and a file with an empty one are the same settings), to compare a file

@@ -221,8 +221,18 @@ def split_for_summary(messages: Sequence[Message], max_tail_tokens: int) -> tupl
     return list(messages[:cut]), list(messages[cut:])
 
 
+def _images_line(message: Message) -> list[str]:
+    """The line that says a message showed images, which a text transcript cannot carry; none without images."""
+    count: int = len(message.images)
+    if count == 0:
+        return []
+    return [f"[{count} {'image' if count == 1 else 'images'} came with the message above, not shown in this text]"]
+
+
 def render_transcript(messages: Sequence[Message]) -> str:
-    """A plain-text rendering of messages for the summariser; tool output is shortened."""
+    """A plain-text rendering of messages for the summariser; tool output is shortened, and a line of its own says
+    where images were, so that a reader knows a screenshot was taken (item 3768). A model's thinking is left out: it
+    belongs to the model that wrote it, and what it led to stands in the lines that follow."""
     lines: list[str] = []
     for message in messages:
         if message.role == "assistant":
@@ -236,6 +246,7 @@ def render_transcript(messages: Sequence[Message]) -> str:
             )
         else:
             lines.append(f"{message.role.upper()}: {message.content}")
+        lines.extend(_images_line(message))
     return "\n".join(lines)
 
 

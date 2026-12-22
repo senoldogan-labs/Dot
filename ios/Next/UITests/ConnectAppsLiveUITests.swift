@@ -4,7 +4,17 @@ import XCTest
 /// catalogue with a phone's key, a chip filters a section, the search finds a service, and a row opens its detail.
 /// Nothing is connected: a step would ask macOS on the Mac that runs the test. Skipped unless the script names the
 /// daemon (`DOTNEXT_E2E_HOST`, `DOTNEXT_E2E_KEY`).
+@MainActor
 final class ConnectAppsLiveUITests: XCTestCase {
+    /// Swipes the chips' row until `chip` stands wholly in the window: the row is wider than the phone.
+    private func reveal(_ chip: XCUIElement, in app: XCUIApplication) {
+        let chips: XCUIElement = app.scrollViews["connect.chips"]
+        let window: CGRect = app.windows.firstMatch.frame
+        for _ in 0..<8 where chip.frame.minX < window.minX || chip.frame.maxX > window.maxX {
+            if chip.frame.midX > window.midX { chips.swipeLeft(velocity: .slow) } else { chips.swipeRight(velocity: .slow) }
+        }
+    }
+
     func testTheSheetFiltersSearchesAndOpensADetail() throws {
         let environment: [String: String] = ProcessInfo.processInfo.environment
         guard let host = environment["DOTNEXT_E2E_HOST"], let key = environment["DOTNEXT_E2E_KEY"] else {
@@ -26,10 +36,14 @@ final class ConnectAppsLiveUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", " connected")).firstMatch.exists)
 
         // The Code chip lists that section alone.
-        app.buttons["Code"].firstMatch.tap()
+        let code: XCUIElement = app.buttons["Code"].firstMatch
+        reveal(code, in: app)
+        code.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sentry")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Slack")).firstMatch.exists)
-        app.buttons["All"].firstMatch.tap()
+        let all: XCUIElement = app.buttons["All"].firstMatch
+        reveal(all, in: app)
+        all.tap()
 
         // The search finds a service by a word of its name.
         let search: XCUIElement = app.textFields["Search apps and skills"]

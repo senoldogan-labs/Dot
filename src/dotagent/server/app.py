@@ -4,6 +4,7 @@ import asyncio
 import functools
 import mimetypes
 import os
+import re
 import traceback
 from contextlib import suppress
 from pathlib import Path, PurePath
@@ -292,14 +293,20 @@ class _CadenceFiles(StaticFiles):
         return super().lookup_path(path)
 
 
+# The routes by which a message of the owner's begins or steers a run (items 3257 and 3890).
+_MESSAGE_ROUTES: re.Pattern[str] = re.compile(
+    r"/api/(runs(/[^/]+/steer)?|threads/[^/]+/queue(/resume)?|queue/[^/]+/(steer|now))"
+)
+
+
 class _FirstWordRequest:
-    """Start the first-word timing trace of a run request (item 3257)."""
+    """Start the first-word timing trace of a request that begins or steers a run (items 3257 and 3890)."""
 
     def __init__(self, app: ASGIApp) -> None:
         self._app: ASGIApp = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] == "/api/runs":
+        if scope["type"] == "http" and scope["method"] == "POST" and _MESSAGE_ROUTES.fullmatch(scope["path"]):
             begin_request()
         await self._app(scope, receive, send)
 
