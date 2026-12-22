@@ -19,7 +19,6 @@ from dotagent.core.text import truncate_middle
 from dotagent.policy.paths import classify_path, expand_path
 from dotagent.policy.shell import GUARDED_LINE_CHARS, LONG_LINE_REASON, ShellAssessment, assess_shell
 from dotagent.policy.types import ActionInfo, Flag
-from dotagent.process_groups import forget_group, record_group
 from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResult, make_tool
 from dotagent.tools.context import ToolContext, run_sandbox
 from dotagent.tools.desktop_hold import planned_input
@@ -31,7 +30,6 @@ _log = get_logger(__name__)
 
 _HEAD_BYTES: int = 64 * 1024
 _TAIL_BYTES: int = 192 * 1024
-_DRAIN_GRACE_S: float = 0.4
 # The sentence of the description that sends a long command to terminal_open's background; a run no chat is told of its
 # end in is offered neither (``dotagent.tools.terminal.chatless_specs``, item 1760).
 BACKGROUND_HINT: str = (
@@ -122,67 +120,12 @@ class OutputWindow:
         return head + tail
 
 
-async def _pump(stream: asyncio.StreamReader, window: OutputWindow) -> None:
-    while True:
-        chunk: bytes = await stream.read(65536)
-        if not chunk:
-            return
-        window.feed(chunk)
-
-
 def kill_group(pid: int) -> None:
     """SIGKILL the process group led by ``pid``. A group with nothing left alive needs no signal: Linux reports it as
     ESRCH, macOS as EPERM while its exited members are not reaped yet. Raising either would replace a cancellation that
     arrives just as the command ends."""
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pid, signal.SIGKILL)
-
-
-async def run_command(
-    command: str, confinement: tuple[str, ...], cwd: Path, env: dict[str, str], timeout_s: float, run_id: str
-) -> tuple[int | None, str, float, bool]:
-    """Run ``command`` in zsh, started by ``confinement`` (the words of the run's sandbox, or none), for the run
-    ``run_id``, whose group is written down while it works (:mod:`dotagent.process_groups`); returns ``(exit code or
-    None if killed, output, seconds, timed out)``."""
-    started: float = time.monotonic()
-    process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
-        *confinement,
-        "/bin/zsh",
-        "-c",
-        command,
-        cwd=str(cwd),
-        env=env,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
-        start_new_session=True,
-    )
-    record_group(process.pid, run_id, "shell", command)
-    window: OutputWindow = OutputWindow()
-    stream: asyncio.StreamReader | None = process.stdout
-    if stream is None:
-        raise ToolExecutionError("subprocess has no stdout pipe", {"command": command})
-    reader: asyncio.Task[None] = asyncio.create_task(_pump(stream, window))
-    timed_out: bool = False
-    try:
-        try:
-            await asyncio.wait_for(process.wait(), timeout=timeout_s)
-        except TimeoutError:
-            timed_out = True
-            kill_group(process.pid)
-            await process.wait()
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(asyncio.shield(reader), timeout=_DRAIN_GRACE_S)
-    finally:
-        if process.returncode is None:
-            kill_group(process.pid)
-        # Before the process is reaped: its pid leads no other group until then.
-        forget_group(process.pid)
-        reader.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await reader
-    code: int | None = None if timed_out else process.returncode
-    return code, window.render(), time.monotonic() - started, timed_out
 
 
 class ShellArgs(ToolArgs):

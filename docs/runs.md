@@ -797,9 +797,10 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   (`routed`), and says it again when the same message is sent again with its key (an answer that was lost, item
   2615). The phone draws the message in the task it went to, not in the chat it was sent to, which never shows it: a
   message that started a task of its own no longer waits there under *Starting…*, and leaves its task's view once
-  that task's run is in it, though the phone heard none of its events. **Move** (`POST /api/queue/{id}/move`, and `POST /api/runs/{id}/move` for a task's run at work, which
-  is stopped first) sends a message to another task of the same chat, as the owner's own word, or to a new task
-  (`to_thread_id: null`). It is checked as a queued message is before anything moves; a message with picks, for one
+  that task's run is in it, though the phone heard none of its events. **Move** (`POST /api/queue/{id}/move`, and
+  `POST /api/runs/{id}/move` for a task's run at work, which is stopped first) sends a message to another task of the
+  same chat, as the owner's own word, or to a new task (`to_thread_id: null`). It is checked as a queued message is
+  before anything moves, and goes back to its queue only when nobody got it (item 3729); a message with picks, for one
   level, for another agent than the chat's own, following a reaction, or answering a question card stays where it is.
   A queued message that may start so says it (`separate` in the queue's view: a plain message of a chat with
   `chat_tasks` above 1 that is not a team's). To move it to a new task, choose **Start as a separate task** on the web
@@ -1564,6 +1565,14 @@ and on the waiting line under the conversation ("Waiting · …", beside Details
 ends the wait at once, a check's command with it (`POST /api/runs/{id}/wait/end`). The result is a held condition, not a
 failure: "The owner ended the wait: treat the condition as met and go on", with the checks so far, and the run goes on;
 it is not stopped. Only a wait of the daemon's own runs can be ended so: a `dotx run` in a terminal waits on its own.
+
+**A hold of the Mac stops a wait's command (item 3773).** While your phone holds the Mac
+([Computer use](browser-and-computer-use.md#computer-use)), no command check starts, and one at work is killed when the
+hold is asked for. Its process group is recorded as a `shell` command's is, so a restart knows of it. The wait goes on:
+the check is asked again every `every_s` and runs once you let go. `within_minutes` keeps running meanwhile, as no time
+limit of Dot's is stretched for a hold, so a wait whose minutes run out while you hold the Mac ends as not held, with
+the pause as what it last saw. A check whose command ran out of time and whose processes are not confirmed gone ends the
+wait with an error, so that no second one runs beside them. An address and a file are still checked: neither runs anything.
 
 **Your message ends a wait (item 1685).** A message you send to a run while it is in `wait_until` (a steer, a queued
 message you send on with Send now, the answer to a question) ends the wait at its next check, not as a failure: the

@@ -5,6 +5,7 @@ sends is refused before it runs. Nothing leaves the Mac."""
 
 import asyncio
 import contextlib
+import sys
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -225,7 +226,13 @@ async def test_a_command_that_takes_longer_than_an_address_check_runs_to_its_end
     async with _dot(tmp_path, monkeypatch, turns, private_ok=False) as runtime:
         said: list[tuple[bool, str]] = await _waits(runtime, None)
     assert said[0][0] and "(1 check): exit 0" in said[0][1], said
-    assert not said[1][0] and "did not hold within 0.05 min (1 check)" in said[1][1] and "timed out" in said[1][1]
+    # Only macOS tells that the stopped command's whole process group is gone; elsewhere the wait ends saying it is not.
+    ended: tuple[str, ...] = (
+        ("did not hold within 0.05 min (1 check)", "timed out")
+        if sys.platform == "darwin"
+        else ("not confirmed gone, so Dot stopped waiting",)
+    )
+    assert not said[1][0] and all(words in said[1][1] for words in ended), said
 
 
 def _link(link: Path, to: Path) -> None:

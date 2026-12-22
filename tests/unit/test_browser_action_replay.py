@@ -31,6 +31,7 @@ from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import ToolInputError
 from dotagent.core.outcomes import StepTally
 from dotagent.core.types import JsonObject
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult
 from dotagent.tools.browser_actions import (
     _Fix,
@@ -128,7 +129,7 @@ def _ctx(browser: _Browser, workspace: Path, *, nested: _Nested | None = None, c
     capped: AppConfig = config.model_copy(
         update={"browser": config.browser.model_copy(update={"max_batch_steps": cap})}
     )
-    runtime: Any = SimpleNamespace(config=capped)
+    runtime: Any = SimpleNamespace(config=capped, desktop=SimpleNamespace(remote_hold=RemoteHold(lambda *_: False)))
     return ToolContext(
         runtime=cast(Any, runtime),
         browser=cast(Any, browser),

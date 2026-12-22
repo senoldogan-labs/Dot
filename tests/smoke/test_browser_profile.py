@@ -169,11 +169,12 @@ async def _chrome_starting(profile: Path) -> None:
         await asyncio.sleep(_LOCK_POLL_S)
 
 
+@pytest.mark.parametrize("times", [1, 2])
 async def test_a_launch_given_up_while_chrome_starts_leaves_the_profile_free(
-    profile: Path, headless_config: BrowserConfig, tmp_path: Path
+    profile: Path, headless_config: BrowserConfig, tmp_path: Path, times: int
 ) -> None:
-    """Item 144: a call given up while Dot's own Chrome starts (its run stopped) leaves no Chrome holding the profile:
-    the one the launch started is closed once it is up, and the next call starts Chrome again."""
+    """Item 144: a call given up while Dot's own Chrome starts (its run stopped, and Dot then too) leaves no Chrome
+    holding the profile: the one the launch started is closed once it is up, and the next call starts Chrome again."""
     session: BrowserSession = BrowserSession(
         headless_config, SERVER, DEFAULT_PHONE_PORTS, profile, tmp_path / "downloads", no_runs_at_work
     )
@@ -181,7 +182,10 @@ async def test_a_launch_given_up_while_chrome_starts_leaves_the_profile_free(
         opening: asyncio.Task[int] = asyncio.create_task(session.stored_cookie_count())
         async with asyncio.timeout(_READY_TIMEOUT_S):
             await _chrome_starting(profile)
-        opening.cancel()
+        for _ in range(times):
+            opening.cancel()
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
         with pytest.raises(asyncio.CancelledError):
             await opening
         assert profile_holder_pid(profile) is None

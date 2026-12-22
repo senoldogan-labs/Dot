@@ -13,6 +13,7 @@ from dotagent.browser.safety import element_in
 from dotagent.browser.types import Step
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import DotError
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.policy.elements import Element
 from dotagent.policy.types import ApprovalMode
 from dotagent.tools.base import PreparedCall, RegisteredTool
@@ -139,7 +140,10 @@ async def test_the_names_the_card_showed_go_with_a_batch_said_yes_to(
     browser: _Browser = _Browser()
     config: AppConfig = load_default_config()
     runtime: Any = SimpleNamespace(
-        config=config, approvals=SimpleNamespace(free=free), judge=SimpleNamespace(judge_click=_judge_click)
+        config=config,
+        approvals=SimpleNamespace(free=free),
+        judge=SimpleNamespace(judge_click=_judge_click),
+        desktop=SimpleNamespace(remote_hold=RemoteHold(lambda *_: False)),
     )
     ctx: ToolContext = ToolContext(
         runtime=cast(Any, runtime),
