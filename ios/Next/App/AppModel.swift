@@ -561,6 +561,8 @@ final class AppModel {
     @ObservationIgnored private var launchRead: (@Sendable () -> LaunchResult)?
     @ObservationIgnored private var inBackground: Bool = false
     @ObservationIgnored private var foregroundStarted: Bool = false
+    /// Which time away this is, so that the end of one before it does nothing to the app that came back since.
+    @ObservationIgnored private var timesAway: Int = 0
 
     /// The delegate returns before reading the Keychain or decoding saved state. Background push delivery can wait
     /// on the same load rather than missing the asks that woke the app.
@@ -954,6 +956,7 @@ final class AppModel {
         if phase == .background { inBackground = true }
         if phase == .active {
             inBackground = false
+            UnsentNotice.clear()
             // Before the engine is asked for: a forgotten Mac's key goes while the phone is paired with none (item 3725).
             PreviewKeyStore.removeOwedKey(defaults: .standard, revoke: revokePreviewKey)
             readAgain()
@@ -992,8 +995,29 @@ final class AppModel {
             cameFromBackground = true
             PhaseMeter.enter("background")
             perf.disappeared()
-            Task { await engine.supervisor.enterBackground() }
+            leave(engine)
         default: break
+        }
+    }
+
+    /// The app left the front: what the owner just sent goes out first, in the time iOS gives, with the streams open that
+    /// say the Mac is there (item 3901). A notice says when something did not go, as nothing is sent until the next
+    /// opening.
+    private func leave(_ engine: Engine) {
+        timesAway += 1
+        let away: Int = timesAway
+        let sending: Task<Bool, Never> = Task {
+            if inBackground, away == timesAway { await engine.supervisor.leaveScreen() }
+            return await engine.outbox.finish(within: BackgroundHold.secondsForSending)
+        }
+        let hold: BackgroundHold = BackgroundHold(name: "messages on their way", short: { sending.cancel() })
+        Task {
+            let arrived: Bool = await sending.value
+            if inBackground, away == timesAway {
+                await engine.supervisor.enterBackground()
+                if !arrived, inBackground { await UnsentNotice.show() }
+            }
+            hold.end()
         }
     }
 

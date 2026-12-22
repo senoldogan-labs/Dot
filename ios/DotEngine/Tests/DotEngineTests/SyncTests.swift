@@ -947,6 +947,20 @@ final class SeenTests: XCTestCase {
         XCTAssertEqual(seen["seen"]?.bool, true)
     }
 
+    /// Item 3901: what the owner sent goes out with the streams still open after the phone is locked.
+    func testAChatThatGetsAnAnswerAfterThePhoneIsLockedStaysUnread() async throws {
+        await rig.supervisor.start()
+        await rig.supervisor.openChat("thr_1")
+        _ = try await snapshot(of: rig.store, "the row is read") { seenRow($0)?.summary.unread == false }
+        let before: Int = daemon.count("PATCH", "/api/threads/thr_1")
+        await rig.supervisor.leaveScreen()
+        daemon.markUnread("thr_1")
+        _ = try await snapshot(of: rig.store, "the list still comes in and says unread") { seenRow($0)?.summary.unread == true }
+        XCTAssertEqual(daemon.count("PATCH", "/api/threads/thr_1"), before, "nobody saw the answer")
+        await rig.supervisor.enterForeground()
+        _ = try await snapshot(of: rig.store, "back in front it is seen") { seenRow($0)?.summary.unread == false }
+    }
+
     func testMenuMarkUpdatesTheListAndAnOpenChatStaysUnreadUntilOpenedAgain() async throws {
         await rig.supervisor.start()
         await rig.supervisor.openChat("thr_1")

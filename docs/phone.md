@@ -1344,7 +1344,9 @@ beside *Pending* stops it and puts the words and the files back in the box, as a
 saying why. A message the Mac refuses or does not answer is never left *Pending* (item 2108): 507 (the Mac's disk is
 below the floor Dot keeps free, `[store] min_free_gb`) and 413 make it *Not sent* at once, with the reason and **Try
 again**; another 5xx, 408 or 429 after three tries, no answer while the link is up after five. If the link drops, the
-outbox resumes when it returns. The outbox keeps a video as a file of its own beside its record, so a message waiting
+outbox resumes when it returns. When you leave Dot or lock the phone right after Send, the message still goes, within
+the 22 seconds the app asks of iOS for it; if it could not, a notification says **Not sent yet**. Open Dot, and it goes, or says
+why the Mac refused it (item 3901). The outbox keeps a video as a file of its own beside its record, so a message waiting
 for the link does not hold it in memory. After cancellation, tap **Try again** to retry the message; a transfer that
 was cut leaves no part of the file on the Mac. On the Mac, choose **+ › Add files** in the web composer or drop the
 video onto it. Dot keeps uploaded videos in the run's workspace, where `watch_video` can open them.

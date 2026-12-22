@@ -50,7 +50,7 @@ once the words are laid out, so they are never left under the composer; a stream
 
 What a run costs the phone (item 1926): the daemon sends a model's words joined, about twelve frames a second; the app
 draws at most 15 pictures a second; a running tool's shimmer draws 30 frames a second while its band moves and none while
-it rests; in the background nothing streams (the supervisor ends every stream and the outbox's sending) and back in front
+it rests; in the background nothing streams (the supervisor ends every stream and the outbox's sending, after what waits to be sent had 22 seconds, item 3901) and back in front
 each stream opens again from its cursors, a chat catching up with one read of its view; Activity reads again when the
 list's stream tells a run, an ask or a draft moved, not on a timer, and Connect apps reads every five seconds only while
 a service waits on the Mac. A photo goes at most 1,600 px on its long side and a screenshot is decoded to that size

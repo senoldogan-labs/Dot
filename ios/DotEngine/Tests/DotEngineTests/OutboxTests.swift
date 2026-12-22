@@ -1036,6 +1036,47 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(left.map(\.phase), [.waiting])
     }
 
+    func testWhatIsSentAsTheAppLeavesGoesFirstAndWhatCannotGoIsSaid() async throws {
+        let link: LinkWatcher = LinkWatcher(initial: .up)
+        let outbox: Outbox = box(link, mayStartChat: { true })
+        let nothing: Bool = await outbox.finish(within: 20)
+        XCTAssertTrue(nothing, "nothing waits: the app leaves at once")
+        try await outbox.enqueue(message("one"), id: newMessageKey(), images: [])
+        await outbox.start()
+        let arrived: Bool = await outbox.finish(within: 20)
+        XCTAssertTrue(arrived)
+        XCTAssertEqual(daemon.acceptedTexts, ["one"])
+
+        link.report(.down)
+        try await outbox.enqueue(message("two"), id: newMessageKey(), images: [])
+        let asked: Int = clock.askedCount
+        async let late: Bool = outbox.finish(within: 20)
+        try await clock.advancePastSleep(of: 20, count: 1, since: asked)
+        let reached: Bool = await late
+        XCTAssertFalse(reached, "the time iOS gave ran out before the Mac was reached")
+        let kept: [OutboxItem] = await outbox.current
+        XCTAssertEqual(kept.map(\.phase), [.waiting], "it stays for the next opening")
+
+        let waits: Task<Bool, Never> = Task { await outbox.finish(within: 20) }
+        waits.cancel()
+        let cut: Bool = await waits.value
+        XCTAssertFalse(cut, "iOS wanted its time back: the wait ends at once")
+    }
+
+    /// The Mac is taking the message already: the phone need not stay awake for the receipt.
+    func testAMessageTheMacIsTakingDoesNotHoldTheAppThatLeaves() async throws {
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let path: String = "/api/threads/thr_1/queue"
+        daemon.failNext(path, status: 409, body: #"{"detail":"the message is being sent already"}"#)
+        daemon.failNext("GET", path: "/api/outbox/receipt", status: 200, body: #"{"accepted":false}"#)
+        try await outbox.enqueue(message("one"), id: newMessageKey(), images: [])
+        await outbox.start()
+        let arrived: Bool = await outbox.finish(within: 20)
+        XCTAssertTrue(arrived)
+        let kept: [OutboxItem] = await outbox.current
+        XCTAssertEqual(kept.count, 1, "its receipt is still asked for")
+    }
+
     // MARK: Doings that say the same twice
 
     func testAnAnswerAlreadyGivenElsewhereIsAnOutcomeNotAFailure() async throws {

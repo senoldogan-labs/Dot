@@ -450,6 +450,26 @@ public actor Outbox {
         Task { await waker.wake() }
     }
 
+    /// Waits until everything the owner did has left the phone, for at most `seconds`, and says whether all of it
+    /// reached the Mac: nothing still here or refused meanwhile. What the Mac says it is taking already did reach it.
+    /// For the time iOS grants an app that leaves the front (item 3901): a message sent just before the phone is locked
+    /// would else wait on it until the app is opened again. Cancelled, it stops waiting and says what is so by then.
+    public func finish(within seconds: Double) async -> Bool {
+        let waiting: Set<String> = Set(items.filter { $0.phase != .failed }.map(\.id))
+        guard !waiting.isEmpty else { return true }
+        let changes: AsyncStream<[OutboxItem]> = changes()
+        let gone: Task<Void, Never> = Task {
+            for await items in changes where items.allSatisfy({ $0.phase == .failed || $0.receiptDeadline != nil }) { return }
+        }
+        let limit: Task<Void, any Error> = Task { [clock] in
+            try await clock.sleep(seconds: seconds)
+            gone.cancel()
+        }
+        await withTaskCancellationHandler { await gone.value } onCancel: { gone.cancel() }
+        limit.cancel()
+        return !items.contains { waiting.contains($0.id) && ($0.phase == .failed || $0.receiptDeadline == nil) }
+    }
+
     /// Stops sending and returns only once the outbox is quiet for good: nothing of it is on the wire, and nothing of it
     /// will write its file again until the next ``start()``. For an engine that is replaced (the key forgotten, another
     /// connection or model), whose file a new outbox reads and writes next: ``suspend()`` lets a request already on the
