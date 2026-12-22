@@ -9708,25 +9708,36 @@ class Store:
         )
         return [_run(row) for row in rows]
 
-    async def chat_has_run_after(self, thread_id: str, after: float, sources: Collection[str]) -> bool:
-        """Whether a run of one of ``sources`` began in the chat ``thread_id`` after ``after`` (item 1952: the owner
-        wrote in the chat of the run that waits on them, however many firings came after their message)."""
-        marks: str = ",".join("?" * len(sources))
+    async def schedule_wait_answered(
+        self, schedule_id: str, source: str, since: float, mark: str, answers: Collection[str]
+    ) -> bool:
+        """Whether a run of one of ``answers`` (the owner's) began in a chat of the schedule ``schedule_id`` after a run
+        of ``source`` there that began at or after ``since`` and ended done with ``mark`` in its result (item 1952: the
+        owner wrote where the schedule told them that it waits, however many firings came after their message; item
+        3719: in the chat of any firing that told them so, not only of the one that asked)."""
+        marks: str = ",".join("?" * len(answers))
         row = await self._one(
-            f"SELECT 1 FROM runs WHERE thread_id = ? AND created_at > ? AND rewound_at IS NULL AND source IN ({marks})"
-            " LIMIT 1",
-            (thread_id, after, *sources),
+            "SELECT 1 FROM runs a JOIN threads t ON t.id = a.thread_id"
+            f" WHERE t.schedule_id = ? AND a.created_at > ? AND a.rewound_at IS NULL AND a.source IN ({marks})"
+            " AND EXISTS (SELECT 1 FROM runs w WHERE w.thread_id = a.thread_id AND w.source = ?"
+            " AND w.parent_run_id IS NULL AND w.status = 'done' AND w.created_at >= ? AND w.created_at < a.created_at"
+            " AND instr(w.result, ?) > 0) LIMIT 1",
+            (schedule_id, since, *answers, source, since, mark),
         )
         return row is not None
 
     async def schedule_run_marked(self, schedule_id: str, source: str, since: float, mark: str) -> RunRecord | None:
         """The newest run of ``source`` (the scheduler's) in the chats of the schedule ``schedule_id`` that ended done
-        and began at or after ``since``, whose result holds ``mark``; ``None`` when there is none. One row is read,
-        whatever the schedule fired since (item 1952: the run that waits on the owner)."""
+        and began at or after ``since``, whose result holds ``mark``; ``None`` when there is none. A run that began
+        under the note of an earlier one (``wait_noted`` in its end) is passed over: it waits on what that one asked
+        (item 3719). One row is read, whatever the schedule fired since (item 1952: the run that waits on the owner)."""
         rows = await self._all(
             "SELECT r.* FROM runs r JOIN threads t ON t.id = r.thread_id"
             " WHERE t.schedule_id = ? AND r.source = ? AND r.parent_run_id IS NULL AND r.status = 'done'"
-            " AND r.created_at >= ? AND instr(r.result, ?) > 0 ORDER BY r.created_at DESC LIMIT 1",
+            " AND r.created_at >= ? AND instr(r.result, ?) > 0"
+            " AND NOT EXISTS (SELECT 1 FROM events e WHERE e.run_id = r.id AND e.kind = 'run_finished'"
+            " AND json_extract(e.data, '$.wait_noted') = 1)"
+            " ORDER BY r.created_at DESC LIMIT 1",
             (schedule_id, source, since, mark),
         )
         return _run(rows[0]) if rows else None
