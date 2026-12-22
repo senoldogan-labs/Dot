@@ -219,6 +219,76 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(daemon.requests.filter { $0.path == receipt }.map { $0.query["key"] }, [key, key])
     }
 
+    /// Item 3708: the Mac took the message and every answer was lost. Its receipt is asked before it is called "not sent".
+    func testAMessageWhoseAnswersWereAllLostIsConfirmedByItsReceipt() async throws {
+        let receipt: String = "/api/outbox/receipt"
+        daemon.loseNextAnswers(mostUnansweredFailures)
+        daemon.failNext("GET", path: receipt, status: 200, body: #"{"accepted":true,"queue":{"held":false,"messages":[]}}"#)
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let outcomes: Collected = await collect(outbox)
+        try await outbox.enqueue(message("taken"), id: newMessageKey(), images: [])
+        for number in 1..<mostUnansweredFailures { try await clock.advancePastSleep(of: 0.5, count: number, since: 0) }
+        try await items(outbox, "confirmed") { $0.isEmpty }
+        try await outcomes.wait { $0.count == 1 }
+        guard case .delivered? = outcomes.all.first else { return XCTFail("the receipt confirms delivery") }
+        XCTAssertEqual(daemon.acceptedTexts, ["taken"])
+    }
+
+    /// An answer that cannot be read says nothing of the message: with no receipt the phone does not say it was not sent.
+    func testAnUnreadableAnswerAsksForTheReceiptAndIsUnconfirmedWithoutOne() async throws {
+        let path: String = "/api/threads/thr_1/queue"
+        let receipt: String = "/api/outbox/receipt"
+        daemon.failNext(path, status: 200, body: "<html>")
+        daemon.failNext(path, status: 200, body: "<html>")
+        daemon.failNext("GET", path: receipt, status: 200, body: #"{"accepted":false}"#)
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        try await outbox.enqueue(message("first"), id: newMessageKey(), images: [])
+        try await outbox.enqueue(message("second"), id: newMessageKey(), images: [])
+        try await items(outbox, "both told") { $0.count == 2 && $0.allSatisfy { $0.phase == .failed } }
+        let current: [OutboxItem] = await outbox.current
+        XCTAssertEqual(current.map(\.failure), [.unreadable, .deliveryUnconfirmed], "the Mac had no receipt; then it could not be asked")
+        XCTAssertEqual(daemon.count("GET", receipt), 2)
+    }
+
+    /// A server error may come after the Mac took the message: with no receipt to read it is not called refused. A full
+    /// disk is the Mac's refusal, told in its own words.
+    func testAServerErrorWithAnUnreadableReceiptIsUnconfirmedAndAFullDiskIsRefused() async throws {
+        let path: String = "/api/threads/thr_1/queue"
+        let receipt: String = "/api/outbox/receipt"
+        for _ in 0..<mostAnsweredFailures { daemon.failNext(path, status: 500, body: "") }
+        daemon.failNext("GET", path: receipt, status: 500, body: "")
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        try await outbox.enqueue(message("maybe there"), id: newMessageKey(), images: [])
+        for number in 1..<mostAnsweredFailures { try await clock.advancePastSleep(of: 0.5, count: number, since: 0) }
+        try await items(outbox, "told") { $0.first?.phase == .failed }
+        let told: [OutboxItem] = await outbox.current
+        XCTAssertEqual(told.map(\.failure), [.deliveryUnconfirmed])
+        XCTAssertFalse(mayHaveArrived(.status(path: path, code: 507, body: ""), attempt: 1))
+        XCTAssertTrue(mayHaveArrived(.status(path: path, code: 507, body: ""), attempt: 2))
+    }
+
+    /// Item 3708: the first try took the message out of the queue and its answer was lost, so the next finds none.
+    func testAQueuedMessageGoneOnTheNextTryWasSteeredOrStarted() async throws {
+        for (action, path) in [
+            (OutboxItem.Action.steerQueued(thread: "thr_1", message: "q_1"), "/api/queue/q_1/steer"),
+            (.sendQueuedNow(thread: "thr_1", message: "q_1"), "/api/queue/q_1/now"),
+        ] {
+            let slept: Int = clock.askedCount
+            daemon.failNext(path, status: 503, body: "")
+            daemon.failNext(path, status: 404, body: #"{"message":"no such queued message"}"#)
+            daemon.failNext(path, status: 404, body: #"{"message":"no such queued message"}"#)
+            let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+            let outcomes: Collected = await collect(outbox)
+            try await outbox.enqueue(action, id: newMessageKey(), images: [])
+            try await clock.advancePastSleep(of: 0.5, count: 1, since: slept)
+            try await outcomes.wait { $0.count == 1 }
+            guard case .done? = outcomes.all.first else { return XCTFail("\(path) landed") }
+            try await outbox.enqueue(action, id: newMessageKey(), images: [])
+            try await outcomes.wait { $0.count == 2 }
+            guard case .refused? = outcomes.all.last else { return XCTFail("a first try that finds none is told") }
+        }
+    }
+
     func testAStopAndCardAnswerPassAWaitingMessageButTheNextMessageDoesNot() async throws {
         let path: String = "/api/threads/thr_1/queue"
         let receipt: String = "/api/outbox/receipt"
@@ -298,9 +368,11 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(daemon.acceptedTexts, ["after it", "with a photo"])
     }
 
-    /// Item 2108: a 5xx that does not pass is tried three times, then the message says the Mac's words instead of "Pending".
+    /// Item 2108: a 5xx that does not pass is tried three times, then, with no receipt at the Mac, the
+    /// message says the Mac's words instead of "Pending".
     func testAServerErrorThatDoesNotPassStopsAfterThreeTries() async throws {
         for _ in 0..<3 { daemon.failNext("/api/threads/thr_1/queue", status: 500, body: #"{"message":"boom"}"#) }
+        daemon.failNext("GET", path: "/api/outbox/receipt", status: 200, body: #"{"accepted":false}"#)
         let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
         try await outbox.enqueue(message("tried"), id: newMessageKey(), images: [])
         try await clock.advancePastSleep(of: 0.5, count: 1, since: 0)

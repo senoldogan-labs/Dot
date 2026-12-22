@@ -579,6 +579,8 @@ public actor Outbox {
                     let pause: Duration = policy.wait(afterFailure: item.attempts, jitter: jitter())
                     let wait: Double = Double(pause.components.seconds) + Double(pause.components.attoseconds) / 1e18
                     await waker.wait(seconds: wait, clock: clock, seen: seen)
+                } else if item.isMessage, mayHaveArrived(failure, attempt: item.attempts) {
+                    await refuseUnlessArrived(item, failure)
                 } else {
                     refuse(item, failure: classify(failure, item: item))
                 }
@@ -593,24 +595,40 @@ public actor Outbox {
         }
     }
 
+    /// What the Mac made of the message `item`, by the receipt of its key; `nil` when it has none.
+    private func arrival(of item: OutboxItem, _ kind: SendingKind) async throws(DaemonRequestError) -> OutboxOutcome? {
+        let receiptKind: SendingKind = item.routesSteer == true ? .queue : kind
+        let receipt: MessageReceipt = try await api.messageReceipt(kind: receiptKind, key: item.id, thread: item.thread)
+        guard receipt.accepted else { return nil }
+        if let run: RunRecord = receipt.run { return .started(item, run: run) }
+        if kind == .steer, let into: String = receipt.steeredRunId ?? receipt.queue?.steeredRunId { return .steered(item.steering(into)) }
+        if let queue: QueueView = receipt.queue { return .delivered(item, queue: queue) }
+        return .done(item)
+    }
+
+    /// A message is not said to be "not sent" before its receipt was asked, when it may have arrived (item 3708). With no
+    /// receipt to read, the Mac's refusal stands, and a try that ended without one is said to be unconfirmed.
+    private func refuseUnlessArrived(_ item: OutboxItem, _ failure: DaemonRequestError) async {
+        guard let kind: SendingKind = item.kind else { return refuse(item, failure: classify(failure, item: item)) }
+        let arrived: Result<OutboxOutcome?, DaemonRequestError>
+        do { arrived = .success(try await arrival(of: item, kind)) } catch { arrived = .failure(error) }
+        guard !suspended, items.contains(where: { $0.id == item.id && $0.phase == .sending }) else { return }
+        switch arrived {
+        case .success(let outcome?): finish(item.id, outcome)
+        case .success(nil): refuse(item, failure: classify(failure, item: item))
+        case .failure(let unread):
+            logger.warning("outbox receipt read failed id=\(item.id, privacy: .public) error=\(unread.description, privacy: .public)")
+            refuse(item, failure: mayHaveArrived(failure, attempt: 1) ? .deliveryUnconfirmed : classify(failure, item: item))
+        }
+    }
+
     /// Once the Mac has the key, check its receipt without posting again. A POST can reclaim a stale claim.
     private func checkReceipt(_ item: OutboxItem, final: Bool) async {
         guard let kind: SendingKind = item.kind else { return }
-        let receiptKind: SendingKind = item.routesSteer == true ? .queue : kind
         do {
-            let receipt: MessageReceipt = try await api.messageReceipt(kind: receiptKind, key: item.id, thread: item.thread)
+            let outcome: OutboxOutcome? = try await arrival(of: item, kind)
             guard !suspended, items.contains(where: { $0.id == item.id && $0.receiptDeadline == item.receiptDeadline }) else { return }
-            if receipt.accepted {
-                let outcome: OutboxOutcome
-                if let run: RunRecord = receipt.run {
-                    outcome = .started(item, run: run)
-                } else if kind == .steer, let into: String = receipt.steeredRunId ?? receipt.queue?.steeredRunId {
-                    outcome = .steered(item.steering(into))
-                } else if let queue: QueueView = receipt.queue {
-                    outcome = .delivered(item, queue: queue)
-                } else {
-                    outcome = .done(item)
-                }
+            if let outcome {
                 finish(item.id, outcome)
                 return
             }
@@ -742,10 +760,18 @@ public actor Outbox {
             }
             return .done(item)
         case .steerQueued(_, let message):
-            _ = try await api.steerQueued(message)
+            do {
+                _ = try await api.steerQueued(message)
+            } catch where error.statusCode == 404 && item.attempts > 1 {
+                // An earlier try took it out of the queue, and its answer was lost (item 3708).
+            }
             return .done(item)
         case .sendQueuedNow(_, let message):
-            _ = try await api.sendQueuedNow(message)
+            do {
+                _ = try await api.sendQueuedNow(message)
+            } catch where error.statusCode == 404 && item.attempts > 1 {
+                // As above.
+            }
             return .done(item)
         case .editQueued(_, let message, let text, let attachments):
             _ = try await api.editQueued(message, text: text, attachments: attachments)
