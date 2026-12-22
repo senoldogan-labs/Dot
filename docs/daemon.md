@@ -1190,7 +1190,8 @@ out, and a box that cannot tell the daemon stays hidden (item 3772, [Safety](saf
   Keychain does not answer to compare one, the saved logins from there on are left as they are and counted as not
   compared
   and that the CSV file holds your passwords in plain text and is to be deleted. One-time-code seeds are left out;
-  the vault keeps none.
+  the vault keeps none. Dot Pair imports an export and shows a saved password too
+  ([Dot Pair](phone.md#dot-pair-the-macs-pairing-window-item-3137)).
 
 The routes (all under `/api/vault`; the 1Password routes above share the prefix): `GET /vault/items` (the items by label
 with `counts`) and `GET /vault/items/{id}` answer no secret; `POST

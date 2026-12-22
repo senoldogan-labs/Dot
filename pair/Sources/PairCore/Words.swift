@@ -41,6 +41,7 @@ public struct Words: Equatable, Sendable {
     public let failed: String
     public let setup: SetupWords
     public let apps: AppWords
+    public let passwords: PasswordWords
 }
 
 /// The words of "Set up on this Mac" (item 3859).
@@ -219,7 +220,8 @@ public let englishWords: Words = Words(
         talkMissingKey: "Add your Google AI Studio key: on the iPhone, Settings › AI services.",
         talkUnsafe: "Dot was started with CADENCE_SMART_TURN, a voice model it cannot check. Remove it and restart Dot."
     ),
-    apps: englishAppWords
+    apps: englishAppWords,
+    passwords: englishPasswordWords
 )
 
 public let turkishWords: Words = Words(
@@ -325,7 +327,8 @@ public let turkishWords: Words = Words(
         talkMissingKey: "Google AI Studio anahtarını ekle: iPhone'da Ayarlar › Yapay zekâ hizmetleri.",
         talkUnsafe: "Dot, denetleyemediği bir ses modeli olan CADENCE_SMART_TURN ile başlatılmış. Onu kaldırıp Dot'u yeniden başlat."
     ),
-    apps: turkishAppWords
+    apps: turkishAppWords,
+    passwords: turkishPasswordWords
 )
 
 /// The words for the first of `languages` (`Locale.preferredLanguages`) Dot Pair speaks; English otherwise.

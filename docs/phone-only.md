@@ -41,9 +41,10 @@ Sizes: small is a row or a button on a route that exists, medium is a new screen
    - Web: `W/views/system.js:376`, `S/routes_talk.py:194`. Phone: names Dot Pair (`N/Data/TalkSession.swift:587`). Once.
 10. **Restart a task the model refused on another model.** Phone, small.
     - Web: `W/restartline.js:47`, `S/routes_runs.py:1014`. Phone: none; send the words again by hand. Rare.
-11. **Read a saved password, import passwords from a CSV file.** Dot Pair, medium.
-    - Web: `W/vaultforms.js:214`, `W/views/vault.js:361`. Phone: says to open the Vault on the Mac
-      (`N/Settings/VaultPages.swift:119`). A few times a month. Bulk delete and card photo: drop.
+11. **Read a saved password, import passwords from a CSV file.** Done in Dot Pair (item 3881).
+    - **Set up on this Mac** › **Saved passwords** imports a CSV export and shows one password after Touch ID or the
+      Mac's password (`P/PasswordViews.swift`). Phone: says to open the Vault on the Mac
+      (`N/Settings/VaultPages.swift:119`). Bulk delete and card photo: drop.
 12. **Edit a bot's "never does" list.** Phone, small.
     - Web: `W/views/agents.js:782`. Phone: keeps the field and shows no editor
       (`ios/DotEngine/Sources/DotEngine/Contract/BotModels.swift:208`). Rare.

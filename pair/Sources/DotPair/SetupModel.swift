@@ -4,7 +4,7 @@ import PairCore
 
 /// The views behind "Set up on this Mac", the list first.
 enum SetupPlace: Equatable {
-    case list, mail, vault, messages, talk, apps, addApp
+    case list, mail, vault, messages, talk, apps, addApp, passwords
     case app(String)
 
     /// Where the back button leads.
@@ -12,7 +12,7 @@ enum SetupPlace: Equatable {
         switch self {
         case .list: nil
         case .app, .addApp: .apps
-        case .mail, .vault, .messages, .talk, .apps: .list
+        case .mail, .vault, .messages, .talk, .apps, .passwords: .list
         }
     }
 
@@ -20,7 +20,7 @@ enum SetupPlace: Equatable {
     var pause: Duration {
         switch self {
         case .mail, .messages, .app: .seconds(3)
-        case .list, .vault, .talk, .apps, .addApp: .seconds(10)
+        case .list, .vault, .talk, .apps, .addApp, .passwords: .seconds(10)
         }
     }
 }
@@ -96,7 +96,7 @@ final class SetupModel {
             if began == turn { keep(facts) }
             return nil
         } catch {
-            return began == turn ? reason(error) : nil
+            return began == turn ? reason(error, words: words) : nil
         }
     }
 
@@ -126,7 +126,7 @@ final class SetupModel {
     private func showsApps(_ place: SetupPlace) -> Bool {
         switch place {
         case .list, .apps, .app: true
-        case .mail, .vault, .messages, .talk, .addApp: false
+        case .mail, .vault, .messages, .talk, .addApp, .passwords: false
         }
     }
 
@@ -259,7 +259,7 @@ final class SetupModel {
             followProblem = nil
             vaultProblem = nil
         } catch {
-            problem = hiding(secrets, in: reason(error))
+            problem = hiding(secrets, in: reason(error, words: words))
         }
         turn += 1
         busy = false
@@ -271,12 +271,12 @@ final class SetupModel {
         }
         open(url)
     }
+}
 
-    /// Never the body of an answer as it stands: only the engine's own sentence, which holds no value that was sent.
-    private func reason(_ error: any Error) -> String {
-        guard let error: EngineError = error as? EngineError, let status: Int = error.status else {
-            return "\(words.failed): \(error)"
-        }
-        return engineMessage(body: error.body) ?? "\(error.path) answered \(status)"
+/// Never the body of an answer as it stands: only the engine's own sentence, which holds no value that was sent.
+func reason(_ error: any Error, words: Words) -> String {
+    guard let error: EngineError = error as? EngineError, let status: Int = error.status else {
+        return "\(words.failed): \(error)"
     }
+    return engineMessage(body: error.body) ?? "\(error.path) answered \(status)"
 }

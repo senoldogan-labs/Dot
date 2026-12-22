@@ -152,9 +152,9 @@ _PROMPT_NAMES: frozenset[str] = frozenset(
         "corelocationagent",
     }
 )
-# The Mac app Dot had until item 3851: a copy that is still installed shows the approvals, the rules and the settings
-# that decide what a run may do.
-_DOT_BUNDLE: str = "dev.dot.desktop"
+# Dot's own Mac apps: Dot Pair, which shows a saved password and pairs phones (item 3881), and the app Dot had until
+# item 3851, a copy of which may still be installed and shows the settings that decide what a run may do.
+_DOT_BUNDLES: frozenset[str] = frozenset({"dev.dotagent.pair", "dev.dot.desktop"})
 _DOT_NAME: str = "dot"
 # The title Dot's web UI gives its page ("Dot", "<page> · Dot", "(2) Dot" while two things wait for the user), as a
 # window shows it: a browser may put its own name or the profile's after a dash.
@@ -266,7 +266,7 @@ def app_role(name: str, bundle_id: str | None) -> AppRole:
     bundle: str = _key(bundle_id or "")
     if is_secrets_app(name, bundle_id):
         return "secrets"
-    if bundle == _DOT_BUNDLE or _key(name) == _DOT_NAME:
+    if bundle in _DOT_BUNDLES or _key(name) == _DOT_NAME:
         return "dot"
     if bundle in _SETTINGS_BUNDLES:
         return "system_settings"

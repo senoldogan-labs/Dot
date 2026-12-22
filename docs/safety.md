@@ -1039,9 +1039,10 @@ checks hold for such a run, and neither asks you:
   strings (a variable a `whose` filter compares, character codes), or joins from more than eight of them, is not read.
   Desktop screenshots black out the password managers' windows, each known by its
   application's bundle id as well as its name, so on a Mac in any language (item 555), the windows read again right after
-  the capture as well as before it, so that one opened while the picture was taken is covered (item 1299), and Dot's own windows while
-  this Mac's page may show a secret of Dot's vault (items 621 and 3772), which `desktop_snapshot` and `desktop_read`
-  read no more than a password manager's then, a look already under way included; their secure fields are not masked.
+  the capture as well as before it, so that one opened while the picture was taken is covered (item 1299), and Dot's own
+  windows while this Mac's page or Dot Pair may show a secret of Dot's vault (items 621, 3772 and 3881), which
+  `desktop_snapshot` and `desktop_read` read no more than a password manager's then, a look already under way included;
+  their secure fields are not masked.
   A secret may show from the press of an eye of Settings › Vault, and for as long as a form there takes one you type (a
   card's number, expiry and name, a new login's notes): the page tells the daemon before it draws the value and goes on
   telling it while it does (`POST /api/vault/shown`, which carries no value), a box that cannot tell it stays hidden,
@@ -1258,6 +1259,15 @@ checks hold for such a run, and neither asks you:
     leaves the box, and the next show asks again, because the accessibility tree of the page gives the text a box holds
     however a style draws it. A text drawn as dots is a password input; the notes, which cannot be one, hold no text
     while hidden and take none until shown. What you changed stays as you wrote it.
+  - **A saved password in Dot Pair** (item 3881). **Show** asks macOS for Touch ID or the Mac's password first, and
+    reads that one password only after it, with the installation's token, over this Mac's own address. The question is
+    Dot Pair's own: the engine does not check it, so whatever holds the token can ask for a password without it. The
+    value is held only while it is on the screen, hidden after 30 seconds or when the window loses focus, and written to
+    no file, preference or log. While it is shown Dot Pair tells the engine every ten seconds, as the page does, so that
+    Dot's own windows, Dot Pair's among them by its bundle id, stay out of a run's screenshots. **Copy** puts it on this
+    Mac's clipboard alone, marked concealed (`org.nspasteboard.ConcealedType`, which a clipboard manager that knows the
+    mark does not keep), and takes it off after 60 seconds or as Dot Pair quits; until then any program on this Mac can
+    read the clipboard, and nothing is taken off if Dot Pair is killed.
   - **What an item may hold.** A login's website holds no user name or password (it would be kept and listed whole),
     and an address Python cannot read is no site; the nickname of a card and the label of a contact hold no run of
     twelve digits or more, since a run is told them and a card's number is twelve to nineteen (digits with letters
@@ -1283,9 +1293,10 @@ checks hold for such a run, and neither asks you:
     what that item must hold.
   - **An import and a photo.** The logins of a CSV export of Chrome, Edge, Safari, Firefox, 1Password or Bitwarden are
     read in memory from the upload and dropped: never written to a file, never logged. The page says how many went
-    in, how many were left out and why, and to delete the CSV file, which holds your passwords in plain text. A card's
-    photo is read on this Mac by Vision, the text recognition of macOS, from memory: it is kept nowhere and sent to no
-    model and no service.
+    in, how many were left out and why, and to delete the CSV file, which holds your passwords in plain text; Dot Pair
+    says the same and offers to move the file to the Trash (item 3881). A card's photo is
+    read on this Mac by Vision, the text recognition of macOS, from memory: it is kept nowhere and sent to no model and
+    no service.
 - What a run reads of a web page never carries the value of a password, one-time-code or card field, outside `yolo`
   (item 467): the page's lines show `[hidden]` in its place, in the view of the page, in a search of it and in what
   changed after a step, and a screenshot covers the field in every frame, a payment provider's too. The fields are the

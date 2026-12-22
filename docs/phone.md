@@ -192,10 +192,11 @@ Settings › Vault on the phone: the logins, cards and contact details grouped b
 finds an item by any of its words, **New item** (a login, a card or a contact), and a row that opens its form to change
 it or to delete it, after a confirmation (`GET`, `POST`, `PUT` and `DELETE /api/vault/items`). A secret goes one way:
 a password, a login's notes, a card's number, expiry, security code and name typed on the phone go to the Mac's
-Keychain and are never read back (the eye of `POST /api/vault/items/<id>/reveal` answers the Mac's own page alone), so
+Keychain and are never read back (`POST /api/vault/items/<id>/reveal` answers this Mac alone), so
 a saved one's box stands empty and keeps it unless something is written in it; a card's number is checked as it is
 typed, as the web's form checks it, and grouped in fours (an expiry takes its slash) as each key lands, however fast
-they come (item 2279); VoiceOver hears the brand with the box's name ("Card number, Visa"). Importing a CSV export stays on the Mac.
+they come (item 2279); VoiceOver hears the brand with the box's name ("Card number, Visa"). Importing a CSV export
+stays on the Mac, as reading a saved password does: both are in Dot Pair.
 Its **AI services** (item 2054) starts with **Default model**, the model a task takes when it names none, chosen with
 the chats' picker (item 3856, `POST /api/models/main`), then lists each model provider with
 the state of its key (connected with its last four characters, none, refused at its last check) and adds, replaces,
@@ -1331,6 +1332,13 @@ with its state (**Signed in**, **Needs you**, **Off**):
   **Add** as it runs on the Mac outside the sandbox, and your own OAuth client for a server that registers none
   (`GET` and `POST /api/mcp/servers`, `POST …/{name}/connect`, `DELETE …/{name}`,
   [Connect apps](extending.md#settings--connectors)). Choosing which tools of a server Dot gets is not here.
+- **Saved passwords** (item 3881): **Choose a CSV file…** imports a password export (`POST /api/vault/items/import`),
+  says what was taken and what was left out and why, and offers to move the file to the Trash. Below it the saved
+  logins, searched by site, name or account (`GET /api/vault/items`). **Show** asks for Touch ID or the Mac's password
+  and reads that one password (`POST …/{id}/reveal`); it is hidden again after 30 seconds or when the window loses
+  focus. **Copy** marks it concealed on the clipboard and takes it off after 60 seconds, or as Dot Pair quits, unless
+  something else was copied. What is done with a shown password:
+  [Security and safety](safety.md#safety).
 
 A pasted secret or a code goes into one request and is not kept, shown or logged. The sign-ins, the channel's changes
 and Talk's switch are the Mac's: Dot Pair holds the installation's token for them, and no phone's key makes them. A
