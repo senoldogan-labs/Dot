@@ -6,6 +6,7 @@ that records what it was shown; the scripted model plays the runs."""
 
 import asyncio
 import base64
+import shlex
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -39,7 +40,8 @@ _PROVIDER: str = "ollama"
 TOKEN: str = "attention-test-token"
 _RUN_WAIT_S: float = 90.0
 _TELL_WAIT_S: float = 10.0
-_WORK_S: int = 3
+# How long a page may take to show a run's state on a busy machine; the run at work waits for it (:func:`_held`).
+_OPEN_WAIT_MS: float = 30_000
 # What every notification says under its title, whatever the run: it names no goal and no answer, so that nothing of a
 # chat shows on a locked screen. The title's words are the product's to change; the body is the privacy contract.
 _BODY: str = "Open Dot to see it."
@@ -152,8 +154,11 @@ def _turn(tool: str, arguments: dict[str, str | bool]) -> ScriptedTurn:
     return ScriptedTurn(text="", calls=(ScriptedCall(tool=tool, arguments=arguments),))
 
 
-def _working_then_done(answer: str) -> list[ScriptedTurn]:
-    return [_turn("shell", {"command": f"sleep {_WORK_S}"}), _turn(FINISH_TOOL, {"answer": answer, "success": True})]
+def _held(go: Path, answer: str) -> list[ScriptedTurn]:
+    """A run that works until the file ``go`` is there, then ends with ``answer``: the page finds it at work however
+    long the page takes to open (item 3822)."""
+    wait: str = f"until [ -e {shlex.quote(str(go))} ]; do sleep 0.1; done"
+    return [_turn("shell", {"command": wait}), _turn(FINISH_TOOL, {"answer": answer, "success": True})]
 
 
 async def _start(manager: RunManager, goal: str) -> RunRecord:
@@ -188,7 +193,7 @@ async def _told(page: Page, count: int) -> list[dict[str, str]]:
 
 @pytest.mark.parametrize(("width", "height"), [(1440, 900), (390, 844)])
 async def test_a_run_tells_only_when_you_are_not_looking_at_it(
-    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, width: int, height: int
+    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, tmp_path: Path, width: int, height: int
 ) -> None:
     host: str = client.base_url.host
     port: int | None = client.base_url.port
@@ -197,10 +202,10 @@ async def test_a_run_tells_only_when_you_are_not_looking_at_it(
     MODEL.script = ScriptedProvider(
         _PROVIDER,
         [
-            *_working_then_done("One."),
-            *_working_then_done("Two.\n\nCounted one, then two."),
-            *_working_then_done("Three."),
-            *_working_then_done("Four."),
+            *_held(tmp_path / "one", "One."),
+            _turn(FINISH_TOOL, {"answer": "Two.\n\nCounted one, then two.", "success": True}),
+            *_held(tmp_path / "three", "Three."),
+            *_held(tmp_path / "four", "Four."),
         ],
     )
     async with async_playwright() as playwright:
@@ -220,9 +225,10 @@ async def test_a_run_tells_only_when_you_are_not_looking_at_it(
             # Looking at the run: its page open, the tab visible, the window active. Nothing is told.
             looked: RunRecord = await _start(manager, "Count to one")
             await page.goto(f"{base}/#/runs/{looked.id}")
-            await expect(_face(page)).to_have_attribute("data-state", "working")
+            await expect(_face(page)).to_have_attribute("data-state", "working", timeout=_OPEN_WAIT_MS)
+            (tmp_path / "one").touch()
             await _ended(manager, looked)
-            await expect(_face(page)).to_have_attribute("data-state", "done")
+            await expect(_face(page)).to_have_attribute("data-state", "done", timeout=_OPEN_WAIT_MS)
             assert await _told(page, 1) == []
 
             # Another page open (the home): told.
@@ -241,6 +247,7 @@ async def test_a_run_tells_only_when_you_are_not_looking_at_it(
             hidden: RunRecord = await _start(manager, "Count to three")
             await page.goto(f"{base}/#/runs/{hidden.id}")
             await page.evaluate(_HIDE)
+            (tmp_path / "three").touch()
             await _ended(manager, hidden)
             notes = await _told(page, 2)
             assert [note["body"] for note in notes] == [_BODY] * 2
@@ -253,7 +260,8 @@ async def test_a_run_tells_only_when_you_are_not_looking_at_it(
             await expect(always).to_have_attribute("aria-checked", "true")
             watched: RunRecord = await _start(manager, "Count to four")
             await page.goto(f"{base}/#/runs/{watched.id}")
-            await expect(_face(page)).to_have_attribute("data-state", "working")
+            await expect(_face(page)).to_have_attribute("data-state", "working", timeout=_OPEN_WAIT_MS)
+            (tmp_path / "four").touch()
             await _ended(manager, watched)
             notes = await _told(page, 3)
             assert [note["body"] for note in notes] == [_BODY] * 3
