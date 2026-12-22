@@ -37,6 +37,7 @@
         /// opens with the box shown (item 3569), so the screenshot shows it whole above the floating capsule and composer
         /// at every text size; `-DotNextWaitingOpen NO` keeps it folded until a tap.
         case waiting = "n2-waiting"
+        case modelWait = "n2-model-wait"
         case queueIdle = "n2-queue-idle"
         case queueOffline = "n2-queue-offline"
         /// A queued message being edited in the composer.
@@ -84,6 +85,9 @@
         /// and plain, no filled bar and no icon, the question card still in the dock. The refusal and the needs are
         /// short, one line each, so a notice's box is its text's own width and the UI test sees where it stands.
         case notices = "n2-notices"
+        /// How runs end badly, one under the other (item 3806): a scheduled command that failed, a run whose model was
+        /// changed and that was then stopped, and one the account's limit ended.
+        case runEnds = "n2-run-ends"
         /// The first run a schedule fired (owner 2026-11-27): its message is the routine's compact row, not a bubble.
         case routine = "n2-routine"
         /// A long finished chat: 24 turns, each with tool rows, Dot's words between them and an answer of headings,
@@ -358,7 +362,7 @@
 
         private var runB: String {
             switch self {
-            case .failed, .failedEnds: "failed"
+            case .failed, .failedEnds, .runEnds: "failed"
             case .stoppedAsk: "cancelled"
             case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle, .editedFile, .recovered, .lines, .notices:
                 "done"
@@ -378,6 +382,19 @@
             """
             [{"id":1,"run_id":"run_u","ts":\(now - 540),"kind":"run_finished","data":{"status":"failed","result":"","end_reason":"unverified"}},{"id":2,"run_id":"run_b","ts":\(now - 240),"kind":"run_finished","data":{"status":"failed","result":"","error":{"kind":"model","message":"The model answered HTTP 529: overloaded. Try again in a minute."}}}]
             """
+        }
+
+        /// `n2-run-ends` (item 3806): the three runs, the newest last.
+        private func runEndsViewJSON(now: Double) -> String {
+            #"""
+            {"revision":1,"thread":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\#(now - 900),"updated_at":\#(now),"agent_id":null},"summary":null,"runs":[{"id":"run_c","thread_id":"thr_fixture","goal":"Run the command, killed after 900 s: sh ~/bin/watch.sh","mode":"task","model":"claude_code:opus","status":"failed","created_at":\#(now - 900),"finished_at":\#(now - 840),"result":"[exit 1 in 5.3s]\nWARN check=dns_health attempt=1\nsocks=true dns=true ok=false\nWATCH FAIL: availability check failed","parent_run_id":null,"source":"schedule","effort":"medium","input_tokens":0,"output_tokens":0,"approvals":"auto","failure_reason":"[exit 1 in 5.3s]"},{"id":"run_s","thread_id":"thr_fixture","goal":"Compare the three hotels near the harbour.","mode":"task","model":"claude_code:opus","status":"cancelled","created_at":\#(now - 600),"finished_at":\#(now - 540),"result":"The run was stopped.","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":0,"output_tokens":0,"approvals":"auto"},{"id":"run_b","thread_id":"thr_fixture","goal":"Book me the dentist for next week, afternoons if you can.","mode":"task","model":"claude_code:opus","status":"failed","created_at":\#(now - 300),"finished_at":\#(now - 240),"result":"provider answered HTTP 429: rate limited","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":0,"output_tokens":0,"approvals":"auto","failure_reason":"The account reached its limit for now. Send a message here later to go on, or choose another model."}],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,"queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},"asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[]}
+            """#
+        }
+
+        private func runEndsEventsJSON(now: Double) -> String {
+            #"""
+            [{"id":1,"run_id":"run_c","ts":\#(now - 840),"kind":"run_finished","data":{"status":"failed","result":"[exit 1 in 5.3s]\nWARN check=dns_health attempt=1\nsocks=true dns=true ok=false\nWATCH FAIL: availability check failed"}},{"id":2,"run_id":"run_s","ts":\#(now - 580),"kind":"model_switched","data":{"from":"anthropic:claude-sonnet-5-6","to":"anthropic:claude-sonnet-5-5","reason":"rate limited"}},{"id":3,"run_id":"run_s","ts":\#(now - 540),"kind":"run_finished","data":{"status":"cancelled","result":"The run was stopped."}},{"id":4,"run_id":"run_b","ts":\#(now - 240),"kind":"run_finished","data":{"status":"failed","result":"provider answered HTTP 429: rate limited"}}]
+            """#
         }
 
         /// `n2-first-message` (item 3605): the one run of a chat that has just begun, done, its answer kept.
@@ -435,6 +452,7 @@
             if self == .emptyChat { return emptyChatViewJSON(now: now) }
             if self == .ticks { return ticksViewJSON(now: now) }
             if self == .failedEnds { return failedEndsViewJSON(now: now) }
+            if self == .runEnds { return runEndsViewJSON(now: now) }
             if self == .firstMessage { return firstMessageViewJSON(now: now) }
             if self == .mentions { return mentionsViewJSON(now: now) }
             let queue: String =
@@ -486,7 +504,11 @@
 
         private func eventsJSON(now: Double) -> String {
             if self == .emptyChat { return "[]" }
+            if self == .modelWait {
+                return #"[{"id":19,"run_id":"run_b","ts":\#(now - 3),"kind":"first_words","data":{"text":"Looking into it…"}},{"id":20,"run_id":"run_b","ts":\#(now),"kind":"model_waiting","data":{"spent":"rate limited","retry_in_s":600,"offline":null}}]"#
+            }
             if self == .failedEnds { return failedEndsEventsJSON(now: now) }
+            if self == .runEnds { return runEndsEventsJSON(now: now) }
             if self == .firstMessage { return firstMessageEventsJSON(now: now) }
             if self == .ticks { return ticksEventsJSON(now: now) }
             if self == .mentions {

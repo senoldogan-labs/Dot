@@ -93,6 +93,13 @@ public enum SyncEffect: Sendable, Equatable {
     case closeStream(thread: String)
 }
 
+/// Evidence from this connection only. A reset leaves a timestamp fence, not evidence that the retry is active.
+struct StreamActivity: Sendable, Equatable {
+    let ts: Double
+    let step: Int?
+    let work: WorkNow?
+}
+
 /// One open chat as the engine holds it: the view (small state at a revision), each run's events with its cursor, the
 /// words being written of each run's open step, and how current it all is.
 public struct ChatProjection: Codable, Sendable, Equatable {
@@ -104,6 +111,8 @@ public struct ChatProjection: Codable, Sendable, Equatable {
     /// The thinking of a run's open step as the model writes it (id-0 `thinking` deltas), by run id: the step's stored
     /// `assistant` event keeps it from then on. Live only: never cached.
     public internal(set) var thinking: [String: LiveThought] = [:]
+    /// The newest nonblank text, thinking, or reset delta from an open step. Never restored from the cache.
+    var streamActivity: [String: StreamActivity] = [:]
     /// The owner's spoken line of a Talk call as the Mac writes it down (item 2886), by run id: a run no model works,
     /// whose goal the line settles into (id-0 `heard` events, the whole line so far each). The chat shows it in place of
     /// the run's goal until the run ends. Live only: never cached.
@@ -209,6 +218,7 @@ public enum ChatReducer {
         next.marks = .none
         next.writing = [:]
         next.thinking = [:]
+        next.streamActivity = [:]
         next.heard = [:]
         next.freshness = cached.freshness == .deleted ? .deleted : (cached.view == nil ? .empty : .cached)
         return next
@@ -224,6 +234,7 @@ public enum ChatReducer {
         next.marks.viewConnection = nil
         next.writing = [:]
         next.thinking = [:]
+        next.streamActivity = [:]
         next.heard = [:]
         next.freshness = state.view == nil ? .empty : .syncing
         return askView(next)
@@ -246,6 +257,7 @@ public enum ChatReducer {
         next.marks.synchronizedRevision = nil
         next.writing = [:]
         next.thinking = [:]
+        next.streamActivity = [:]
         next.heard = [:]
         next.freshness = state.view == nil ? .empty : .cached
         return next
@@ -283,6 +295,7 @@ public enum ChatReducer {
                     if endsWriting(event) {
                         next.writing[event.runId] = nil
                         next.thinking[event.runId] = nil
+                        next.streamActivity[event.runId] = nil
                         if event.kind == "run_finished" { next.heard[event.runId] = nil }
                     }
                 }
@@ -344,6 +357,7 @@ public enum ChatReducer {
             if endsWriting(event) {
                 next.writing[event.runId] = nil
                 next.thinking[event.runId] = nil
+                next.streamActivity[event.runId] = nil
                 if event.kind == "run_finished" { next.heard[event.runId] = nil }
             }
             if let view: ThreadView = next.view, let at: Int = view.helpers.firstIndex(where: { $0.runId == event.runId }) {
@@ -361,8 +375,7 @@ public enum ChatReducer {
             if let view: ThreadView = next.view { next.view = withoutEndedAsks(view, [event]) }
             return (next, [])
         case .delta(let event):
-            next.writing = writing(next.writing, delta: event, runs: next.runs)
-            next.thinking = thinking(next.thinking, delta: event, runs: next.runs)
+            applyDelta(event, to: &next)
             return (next, [])
         case .live(let event):
             guard event.kind == StreamKind.heard, let line: HeardLine = heardLine(event, runs: next.runs) else { return (state, []) }
@@ -501,16 +514,37 @@ public enum ChatReducer {
         ["assistant", "tool_call", "run_finished"].contains(event.kind)
     }
 
+    /// Handle live words in stream order. The daemon clock can move backwards between two frames.
+    private static func applyDelta(_ event: EventRecord, to next: inout ChatProjection) {
+        guard let kind = event.data["kind"]?.string,
+            kind == "reset" || ((kind == "text" || kind == "thinking") && isOpen(event, runs: next.runs))
+        else { return }
+        next.writing = writing(next.writing, delta: event)
+        next.thinking = thinking(next.thinking, delta: event)
+        updateStreamActivity(event, kind: kind, in: &next)
+    }
+
+    /// Time orders evidence for the wait label only, never the owner's live text or thinking.
+    private static func updateStreamActivity(_ event: EventRecord, kind: String, in next: inout ChatProjection) {
+        guard event.ts >= (next.streamActivity[event.runId]?.ts ?? -Double.infinity) else { return }
+        let step = event.data["step"]?.int
+        if kind == "reset" {
+            next.streamActivity[event.runId] = StreamActivity(ts: event.ts, step: step, work: nil)
+        } else if let piece = event.data["text"]?.string, !piece.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            next.streamActivity[event.runId] = StreamActivity(ts: event.ts, step: step, work: kind == "text" ? .writing : .thinking)
+        }
+    }
+
     /// The thinking being written goes only on the open step, as the words do (`writing`); a `reset` (the step is asked
     /// again) drops it, and a step after the one held starts it again.
-    static func thinking(_ current: [String: LiveThought], delta: EventRecord, runs: [String: RunTimeline]) -> [String: LiveThought] {
+    static func thinking(_ current: [String: LiveThought], delta: EventRecord) -> [String: LiveThought] {
         let kind: String? = delta.data["kind"]?.string
         if kind == "reset" {
             var next: [String: LiveThought] = current
             next[delta.runId] = nil
             return next
         }
-        guard kind == "thinking", let piece: String = delta.data["text"]?.string, isOpen(delta, runs: runs) else { return current }
+        guard kind == "thinking", let piece: String = delta.data["text"]?.string else { return current }
         let step: Int = delta.data["step"]?.int ?? 0
         var next: [String: LiveThought] = current
         let held: LiveThought? = current[delta.runId]
@@ -539,7 +573,7 @@ public enum ChatReducer {
     }
 
     /// Words being written go only on the open step (plan §9): a run that has ended, or whose step was stored, takes none.
-    static func writing(_ current: [String: String], delta: EventRecord, runs: [String: RunTimeline]) -> [String: String] {
+    static func writing(_ current: [String: String], delta: EventRecord) -> [String: String] {
         guard delta.data["kind"]?.string == "text", let piece: String = delta.data["text"]?.string else {
             if delta.data["kind"]?.string == "reset" {
                 var next: [String: String] = current
@@ -548,8 +582,6 @@ public enum ChatReducer {
             }
             return current
         }
-        // A step whose reply is stored is no longer open: words for it that come late are not drawn twice.
-        guard isOpen(delta, runs: runs) else { return current }
         var next: [String: String] = current
         next[delta.runId, default: ""] += piece
         return next

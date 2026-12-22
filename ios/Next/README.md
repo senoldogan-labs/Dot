@@ -59,7 +59,8 @@ diagnostics' counts, and the app's counters of each time it was open, `App/PerfC
 alone (`POST /api/phone/metrics`, sent when the app opens) and Settings › Maintenance shows its last seven days. A step's thinking is
 one folded line that a tap opens; the running work is one pill (plain words and clock | Stop | Plan 1/5 | queued |
 helpers done/total), whose plan and people segments open the plan's sheet (`Components/PlanSheet.swift`: "2 of 6 done", where the run
-stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `planAtEnd`) and the
+stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `planAtEnd`; the segment
+goes once every step is done or the run ended done, `planIsOpen`, item 3805) and the
 Helpers sheet; the stream keeps
 no plan card (item 1880) and no row of a run's helpers nor a bot's "Message from" (item 2677: the pill's people segment
 and the switcher strip hold them), but one note, "Scout failed" or "Scout was stopped", for a bot's run that ended so (item
@@ -68,12 +69,10 @@ what the policy allowed with nobody asked is not drawn (the inspector keeps it).
 (`Components/RunEndCards.swift`) says the daemon's own reason — the error that ended it, else what the goal check made of its
 answer — in plain words, never cut; the answer a failed run wrote itself, its report, stands whole above it, as the web draws
 it (item 2236).
-A run that waits on the owner draws that line as a centred plain notice, no background and no icon, and a refused ask
-anchor stands the same way (item 3783, `CentredNotice` in `Components/AttentionBlock.swift`). A run ended partly done
-or not verified draws it as the attention block (item 2777,
-`Components/AttentionBlock.swift`), the web's one component for what Dot needs from you: the card with a trace (6 %) of the
-theme's warning tone (`Palette.attentionFill`, held at 4.5:1 for its words, title and icon in every palette by
-`ContrastAudit`), the owner's bubble radius, no stroke; a failure, a stop and a cut-off stay the plain line. The inline
+Every such end is one `ChatNotice` (`Components/ChatNotices.swift`, items 3783 and 3806): centred, no icon, no fill, no
+warning colour, its actions as small buttons under the words; a refused ask anchor is one too. What only happened (a
+changed model, a stopped bot, a routine's replayed steps, a permission given) is a `ChatEvent`, one quiet centred line.
+The inline
 `Notice` of the warning tone takes the same surface.
 
 Wave L1 (items 1800-1802): the chat list (`ChatListView`, `App/Live.swift`, self-contained so a bot's profile can show
@@ -340,7 +339,7 @@ claude_code:haiku` runs the same daemon on a real model.
 ## The chat's fixtures
 
 Debug builds draw the real chat screen from a fixture with no daemon (`App/Fixtures.swift`, decoded from the contract's
-JSON): `-DotNextScene n2-chat`, `n2-asks`, `n2-secret`, `n2-handoff`, `n2-queue`, `n2-waiting` (a run waiting on a
+JSON): `-DotNextScene n2-chat`, `n2-asks`, `n2-talk-refused` (Talk refused for used-up credit, its notice over the capsule, item 3809), `n2-secret`, `n2-handoff`, `n2-queue`, `n2-waiting` (a run waiting on a
 background command with its detail opened at launch, item 3559 and 3569; `-DotNextWaitingOpen NO` keeps it folded), `n2-editing`, `n2-failed`,
 `n2-offline`, `n2-deleted`, `n2-empty-chat` (a loaded empty chat's hero, no "Syncing…", item 3645), `n2-loading-chat` ("Syncing…" while the view arrives, item 3645), `n2-recovered` (a recovered rewind's words in the composer, item 3531), `n2-recovered-all` (two recovered rewinds marking their chats' rows, item 3578), `n2-agents`, `n2-inspector`, `n2-model` (the chat's settings), `n2-team` (the big chat of the
 open and typing checks). The UI tests (`UITests/ChatUITests.swift`, target

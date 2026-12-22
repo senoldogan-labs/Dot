@@ -1,11 +1,14 @@
 """How a stored run is told to have ended: the texts the harness writes, and the ones it does not."""
 
+from pathlib import Path
 from typing import get_args
 
 import pytest
 
 from dotagent.store.endings import (
+    _FAILURE_LINES,
     ENDING_LABELS,
+    FAILURE_UNRECORDED,
     GOAL_CHECK_MARK,
     GOAL_CHECK_UNAVAILABLE,
     PREFIX_CUT_SHORT,
@@ -19,6 +22,7 @@ from dotagent.store.endings import (
     RESULT_STALLED,
     RESULT_STOPPED,
     Ending,
+    _service_line,
     classify_ending,
     failure_reason,
     queue_moves_on,
@@ -250,3 +254,22 @@ def test_every_ending_says_whether_it_starts_the_next_queued_message() -> None:
     assert queue_moves_on("failed", "plan_limit") is False
     assert queue_moves_on("failed", "passing") is True
     assert queue_moves_on("failed", "lasting") is True
+
+
+def test_the_phone_translates_every_fixed_line_of_a_failure() -> None:
+    """Dot Next shows these sentences in the phone's language (item 3806): each stands as a case of its
+    ``failureReasonWords``, so a line added or reworded here reaches a Turkish phone in Turkish."""
+    phone: str = (Path(__file__).resolve().parents[2] / "ios" / "Next" / "Components" / "RunEndWords.swift").read_text(
+        encoding="utf-8"
+    )
+    services: list[str | None] = [
+        _service_line(f"provider answered HTTP {code}: x") for code in (400, 401, 402, 403, 429, 500, 529)
+    ]
+    lines: list[str | None] = [
+        *_FAILURE_LINES.values(),
+        FAILURE_UNRECORDED,
+        _service_line("cannot connect to x: y"),
+        *services,
+    ]
+    missing: list[str | None] = [line for line in lines if line is None or f'case "{line}":' not in phone]
+    assert missing == []

@@ -237,6 +237,7 @@ private struct WorkLabel: View {
         case .handoff(let agent): Text(agent)
         case .told(let text): Text(text)
         case .waitingForYou: Text("Needs you")
+        case .modelWait: Text("Waiting for the model")
         case .waitingAway: Text("Waiting for you to step away")
         case .stopping: Text("Stopping…")
         case nil: Text("Working")

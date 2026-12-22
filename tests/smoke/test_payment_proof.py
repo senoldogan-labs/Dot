@@ -395,3 +395,20 @@ async def test_a_kept_payment_that_loses_its_chat_to_another_start_stays_open(ow
         assert (await runtime.store.get_approval(kept.id)).status == "left"
         assert await runtime.store.payment_proof(kept.id) is None
         assert [listed.id for listed in await runtime.store.list_runs(10, thread_id)] == [run_id]
+
+
+async def test_the_same_yes_to_a_kept_payment_is_stored_once(own_home: Path) -> None:
+    """Item 3819: a second yes with the same source and note, given for the card as it was before the first, is refused,
+    so it carries nothing on. A card opened again takes a new one, and none without its proof."""
+    async with served(own_home) as (_, _, runtime):
+        runtime.approvals.prove_payments_with(_holds)
+        _, _, kept = await _kept_payment_send(runtime)
+        proof: PaymentProof = PaymentProof.model_validate(_ANY_PROOF)
+
+        approved: ApprovalRecord = await runtime.approvals.approve_kept_payment(kept, "ui", "", proof)
+        with pytest.raises(RunConflict, match="decided meanwhile"):
+            await runtime.approvals.approve_kept_payment(kept, "ui", "", proof)
+
+        assert (await runtime.approvals.reopen(approved)).status == "left"
+        assert not await runtime.store.approve_kept(kept.id, "ui", "")
+        assert (await runtime.approvals.approve_kept_payment(kept, "ui", "", proof)).status == "approved"

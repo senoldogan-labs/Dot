@@ -33,6 +33,7 @@ from pydantic import TypeAdapter, ValidationError
 from dotagent.core.errors import (
     InvalidValueError,
     NotFoundError,
+    PushSubscriptionHeld,
     RestartingError,
     RunConflict,
     SavedOutputConflict,
@@ -47,6 +48,7 @@ from dotagent.llm.calls import CALL_EVENT, CallPurpose
 from dotagent.llm.images import recent_image_drops, with_omitted_note, without_omitted_note
 from dotagent.llm.pricing import TokenUse
 from dotagent.llm.types import INVALID_ARGUMENTS_KEY, Effort, ImageData, Message, OneMessage, Speed
+from dotagent.notify.hosts import endpoint_host
 from dotagent.notify.tells import (
     TELL_RESPONSE_EVENT,
     TELL_SENT_EVENT,
@@ -6131,6 +6133,19 @@ class Store:
         return decided
 
     @_writing
+    async def approve_kept(self, approval_id: str, decided_by: str, note: str) -> bool:
+        """Store the yes to a payment kept for the owner that still waits (``left``) with the owner's proof on it.
+        Returns whether this call stored it, so that one answer alone carries the work on (item 3819): the stored row
+        cannot tell two same answers apart. A card opened again lost its proof, and takes no yes proven before that."""
+        cursor = await self._db.execute(
+            "UPDATE approvals SET status = 'approved', decided_at = ?, decided_by = ?, note = ?"
+            " WHERE id = ? AND status = 'left' AND kept_until IS NOT NULL AND payment_proof IS NOT NULL",
+            (time.time(), decided_by, note, approval_id),
+        )
+        await self._db.commit()
+        return cursor.rowcount == 1
+
+    @_writing
     async def keep_payment_proof(self, approval_id: str, proof: str) -> None:
         """Keep the owner's proof of a yes to the payment card ``approval_id`` (item 2342) with it, before the yes is
         stored, so that wherever the yes is used it is judged again."""
@@ -7778,18 +7793,25 @@ class Store:
     async def add_push_subscription(
         self, endpoint: str, p256dh: str, auth: str, phone_id: str | None = None
     ) -> PushSubscription:
-        """Keep a browser's subscription, for the phone whose key registered it (None: the installation's token); the
-        same endpoint again takes the new keys, and a phone's key takes it over, while the installation's token leaves
-        the phone it already belongs to."""
+        """Keep a browser's subscription for the key that registered it (``phone_id``; None: the installation's token).
+        The same endpoint again takes the new keys from that holder alone (item 3727): another's raises
+        ``PushSubscriptionHeld`` and keeps what it has. One statement asks and writes, so that no other write comes
+        between."""
         record: PushSubscription = PushSubscription(
             endpoint=endpoint, p256dh=p256dh, auth=auth, created_at=time.time(), phone_id=phone_id
         )
-        await self._db.execute(
+        cursor = await self._db.execute(
             "INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, phone_id) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, "
-            "phone_id = COALESCE(excluded.phone_id, push_subscriptions.phone_id)",
+            "ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth "
+            "WHERE push_subscriptions.phone_id IS excluded.phone_id RETURNING endpoint",
             (record.endpoint, record.p256dh, record.auth, record.created_at, record.phone_id),
         )
+        # Read to the end, so that the statement is over before the commit.
+        if not await cursor.fetchall():
+            raise PushSubscriptionHeld(
+                "that push address is kept for another of Dot's keys, which alone changes it",
+                {"host": endpoint_host(endpoint)},
+            )
         await self._db.commit()
         return record
 
@@ -7810,6 +7832,16 @@ class Store:
     async def delete_push_subscription(self, endpoint: str) -> None:
         await self._db.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,))
         await self._db.commit()
+
+    @_writing
+    async def delete_own_push_subscription(self, endpoint: str, phone_id: str | None) -> bool:
+        """Delete the subscription at ``endpoint`` if it is that holder's (item 3727; None: the installation's token),
+        and say whether one went."""
+        cursor = await self._db.execute(
+            "DELETE FROM push_subscriptions WHERE endpoint = ? AND phone_id IS ?", (endpoint, phone_id)
+        )
+        await self._db.commit()
+        return cursor.rowcount == 1
 
     @_writing
     async def delete_phone_push_subscriptions(self, phone_id: str) -> int:

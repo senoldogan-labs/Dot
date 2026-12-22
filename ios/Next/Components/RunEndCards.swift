@@ -27,23 +27,44 @@ struct RunEndCard: View {
     @State private var busy: Bool = false
     @State private var confirmingRetry: Bool = false
     @State private var failure: String?
+    @State private var detailsOpen: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     private var view: ThreadView? { model.chat(thread)?.view }
     private var runID: String? { runOfEndCard(item) }
     private var run: RunRecord? { runID.flatMap { id in view?.runs.first { $0.id == id } } }
-    private var recordedFailure: (id: String, line: String)? {
-        guard case .ended("failed", _) = ending, let run, run.status == "failed", let line = run.failureReason else { return nil }
-        return ("end.failureReason.\(run.id)", line)
-    }
 
-    /// The words of an ordinary failure or an unverified end (item 3594), chosen by the pure rule; nil for every
-    /// other end, which keeps its own drawing.
+    /// What a failed end says (item 3594), a command schedule's in the words of its exit (item 3806); `nil` for every
+    /// other end.
     private func endWords(_ offer: EndOffer) -> FailedEndWords? {
         guard case .ended(let status, let detail) = ending else { return nil }
+        if status == "failed", let run, let command = commandEnding(of: run) { return commandEndWords(command) }
         return failedEndWords(
             status: status, endReason: run?.endReason, failureReason: run?.failureReason, detail: detail,
             cutOff: offer.cutOff != nil)
+    }
+
+    /// The lines under the title: the plain cause and the advice of a failure, else the cause the Mac recorded and what
+    /// to do next.
+    private func lines(_ offer: EndOffer, words: FailedEndWords?) -> [NoticeLine] {
+        let suffix: String = runID.map { ".\($0)" } ?? ""
+        if let words {
+            return [
+                words.plain.map { NoticeLine(text: $0, identifier: "end.failureReason\(suffix)") },
+                words.advice.map { NoticeLine(text: $0, identifier: "end.advice\(suffix)") },
+            ].compactMap { $0 }
+        }
+        var lines: [NoticeLine] = []
+        if case .ended("failed", _) = ending, let run, run.status == "failed", let reason = run.failureReason {
+            let cause: String = failureReasonWords(reason)
+            // A restart's title is its cause: said once.
+            if cause != title(offer) { lines.append(NoticeLine(text: cause, identifier: "end.failureReason\(suffix)")) }
+            // The recorded cause is this end's detail already; only a cut-off run has something to add, how to go on.
+            guard offer.cutOff != nil else { return lines }
+        }
+        if let line = line(offer) { lines.append(NoticeLine(text: line, identifier: nil)) }
+        return lines
     }
 
     private var offer: EndOffer {
@@ -55,9 +76,24 @@ struct RunEndCard: View {
 
     var body: some View {
         let offer: EndOffer = offer
-        Group {
-            if centredNotice(offer) { waitingNotice(offer) } else if attention(offer) { attentionBlock(offer) } else { plainRow(offer) }
+        let words: FailedEndWords? = endWords(offer)
+        // One notice for every end that is not done (item 3806): a failure, a stop, a cut-off, a limit, a wait on the
+        // owner and a result nothing verified differ in their words, not in their drawing.
+        ChatNotice(
+            title: words?.title ?? title(offer), lines: lines(offer, words: words), titleIdentifier: "end.line", titleTraits: .isHeader
+        ) {
+            if let failure {
+                Text(verbatim: failure).textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
+            }
+            if offer.resume || offer.retry || words?.record != nil {
+                buttonsLayout {
+                    actions(offer)
+                    if words?.record != nil { RunEndDetailsButton(open: $detailsOpen, runID: runID) }
+                }
+            }
+            if detailsOpen, let record = words?.record { RunEndRecord(text: record, runID: runID) }
         }
+        .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: detailsOpen)
         .accessibilityElement(children: .contain)
         .confirmationDialog(
             String(localized: "Retry this message?", comment: "Title of the confirmation of Retry"), isPresented: $confirmingRetry, titleVisibility: .visible
@@ -72,135 +108,21 @@ struct RunEndCard: View {
         }
     }
 
-    /// A run that waits on the owner says so in the centred notice (item 3783); one ended partly done or not verified
-    /// says so in the attention block (item 2777); every other end is the plain line.
-    private func centredNotice(_ offer: EndOffer) -> Bool {
-        guard case .ended(let status, _) = ending else { return false }
-        return endStandsAsCentredNotice(status: status, cutOff: offer.cutOff != nil)
-    }
-
-    private func waitingNotice(_ offer: EndOffer) -> some View {
-        CentredNotice(title: title(offer), words: line(offer), titleIdentifier: "end.line", titleTraits: .isHeader)
-    }
-
-    private func attention(_ offer: EndOffer) -> Bool {
-        guard case .ended(let status, _) = ending else { return false }
-        return endStandsAsAttention(status: status, partial: partial, unverified: unverified, cutOff: offer.cutOff != nil)
-    }
-
-    @ViewBuilder private func attentionBlock(_ offer: EndOffer) -> some View {
-        if let words = endWords(offer) {
-            unverifiedContents(offer, words)
-        } else if let reason = recordedFailure {
-            // The heading is the status in the phone's language; its id must not replace the reason child's id.
-            attentionContents(offer, reason: reason)
-        } else {
-            attentionContents(offer, reason: nil).accessibilityIdentifier("end.line")
-        }
-    }
-
-    /// A result nothing verified (item 3594): the title says so, the advice says what to check before trying again,
-    /// and any recorded text stands behind one closed Details fold. No success mark is ever drawn.
-    private func unverifiedContents(_ offer: EndOffer, _ words: FailedEndWords) -> some View {
-        AttentionBlock(symbol: words.symbol, title: words.title, words: nil, titleIdentifier: "end.line") {
-            if let advice = words.advice {
-                Text(verbatim: advice)
-                    .textRole(.body).foregroundStyle(Tone.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier(runID.map { "end.advice.\($0)" } ?? "end.advice")
-            }
-            if let record = words.record { RunEndRecord(text: record, runID: runID) }
-            if let failure { Text(failure).textRole(.footnote).foregroundStyle(Tone.failure) }
-            actions(offer)
-        }
-    }
-
-    private func attentionContents(_ offer: EndOffer, reason: (id: String, line: String)?) -> some View {
-        AttentionBlock(symbol: glyph(offer), title: title(offer), words: line(offer), titleIdentifier: reason == nil ? nil : "end.line") {
-            if let reason { reasonText(reason) }
-            if let failure { Text(failure).textRole(.footnote).foregroundStyle(Tone.failure) }
-            actions(offer)
-        }
-    }
-
-    private func reasonText(_ reason: (id: String, line: String)) -> some View {
-        Text(verbatim: reason.line)
-            .textRole(.footnote).foregroundStyle(Tone.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier(reason.id)
-    }
-
-    private func plainRow(_ offer: EndOffer) -> some View {
-        // Drawn as plainly as the work log's rows (item 1904, the owner): a small muted symbol, one line "The run failed ·
-        // <reason>", the actions as plain text buttons on the row; no card, no red title. At the accessibility sizes
-        // the actions stand under the line, one under the other.
-        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-            Symbol(name: glyph(offer), context: .tool)
-                .foregroundStyle(failed && offer.cutOff == nil ? Tone.failure.opacity(0.75) : Tone.glyph)
-                .frame(width: Metric.iconSlot)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                // The whole reason stands, wrapped to the width the row has left: a cause cut at four lines hid what
-                // the goal check refused (the owner's report of 2026-11-30). An ordinary failure shows its plain line
-                // first and keeps the raw record behind one closed Details fold (item 3594).
-                if let words = endWords(offer) {
-                    Text(verbatim: words.title)
-                        .textRole(.footnote).foregroundStyle(Tone.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("end.line")
-                    if let plain = words.plain, let run {
-                        reasonText((id: "end.failureReason.\(run.id)", line: plain))
-                    }
-                    if let record = words.record { RunEndRecord(text: record, runID: runID) }
-                } else if let reason = recordedFailure {
-                    Text(title(offer))
-                        .textRole(.footnote).foregroundStyle(Tone.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("end.line")
-                    reasonText(reason)
-                    if offer.cutOff != nil, let hint = line(offer) {
-                        Text(hint).textRole(.footnote).foregroundStyle(Tone.secondary)
-                    }
-                } else {
-                    Text([title(offer), line(offer)].compactMap { $0 }.joined(separator: " · "))
-                        .textRole(.footnote).foregroundStyle(Tone.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("end.line")
-                }
-                if let failure { Text(failure).textRole(.footnote).foregroundStyle(Tone.failure) }
-                if dynamicTypeSize.isAccessibilitySize { actions(offer) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !dynamicTypeSize.isAccessibilitySize { actions(offer) }
-        }
-        .frame(minHeight: Metric.toolRow)
-    }
-
-    /// Continue and Retry as plain text buttons, 44 pt each way.
+    /// Continue and Retry, off while one of them is on its way.
     @ViewBuilder private func actions(_ offer: EndOffer) -> some View {
-        if offer.resume || offer.retry {
-            buttonsLayout {
-                if offer.resume {
-                    Button(resumeTitle, action: resume).buttonStyle(PlainRowButtonStyle()).accessibilityIdentifier("end.resume")
-                }
-                if offer.retry {
-                    Button(String(localized: "Retry", comment: "Run end card: takes the chat back to before the message and sends it again")) { confirmingRetry = true }
-                        .buttonStyle(PlainRowButtonStyle()).accessibilityIdentifier("end.retry")
-                }
-                if busy { ProgressView().controlSize(.small) }
-            }
-            .disabled(busy)
+        if offer.resume {
+            Button(resumeTitle, action: resume).buttonStyle(NoticeButtonStyle()).disabled(busy).accessibilityIdentifier("end.resume")
         }
+        if offer.retry {
+            Button(String(localized: "Retry", comment: "Run end card: takes the chat back to before the message and sends it again")) { confirmingRetry = true }
+                .buttonStyle(NoticeButtonStyle()).disabled(busy).accessibilityIdentifier("end.retry")
+        }
+        if busy { ProgressView().controlSize(.small) }
     }
 
     private var buttonsLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.xs))
-    }
-
-    private var failed: Bool {
-        if case .ended(let status, _) = ending { return status == "failed" && !unverified && !partial }
-        return false
+            ? AnyLayout(VStackLayout(alignment: .center, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.xs))
     }
 
     /// The run ended partly done (item 2581): its answer stands, and the plan the owner asked for was not shown as a page.
@@ -218,17 +140,6 @@ struct RunEndCard: View {
     private var resumeTitle: String {
         if case .limit = ending { return String(localized: "Resume now", comment: "Usage limit card: starts the work again now") }
         return String(localized: "Continue", comment: "Run end card: goes on from where the run stopped")
-    }
-
-    private func glyph(_ offer: EndOffer) -> String {
-        if offer.cutOff != nil { return "arrow.uturn.backward" }
-        switch ending {
-        case .limit: return "info.circle"
-        case .ended(let status, _):
-            if partial { return "circle.lefthalf.filled" }
-            if unverified { return "questionmark.circle" }
-            return status == "failed" ? "exclamationmark.triangle" : "info.circle"
-        }
     }
 
     private func title(_ offer: EndOffer) -> String {
@@ -328,47 +239,44 @@ struct RunEndCard: View {
     }
 }
 
-/// The raw record text at a failed or unverified end (item 3594), behind one Details fold: closed by default, its
-/// button a 44 pt target with a chevron that turns, VoiceOver reading Expanded/Collapsed and the hint, the text
-/// wrapped and selectable when open.
-struct RunEndRecord: View {
-    let text: String
+/// Opens and folds the raw record at a failed or unverified end (item 3594), closed by default: one of the notice's
+/// buttons, its chevron turning, VoiceOver reading Expanded or Collapsed and the hint.
+private struct RunEndDetailsButton: View {
+    @Binding var open: Bool
     let runID: String?
-    @State private var open: Bool = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            Button {
-                open.toggle()
-            } label: {
-                HStack(spacing: Space.xs) {
-                    Text(String(localized: "Details", comment: "Run end: shows what the run recorded"))
-                        .textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
-                    Symbol(name: "chevron.right", context: .status).foregroundStyle(Tone.glyph)
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                    Spacer(minLength: 0)
-                }
-                .frame(minHeight: Metric.hit)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .haptic(.selection, trigger: open)
-            .accessibilityValue(open ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure") : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
-            .accessibilityHint(open ? String(localized: "Hides what was recorded", comment: "VoiceOver hint of an open Details fold at a run's end") : String(localized: "Shows what was recorded", comment: "VoiceOver hint of a closed Details fold at a run's end"))
-            .accessibilityIdentifier(runID.map { "end.details.\($0)" } ?? "end.details")
-            if open {
-                Text(verbatim: text)
-                    .textRole(.footnote).foregroundStyle(Tone.secondary).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(Space.s)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Tone.nested, in: rounded(Radius.inner))
-                    .transition(.opacity)
-                    .accessibilityIdentifier(runID.map { "end.record.\($0)" } ?? "end.record")
+        Button {
+            open.toggle()
+        } label: {
+            HStack(spacing: Space.xxs) {
+                Text(String(localized: "Details", comment: "Run end: shows what the run recorded"))
+                Symbol(name: "chevron.right", context: .status).foregroundStyle(Tone.glyph)
+                    .rotationEffect(.degrees(open ? 90 : 0))
             }
         }
-        .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
+        .buttonStyle(NoticeButtonStyle())
+        .haptic(.selection, trigger: open)
+        .accessibilityValue(open ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure") : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
+        .accessibilityHint(open ? String(localized: "Hides what was recorded", comment: "VoiceOver hint of an open Details fold at a run's end") : String(localized: "Shows what was recorded", comment: "VoiceOver hint of a closed Details fold at a run's end"))
+        .accessibilityIdentifier(runID.map { "end.details.\($0)" } ?? "end.details")
+    }
+}
+
+/// The raw record, whole and selectable, on the quiet surface: text to read line by line, so it starts at the edge.
+private struct RunEndRecord: View {
+    let text: String
+    let runID: String?
+
+    var body: some View {
+        Text(verbatim: text)
+            .textRole(.footnote).foregroundStyle(Tone.secondary).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(Space.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Tone.nested, in: rounded(Radius.inner))
+            .transition(.opacity)
+            .accessibilityIdentifier(runID.map { "end.record.\($0)" } ?? "end.record")
     }
 }
 

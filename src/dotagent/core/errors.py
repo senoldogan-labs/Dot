@@ -492,6 +492,10 @@ class SavedOutputConflict(DotError):
     current one (item 2858)."""
 
 
+class PushSubscriptionHeld(DotError):
+    """A web push subscription's address is kept for another key, which alone may change it (item 3727)."""
+
+
 class UndoError(DotError):
     """The journal of a run's file changes cannot be written or read, or a change cannot be taken back."""
 

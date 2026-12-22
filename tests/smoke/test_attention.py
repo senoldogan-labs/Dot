@@ -5,6 +5,7 @@ question a run left, a firing a schedule missed. The page's Notification is a st
 that records what it was shown; the scripted model plays the runs."""
 
 import asyncio
+import base64
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -12,6 +13,8 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
@@ -325,3 +328,96 @@ async def test_a_question_left_and_a_missed_firing_are_told(
             await page.close()
         finally:
             await browser.close()
+
+
+# A push manager with no push service behind it: the browser holds ``held``, and a new subscription is ``next``.
+_PUSH_STUB: str = """
+window.PushManager = class {};
+window.__push = { held: null, next: null, dropped: [] };
+const made = ({ endpoint, keys }) => ({
+  endpoint,
+  toJSON: () => ({ endpoint, keys }),
+  unsubscribe: async () => {
+    window.__push.dropped.push(endpoint);
+    window.__push.held = null;
+    return true;
+  },
+});
+const pushManager = {
+  getSubscription: async () => (window.__push.held === null ? null : made(window.__push.held)),
+  subscribe: async () => {
+    window.__push.held = window.__push.next;
+    return made(window.__push.held);
+  },
+};
+Object.defineProperty(ServiceWorkerContainer.prototype, "ready", { get: () => Promise.resolve({ pushManager }) });
+"""
+
+
+async def test_a_browser_that_signed_in_with_another_key_switches_its_notifications_on_and_off(
+    runtime: Runtime, client: httpx.AsyncClient
+) -> None:
+    """Item 3727: the browser keeps its subscription when it signs in again, and the key it signs in with may not change
+    what the one before registered. Switching on takes a new address and switching off still drops the browser's own."""
+    host: str = client.base_url.host
+    port: int | None = client.base_url.port
+    assert port is not None
+    point: bytes = (
+        ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+    )
+    keys: dict[str, str] = {
+        "p256dh": base64.urlsafe_b64encode(point).decode("ascii"),
+        "auth": base64.urlsafe_b64encode(b"0123456789abcdef").decode("ascii"),
+    }
+    theirs: str = "https://web.push.apple.com/before"
+    ours: str = "https://web.push.apple.com/after"
+    await runtime.store.add_push_subscription(theirs, keys["p256dh"], keys["auth"], "aaaaaaaaaaaa")
+    async with async_playwright() as playwright:
+        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
+        try:
+            page: Page = await browser.new_page(viewport={"width": 1280, "height": 900})
+            await page.add_init_script(_STUB)
+            await page.add_init_script(_PUSH_STUB)
+            await page.goto(ui_url(host, port, TOKEN))
+            await page.goto(f"http://{host}:{port}/#/settings/general")
+            switch = page.get_by_role("switch", name="Notifications", exact=True)
+            await page.evaluate(
+                "([held, next]) => Object.assign(window.__push, { held, next })",
+                [{"endpoint": theirs, "keys": keys}, {"endpoint": ours, "keys": keys}],
+            )
+            await switch.click()
+            await expect(switch).to_have_attribute("aria-checked", "true")
+            await _subscribed(runtime, {theirs: "aaaaaaaaaaaa", ours: None})
+            assert await _dropped(page, 1) == [theirs]
+
+            # Off, while the browser still holds the address of the key before: the daemon keeps that one, and the
+            # browser drops its own all the same.
+            await page.evaluate("held => { window.__push.held = held; }", {"endpoint": theirs, "keys": keys})
+            await switch.click()
+            await expect(switch).to_have_attribute("aria-checked", "false")
+            assert await _dropped(page, 2) == [theirs, theirs]
+            await _subscribed(runtime, {theirs: "aaaaaaaaaaaa", ours: None})
+        finally:
+            await browser.close()
+            for endpoint in (theirs, ours):
+                await runtime.store.delete_push_subscription(endpoint)
+
+
+async def _dropped(page: Page, count: int) -> list[str]:
+    """The addresses the browser dropped, once there are `count` of them, within a short wait."""
+    deadline: float = time.monotonic() + _TELL_WAIT_S
+    dropped: list[str] = await page.evaluate("window.__push.dropped")
+    while len(dropped) < count and time.monotonic() < deadline:
+        await asyncio.sleep(0.2)
+        dropped = await page.evaluate("window.__push.dropped")
+    return dropped
+
+
+async def _subscribed(runtime: Runtime, expected: dict[str, str | None]) -> None:
+    """Wait until the store holds ``expected``: each endpoint with the phone it belongs to."""
+    deadline: float = time.monotonic() + _TELL_WAIT_S
+    held: dict[str, str | None] = {s.endpoint: s.phone_id for s in await runtime.store.list_push_subscriptions()}
+    while held != expected and time.monotonic() < deadline:
+        await asyncio.sleep(0.2)
+        held = {s.endpoint: s.phone_id for s in await runtime.store.list_push_subscriptions()}
+    assert held == expected

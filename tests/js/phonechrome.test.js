@@ -80,21 +80,19 @@ test("the composer's @ rows wear each agent's own coloured face (item 3508)", ()
   assert.match(composer, /\.accessibilityIdentifier\("picker\.row"\)/, "the row identifier is unchanged");
 });
 
-test("the waiting and refusal notices stand centred and plain, with no filled bar (item 3783)", () => {
-  const block = source("Components/AttentionBlock");
-  const notice = block.split("struct CentredNotice")[1].split("func endStandsAsCentredNotice")[0];
+test("the chat's notices and events stand centred and plain, in the chat's own inks (items 3783 and 3806)", () => {
+  const drawn = source("Components/ChatNotices");
+  const notice = drawn.split("struct ChatNotice<")[1].split("struct ChatEvent")[0];
   assert.match(notice, /VStack\(alignment: \.center/);
   assert.match(notice, /multilineTextAlignment\(\.center\)/);
-  assert.match(notice, /foregroundStyle\(Tone\.text\)/);
-  assert.match(notice, /Text\(words\)[^\n]*\.textSelection\(\.enabled\)/, "the needs stay selectable");
-  assert.match(notice, /Text\(verbatim: title\)[^\n]*\.fontWeight\(\.semibold\)/, "the title is the stronger line");
+  assert.match(notice, /text\(line\)[^\n]*\.textSelection\(\.enabled\)/, "the lines stay selectable");
+  assert.match(notice, /\.fontWeight\(\.semibold\)\.foregroundStyle\(Tone\.text\)/, "the title is the stronger line");
   assert.match(notice, /\.accessibilityAddTraits\(titleTraits\)/);
-  assert.doesNotMatch(notice, /\.background\(|Symbol\(name:/);
-  assert.match(block, /status == waitingEnd/);
-  assert.match(
-    source("Components/RunEndCards"),
-    /CentredNotice\(title: title\(offer\), words: line\(offer\), titleIdentifier: "end\.line", titleTraits: \.isHeader\)/,
-    "the waiting notice keeps its end.line id and is a heading",
-  );
-  assert.match(source("Components/WorkLog"), /anchorStandsAsCentredNotice\(status: anchor\.status, severity: anchor\.severity\)/);
+  const event = drawn.split("struct ChatEvent")[1].split("struct NoticeButtonStyle")[0];
+  assert.match(event, /multilineTextAlignment\(\.center\)/);
+  for (const shape of [notice, event]) assert.doesNotMatch(shape, /\.background\(|Symbol\(name:|Tone\.(warn|failure)/);
+  const ends = source("Components/RunEndCards");
+  assert.match(ends, /titleIdentifier: "end\.line", titleTraits: \.isHeader/, "every end keeps its end.line id and is a heading");
+  assert.doesNotMatch(ends, /Tone\.(warn|failure)|exclamationmark\.triangle", context/, "no end wears a warning colour");
+  assert.match(source("Components/WorkLog"), /anchorStandsAsNotice\(status: anchor\.status, severity: anchor\.severity\)/);
 });

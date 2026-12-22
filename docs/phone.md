@@ -200,7 +200,7 @@ microphone place (item 3620; the button wears the phone glyph, as the menu's cal
 for dictation, item 3645: the microphone returns as soon as there are words, files or a quote, and a new chat
 the Mac has not named yet keeps the microphone, since Talk needs the chat's ticket), as on the web ([Talk to Dot](dot-ui.md#talk-to-dot-item-2652)):
 the app asks the Mac whether Talk can start (`GET /api/voice/talk`) and says why not in the web's words (that line, and dictation's, stand over
-the capsule with an ✕, never between it and the box; credit used up at the voice service is said plainly, item 3809), asks for the
+the capsule with an ✕, never between it and the box; credit used up at the voice service is said plainly, item 3809, and so is a limit reached, item 3816), asks for the
 chat's ticket (`POST /api/voice/sessions`), and opens `/api/voice/live` with the phone's own key, which the guard takes
 there with no `Origin`; the microphone goes to the Mac as 16 kHz samples and the voice comes back as 24 kHz samples
 (`DotEngine/Voice/Talk.swift`, `Data/TalkSession.swift`). While it is on, a call screen covers the chat
@@ -257,7 +257,8 @@ check from the simulator with no Google key. The same by hand:
    signs the pushes with a key pair it makes on first start (`<home>/vapid-key.pem`), naming the project's page as
    who sends them (Apple refuses an address it cannot reach, item 992; the signing library's own check, narrower
    than RFC 8292, is off so that it takes a page's address, item 1019), and logs what a push service that refuses one
-   answers; subscriptions live in the store
+   answers, naming the subscription by its address's host alone (item 3727: the rest of the address is its secret, and a
+   paired phone reads the logs); subscriptions live in the store
    and go when their push service says they are gone; a service that is busy or failing (429, 5xx) is asked once
    more a second later. A subscription whose keys cannot encrypt a message is refused
    (422), and one stored before that check is dropped with a warning while the others still get theirs. A subscription
@@ -271,7 +272,12 @@ check from the simulator with no Google key. The same by hand:
    subscription stored at a host that is not on the list (before this check, or a host taken off) is not sent to, and
    is kept, with a warning in the log. A subscription made with a phone's own key belongs to that phone and goes when
    the phone is removed, as its APNs device does; one made with the Mac's token belongs to none and stays. Settings ›
-   General › Notifications off drops the subscription.
+   General › Notifications off drops the subscription. Only the key that registered a subscription changes it (item
+   3727): another's `DELETE` is answered 404, as for an address nothing holds, and its `POST` of that address 409, and
+   the subscription stays as it was; the Mac's token changes those of no phone. A browser keeps its subscription when it
+   signs out, so one that signed in with another key meets that: switching notifications on then gives up the address and
+   subscribes anew, and switching them off ends the browser's own subscription, while what Dot keeps of the old address
+   goes when its push service says it is gone, or with the phone that registered it.
 
 4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. Three roots
    stand under a floating glass bar at the foot (item 3615): **Chats**, **Tasks** and **Settings**, as icons
@@ -493,11 +499,13 @@ the bot's header.
    view, the icons asked of a site only once the answer is whole; nothing is listed under the answer, items 1935 and 1961; a
    table's long cells wrap inside their rows and its columns fit the screen. Changing the chat's text size or typeface
    makes the table fit its columns again (item 3453). The chat shows what Dot needs from you
-   above the composer; a run that ended waiting on you says so once, after its answer, as a centred plain notice with no
-   filled bar and no icon, and a refused card stands the same way (item 3783); one ended partly done or not verified says
-   so in the attention block (item 2777: a quiet tint of the theme's own card with a trace of its warning tone, read at
-   4.5:1 in every theme, the same block the web draws, holding every line of what Dot asks, item 2835); the small marks that say
-   something waits for you (the Experimental badge, a memory note from outside content) wear its tint too, never a fixed
+   above the composer. What the chat says about itself has two shapes (items 3783 and 3806), both centred, with no icon,
+   no fill and no warning colour: a **notice** is a title with the lines that say why and small buttons under them, for a
+   run that failed, was stopped, was cut off, met a limit, waits on you, ended partly done or not verified, and for a
+   refused card; an **event** is one quiet line, for a changed model (by its name in the model list), a bot that was
+   stopped, a routine's replayed steps or a permission given. A scheduled command that worked shows what it printed; one that failed says
+   "The command ended with exit code 1." with its output behind **Details**, never the raw `[exit 1 in 5.3s]`. The small marks that say
+   something waits for you (the Experimental badge, a memory note from outside content) wear a trace of the theme's warning tone, never a fixed
    amber (item 2890). It supports queued messages, drafts, attachments and dictation. Held, a message stands sharp over
    the dimmed, blurred chat (item 2449): Dot's answer with its six reactions over it, a "…" listing what each does, and
    both with their menu under them (Quote, Copy, Select text, Read aloud, for yours when it was sent and Edit from
@@ -734,7 +742,7 @@ by hairlines and each at least 44 px tall, in the middle of the dock, with the w
 never a layer over it. Its segments are the run's status while it is more than work (**Waiting for you**,
 **Waiting for 2 helpers** while the run has stopped for them, or **Chat updates interrupted** if only the chat stream
 drops; a run that simply works has none, and the capsule no Stop, item 2105: the run's Stop is the composer's send while its box is empty, item 2982), its
-plan, **2 helpers**, the chat's tasks (**2 tasks**, item 2013), **1 queued**,
+plan (on the iPhone app only until the run is done or its last step is, item 3805), **2 helpers**, the chat's tasks (**2 tasks**, item 2013), **1 queued**,
 **1 running** and, for a bot with another chat, **Chats** (item 2722: the number of its other chats that work, wait for you or
 are unread), each there only while it has something to say, and with none the capsule is not drawn at all. A
 daemon outage appears in the shared line under the bar. A row too narrow says
@@ -779,7 +787,9 @@ behind it, and the conversation scrolls under the dock, its last line kept clear
 
 In Dot Next, Hide all and Zen hide failed steps while the task works. The live line says what the task is doing —
 with **Show steps** off, how long it has worked in whole minutes only, nothing in the first minute, never counted
-seconds (item 3629) — and has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
+seconds (item 3629) — and normally has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
+When the model cannot answer, the line instead shows why it is waiting, when the next attempt is scheduled if known,
+and **Stop** for that run. It stays visible with steps hidden. New words from the retry replace the waiting label.
 While a task works, the chat's ⋯ menu holds **Stop the task** (item 3591), so stopping never means deleting a draft
 first; the draft stays in the box.
 Hide successful keeps failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572):
@@ -800,11 +810,11 @@ you were away over the Today strip (what waits, works, is due and ended today, t
 more), read as Activity already reads them, the away card whole with its Mark as read. Off, nothing is built, read
 or marked.
 If the task itself fails, its end line still says so. The chat shows the plain line first — the Mac's
-`failure_reason` beside "The task failed" — and keeps the raw record text behind one **Details** fold, closed by
+`failure_reason` under "The task failed", in the phone's language when it is one of the Mac's fixed sentences (item 3806) — and keeps the raw record text behind one **Details** fold, closed by
 default (item 3594; the web chat does the same): a 44 pt button with a chevron that turns, VoiceOver reading
 Expanded or Collapsed and what it shows or hides, the record wrapped and selectable when open. An older Mac sends no
 reason: the chat shows "The task failed" alone and still folds its raw detail. A result nothing verified says "Not
-verified: …" and advises "Check what already exists before you try again.", in the attention block, with its raw
+verified: …" and advises "Check what already exists before you try again.", with its raw
 record behind Details when there is one and never a success mark. The failed run's Activity row shows the reason the
 Mac sends; an older Mac's Activity keeps its status.
 
