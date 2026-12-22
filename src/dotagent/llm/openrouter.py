@@ -39,6 +39,7 @@ from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.codec_chat import ChatOptions, build_chat_body, chat_codec
 from dotagent.llm.connector import get_json, retry_with_reset, stream_model_reply
 from dotagent.llm.http import build_client, request_context
+from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import (
     StatusClassifier,
     WireError,
@@ -232,7 +233,7 @@ class OpenRouterProvider:
             "Authorization": f"Bearer {api_key}",
             "User-Agent": f"dot-agent/{__version__}",
         }
-        self._slots: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
+        self._places: CallPlaces = CallPlaces(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
         # OpenRouter's list of its models, by id (``None`` before the first read that worked), when the next read is
         # due, and the read that is running.
@@ -360,8 +361,9 @@ class OpenRouterProvider:
                 self._client, url, payload, self._headers, context, classify, codec, request.model, sink
             )
 
-        async with self._slots:
-            return await retry_with_reset(attempt, sink, self._policy, "openrouter.chat")
+        return await retry_with_reset(
+            self._places.each_try(request.rank, attempt), sink, self._policy, "openrouter.chat"
+        )
 
     async def aclose(self) -> None:
         if self._reading is not None:

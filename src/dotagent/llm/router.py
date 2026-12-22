@@ -25,7 +25,7 @@ from dotagent.core.types import FrozenModel
 from dotagent.llm import reach
 from dotagent.llm.anthropic import FAST_MODE_MODELS, AnthropicProvider
 from dotagent.llm.antigravity import AntigravityProvider
-from dotagent.llm.calls import CANCELLED, CallOrigin, CallRecorder, ModelCall
+from dotagent.llm.calls import CANCELLED, CallOrigin, CallRecorder, ModelCall, rank_of
 from dotagent.llm.claude_code import CLAUDE_CODE_PROVIDER, ClaudeCodeProvider
 from dotagent.llm.custom import CustomProvider
 from dotagent.llm.google import GoogleProvider
@@ -489,7 +489,8 @@ class ModelRouter:
         try:
             async with self._leased(ref.provider) as provider:
                 served.append(provider)
-                reply: ModelReply = await provider.complete(request, timed)
+                ranked: ChatRequest = request.model_copy(update={"rank": rank_of(origin.purpose)})
+                reply: ModelReply = await provider.complete(ranked, timed)
         except asyncio.CancelledError:
             await self._record_failure(
                 _failed(ref, request, origin, time.monotonic() - started, _first(first), CANCELLED)

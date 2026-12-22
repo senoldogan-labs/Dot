@@ -6,7 +6,6 @@ through :class:`MessagesOptions`. What a model can do is read from the Models AP
 here; fast mode is the exception, as the Models API does not say which models have it (``FAST_MODE_MODELS``).
 """
 
-import asyncio
 from urllib.parse import quote, urlencode
 
 import httpx
@@ -20,6 +19,7 @@ from dotagent.core.types import JsonObject
 from dotagent.llm.codec_messages import MessagesOptions, MessagesState, build_messages_body, messages_codec
 from dotagent.llm.connector import StreamCodec, get_json, retry_with_reset, stream_model_reply
 from dotagent.llm.http import build_client, request_context
+from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import classify_anthropic
 from dotagent.llm.traits import ModelTraits, info_from_traits
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
@@ -104,7 +104,7 @@ class AnthropicProvider:
             "anthropic-beta": f"{_THINKING_BINDING_BETA},{_FAST_MODE_BETA}",
         }
         self._traits_cache: dict[str, ModelTraits] = {}
-        self._slots: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
+        self._places: CallPlaces = CallPlaces(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
 
     @property
@@ -175,8 +175,9 @@ class AnthropicProvider:
                 sink,
             )
 
-        async with self._slots:
-            return await retry_with_reset(attempt, sink, self._policy, "anthropic.messages")
+        return await retry_with_reset(
+            self._places.each_try(request.rank, attempt), sink, self._policy, "anthropic.messages"
+        )
 
     async def aclose(self) -> None:
         await self._client.aclose()

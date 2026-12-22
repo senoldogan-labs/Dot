@@ -154,6 +154,12 @@ class Usage(FrozenModel):
     cache_write_tokens: int = 0
 
 
+# Whether a call carries a run or only dresses it, which decides who waits when a provider's places are all taken
+# (:mod:`dotagent.llm.places`), the first of these first.
+type CallRank = Literal["work", "aside"]
+CALL_RANKS: tuple[CallRank, ...] = ("work", "aside")
+
+
 class ChatRequest(FrozenModel):
     """One model call. ``session_key`` is stable for a conversation and lets providers reuse their prompt cache;
     ``speed`` is ``fast`` only for a model that offers it (:func:`dotagent.llm.router.offers_fast_mode`).
@@ -180,6 +186,8 @@ class ChatRequest(FrozenModel):
     cache_ttl: CacheTtl = "5m"
     # Only a run's steps know where an earlier step's cache still holds; every other call names no such place.
     cache_read: int | None = None
+    # Set by the router from what the call is for (:func:`dotagent.llm.calls.rank_of`).
+    rank: CallRank = "work"
 
 
 class ModelReply(FrozenModel):

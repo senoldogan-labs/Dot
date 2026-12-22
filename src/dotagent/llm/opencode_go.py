@@ -6,7 +6,6 @@ and reasoning labels) from a built-in catalog, then from the id's family prefix,
 cost/ping event after the provider's own end marker, and reads the last literal ``"stream"`` in the body.
 """
 
-import asyncio
 from collections.abc import Mapping
 
 import httpx
@@ -21,6 +20,7 @@ from dotagent.llm.codec_messages import MessagesOptions, build_messages_body, me
 from dotagent.llm.codec_responses import ResponsesOptions, build_responses_body, responses_codec
 from dotagent.llm.connector import StreamCodec, get_json, retry_with_reset, stream_model_reply
 from dotagent.llm.http import build_client, request_context
+from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import classify_opencode
 from dotagent.llm.traits import ModelTraits, info_from_traits
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
@@ -242,7 +242,7 @@ class OpenCodeGoProvider:
         self._config: OpenCodeGoConfig = config
         self._api_key: str = api_key
         self._client: httpx.AsyncClient = build_client(config.connect_timeout_s, config.read_timeout_s)
-        self._slots: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
+        self._places: CallPlaces = CallPlaces(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
 
     @property
@@ -300,8 +300,9 @@ class OpenCodeGoProvider:
                 self._client, url, payload, headers, context, classify_opencode, codec, request.model, sink
             )
 
-        async with self._slots:
-            return await retry_with_reset(attempt, sink, self._policy, f"opencode_go.{route}")
+        return await retry_with_reset(
+            self._places.each_try(request.rank, attempt), sink, self._policy, f"opencode_go.{route}"
+        )
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         route: GoRoute = route_of(request.model, self._config.route_overrides)

@@ -268,6 +268,9 @@ cut off by the run's call timeout and counted as a cancelled call. So a rate lim
 goes at once to the run, which pauses the model, goes to a standby model or waits as above, and asks again when the
 provider said; a server error that names such a wait (a 529, a 503) is waited for in the same way. An error a model
 service reports inside its answer keeps its words, Ollama's too.
+A provider answers `max_concurrent` calls at once (item 3892). A call holds its place only while a try is under way, not
+through the pause before the next one. When every place is taken, the calls a run waits for go before the ones that only
+dress a chat: the first words, a title, the words of the live line and a recap.
 A reader can let its caller handle an interrupted stream without another request. Current runs do not opt in.
 A stream of events whose last one is cut off mid-JSON was interrupted and the call is tried again, unless the reply had
 already said how it ended, which is then kept. A whole event with bad JSON is a protocol error and is not tried again.
