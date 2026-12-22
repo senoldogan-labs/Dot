@@ -628,7 +628,7 @@
             case ("GET", "/api/phone/metrics"):
                 return (
                     200,
-                    #"{"days":7,"reports":9,"last_at":\#(now - 3600),"app_version":"1.0 (42)","foreground_min":96.5,"cpu_s":212.4,"hang_s":1.8,"launch_ms":412.0,"peak_memory_mb":184.2,"disk_writes_mb":38.0,"cellular_mb":21.3,"wifi_mb":64.0,"crashes":0,"hang_reports":2,"cpu_exceptions":0,"disk_write_exceptions":0,"open_min":88.0,"dot_in_mb":7.4,"dot_out_mb":1.2,"requests":412,"reconnects":3,"redraws_per_min":96.0}"#
+                    #"{"days":7,"reports":9,"last_at":\#(now - 3600),"app_version":"1.0 (42)","foreground_min":96.5,"cpu_s":212.4,"hang_s":1.8,"launch_ms":412.0,"peak_memory_mb":184.2,"disk_writes_mb":38.0,"cellular_mb":21.3,"wifi_mb":64.0,"crashes":0,"hang_reports":2,"cpu_exceptions":0,"disk_write_exceptions":0,"open_min":88.0,"dot_in_mb":7.4,"dot_out_mb":1.2,"requests":412,"reconnects":3,"redraws_per_min":96.0,"messages_timed":23,"messages_untimed":4,"answer_p50_ms":2400,"answer_p95_ms":8100,"early_line_p50_ms":350,"early_line_p95_ms":900}"#
                 )
             case ("POST", "/api/phone/metrics"): return (204, "")
             // A file an answer names (backlog LF1): its facts and text, and its open on the Mac.

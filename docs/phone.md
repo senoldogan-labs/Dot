@@ -1566,19 +1566,33 @@ no path, no stack. The reports wait on the phone and go when the app is open; no
 nothing goes anywhere but the paired Mac. Launch can draw while the key, saved chats and waiting messages are read
 away from the screen's work (item 2991). The performance report file is also read and saved separately.
 
+**How long a message waited** (item 3890). Dot Next measures, from the tap on Send, when the first words of Dot's
+answer are drawn in the chat (written word by word or whole, as **Response streaming** shows it), and apart from that
+when Dot's line before the answer is drawn. A message is timed when the link is up and it goes into a new chat, or into
+a chat that is current with nothing at work, queued or still to be sent. It is counted but not timed when it is sent
+with no link, into or behind a run at work, or when its answer was not in front of the owner: the chat left, the app
+gone to the background, the link lost, the owner scrolled away from the end before it came or already at the tap, a
+sheet or a call over the chat, the run ending or asking without words, a refused message, or one the chat's router sent
+elsewhere. A message sent from the share sheet, Siri, a notification or by voice is neither. These numbers go in a
+report of their own with the app's, when the app leaves the screen, and reach the Mac the next time it opens; a Mac
+from before item 3890 refuses that report alone, which is then dropped.
+
 `POST` takes `{"reports": [...]}`, 1 to 50 reports, each with `source` (`metrickit` or `app`), `begins_at` and `ends_at`
 (Unix seconds), `app_version` and `os_version` (at most 40 characters each) and the measures it has, each optional and
 not below zero: `foreground_s`, `background_s`, `cpu_s`, `gpu_s`, `hang_s`, `launch_ms`, `peak_memory_mb`,
 `disk_writes_mb`, `cellular_mb`, `wifi_mb`, `scroll_hitch_ms_per_s`, `crashes`, `hang_reports`, `cpu_exceptions`,
-`disk_write_exceptions`, `open_s`, `bytes_in`, `bytes_out`, `requests`, `stream_opens`, `stream_breaks`, `redraws`. The
-daemon keeps the newest 300 reports of the last 30 days for the phone whose key sent them and answers 204. Any other key,
+`disk_write_exceptions`, `open_s`, `bytes_in`, `bytes_out`, `requests`, `stream_opens`, `stream_breaks`, `redraws`,
+`answer_ms` and `early_line_ms` (at most 100 whole milliseconds each, one for each message) and `untimed_messages`. The
+daemon keeps the newest 600 reports of the last 30 days for the phone whose key sent them and answers 204. Any other key,
 a value of another type or a report too many is a 422 and nothing of the request is kept.
 
 `GET` answers the last seven days summed: `days`, `reports`, `last_at`, `app_version` (the newest report's), from
 MetricKit's `foreground_min`, `cpu_s`, `hang_s`, `launch_ms` (the newest), `peak_memory_mb` (the highest),
 `disk_writes_mb`, `cellular_mb`, `wifi_mb`, `crashes`, `hang_reports`, `cpu_exceptions`, `disk_write_exceptions`, and from
 the app's own `open_min`, `dot_in_mb`, `dot_out_mb`, `requests`, `reconnects` (the streams that broke) and
-`redraws_per_min`. Before the first report `reports` is 0.
+`redraws_per_min`, and `messages_timed`, `messages_untimed`, `answer_p50_ms`, `answer_p95_ms`, `early_line_p50_ms`
+and `early_line_p95_ms` (the median and the 95th percentile by nearest rank, over every time of the seven days; `null`
+with none). Before the first report `reports` is 0.
 
 Errors: 403 for the Mac's token (a record is a phone's own; one phone never reads another's); 404 for a phone removed
 while its `POST` was on its way. Removing a phone drops its record.

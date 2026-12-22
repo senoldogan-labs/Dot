@@ -6,7 +6,7 @@ import os
 
 /// The app's own performance record for the owner (item 1926): what iOS's MetricKit measures of the app (a day's CPU time,
 /// hangs, launch, memory, disk writes, network, and the counts of its crash and hang reports) and the app's own counters
-/// of each time it was open (`appReport`). The reports wait in a file of the app's caches and go to the owner's Mac
+/// of each time it was open (`appReport`), and how long its messages waited for their answers (`timings`, item 3890). The reports wait in a file of the app's caches and go to the owner's Mac
 /// (`POST /api/phone/metrics`) when the app is open and paired: nothing is sent while it is in the background, and
 /// nothing goes anywhere else. A report not sent stays for the next time (the newest `limit` are kept).
 @MainActor
@@ -19,6 +19,8 @@ final class PerfReporter: NSObject, MXMetricManagerSubscriber {
     private var sending: Bool = false
     private var inForeground: Bool = false
     private var started: Bool = false
+    /// The messages that wait for their answer on screen and the times of those that are done (item 3890).
+    var timings: SendTimings = SendTimings()
     private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "perf")
 
     init(file: URL? = nil) {
@@ -45,12 +47,20 @@ final class PerfReporter: NSObject, MXMetricManagerSubscriber {
         inForeground = false
         guard let from: PerfReading = opened, let to: PerfReading = PerfCounters.shared.reading() else { return }
         opened = nil
-        let report: PhoneReport = appReport(
-            from: from, to: to, openedAt: openedWall, appVersion: Self.appVersion, osVersion: Self.osVersion)
+        var reports: [PhoneReport] = [
+            appReport(from: from, to: to, openedAt: openedWall, appVersion: Self.appVersion, osVersion: Self.osVersion)
+        ]
+        // What still waits for its answer will not be seen: left out, and told with the rest.
+        timings = timings.leftAll()
+        if !timings.isEmpty {
+            reports.append(timingReport(
+                timings, openedAt: openedWall, endedAt: Date().timeIntervalSince1970, appVersion: Self.appVersion, osVersion: Self.osVersion))
+            timings = timings.told()
+        }
         let previous: Task<Void, Never>? = recording
-        recording = Task { [shelf] in
+        recording = Task { [shelf, reports] in
             await previous?.value
-            await shelf.add([report])
+            await shelf.add(reports)
         }
     }
 
@@ -158,6 +168,15 @@ func appReport(from: PerfReading, to: PerfReading, openedAt: Double, appVersion:
     report.streamOpens = traffic.streamOpens
     report.streamBreaks = traffic.streamBreaks
     report.redraws = to.publishes - from.publishes
+    return report
+}
+
+/// The report of the messages' times of one time the app was open, the newest `PhoneReport.mostTimes`. Pure.
+func timingReport(_ timings: SendTimings, openedAt: Double, endedAt: Double, appVersion: String, osVersion: String) -> PhoneReport {
+    var report: PhoneReport = PhoneReport(source: .app, beginsAt: openedAt, endsAt: max(openedAt, endedAt), appVersion: appVersion, osVersion: osVersion)
+    report.answerMs = Array(timings.answerMs.suffix(PhoneReport.mostTimes))
+    report.earlyLineMs = Array(timings.earlyLineMs.suffix(PhoneReport.mostTimes))
+    report.untimedMessages = timings.untimed
     return report
 }
 
