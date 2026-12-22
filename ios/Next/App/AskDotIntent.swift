@@ -65,7 +65,7 @@ struct AskDotIntent: AppIntent {
         guard let inbox, let api else { throw AskDotFailure.noStorage }
         let kept: SharedSend
         do {
-            kept = try inbox.keep(id: newMessageKey(), target: .newChat(agent: nil), text: text, files: [], now: Date().timeIntervalSince1970)
+            kept = try inbox.keep(id: newMessageKey(), target: .newChat(agent: nil), text: text, files: [], now: Date().timeIntervalSince1970, pairing: PairingMark(api: api))
         } catch {
             logger.error("an Ask Dot message could not be kept: error=\(String(describing: error), privacy: .public)")
             throw AskDotFailure.notKept

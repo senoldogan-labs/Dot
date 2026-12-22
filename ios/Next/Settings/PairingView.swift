@@ -34,6 +34,14 @@ struct PairingView: View {
                             .textRole(.body).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
                     }
                     .padding(.top, Space.xxl)
+                    if model.tapNotOpened {
+                        Notice(
+                            tone: .info,
+                            message: String(
+                                localized: "The link or notification you tapped was not opened, because this iPhone is not paired.",
+                                comment: "Pairing screen: a tap made while not paired is not kept"),
+                            dismiss: { model.dismissTapNotOpened() })
+                    }
                     if let waiting = model.pairingStartWaiting, case .link(let host, let linkCode) = waiting {
                         linkCard(host: host, code: linkCode)
                     } else {

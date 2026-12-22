@@ -24489,6 +24489,17 @@
         }
       }
     },
+    "The link or notification you tapped was not opened, because this iPhone is not paired.": {
+      "comment": "Pairing screen: a tap made while not paired is not kept",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu iPhone eşleşmemiş olduğu için dokunduğun bağlantı ya da bildirim açılmadı."
+          }
+        }
+      }
+    },
     "The live screen comes in a later version.": {
       "comment": "Mac screen panel placeholder",
       "localizations": {

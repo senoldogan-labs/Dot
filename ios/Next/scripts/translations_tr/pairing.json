@@ -1,4 +1,5 @@
 {
+  "The link or notification you tapped was not opened, because this iPhone is not paired.": "Bu iPhone eşleşmemiş olduğu için dokunduğun bağlantı ya da bildirim açılmadı.",
   "%@ is not a .ts.net address. Scan the QR code in Dot Pair.": "%@ bir .ts.net adresi değil. Dot Pair’daki QR kodunu tara.",
   "Only approve devices you paired. Remove unfamiliar ones in Dot Pair on your Mac.": "Yalnızca eşleştirdiğin cihazları onayla. Tanımadıklarını Mac’indeki Dot Pair’dan kaldır.",
   "Open Dot Pair on your Mac for a code. Connect over Tailscale.": "Kod için Mac’inde Dot Pair’ı aç. Tailscale üzerinden bağlan.",

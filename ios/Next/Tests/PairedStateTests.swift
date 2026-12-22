@@ -215,12 +215,92 @@ final class PairedStateTests: XCTestCase {
         later.resetPairedState()
     }
 
-    func testANewPairingDropsTheCopiesOfAnEarlierOne() throws {
-        let cache: SyncCache = SyncCache(folder: folder.appending(path: "cache", directoryHint: .isDirectory), beforeWrite: nil)
+    /// A message the share sheet of an earlier version kept for an earlier Mac: it names no pairing, so only its erasing
+    /// keeps it from the next one.
+    private func keepShare() throws {
+        let inbox: ShareInbox = try XCTUnwrap(ShareInbox.inGroup())
+        let host: DaemonHost = DaemonHost(name: "first.tail0a1b2.ts.net", origin: URL(string: "https://first.tail0a1b2.ts.net")!)
+        let api: DaemonAPI = DaemonAPI(host: host, key: StubMac.key, session: .shared, streamSession: .shared)
+        var kept: SharedSend = try inbox.keep(
+            id: newMessageKey(), target: .newChat(agent: nil), text: "For the first Mac", files: [], now: 1, pairing: PairingMark(api: api))
+        kept.pairing = nil
+        try JSONEncoder().encode(kept).write(to: inbox.folder.appending(path: kept.id + ".ready"))
+    }
+
+    /// What the next Mac's outbox holds once it has taken whatever the share inbox still has.
+    private func takenByTheNextMac(_ model: AppModel) async throws -> [OutboxItem] {
+        let engine: Engine = try XCTUnwrap(model.engine)
+        _ = await engine.outbox.adopt(from: try XCTUnwrap(ShareInbox.inGroup()))
+        return await engine.outbox.current
+    }
+
+    /// Item 3739: a phone that lost its key was never forgotten and still holds what it kept of the earlier Mac.
+    func testANewPairingDropsWhatAnEarlierOneLeft() async throws {
+        let group: URL = try XCTUnwrap(Engine.groupFolder())
+        let cache: SyncCache = SyncCache(folder: group.appending(path: "cache", directoryHint: .isDirectory), beforeWrite: nil)
         cache.saveLastContact(1)
+        try keepShare()
+        let model: AppModel = AppModel()
 
-        Engine.eraseCopies(in: folder)
+        await model.installNewPairing(read: paired())
 
+        let taken: [OutboxItem] = try await takenByTheNextMac(model)
+        XCTAssertEqual(taken, [])
         XCTAssertNil(cache.loadLastContact())
+        await model.forget()
+    }
+
+    func testAForgottenMacsShareIsGoneBeforeTheNextMac() async throws {
+        let model: AppModel = AppModel()
+        try keepShare()
+
+        await model.forget()
+        XCTAssertEqual(try XCTUnwrap(ShareInbox.inGroup()).pending(), [])
+        await model.installNewPairing(read: paired())
+
+        let taken: [OutboxItem] = try await takenByTheNextMac(model)
+        XCTAssertEqual(taken, [])
+        await model.forget()
+    }
+
+    func testATapWhileUnpairedIsNotOpenedOnTheNextMac() async throws {
+        let model: AppModel = AppModel()
+        await model.forget()
+
+        model.openNotification(route: "#/runs/run_a")
+        model.open(url: try XCTUnwrap(URL(string: "https://first.tail0a1b2.ts.net/#/runs/run_b")))
+
+        XCTAssertNil(model.runNavigation)
+        XCTAssertTrue(model.tapNotOpened)
+        await model.installNewPairing(read: paired())
+        XCTAssertNil(model.runNavigation)
+        XCTAssertFalse(model.tapNotOpened)
+        await model.forget()
+    }
+
+    func testATapWaitingForTheKeyIsDroppedWhenThereIsNoPairing() async {
+        let model: AppModel = AppModel()
+        model.openNotification(route: "#/runs/run_a")
+        XCTAssertNotNil(model.requestedRun)
+
+        await model.load(read: { .unpaired })?.value
+
+        XCTAssertNil(model.runNavigation)
+        XCTAssertTrue(model.tapNotOpened)
+    }
+
+    func testATapWaitingForTheKeyIsKeptOnlySoLong() async {
+        for (waited, opens) in [(AppModel.tapKept - 1, true), (AppModel.tapKept + 1, false)] {
+            let model: AppModel = AppModel()
+            var now: Date = Date(timeIntervalSince1970: 1_000)
+            model.tapClock = { now }
+            model.openNotification(route: "#/runs/run_a")
+            now += waited
+
+            await model.load(read: paired())?.value
+
+            XCTAssertEqual(model.requestedRun != nil, opens, "after \(waited) s")
+            await model.forget()
+        }
     }
 }

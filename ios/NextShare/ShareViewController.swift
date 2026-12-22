@@ -194,7 +194,7 @@ final class ShareModel {
         let files: [(name: String, mediaType: String, data: Data)] = shared.pictures.enumerated().map { ("shared-\($0.offset + 1).jpg", "image/jpeg", $0.element) }
         let kept: SharedSend
         do {
-            kept = try inbox.keep(id: key, target: target, text: sharedWords(note: note, texts: shared.texts, urls: shared.urls), files: files, now: Date().timeIntervalSince1970)
+            kept = try inbox.keep(id: key, target: target, text: sharedWords(note: note, texts: shared.texts, urls: shared.urls), files: files, now: Date().timeIntervalSince1970, pairing: PairingMark(api: reached))
         } catch {
             logger.error("a shared message could not be kept: error=\(String(describing: error), privacy: .public)")
             fail(.notKept)

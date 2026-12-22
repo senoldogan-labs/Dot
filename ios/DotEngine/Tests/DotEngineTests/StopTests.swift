@@ -53,7 +53,8 @@ final class StopTests: XCTestCase {
         let outbox: Outbox = Outbox(
             directory: folder.appending(path: "outbox", directoryHint: .isDirectory), api: api, link: link, clock: clock,
             policy: .delivery, jitter: { 0 }, maySend: { _ in true })
-        let supervisor: Supervisor = Supervisor(api: api, store: store, outbox: outbox, link: link, clock: clock, jitter: { 0 })
+        let supervisor: Supervisor = Supervisor(
+            api: api, store: store, outbox: outbox, shares: ShareInbox.under(folder), link: link, clock: clock, jitter: { 0 })
         addTeardownBlock {
             gate.release()
             await supervisor.stop()
