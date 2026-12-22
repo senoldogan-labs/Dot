@@ -108,16 +108,21 @@ _STRING: re.Pattern[str] = re.compile(r"(?<!\\)\"(?:[^\"\\\n]++|\\[^\n])*+\"")
 _QUOTE: str = r"(?:\\*+[\"']|\\++u0022)"
 # A field and what opens its value, a string, a list or an object, for the text no reader takes as JSON. A string ends
 # at the next quote escaped as often, or with its line when it was cut off. Python picks the quotes of each string by
-# what is in it, so those of a value may be others than its name's; it writes bytes as ``b'…'`` and a tuple in round
-# brackets, whose first item may be a word, a negative number or a call; a remark in round brackets is no value. In a
-# text with a part cut out, the quote before a name may be gone or end the string before it, so a name of
-# letters is known by the quote after it alone.
+# what is in it, so those of a value may be others than its name's; it writes bytes as ``b'…'``, a tuple in round
+# brackets, whose first item may be a word, a signed number or a call (a remark in round brackets is no value), and most
+# other things as a call or in angle brackets (``bytearray(b'…')``, ``<Kind.KEY: '…'>``), whose name opens the value. In
+# a text with a part cut out, the quote before a name may be gone or end the string before it, so a name of letters is
+# known by the quote after it alone.
+_PREFIX: str = r"(?:[rR][bB]?|[bB][rR]?|[uU])?"
 _IN_ROUND_BRACKETS: str = (
-    r"(?:b?[\"']|[\d(\[{<]|-(?:\d|inf)|(?:None|True|False|Ellipsis|nan|inf)\s*+,|[A-Za-z_][\w.]*+\()"
+    rf"(?:{_PREFIX}[\"']|[\d(\[{{<]|[+-](?:\d|inf|nan)|(?:None|True|False|Ellipsis|nan|inf)\s*+,"
+    r"|[A-Za-z_][\w.]*+(?:\(|\s*+,(?=[^()\"'\n]*+[\"'])))"
 )
+_NUMBER_OR_FLAG: str = r"[+-]?\d[\w.+-]*+|[Tt]rue|[Ff]alse"
 _LOOSE_FIELD: re.Pattern[str] = re.compile(
     rf"(?:(?<!\\)(?P<quote>{_QUOTE})(?P<name>[^\"'\n]{{1,80}}?)(?P=quote)|(?<![\w-])(?P<bare>[\w-]{{1,80}}+){_QUOTE})"
-    rf"\s*+:\s*+b?(?P<opens>{_QUOTE}|[\[{{]|\((?=\s*+{_IN_ROUND_BRACKETS}))"
+    rf"\s*+:\s*+(?:{_PREFIX}(?P<opens>\"\"\"|'''|{_QUOTE}|[\[{{]|\((?=\s*+{_IN_ROUND_BRACKETS}))"
+    rf"|(?P<other>[A-Za-z_][\w.]*+\(|<[A-Za-z_]|(?:{_NUMBER_OR_FLAG})(?=[ \t\r]*+(?:[,}}\]\\\n]|\Z))))"
 )
 # What stands after a value. Other words say that what looked like its end is not: a part of the text was cut out.
 _AFTER_VALUE: re.Pattern[str] = re.compile(r"[ \t\r]*+(?:[,}\]\\\"'\n]|\Z)")
@@ -132,9 +137,20 @@ _NEXT: re.Pattern[str] = re.compile(
 _BRACKET_OR_QUOTE: re.Pattern[str] = re.compile(rf"[\[\]{{}}]|(?<!\\){_QUOTE}")
 # The same in a tuple. Elsewhere a round bracket stands in a string alone, or in what a cut left of one.
 _IN_A_TUPLE: re.Pattern[str] = re.compile(rf"[\[\]{{}}()]|(?<!\\){_QUOTE}")
+# The same in a value in angle brackets.
+_IN_ANGLES: re.Pattern[str] = re.compile(rf"[\[\]{{}}()<>]|(?<!\\){_QUOTE}")
+# A string that goes on another, on its line or the next, as Python breaks a long one up: no field's name. One that was
+# cut off ends with its line. In a string of JSON the breaks between them are escaped, and so are some of their quotes.
+_CUT: str = r"\\?(?=\n|\Z)"
+_GOES_ON_AS: re.Pattern[str] = re.compile(
+    rf"(?:\s|\\++[nrt])*+{_PREFIX}(?:\"(?:[^\"\\\n]++|\\[^\n])*+(?:\"|{_CUT})|'(?:[^'\\\n]++|\\[^\n])*+(?:'|{_CUT})"
+    rf"|(?P<escaped>\\++\")(?:(?!(?P=escaped))[^\n])*+(?:(?P=escaped)|{_CUT}))(?!\s*+:)"
+)
 _WHOLE_ENDS: dict[str, re.Pattern[str]] = {
-    quote: re.compile(rf"(?:[^\\{quote}\n]++|\\[^\n])*+(?:{quote}|\n|\Z|\\)") for quote in ('"', "'")
+    quote: re.compile(rf"(?:[^\\{quote}\n]++|\\[^\n])*+(?P<end>{quote}|\n|\Z|\\)") for quote in ('"', "'")
 }
+# A number that is a value: not the address of ``<Key object at 0x10f>``.
+_NUMBER_HELD: re.Pattern[str] = re.compile(r"[(\[{,=:]\s*+[+-]?\d")
 # How much of a value says whether its field hides it: a short code is shorter, and a path is known by its start. The
 # end of a longer one is looked for only when it is hidden, so that no text is read again for each field in it.
 _TOLD_BY: int = 64
@@ -218,17 +234,31 @@ def _string_ends(quote: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\\){re.escape(quote)}|\n")
 
 
+def _string_end(text: str, quote: str, start: int, until: int) -> tuple[int, int] | None:
+    """Where the quote that ends the string from ``start`` stands, or the end of the line it was cut off with, up to
+    ``until``. A quote after a backslash ends the string when that backslash is itself escaped (``'…\\\\'``)."""
+    whole: re.Pattern[str] | None = _WHOLE_ENDS.get(quote)
+    if whole is None:
+        ends: re.Match[str] | None = _string_ends(quote).search(text, start, until)
+        return None if ends is None else ends.span()
+    closed: re.Match[str] | None = whole.match(text, start, until)
+    if closed is None or (closed.end() == until and closed["end"] in {"", "\\"}):
+        return None
+    at: int = closed.start("end") + (closed["end"] == "\\")
+    return at, at + 1
+
+
 def _list_ends(text: str, opened: int) -> int:
-    """Where the list, tuple or object that opens at ``opened`` ends in a text that may be broken: after its closing
-    bracket, or with the text when none closes it. A bracket in a string closes nothing."""
+    """Where the list, tuple, object or value in angle brackets that opens at ``opened`` ends in a text that may be
+    broken: after its closing bracket, or with the text when none closes it. A bracket in a string closes nothing."""
     depth: int = 0
-    bracket_or_quote: re.Pattern[str] = _IN_A_TUPLE if text[opened] == "(" else _BRACKET_OR_QUOTE
+    bracket_or_quote: re.Pattern[str] = {"(": _IN_A_TUPLE, "<": _IN_ANGLES}.get(text[opened], _BRACKET_OR_QUOTE)
     at: re.Match[str] | None = bracket_or_quote.search(text, opened)
     while at is not None:
         end: int = at.end()
-        if at.group() in "[{(":
+        if at.group() in "[{(<":
             depth += 1
-        elif at.group() in "]})":
+        elif at.group() in "]})>":
             depth -= 1
             if depth == 0:
                 return end
@@ -250,11 +280,39 @@ class _Hidden(NamedTuple):
     shown: str
 
 
+def _strings_end(text: str, end: int) -> int:
+    """Where the last of the strings ends that go on the one that ended at ``end``."""
+    after: re.Match[str] | None = _GOES_ON_AS.match(text, end)
+    while after is not None:
+        end = after.end()
+        after = _GOES_ON_AS.match(text, end)
+    return end
+
+
+def _hidden_other(text: str, found: re.Match[str], name: str) -> _Hidden | None:
+    """The value of the field ``name`` that is a number, ``True`` or ``False``, a call or in angle brackets, when the
+    name hides it, and ``None`` when it does not, or what the call or the brackets hold has no string and no number."""
+    start, end = found.span("other")
+    quote: str = found["quote"] or '"'
+    if found["other"][-1] != "(" and found["other"][0] != "<":
+        return _Hidden(start, end, f"{quote}***{quote}") if secret_field(name, found["other"]) else None
+    if not secret_field(name, []):
+        return None
+    opened: int = start if found["other"][0] == "<" else end - 1
+    end = _list_ends(text, opened)
+    held: str = text[opened:end]
+    if '"' not in held and "'" not in held and _NUMBER_HELD.search(held) is None:
+        return None
+    return _Hidden(start, end if _AFTER_VALUE.match(text, end) else len(text), f"{quote}***{quote}")
+
+
 def _hidden_value(text: str, found: re.Match[str]) -> _Hidden | None:
     """The value of the field ``found`` when the field's name hides it, and ``None`` when it does not, or there is
     nothing in it."""
     name: str = _ESCAPED_LETTER.sub(lambda letter: chr(int(letter[1], 16)), found["name"] or found["bare"])
     opened: int = found.end()
+    if found["other"] is not None:
+        return _hidden_other(text, found, name)
     if found["opens"] in "[{(":
         if not secret_field(name, []):
             return None
@@ -263,17 +321,20 @@ def _hidden_value(text: str, found: re.Match[str]) -> _Hidden | None:
             return None
         quote: str = found["quote"] or '"'
         return _Hidden(opened - 1, end if _AFTER_VALUE.match(text, end) else len(text), f"{quote}***{quote}")
-    closing: re.Pattern[str] = _string_ends(found["opens"])
-    ends: re.Match[str] | None = closing.search(text, opened, opened + _TOLD_BY)
-    value: str = text[opened : opened + _TOLD_BY if ends is None else ends.start()]
+    ends: tuple[int, int] | None = _string_end(text, found["opens"], opened, min(len(text), opened + _TOLD_BY))
+    value: str = text[opened : opened + _TOLD_BY if ends is None else ends[0]]
     if not value or not secret_field(name, value):
         return None
-    ends = ends or closing.search(text, opened)
+    ends = ends or _string_end(text, found["opens"], opened, len(text))
     if ends is None:
         return _Hidden(opened, len(text), "***")
-    if _AFTER_VALUE.match(text, ends.end()) or ends.group() == "\n":
-        return _Hidden(opened, ends.start(), "***")
-    line: re.Match[str] | None = _LINE_ENDS.search(text, ends.end())
+    closing: str = text[slice(*ends)]
+    if closing == "\n":
+        return _Hidden(opened, ends[0], "***")
+    until: int = _strings_end(text, ends[1])
+    if _AFTER_VALUE.match(text, until):
+        return _Hidden(opened, until, f"***{closing}")
+    line: re.Match[str] | None = _LINE_ENDS.search(text, until)
     return _Hidden(opened, len(text) if line is None else line.start(), "***")
 
 
@@ -320,7 +381,7 @@ def _masked_within(text: str, known: tuple[str, ...]) -> str:
         elif at["object"] is None:
             taken = _hidden_value(rest, at)
             # An object, or a string that holds a record, may stand where the value does.
-            end = at.start("opens")
+            end = at.end() if at["opens"] is None else at.start("opens")
         else:
             end = at.start() + 1
             try:

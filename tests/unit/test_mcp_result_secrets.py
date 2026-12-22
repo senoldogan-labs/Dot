@@ -2,7 +2,9 @@
 not in a JSON text of a block or a resource, not as a number or a flag under a secret's name, not as a media type."""
 
 import asyncio
+import collections
 import json
+import pprint
 import time
 from pathlib import Path
 
@@ -234,6 +236,35 @@ PRETTY: str = json.dumps(json.dumps({"password": FIELD, "count": 2}, indent=2))
         f"{{'password': (nan, '{FIELD}'), 'count': 2}}",
         f"{{'password': (SecretStr('{FIELD}'),), 'count': 2}}",
         f"{{'password': (<Kind.KEY: 1>, '{FIELD}'), 'count': 2}}",
+        f"{{'password': (CODE_A, '{FIELD}'), 'count': 2}}",
+        f"{{'password': (+1, u'{FIELD}'), 'count': 2}}",
+        # Most other values are a call or stand in angle brackets, and a string has more spellings (item 3902).
+        repr({"signing_key": bytearray(FIELD.encode()), "count": 2}),
+        repr({"recovery_codes": frozenset({FIELD}), "count": 2}),
+        repr({"recovery_codes": collections.deque([FIELD], maxlen=3), "count": 2}),
+        f"{{'signing_key': mod.Key(id=(1, 2), value='{FIELD}'), 'count': 2}}",
+        f"{{'signing_key': <Kind.KEY: '{FIELD}'>, 'count': 2}}",
+        f"{{'signing_key': B'{FIELD}', 'count': 2}}",
+        f"{{'signing_key': rb'{FIELD}', 'count': 2}}",
+        f"{{'signing_key': b'''{FIELD}''', 'count': 2}}",
+        f'{{"signing_key": """a "word" and {FIELD}""", "count": 2}}',
+        # A long one is broken up over several lines.
+        pprint.pformat({"signing_key": b"0123456789" * 12 + FIELD.encode(), "count": 2}),
+        pprint.pformat({"signing_key": "some words " * 12 + FIELD, "count": 2}),
+        f"password: b'{FIELD}'",
+        # The same with its end cut off, and with other words after it.
+        f"{{'signing_key': 'some words '\n                '{FIELD}",
+        f"{{'signing_key': b'some words '\n                b\"it's {FIELD}\\",
+        f"{{'signing_key': 'some words '\n                '{FIELD}' ...[12 more chars]",
+        f"{{'signing_key': 'some words '\n                'and {FIELD}\n 'count': 2}}",
+        # A line of it that ends in a backslash, and all of it in a string of JSON.
+        pprint.pformat(
+            {"signing_key": b"0123456789012345678901234567890123456789012345678901234567\\" + FIELD.encode()}
+        ),
+        f"{{'signing_key': b'abc\\\\'\n b'{FIELD}'}}",
+        json.dumps(pprint.pformat({"signing_key": "some words " * 12 + FIELD})),
+        json.dumps(pprint.pformat({"signing_key": "it's some words " * 12 + FIELD})),
+        json.dumps({"log": pprint.pformat({"signing_key": "some words " * 12 + FIELD})})[:-1],
     ],
 )
 async def test_a_record_in_an_escaped_or_a_broken_json_text_is_masked(
@@ -257,6 +288,12 @@ async def test_a_record_in_an_escaped_or_a_broken_json_text_is_masked(
         '{"passwords":[],' * 30_000,
         '"passwords":[\'\\' * 30_000,
         '"passwords":(1' * 40_000,
+        '"passwords":f(' * 40_000,
+        '"passwords":<a' * 40_000,
+        "'password': 'a' " * 40_000,
+        "'password': 'a\\\\' " * 40_000,
+        "'password': '" + "\\'" * 200_000,
+        '\\"password\\": \\"a\\"\\n' * 40_000,
     ],
 )
 def test_a_text_made_to_be_read_again_is_read_once(text: str) -> None:
@@ -285,6 +322,7 @@ async def test_a_record_in_a_string_of_structured_data_is_masked(
         '{"passwords": [], "names": ["a", {"b": "c"}], "size": ',
         'const labels = { \\"title\\": \\"Password\\" };',
         "{'passwords': (), 'names': ('a', b'b')}",
+        "{'passwords': frozenset(), 'names': bytearray(b'b'), 'pin': None}",
     ],
 )
 async def test_an_escaped_or_a_broken_text_with_no_secret_is_shown_as_it_was(
@@ -376,3 +414,23 @@ async def test_an_answer_with_no_secret_is_shown_as_the_server_wrote_it(
     _hold(monkeypatch, (HELD,))
     reply = CallToolResult(content=[TextContent(text=text), _resource(text)])
     assert await _shown(reply, tmp_path) == f"{text}\n[resource memo://answer]\n{text}"
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        ("{b'password': b'first-private-sample', 'count': 2}", "{b'password': b'***', 'count': 2}"),
+        ("{'pin': 1234, 'signing_key': True, 'count': 2}", "{'pin': '***', 'signing_key': '***', 'count': 2}"),
+        ("{'signing_key': bytearray(b'first-private-sample')}", "{'signing_key': '***'}"),
+        ("{'count': 2, 'pin': 1234\n[truncated]", "{'count': 2, 'pin': '***'\n[truncated]"),
+        ('{\\"password\\": 483920\\n', '{\\"password\\": \\"***\\"\\n'),
+        ("{'recovery_codes': frozenset({123456, 789012})}", "{'recovery_codes': '***'}"),
+        ("{'recovery_codes': deque([123456], maxlen=3)}", "{'recovery_codes': '***'}"),
+        ("{'signing_key': <Kind.KEY: 483920>}", "{'signing_key': '***'}"),
+        ("{'signing_key': <Key object at 0x10f3a>}", "{'signing_key': <Key object at 0x10f3a>}"),
+        ("{'password': 'ab\\\\', 'count': 2}", "{'password': '***', 'count': 2}"),
+        ("{'signing_key': 'first'\n 'second', 'names': 'a'\n 'b'}", "{'signing_key': '***', 'names': 'a'\n 'b'}"),
+    ],
+)
+def test_a_record_in_pythons_spelling_stays_readable_around_what_is_hidden(text: str, masked: str) -> None:
+    assert mcp_structured.masked_text(text, ()) == masked
