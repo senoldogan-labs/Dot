@@ -214,7 +214,8 @@ struct RootView: View {
                                         // keeps the line folded until a tap, as the UI test's first launch checks.
                                         waitingStartsOpen: fixture == .waiting
                                             && (UserDefaults.standard.object(forKey: "DotNextWaitingOpen") == nil
-                                                || UserDefaults.standard.bool(forKey: "DotNextWaitingOpen")))
+                                                || UserDefaults.standard.bool(forKey: "DotNextWaitingOpen")),
+                                        talkRefused: fixture == .talkRefused)
                                 }
                             }
                         }

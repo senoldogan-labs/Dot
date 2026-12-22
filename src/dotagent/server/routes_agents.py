@@ -581,14 +581,12 @@ async def _used_team(ctx: ServerContext, team_id: str) -> TeamUse:
     team: TeamRecord | None = await store.find_ready_team(chosen.id)
     if team is None:
         team = await store.create_team(chosen.name, chosen.purpose, [member.id for member in members], chosen.id)
-        await store.mark_made_with_team(team.id, [record.id for record in made])
         return TeamUse(made=made, kept=kept, joined=joined, team=team, created=True, added=[])
     lacking: list[AgentRecord] = [member for member in members if member.id not in team.agents]
     if lacking:
         team = await store.update_team(
             team.id, team.name, team.purpose, [*team.agents, *(member.id for member in lacking)]
         )
-    await store.mark_made_with_team(team.id, [record.id for record in made])
     return TeamUse(
         made=made, kept=kept, joined=joined, team=team, created=False, added=[member.name for member in lacking]
     )

@@ -54,7 +54,7 @@ class _Gate:
         self.asking_s: float = asking_s
 
     async def authorize_recorded(self, *_args: Any, **_kwargs: Any) -> Any:
-        return SimpleNamespace(note="", decision=None, allowance=None)
+        return SimpleNamespace(note="", decision=None, allowance=None, counted=None)
 
     async def authorize(self, _info: Any) -> str:
         await asyncio.sleep(self.asking_s)

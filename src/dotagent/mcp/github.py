@@ -11,7 +11,7 @@ any other. Dot sends lockdown to every GitHub server that names no lockdown of i
 of a ``[[mcp]]`` table, a plugin or another agent too; one that writes ``X-MCP-Lockdown = "false"`` keeps its choice.
 Read-only is the owner's switch on Settings › Connect apps (:func:`with_read_only`)."""
 
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from dotagent.config import McpServerConfig
 
@@ -24,8 +24,11 @@ _OFF_VALUES: frozenset[str] = frozenset({"", "false", "f", "no", "n", "0", "off"
 
 
 def is_github_server(config: McpServerConfig) -> bool:
-    """Whether ``config`` is GitHub's own MCP server, by the host of its URL."""
-    return config.url is not None and (urlsplit(config.url).hostname or "").lower() == GITHUB_MCP_HOST
+    """Whether ``config`` is GitHub's own MCP server: its host, reached over TLS."""
+    if config.url is None:
+        return False
+    address: SplitResult = urlsplit(config.url)
+    return address.scheme.lower() == "https" and (address.hostname or "").lower() == GITHUB_MCP_HOST
 
 
 def _named(headers: dict[str, str], header: str) -> str | None:

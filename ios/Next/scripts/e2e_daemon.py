@@ -573,6 +573,7 @@ async def seed(runtime: Runtime) -> None:
         source_run="run_e2e_seed",
         tainted=True,
         new_expiry=None,
+        seen=None,
     )
     notification_chat: ThreadRecord = await runtime.store.create_thread("E2E Notified Chat", "ui")
     notification_run: RunRecord = await runtime.store.create_run(

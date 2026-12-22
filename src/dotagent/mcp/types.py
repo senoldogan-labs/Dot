@@ -7,11 +7,17 @@ from dotagent.mcp.elicitation import ElicitationRecord
 
 
 class ToolHints(FrozenModel):
-    """The behaviour a server declares for a tool through its annotations; ``None`` means the server did not say."""
+    """What Dot takes a tool to do; ``None`` means nobody it believes said, and the careful answer holds (item 3736).
+    The owner's word that a tool reads is believed, so are the annotations of a server that comes with Dot, and of a
+    service of Dot's catalogue that a tool reads. Of any other server only ``destructive`` is taken, and only when it
+    says the tool destroys nothing. ``said_harmless`` is whether such a server says that the tool only reads, or that it
+    destroys nothing and reaches nothing outside: not believed, it only keeps a yolo run from being held up
+    (:attr:`dotagent.policy.types.ActionInfo.said_harmless`)."""
 
     read_only: bool | None
     destructive: bool | None
     open_world: bool | None
+    said_harmless: bool = False
 
 
 class McpTool(FrozenModel):

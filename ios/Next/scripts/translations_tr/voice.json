@@ -1,3 +1,4 @@
 {
-  "The voice service did not confirm the call. Check Voice on your Mac and try again.": "Ses hizmeti görüşmeyi onaylamadı. Mac'indeki Ses ayarlarını kontrol edip yeniden dene."
+  "The voice service did not confirm the call. Check Voice on your Mac and try again.": "Ses hizmeti görüşmeyi onaylamadı. Mac'indeki Ses ayarlarını kontrol edip yeniden dene.",
+  "Talk could not start: the voice service's credit is used up. Add credit in Google AI Studio, then try again. Writing to Dot goes on as before.": "Konuşma başlayamadı: ses servisinin kredisi bitti. Google AI Studio'dan kredi ekleyip yeniden dene. Dot'a yazmak eskisi gibi çalışır."
 }

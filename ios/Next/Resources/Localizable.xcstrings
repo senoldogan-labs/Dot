@@ -1174,7 +1174,7 @@
       }
     },
     "%lld of %lld": {
-      "comment": "Find in chat: which find is shown of how many",
+      "comment": "Bot actions: how many of the offered actions stand ticked\nFind in chat: which find is shown of how many",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -22835,6 +22835,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu alan adlarını programın kapsamından çıkarır"
+          }
+        }
+      }
+    },
+    "Talk could not start: the voice service's credit is used up. Add credit in Google AI Studio, then try again. Writing to Dot goes on as before.": {
+      "comment": "Debug fixture: the Mac's words when the voice service has no credit left",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konuşma başlayamadı: ses servisinin kredisi bitti. Google AI Studio'dan kredi ekleyip yeniden dene. Dot'a yazmak eskisi gibi çalışır."
           }
         }
       }

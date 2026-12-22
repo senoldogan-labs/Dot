@@ -55,7 +55,7 @@ extension AppModel {
         // where the owner manages the bots, lists every one.
         let built: BotsMemo = BotsMemo(
             agents: agents, rows: rows, pinned: pinned, gone: gone, teams: teams, bots: bots, groups: groups,
-            chatList: orderedChatIDs(bots: bots.filter(listsAsRow), groups: groups, pinned: pinned).compactMap { byID[$0] },
+            chatList: orderedChatIDs(bots: bots.filter { listsAsRow($0, pinned: pinned) }, groups: groups, pinned: pinned).compactMap { byID[$0] },
             agentList: orderedChatIDs(bots: bots, groups: groups, pinned: pinned).compactMap { byID[$0] })
         botsMemo = built
         return built

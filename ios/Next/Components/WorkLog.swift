@@ -786,9 +786,10 @@ struct ThoughtRow: View {
     }
 }
 
-/// Dot's own tools carry its saved face, at the same text-scaled size as the other tool symbols.
+/// Dot's own tools carry its saved face, as large as the tool symbols on the rows around it (item 3811) and scaled with
+/// the text as they are.
 struct DotMark: View {
-    @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 13
+    @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = SymbolContext.tool.iconSize
 
     var body: some View {
         DotFace(size: size)

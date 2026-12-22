@@ -96,6 +96,59 @@ struct ComposerSuggestions: Sendable {
     static let none: ComposerSuggestions = ComposerSuggestions(sections: { _ in [] })
 }
 
+/// What the composer has to say (item 3809): why dictation cannot start or why the last recording ended early, and why
+/// Talk could not start or why it ended. The screen places it over everything that floats above the box (the capsule,
+/// the asks): between the capsule and the box it pushed the capsule up and read as part of neither. Reads the two
+/// sessions itself, so a change of theirs draws this and not the screen.
+struct ComposerNotices: View {
+    let voice: VoiceInput
+    /// The chat's Talk session (item 2744); `nil` where Talk cannot start.
+    let talk: TalkSession?
+
+    var body: some View {
+        if let words = dictationNotice(phase: voice.phase, notice: voice.notice) {
+            ComposerNotice(words: words, identifier: "composer.voiceLine", dismiss: { voice.clearFailure() })
+        }
+        if let talk, let words = talk.notice {
+            ComposerNotice(words: words, identifier: "composer.talkLine", dismiss: { talk.clearNotice() })
+        }
+    }
+}
+
+/// The words dictation leaves over the composer (pure): why it failed, else why the last recording ended early.
+func dictationNotice(phase: VoiceInput.Phase, notice: String?) -> String? {
+    if case .failed(let words) = phase { return words }
+    return notice
+}
+
+/// One of them: plain words on the composer's own glass, which keeps them readable over the transcript, and ✕.
+private struct ComposerNotice: View {
+    let words: String
+    let identifier: String
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Space.xs) {
+            Text(words).textRole(.footnote).foregroundStyle(Tone.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, Space.s)
+                .accessibilityIdentifier(identifier)
+            Button(action: dismiss) {
+                Image(systemName: "xmark").font(.system(.footnote, weight: .semibold))
+                    .foregroundStyle(Tone.glyph)
+                    .frame(width: Metric.hit, height: Metric.hit)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "Dismiss", comment: "VoiceOver: the ✕ that closes a notice"))
+        }
+        .padding(.leading, Space.m)
+        .composerGlass(in: rounded(Radius.inner))
+        .onAppear { AccessibilityNotification.Announcement(words).post() }
+    }
+}
+
 /// The composer (plan §4.1, R-a §3): a glass pill radius 27; compact at rest with +, the field, the microphone and the
 /// button on one row; expanded with the field above and +, the model · effort chip, the microphone and the button
 /// beneath. While the box is empty in a chat Talk can start in, the microphone's place holds the voice-chat button
@@ -124,10 +177,9 @@ struct ComposerView: View {
     /// The voice-chat button's VoiceOver words ("Call <name>"); read only where `call` is set.
     var callLabel: String = ""
     @FocusState private var isFocused: Bool
-    @State private var voice: VoiceInput = VoiceInput()
-    /// The chat's Talk session (item 2744; the empty composer's button, item 3620): why it could not start or why
-    /// it ended is said over the pill.
-    @Environment(\.talkSession) private var talk: TalkSession?
+    /// The screen's dictation: the screen owns it, so what it has to say (`ComposerNotices`) can stand where that
+    /// screen has room for it, never between the box and the controls right over it (item 3809).
+    let voice: VoiceInput
     @Environment(AppModel.self) private var app: AppModel
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @State private var photoItems: [PhotosPickerItem] = []
@@ -162,16 +214,6 @@ struct ComposerView: View {
         let compact: Bool = layout == .compact
         VStack(alignment: .leading, spacing: Space.xs) {
             suggestionList
-            if let words = voiceLine {
-                Text(words).textRole(.footnote).foregroundStyle(Tone.secondary).padding(.horizontal, Space.m)
-                    .onTapGesture { voice.clearFailure() }
-                    .accessibilityIdentifier("composer.voiceLine")
-            }
-            if let talk, let words = talk.notice {
-                Text(words).textRole(.footnote).foregroundStyle(Tone.secondary).padding(.horizontal, Space.m)
-                    .onTapGesture { talk.clearNotice() }
-                    .accessibilityIdentifier("composer.talkLine")
-            }
             if voice.phase.isActive {
                 VoiceRecorderBar(
                     levels: voice.levels, startedAt: voice.startedAt, heard: voice.heard, transcribing: voice.phase == .transcribing,
@@ -268,12 +310,6 @@ struct ComposerView: View {
     private func went(_ action: ComposerAction) {
         if putsKeyboardAway(action, recording: voice.phase.isActive) { isFocused = false }
         perform(action)
-    }
-
-    /// The line over the pill: why dictation cannot start, or why the last recording ended early.
-    private var voiceLine: String? {
-        if case .failed(let words) = voice.phase { return words }
-        return voice.notice
     }
 
     private func fieldPill(compact: Bool) -> some View {

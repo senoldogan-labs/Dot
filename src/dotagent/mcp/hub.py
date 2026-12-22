@@ -295,7 +295,7 @@ class McpHub:
                 "the MCP server was removed from Dot while the run worked",
                 {"server": tool.server, "tool": tool.remote_name},
             )
-        # A tool the server declares read-only is called again once when its connection broke (item 513).
+        # A tool Dot takes as read-only is called again once when its connection broke (item 513).
         return await connection.call_tool(tool.remote_name, arguments, tool.hints.read_only is True, sandbox)
 
     async def call_unoffered(

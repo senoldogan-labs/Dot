@@ -103,6 +103,7 @@ class TalkWords:
     links: str
     unreachable: str
     refused: str  # item 3571: the voice service refused the session, with its reason in {reason}
+    no_credit: str  # item 3809: it refused because the owner's credit or quota with it is used up
     idle: str
     too_long: str
     switched_off: str
@@ -188,6 +189,10 @@ TURKISH: TalkWords = TalkWords(
     refused=(
         "Konuşma başlayamadı: ses servisi oturumu reddetti ({reason}). Ayarlar'da ses modelini ve anahtarı "
         "kontrol edip yeniden dene."
+    ),
+    no_credit=(
+        "Konuşma başlayamadı: ses servisinin kredisi bitti. Google AI Studio'dan kredi ekleyip yeniden dene. "
+        "Dot'a yazmak eskisi gibi çalışır."
     ),
     idle="Bir süredir konuşmadık; Konuş'u kapattım. İstediğinde yeniden başlat.",
     too_long="Konuşma en uzun süresine geldi; Konuş'u kapattım. İstediğinde yeniden başlat.",
@@ -284,6 +289,10 @@ ENGLISH: TalkWords = TalkWords(
     refused=(
         "Talk could not start: the voice service refused the session ({reason}). Check the voice model and "
         "key in Settings, then try again."
+    ),
+    no_credit=(
+        "Talk could not start: the voice service's credit is used up. Add credit in Google AI Studio, then try "
+        "again. Writing to Dot goes on as before."
     ),
     idle="We have not talked for a while, so Talk is off. Start it again whenever you like.",
     too_long="The conversation reached its longest time, so Talk is off. Start it again whenever you like.",
