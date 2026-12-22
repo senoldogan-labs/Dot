@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import difflib
 import errno
+import heapq
 import io
 import os
 import re
@@ -809,13 +810,17 @@ def _entry_lines(directory: int, entry: os.DirEntry[str], level: int, depth: int
 
 
 def _walk_directory(directory: int, level: int, depth: int, count: int, limit: int) -> list[str]:
-    """The lines listed under the open ``directory`` at ``level``, stopping once ``limit`` is reached. Blocking."""
+    """The lines listed under the open ``directory`` at ``level``, stopping once ``limit`` is reached. Of the folder's
+    entries, no more are held than the lines still free: each takes at least one. Blocking."""
     try:
         with os.scandir(directory) as listed:
-            entries: list[os.DirEntry[str]] = list(listed)
+            entries: list[os.DirEntry[str]] = heapq.nsmallest(
+                limit - count,
+                listed,
+                key=lambda entry: _entry_order(entry.is_dir(follow_symlinks=False), entry.name),
+            )
     except OSError as exc:
         return [_unreadable_line(level, exc.strerror)]
-    entries.sort(key=lambda entry: _entry_order(entry.is_dir(follow_symlinks=False), entry.name))
     lines: list[str] = []
     for entry in entries:
         if count + len(lines) >= limit:
@@ -862,12 +867,30 @@ def _list_dir_tool() -> RegisteredTool:
 class RgOutput(FrozenModel):
     """What ripgrep answered: its exit code, what it printed and what it said of the paths it did not read. ``capped``
     when it printed more than :data:`_RG_STDOUT_BYTES` and was ended: ``stdout`` then holds whole lines only, the first
-    ones, and ``code`` is 0, as for a search that found matches."""
+    ones, and ``code`` is 0, as for a search that found matches. When what it said passed :data:`_RG_STDERR_BYTES`,
+    ``stderr`` holds the first whole lines of it and ``stderr_cut_lines`` how many lines it said; None when whole."""
 
     code: int | None
     stdout: str
     stderr: str
+    stderr_cut_lines: int | None
     capped: bool
+
+
+class RgErrors(FrozenModel):
+    """What ripgrep said on stderr: the first bytes of it, how many lines it said, and whether ``kept`` is cut."""
+
+    kept: bytes
+    lines: int
+    cut: bool
+
+
+class Unread(FrozenModel):
+    """The paths ripgrep said it did not read. When only the first of what it said was kept, ``paths`` are not all of
+    them and ``cut_lines`` is how many lines it said; None when ``paths`` is all of them."""
+
+    paths: tuple[str, ...]
+    cut_lines: int | None
 
 
 # The most of ripgrep's output kept (item 1956): a search for a word in a tree that holds it everywhere printed 397 MB
@@ -894,18 +917,24 @@ async def _read_up_to(stream: asyncio.StreamReader, limit: int) -> tuple[bytes, 
             return b"".join(chunks)[:limit], True
 
 
-async def _drain_keeping(stream: asyncio.StreamReader, limit: int) -> bytes:
-    """What ``stream`` gives, the first ``limit`` bytes of it kept; the rest is read and let go, so that the process
-    that writes to it never blocks on a full pipe."""
+async def _drain_keeping(stream: asyncio.StreamReader, limit: int) -> RgErrors:
+    """What ``stream`` gives, the first ``limit`` bytes of it kept and all its lines counted; the rest is read and let
+    go, so that the process that writes to it never blocks on a full pipe."""
     kept: list[bytes] = []
     size: int = 0
+    ended: int = 0
+    last: bytes = b"\n"
     while True:
         chunk: bytes = await stream.read(_RG_CHUNK_BYTES)
         if chunk == b"":
-            return b"".join(kept)
+            # A last line with no newline is a line too.
+            lines: int = ended + (0 if last == b"\n" else 1)
+            return RgErrors(kept=b"".join(kept), lines=lines, cut=size > limit)
         if size < limit:
             kept.append(chunk[: limit - size])
         size += len(chunk)
+        ended += chunk.count(b"\n")
+        last = chunk[-1:]
 
 
 async def run_rg(arguments: list[str], confinement: tuple[str, ...], workspace: Path, env: dict[str, str]) -> RgOutput:
@@ -926,7 +955,7 @@ async def run_rg(arguments: list[str], confinement: tuple[str, ...], workspace: 
     )
     if process.stdout is None or process.stderr is None:
         raise ToolExecutionError("ripgrep was started without its output pipes", {"arguments": " ".join(arguments)})
-    errors: asyncio.Task[bytes] = asyncio.create_task(_drain_keeping(process.stderr, _RG_STDERR_BYTES))
+    errors: asyncio.Task[RgErrors] = asyncio.create_task(_drain_keeping(process.stderr, _RG_STDERR_BYTES))
     try:
         out, capped = await _read_up_to(process.stdout, _RG_STDOUT_BYTES)
         if capped:
@@ -934,7 +963,7 @@ async def run_rg(arguments: list[str], confinement: tuple[str, ...], workspace: 
             # output no longer read.
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
-        err: bytes = await errors
+        said_of: RgErrors = await errors
         await process.wait()
     finally:
         errors.cancel()
@@ -946,14 +975,14 @@ async def run_rg(arguments: list[str], confinement: tuple[str, ...], workspace: 
     if capped:
         # Whole lines only: the last one was cut where the cap fell.
         text = text[: text.rfind("\n") + 1]
-    if len(err) >= _RG_STDERR_BYTES:
-        # Whole lines only: the last one was cut where the cap fell, and a line `_unread` cannot read fails the search.
-        err = err[: err.rfind(b"\n") + 1]
+    # Whole lines only: the last one was cut where the cap fell, and a line `_unread` cannot read fails the search.
+    err: bytes = said_of.kept[: said_of.kept.rfind(b"\n") + 1] if said_of.cut else said_of.kept
     said: str = err.decode("utf-8", errors="replace")
     # A search ended at the cap has the exit code of one that found matches, 0, or 2 when it had said something of its
     # paths by then (the ones it did not read), as ripgrep's own would be.
-    code: int | None = (_RG_ERROR if said.strip() != "" else 0) if capped else process.returncode
-    return RgOutput(code=code, stdout=text, stderr=said, capped=capped)
+    code: int | None = (_RG_ERROR if said_of.cut or said.strip() != "" else 0) if capped else process.returncode
+    cut_lines: int | None = said_of.lines if said_of.cut else None
+    return RgOutput(code=code, stdout=text, stderr=said, stderr_cut_lines=cut_lines, capped=capped)
 
 
 def _cut_note(noun: str) -> str:
@@ -979,6 +1008,18 @@ def _unread(stderr: str) -> list[str] | None:
     return said if lines and len(said) == len(lines) else None
 
 
+def _not_read(searched: RgOutput) -> Unread | None:
+    """What a search that met an error did not read, when paths it did not read are all that ripgrep is seen to have
+    said; None when it met none, or said something else. A first line past what is kept leaves nothing to see, which
+    is told rather than taken for a failure."""
+    if searched.code != _RG_ERROR:
+        return None
+    if searched.stderr_cut_lines is not None and searched.stderr == "":
+        return Unread(paths=(), cut_lines=searched.stderr_cut_lines)
+    paths: list[str] | None = _unread(searched.stderr)
+    return None if paths is None else Unread(paths=tuple(paths), cut_lines=searched.stderr_cut_lines)
+
+
 def _pattern_fault(stderr: str) -> str | None:
     """ripgrep's reason the pattern it was given is not a regex it reads (item 1988), when that is what it said; None
     when it said anything else."""
@@ -998,12 +1039,26 @@ def _missing(stderr: str, target: Path) -> bool:
     return lines != [] and len(named) == len(lines) and set(named) == {str(target)}
 
 
-def _with_unread(found: str, unread: list[str]) -> str:
+def _with_unread(found: str, unread: Unread) -> str:
     """``found``, with a note of the paths that were not read, so that what they hold is known to be left out."""
-    shown: list[str] = unread[:_UNREAD_SHOWN]
-    more: str = f"\n[{len(unread) - len(shown)} more not shown]" if len(unread) > len(shown) else ""
+    kib: int = _RG_STDERR_BYTES // 1024
+    if not unread.paths:
+        return (
+            f"{found}\n[ripgrep met an error that is not known: its first line is longer than the {kib} KiB kept of "
+            "its error output, so paths may not have been read]"
+        )
+    shown: tuple[str, ...] = unread.paths[:_UNREAD_SHOWN]
+    least: str = "" if unread.cut_lines is None else "at least "
+    hidden: int = len(unread.paths) - len(shown)
+    more: str = f"\n[{least}{hidden} more not shown]" if hidden else ""
     listed: str = "\n".join(shown)
-    return f"{found}\n[Not read, so not in this answer ({len(unread)}):\n{listed}{more}]"
+    noted: str = f"{found}\n[Not read, so not in this answer ({least}{len(unread.paths)}):\n{listed}{more}]"
+    if unread.cut_lines is None:
+        return noted
+    return (
+        f"{noted}\n[ripgrep's error output ran to {unread.cut_lines} lines and only the first {kib} KiB were read: "
+        "what the rest says, another error too, is not known]"
+    )
 
 
 class SearchFilesArgs(ToolArgs):
@@ -1050,7 +1105,7 @@ def _search_rg_arguments(args: SearchFilesArgs, target: Path) -> list[str]:
     return [*options, "-e", args.pattern, "--", str(target)]
 
 
-def _search_matches_text(lines: list[str], *, capped: bool, unread: list[str] | None) -> str:
+def _search_matches_text(lines: list[str], *, capped: bool, unread: Unread | None) -> str:
     """The formatted match lines of ``search_files``, with any cap note and unreadable paths."""
     cut: str = _cut_note("matches") if capped else ""
     rendered: str = _capped(lines, "matches") + cut
@@ -1076,7 +1131,7 @@ def _search_files_result(searched: RgOutput, pattern: str, target: Path, workspa
     """Turn ripgrep's ``searched`` output into ``search_files``'s result or raise its tool error."""
     if searched.code == 1:
         return ok("No matches.")
-    unread: list[str] | None = _unread(searched.stderr) if searched.code == _RG_ERROR else None
+    unread: Unread | None = _not_read(searched)
     if searched.code != 0 and unread is None:
         raise _search_rg_error(searched.code, searched.stderr, pattern, target)
     lines: list[str] = searched.stdout.splitlines()
@@ -1126,7 +1181,7 @@ def _find_files_tool() -> RegisteredTool:
         if code == 1:
             return ok("No files matched.")
         cut: str = _cut_note("files") if searched.capped else ""
-        unread: list[str] | None = _unread(stderr) if code == _RG_ERROR else None
+        unread: Unread | None = _not_read(searched)
         if unread is not None:
             found: str = (
                 _capped(sorted(stdout.splitlines()), "files") + cut if stdout.strip() != "" else "No files matched."
