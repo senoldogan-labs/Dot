@@ -24,6 +24,8 @@ final class PairModel {
     let words: Words
     /// "Set up on this Mac" (item 3859), which opens a sign-in's page in the owner's browser.
     let setup: SetupModel
+    /// Import and read saved passwords (item 3881).
+    let passwords: PasswordsModel
 
     private(set) var engine: EngineState = .unknown
     private(set) var phone: PhoneFacts?
@@ -45,6 +47,10 @@ final class PairModel {
         self.client = client
         self.words = words
         setup = SetupModel(client: client, words: words, open: { NSWorkspace.shared.open($0) })
+        passwords = PasswordsModel(
+            client: client, words: words, gate: .mac,
+            pasteboard: SecretPasteboard(board: .general, keptFor: .seconds(60)), shownFor: .seconds(30)
+        )
     }
 
     var step: Reach { reach(engine: engine, phone: phone) }

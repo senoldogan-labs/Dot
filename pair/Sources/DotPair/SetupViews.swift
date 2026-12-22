@@ -4,6 +4,7 @@ import SwiftUI
 /// "Set up on this Mac" (item 3859): the list, and one short view for each thing on it.
 struct SetupScreen: View {
     let setup: SetupModel
+    let passwords: PasswordsModel
     let place: SetupPlace
 
     private var words: SetupWords { setup.words.setup }
@@ -18,13 +19,14 @@ struct SetupScreen: View {
         case .apps: setup.words.apps.title
         case .addApp: setup.words.apps.addAnother
         case .app(let name): setup.apps.flatMap { service(named: name, in: $0)?.name } ?? name
+        case .passwords: setup.words.passwords.title
         }
     }
 
     /// The state of the thing the view is about; the list says each on its row.
     private var state: SetupState? {
         switch place {
-        case .list, .apps, .addApp, .app: nil
+        case .list, .apps, .addApp, .app, .passwords: nil
         case .mail: setup.mail.map(mailState)
         case .vault: setup.vault.map(vaultState)
         case .messages: setup.messages.map(messagesState)
@@ -58,6 +60,7 @@ struct SetupScreen: View {
             case .apps: AppsSetup(setup: setup)
             case .addApp: AddAppSetup(setup: setup)
             case .app(let name): AppSetup(setup: setup, name: name).id(name)
+            case .passwords: PasswordsSetup(passwords: passwords)
             }
             if let problem: String = setup.problem ?? setup.readProblem {
                 Text(problem)
@@ -81,23 +84,31 @@ struct SetupScreen: View {
 
     private var list: some View {
         VStack(spacing: 10) {
-            row(.mail, symbol: "envelope", name: words.mail, state: setup.mail.map(mailState))
-            row(.vault, symbol: "key", name: words.vault, state: setup.vault.map(vaultState))
-            row(.messages, symbol: "message", name: words.messages, state: setup.messages.map(messagesState))
-            row(.talk, symbol: "waveform", name: words.talk, state: setup.talk.map(talkState))
-            row(.apps, symbol: "puzzlepiece.extension", name: setup.words.apps.title, state: setup.apps.map(appsState))
+            row(.mail, symbol: "envelope", name: words.mail) { label(setup.mail.map(mailState)) }
+            row(.vault, symbol: "key", name: words.vault) { label(setup.vault.map(vaultState)) }
+            row(.messages, symbol: "message", name: words.messages) { label(setup.messages.map(messagesState)) }
+            row(.talk, symbol: "waveform", name: words.talk) { label(setup.talk.map(talkState)) }
+            row(.apps, symbol: "puzzlepiece.extension", name: setup.words.apps.title) {
+                label(setup.apps.map(appsState))
+            }
+            row(.passwords, symbol: "lock", name: setup.words.passwords.title) { EmptyView() }
         }
     }
 
-    private func row(_ target: SetupPlace, symbol: String, name: String, state: SetupState?) -> some View {
-        Button {
+    private func label(_ state: SetupState?) -> StateLabel { StateLabel(state: state, words: words) }
+
+    private func row(
+        _ target: SetupPlace, symbol: String, name: String, @ViewBuilder state: () -> some View
+    ) -> some View {
+        let says = state()
+        return Button {
             setup.show(target)
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 20)
                 Text(name).font(.callout)
                 Spacer(minLength: 0)
-                StateLabel(state: state, words: words)
+                says
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
             .padding(12)

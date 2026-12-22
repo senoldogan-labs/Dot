@@ -35,6 +35,11 @@ def test_hidden_windows_are_the_windows_screenshots_black_out_and_live_excludes(
     assert hidden_window_ids(windows, bundles, own=True) == frozenset({1, 2, 3})
 
 
+def test_dot_pair_is_left_out_while_a_password_may_be_shown_whatever_its_window_is_called() -> None:
+    pair = _window(1, 10, "Dot Pair")
+    assert hidden_windows((pair,), {10: "dev.dotagent.pair"}, own=True) == (pair,)
+
+
 def test_hidden_watch_refreshes_only_when_the_excluded_windows_change() -> None:
     loaded: list[int] = []
     bundles: dict[int, str | None] = {
