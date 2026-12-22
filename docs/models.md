@@ -894,7 +894,9 @@ a guess. The daemon fetches `https://models.dev/api.json` when it starts and onc
 providers below in `prices.json` in its home, and asks with the list's ETag, so an unchanged list is not downloaded
 again; a fetch is tried three times with a growing wait, each failure logged, and one that still fails is logged as
 `prices_not_fetched` and tried again an hour later, the prices Dot had kept meanwhile (their date is `prices_at` of each
-estimate). `DOT_PRICES_URL` sets another address, and an empty one fetches nothing (the tests do so).
+estimate). A list that prices no model, or less than half of the models of a provider Dot had prices for, counts as one
+that failed, for a week at most: then the provider really left the list. Prices that cannot be written to the disk are
+used until Dot ends. `DOT_PRICES_URL` sets another address, and an empty one fetches nothing (the tests do so).
 
 Each model call a run made is priced on its own model (its `model_call` event: the main model, a standby model, the
 summaries), at the list's dollars per million tokens of input, output, cache reads and cache writes; a cached or

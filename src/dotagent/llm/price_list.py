@@ -3,7 +3,8 @@ again when it is a day old (a conditional request with its ETag), and holds the 
 
 A fetch is tried :data:`TRIES` times with a growing wait, each failure logged as a warning, then the last error is
 raised; the loop (:func:`keep_prices`) logs it as an error and tries again an hour later. Until a fetch succeeds the
-book Dot had stays, its date shown beside every estimate; with none at all every estimate is unknown.
+book Dot had stays, its date shown beside every estimate; with none at all every estimate is unknown. A list that lost
+most of a provider's prices since the last one is such a failure too (:func:`_check_whole`).
 """
 
 import asyncio
@@ -11,9 +12,10 @@ import time
 from pathlib import Path
 
 import httpx
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from dotagent.core.errors import PricingError
+from dotagent.core.files import write_whole
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import prices_path
 from dotagent.llm.pricing import PriceBook, catalogue_url, read_catalogue
@@ -26,6 +28,8 @@ TIMEOUT_S: float = 30.0
 # The book is fetched again once it is this old, and a failed fetch is tried again after the second.
 REFRESH_AFTER_S: float = 24 * 3600.0
 RETRY_AFTER_S: float = 3600.0
+# How long a list that lost prices is taken for a broken one. A provider the catalogue really dropped is let go then.
+DOUBT_S: float = 7 * 24 * 3600.0
 _SHOWN_CHARS: int = 300
 
 
@@ -40,10 +44,26 @@ def read_book(path: Path) -> PriceBook | None:
 
 
 def write_book(path: Path, book: PriceBook) -> None:
-    """Keep ``book`` at ``path``, replacing the file at once so that a reader never sees half of it."""
-    partial: Path = path.with_suffix(".partial")
-    partial.write_text(book.model_dump_json(), encoding="utf-8")
-    partial.replace(path)
+    """Keep ``book`` at ``path``, whole or not at all; a :class:`PricingError` when it could not be written."""
+    try:
+        write_whole(path, book.model_dump_json())
+    except OSError as error:
+        raise PricingError("the prices could not be kept on disk", {"path": str(path), "error": str(error)}) from error
+
+
+def _check_whole(book: PriceBook, before: PriceBook | None) -> None:
+    """A :class:`PricingError` when ``book`` prices less than half of the models of a provider that ``before`` priced: a
+    list served empty or in part would make their estimates unknown, or stand as today's prices (item 3767). After
+    :data:`DOUBT_S` of such lists the catalogue is believed."""
+    if before is None or before.source != book.source or book.fetched_at - before.fetched_at > DOUBT_S:
+        return
+    lost: dict[str, JsonValue] = {
+        name: f"{len(book.prices.get(name, {}))} of {len(models)}"
+        for name, models in before.prices.items()
+        if 2 * len(book.prices.get(name, {})) < len(models)
+    }
+    if lost:
+        raise PricingError("the price list lost most of a provider's models", {"url": book.source, "lost": lost})
 
 
 async def _fetch_once(client: httpx.AsyncClient, url: str, before: PriceBook | None, now: float) -> PriceBook:
@@ -67,7 +87,9 @@ async def _fetch_once(client: httpx.AsyncClient, url: str, before: PriceBook | N
             "the price list is not one Dot can read",
             {"url": url, "error": str(error), "body": response.text[:_SHOWN_CHARS]},
         ) from error
-    return PriceBook(fetched_at=now, source=url, etag=response.headers.get("etag"), prices=prices)
+    book: PriceBook = PriceBook(fetched_at=now, source=url, etag=response.headers.get("etag"), prices=prices)
+    _check_whole(book, before)
+    return book
 
 
 async def fetch_book(url: str, before: PriceBook | None, now: float) -> PriceBook:
@@ -121,10 +143,11 @@ class PriceList:
         return self._url != "" and (self._book is None or now - self._book.fetched_at >= REFRESH_AFTER_S)
 
     async def refresh(self, now: float) -> PriceBook:
-        """Fetch the book again and keep it; a :class:`PricingError` when it could not be (the old book stays)."""
+        """Fetch the book again and keep it; a :class:`PricingError` when it could not be fetched (the old book stays)
+        or written (the new one is read until Dot ends)."""
         book: PriceBook = await fetch_book(self._url, self._book, now)
-        await asyncio.to_thread(write_book, self._path, book)
         self._book = book
+        await asyncio.to_thread(write_book, self._path, book)
         log.info("prices_fetched", url=self._url, providers=len(book.prices), etag=book.etag)
         return book
 

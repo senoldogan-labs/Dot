@@ -51,6 +51,7 @@ from dotagent.core.errors import (
     OpenCodeStartTimedOut,
     OpenCodeUnsupported,
 )
+from dotagent.core.files import write_whole
 from dotagent.core.jsonutil import parse_json_object, parse_json_value
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import log_dir, opencode_command, opencode_dir
@@ -900,4 +901,4 @@ def _read_models(path: Path) -> _ModelList | None:
 
 def _write_models(path: Path, models: _ModelList) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path.write_text(models.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    write_whole(path, models.model_dump_json(indent=2) + "\n")
