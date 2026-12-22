@@ -124,7 +124,12 @@ async def test_a_code_the_user_types_on_the_card_reaches_the_run_as_their_own_wo
         return
 
     tool = next(tool for tool in build_meta_tools() if tool.spec.name == ASK_SECRET_TOOL)
-    context = _context(SimpleNamespace(approvals=SimpleNamespace(request=request, leave=leave), notify=_no_notify))
+    context = _context(
+        SimpleNamespace(
+            approvals=SimpleNamespace(request=request, leave=leave, card_refusal=lambda approval_id: ""),
+            notify=_no_notify,
+        )
+    )
     context = replace(
         context,
         thread_id="thread-1289-card",

@@ -242,6 +242,17 @@ func askPhaseWords(_ phase: AskPhase) -> String? {
     }
 }
 
+/// Why a secret card refused a value (item 3782), in the owner's language; an older daemon's message is the fallback.
+func secretRefusalWords(_ error: DaemonRequestError) -> String {
+    switch error.contextReason {
+    case "empty": String(localized: "The secret cannot be empty.", comment: "Secret card: a value with nothing in it was refused")
+    case "too_short": String(localized: "The secret must be at least \(secretLeastCharacters) characters.", comment: "Secret card: a short secret was refused; the argument is the least length")
+    case "too_long": String(localized: "The secret is too long for a card.", comment: "Secret card: a value over the card's limit was refused")
+    case "not_pem": String(localized: "A key file must be a PEM key (.p8, .pem, .key).", comment: "Secret card: a file that is no PEM key was refused")
+    default: error.detail
+    }
+}
+
 /// An ask left in the transcript: what was decided and who decided.
 func anchorWords(_ anchor: AskAnchor) -> String {
     // A question's line says how its card ended, from the state the card folds with (item 2689); any other ask keeps

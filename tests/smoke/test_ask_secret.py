@@ -34,6 +34,7 @@ pytestmark = pytest.mark.asyncio
 
 TOKEN: str = "ask-secret-token"
 VALUE: str = "made-up-cloud-token-0123456789-item-857"
+SHORT: str = "Q7m2Xp"  # made up; six characters
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _WAIT_S: float = 30.0
 _ASK: ScriptedTurn = ScriptedTurn(
@@ -195,7 +196,7 @@ async def test_the_secret_reaches_the_chats_command_and_nothing_else(
                 "name": "DEMO_TOKEN",
                 "label": "Demo API token (read)",
                 "kind": "secret",
-                "min_chars": 8,
+                "min_chars": 4,
                 "max_chars": 8192,
             }
         ],
@@ -326,9 +327,9 @@ async def test_a_short_code_sent_as_a_message_reaches_the_run_in_the_owners_word
     second = await client.post("/api/runs", json={"goal": "Sign in with the code", "approvals": "ask"})
     card = await _card(client)
     # The card refuses a value too short to mask, as the page says before it is sent.
-    refused = await client.post(f"/api/approvals/{card['id']}/secret", json={"value": "8087"})
+    refused = await client.post(f"/api/approvals/{card['id']}/secret", json={"value": "817"})
     assert refused.status_code == 422, refused.text
-    sent = await client.post(f"/api/approvals/{card['id']}/decision", json={"approve": False, "note": "8087"})
+    sent = await client.post(f"/api/approvals/{card['id']}/decision", json={"approve": False, "note": "817"})
     assert sent.status_code == 200, sent.text
     async with asyncio.timeout(_WAIT_S):
         await manager.wait(second.json()["id"])
@@ -338,7 +339,7 @@ async def test_a_short_code_sent_as_a_message_reaches_the_run_in_the_owners_word
         for event in events
         if event.kind == "tool_result" and event.data.get("tool") == "ask_secret"
     ]
-    assert "wrote instead: 8087" in said and "use it as it is" in said
+    assert "wrote instead: 817" in said and "use it as it is" in said
 
 
 @pytest.mark.parametrize("served", ["reads"], indirect=True)
@@ -416,9 +417,9 @@ async def test_the_card_takes_the_secret_in_a_box_that_shows_no_letter_and_says_
             await page.screenshot(path=str(tmp_path / "secret-card.png"))
             # Too short to mask (item 1073): Save waits, and the card says why and offers to send it as a message.
             await expect(card.get_by_role("button", name="Save securely")).to_be_disabled()
-            await box.fill("8087")
+            await box.fill("817")
             await expect(card.get_by_role("button", name="Save securely")).to_be_disabled()
-            await expect(card.locator(".secret-short")).to_contain_text("at least 8 characters")
+            await expect(card.locator(".secret-short")).to_contain_text("at least 4 characters")
             await expect(card.get_by_role("button", name="Send as a message")).to_be_visible()
             await page.screenshot(path=str(tmp_path / "secret-short.png"))
             await box.fill(VALUE)
@@ -487,3 +488,46 @@ async def test_a_card_of_several_fields_takes_each_in_its_own_box_and_a_key_file
             assert _ISSUER not in content and _KEY_ID not in content and "madeUpKeyItem2040" not in content
         finally:
             await browser.close()
+
+
+async def test_a_short_secret_is_masked_and_a_refused_value_can_be_filled_again(
+    served: tuple[RunManager, httpx.AsyncClient], tmp_path: Path
+) -> None:
+    manager, client = served
+    started = await client.post("/api/runs", json={"goal": "Read the visits of my site", "approvals": "ask"})
+    run_id, card = started.json()["id"], await _card(client)
+    assert card["args"]["fields"][0]["min_chars"] == 4
+    bad = await client.post(f"/api/approvals/{card['id']}/secret", json={"value": "abc"})
+    error = bad.json()
+    assert bad.status_code == 422 and error["context"]["reason"] == "too_short" and "at least 4" in error["message"]
+    pending = (await client.get("/api/approvals", params={"status": "pending", "limit": 10})).json()
+    assert [record["id"] for record in pending] == [card["id"]]
+    given = await client.post(f"/api/approvals/{card['id']}/secret", json={"value": SHORT})
+    assert given.status_code == 200
+    async with asyncio.timeout(_WAIT_S):
+        assert (await manager.wait(run_id)).status == "done"
+    events = await manager._runtime.store.list_events(run_id, 0, 500)
+    used = next(
+        str(e.data.get("text", "")) for e in events if e.kind == "tool_result" and e.data.get("tool") == "shell"
+    )
+    assert str(len(SHORT)) in used and SHORT not in used and "***" in used, used
+    assert all(SHORT not in json.dumps(event.data) for event in events)
+
+
+async def test_a_refused_card_tells_the_run_the_reason_when_it_is_declined(
+    served: tuple[RunManager, httpx.AsyncClient],
+) -> None:
+    manager, client = served
+    started = await client.post("/api/runs", json={"goal": "Read the visits of my site", "approvals": "ask"})
+    card = await _card(client)
+    bad = await client.post(f"/api/approvals/{card['id']}/secret", json={"value": "abc"})
+    assert bad.status_code == 422 and "at least 4" in bad.json()["message"]
+    declined = await client.post(f"/api/approvals/{card['id']}/decision", json={"approve": False, "note": ""})
+    assert declined.status_code == 200
+    async with asyncio.timeout(_WAIT_S):
+        assert (await manager.wait(started.json()["id"])).status == "done"
+    events = await manager._runtime.store.list_events(started.json()["id"], 0, 500)
+    said = " ".join(
+        str(e.data.get("text", "")) for e in events if e.kind == "tool_result" and e.data.get("tool") == "ask_secret"
+    )
+    assert "at least 4" in said, said

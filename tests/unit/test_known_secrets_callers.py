@@ -46,8 +46,9 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "server/routes_agents.py:_written_instructions": (True,),
     # The ready-made bots that fit a need (item 2684): the owner's sentence is masked before the main model is shown it.
     "server/routes_agents.py:_matched_templates": (True,),
-    # The reply of a run's step, streamed masked (its start asks for the first list in ``start_reads``).
-    "agent/loop.py:run_agent": (True,),
+    # The reply of a run's step, streamed masked with the chats' held values too (item 3782; its start asks for the
+    # first list in ``start_reads``).
+    "agent/loop.py:_secrets_to_mask": (True,),
     # The answer, need and error a run's end stores; an unreadable secrets file withholds them (item 3723).
     "agent/manager.py:_held_at_end": (True,),
     # A code review's findings, masked before they go to a GitHub issue (item 2761).

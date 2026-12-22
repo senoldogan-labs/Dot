@@ -92,6 +92,7 @@ class ApprovalBroker:
         # The allowances of the payments the owner said yes to (item 2965), by id, until the click takes them: each is
         # taken once, so one yes makes one click at most.
         self._allowances: dict[str, PaymentAllowance] = {}
+        self._card_refusals: dict[str, str] = {}  # item 3782: why a secret card refused a value, by approval id
 
     @property
     def answering(self) -> asyncio.Lock:
@@ -113,6 +114,19 @@ class ApprovalBroker:
     def take_allowance(self, allowance_id: str) -> PaymentAllowance | None:
         """The allowance of ``allowance_id``, taken: a second take, or one of an id never held, finds nothing."""
         return self._allowances.pop(allowance_id, None)
+
+    def note_card_refusal(self, approval_id: str, reason: str) -> None:
+        """Remember why a secret card refused a value (item 3782): the run's ``ask_secret`` names it if the card ends
+        without one. ``reason`` is the refusal's message, which never holds the value."""
+        self._card_refusals[approval_id] = reason
+
+    def forget_card_refusal(self, approval_id: str) -> None:
+        """Forget a secret card's last refusal (item 3782): a value given after it was held."""
+        self._card_refusals.pop(approval_id, None)
+
+    def card_refusal(self, approval_id: str) -> str:
+        """The last reason the card refused a value, taken once (item 3782); empty when it refused none."""
+        return self._card_refusals.pop(approval_id, "")
 
     @property
     def free(self) -> bool:
