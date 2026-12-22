@@ -2,7 +2,8 @@
 error of the model service ended, or that stalled, is tried again 15 s after; one the Claude plan's usage limit stopped
 starts again a minute after the plan's reset, when that is at most 12 hours away. A task that did something outward
 (a message or mail, a post, an upload, a payment, a release) or handed work to another run is never tried
-again, nor is a try itself: the owner is told instead.
+again, nor is a try itself, nor a schedule's command once it started, as Dot does not see what it did: the owner is
+told instead.
 
 The try is a new run of the schedule's own source, started as a firing is (``Scheduler._start``), so its messages are
 judged as a firing's are; it is not a resumed run, which is taken as the owner's. The record of tries is one key/value
@@ -35,7 +36,7 @@ from dotagent.scheduler.records import read_record
 from dotagent.scheduler.timing import format_local
 from dotagent.store.db import Store
 from dotagent.store.endings import Ending, classify_ending
-from dotagent.store.models import EventRecord, ResultStep, RunRecord, ScheduleRecord
+from dotagent.store.models import COMMAND_MODEL, EventRecord, ResultStep, RunRecord, ScheduleRecord
 from dotagent.tools.delegate import DELEGATE_TOOL
 
 # The event of a try's run, which says what it tries again and why: its run page shows it, and a try is never tried.
@@ -51,6 +52,9 @@ RESET_WAIT_MOST_S: float = 43_200.0
 # What an action that reaches beyond the Mac raises (``SENT_OUT_FLAGS``, the set a restart's resume holds back by too,
 # item 1854). A task with a step that raised one is never tried again, whether or not the policy let it through.
 OUTWARD_FLAGS: frozenset[Flag] = SENT_OUT_FLAGS
+# Why a schedule's command that had started is not tried again (item 3721): it is one step to Dot, whose flags say
+# nothing of what the program had sent or paid by then.
+COMMAND_REASON: str = "it is a command that had started, and Dot cannot tell what it had done by then"
 _HANDING_KIND: str = "delegate"
 
 # Why a task is tried again: Dot's stop cut it, a passing error of the model service ended it, the progress watchdog
@@ -110,7 +114,8 @@ NO_RETRIES: ScheduleRetries = ScheduleRetries(pending={}, started={})
 class EndFacts(FrozenModel):
     """What decides whether an ended task of a schedule is tried again: why it would be (``None``: its end is not one a
     try helps), when the Claude plan's limit resets, when it ended, whether it is a try itself, whether a try went on
-    from it already, and the tools of its steps that did something outward or handed work on."""
+    from it already, whether it is a schedule's command that had started, and the tools of its steps that did something
+    outward or handed work on."""
 
     run_id: str
     why: RetryWhy | None
@@ -118,6 +123,7 @@ class EndFacts(FrozenModel):
     ended_at: float
     is_try: bool
     tried: bool
+    command_started: bool
     outward: tuple[str, ...]
 
 
@@ -223,6 +229,8 @@ def decide(facts: EndFacts, now: float) -> Retry | NoRetry | None:
         return None
     if facts.is_try:
         return NoRetry(why=why, reason="it was itself the one try again of an earlier task")
+    if facts.command_started:
+        return NoRetry(why=why, reason=COMMAND_REASON)
     if facts.outward:
         return NoRetry(
             why=why,
@@ -492,11 +500,20 @@ async def end_facts(runtime: Runtime, run: RunRecord, schedule_id: str, now: flo
     ended_at: float = now if run.finished_at is None else run.finished_at
     if why is None:
         return EndFacts(
-            run_id=run.id, why=None, resets_at=None, ended_at=ended_at, is_try=False, tried=False, outward=()
+            run_id=run.id,
+            why=None,
+            resets_at=None,
+            ended_at=ended_at,
+            is_try=False,
+            tried=False,
+            command_started=False,
+            outward=(),
         )
     retries: ScheduleRetries = await retries_stored(store)
     started: StartedRetry | None = retries.started.get(schedule_id)
     marked: bool = await store.last_event(run.id, SCHEDULE_RETRY_EVENT) is not None
+    steps: list[ResultStep] = await store.result_steps(run.id)
+    own_open: list[str] = await store.calls_without_result(run.id)
     return EndFacts(
         run_id=run.id,
         why=why,
@@ -504,10 +521,11 @@ async def end_facts(runtime: Runtime, run: RunRecord, schedule_id: str, now: flo
         ended_at=ended_at,
         is_try=is_try_run(run, marked, started),
         tried=started is not None and started.from_run_id == run.id,
+        command_started=run.model == COMMAND_MODEL and bool(steps or own_open),
         outward=outward_tools(
-            await store.result_steps(run.id),
+            steps,
             await interrupted_calls(runtime, run),
-            await store.calls_without_result(run.id),
+            own_open,
             await store.helper_calls_without_result(run.id),
         ),
     )

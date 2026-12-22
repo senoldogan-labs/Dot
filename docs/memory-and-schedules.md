@@ -658,8 +658,9 @@ earlier runs.
   been one (or that cannot be told), or a helper's call without a result. A try is never tried again either, nor a
   task the plan's limit stopped without saying when it resets or for longer than 12 hours. A task whose first message
   came from outside, such as a precheck's output, is also left alone, since a new firing would lose that
-  input. Each of those is told to you (a notification whose tap opens the task, whatever the schedule's level of
-  notices), and the schedule says
+  input. So is a schedule's command that had started: Dot sees one step and not what the program had sent or paid by
+  then (item 3721); run the schedule by hand when it is needed again. Each of those is told to you (a
+  notification whose tap opens the task, whatever the schedule's level of notices), and the schedule says
   `not tried again: …`; so is a try that could not start, one that Dot was off for longer than `catch_up_s` past its
   time, and one due while the emergency stop is engaged. So is a try whose schedule was switched off, deleted or
   changed in what it runs (its goal, mode, command, skills or bot) since its task ran, while it worked too; a changed
