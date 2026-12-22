@@ -390,15 +390,14 @@ struct BotChatScreen: View {
 /// The header of a bot's chat: the pill and "⋯" beside the system's back button. The pill is always the bot's face and name: how the link stands
 /// is the capsule's, and only a lasting problem (the owner's report of 2026-11-27). Under the name one line says what the
 /// bot is at, else what it is for (`headerLine`, item 3802), and the call stands beside "⋯", as in a messenger. `find`
-/// and `library` are the chat's own (none on a bot with no chat). A group chat's pill is its team's faces and name, and opens its bots and chats
+/// and `panels` are the chat's own (none on a bot with no chat). A group chat's pill is its team's faces and name, and opens its bots and chats
 /// (item 2277).
 struct BotHeader: ToolbarContent {
     let chat: BotChat
     /// The chat has a run at work: the face in the pill lives (`LivingBotFace`).
     let alive: Bool
     let find: (() -> Void)?
-    let library: (() -> Void)?
-    var gallery: (() -> Void)? = nil
+    let panels: HeaderPanels?
     /// Call <name> (item 2744): starts Talk on the call screen; `nil` where the chat cannot be talked in yet.
     let call: (() -> Void)?
     /// **Send to the chat** (item 2759): a task's newest result goes to the chat it is a task of; `nil` for a chat
@@ -415,34 +414,20 @@ struct BotHeader: ToolbarContent {
 
     /// The bot's face and name in a pill, or a group chat's faces and name; a tap opens the profile or the team's sheet.
     private var pill: some View {
-        let line: String? = headerLine(atWork: atWork, team: groupNames(chat.team), role: shownRole(chat.record))
-        return Button(action: chat.openProfile) {
-            HStack(spacing: Space.xs) {
-                if let team = chat.team {
-                    TeamFaces(members: team.members ?? [], size: 30, most: 2)
-                } else {
-                    LivingBotFace(id: chat.record.id, look: chat.record.look, size: 32, alive: alive)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(chat.team?.record.name ?? chat.record.name).dotRole(.namePill).foregroundStyle(Tone.text).lineLimit(1)
-                    if let line {
-                        Text(line).textRole(.micro).foregroundStyle(Tone.secondary).lineLimit(1)
-                    }
-                }
-            }
-            .padding(.leading, Space.xs)
-            .padding(.trailing, Space.m)
-            .frame(minHeight: Metric.hit)
-            .interactiveGlass(in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(chat.team?.record.name ?? chat.record.name)
-        .accessibilityValue(line ?? "")
-        .accessibilityHint(
-            chat.team == nil
+        HeaderPill(
+            name: chat.team?.record.name ?? chat.record.name,
+            line: headerLine(atWork: atWork, team: groupNames(chat.team), role: shownRole(chat.record)),
+            hint: chat.team == nil
                 ? String(localized: "Opens the bot's profile", comment: "VoiceOver hint of the pill in a bot's chat header")
-                : String(localized: "Opens the group chat's bots and chats", comment: "VoiceOver hint of the pill in a group chat's header"))
-        .accessibilityIdentifier("botChat.pill")
+                : String(localized: "Opens the group chat's bots and chats", comment: "VoiceOver hint of the pill in a group chat's header"),
+            open: chat.openProfile
+        ) {
+            if let team = chat.team {
+                TeamFaces(members: team.members ?? [], size: 30, most: 2)
+            } else {
+                LivingBotFace(id: chat.record.id, look: chat.record.look, size: 32, alive: alive)
+            }
+        }
     }
 
     var body: some ToolbarContent {
@@ -461,79 +446,196 @@ struct BotHeader: ToolbarContent {
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .topBarTrailing) {
-            HStack(spacing: 0) {
-                if let call {
-                    Button(action: call) {
-                        Image(systemName: "phone")
-                            .foregroundStyle(Tone.text)
-                            .frame(width: Metric.hit, height: Metric.hit)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "Call \(chat.team?.record.name ?? chat.record.name)", comment: "Bot chat menu: starts a spoken conversation on a call screen; the argument is the bot's or group chat's name"))
-                    .accessibilityIdentifier("botChat.call")
+            HeaderControls(
+                call: call,
+                callLabel: String(localized: "Call \(chat.team?.record.name ?? chat.record.name)", comment: "Bot chat menu: starts a spoken conversation on a call screen; the argument is the bot's or group chat's name")
+            ) {
+                TaskMenuLines(stopTask: stopTask, sendResult: sendResult)
+                if chat.team == nil {
+                    Button(action: chat.openProfile) { AppMenuLabel(String(localized: "View profile", comment: "Bot chat menu: opens the bot's profile"), systemImage: "person.crop.circle") }
+                } else {
+                    Button(action: chat.openProfile) { AppMenuLabel(String(localized: "Bots and chats", comment: "Group chat: the toolbar button that shows the team's bots and its chats"), systemImage: "person.3") }
                 }
-                Menu {
-                    if let stopTask {
-                        Button(action: stopTask) { AppMenuLabel(String(localized: "Stop the task", comment: "Chat menu: stops the whole task at work, keeping the draft in the composer"), systemImage: "stop.fill") }
-                            .accessibilityHint(String(localized: "Stops the whole task", comment: "VoiceOver hint of Stop: stops the whole task (ask dock and composer)"))
-                            .accessibilityIdentifier("chat.stopTask")
-                        Divider()
-                    }
-                    if let sendResult {
-                        Button(action: sendResult) { AppMenuLabel(String(localized: "Send to the chat", comment: "Chat menu of a task: sends the task's result to the chat it is a task of"), systemImage: "arrowshape.turn.up.left") }
-                            .accessibilityIdentifier("chat.sendResult")
-                    }
-                    if chat.team == nil {
-                        Button(action: chat.openProfile) { AppMenuLabel(String(localized: "View profile", comment: "Bot chat menu: opens the bot's profile"), systemImage: "person.crop.circle") }
-                    } else {
-                        Button(action: chat.openProfile) { AppMenuLabel(String(localized: "Bots and chats", comment: "Group chat: the toolbar button that shows the team's bots and its chats"), systemImage: "person.3") }
-                    }
-                    if !chat.isDot {
-                        Button { chat.menu(.rename) } label: { AppMenuLabel(String(localized: "Rename", comment: "Context menu of a chat"), systemImage: "square.and.pencil") }
-                    }
-                    if let find { Button(action: find) { AppMenuLabel(String(localized: "Find in chat", comment: "Bot chat menu: searches the open chat"), systemImage: "magnifyingglass") } }
-                    if let gallery { Button(action: gallery) { AppMenuLabel(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") } }
-                    if let library { Button(action: library) { AppMenuLabel(String(localized: "Library", comment: "Bot chat menu: the files and pages this bot made"), systemImage: "folder") } }
-                    if !chat.isDot {
+                if !chat.isDot {
+                    Button { chat.menu(.rename) } label: { AppMenuLabel(String(localized: "Rename", comment: "Context menu of a chat"), systemImage: "square.and.pencil") }
+                }
+                if let find { FindMenuLine(find: find) }
+                if let panels { PanelMenuLines(panels: panels) }
+                if !chat.isDot {
+                    Button {
+                        chat.menu(.shareTemplate)
+                    } label: { AppMenuLabel(String(localized: "Share as template…", comment: "Bot chat menu: shares the agent as a file others can import"), systemImage: "square.and.arrow.up") }
+                }
+                if let offer = chat.freshOffer {
+                    switch offer {
+                    case .startFresh:
+                        // A bot and a group chat have one chat (items 2609 and 2650): Start fresh leaves it for an empty one,
+                        // and it stays in its chats.
                         Button {
-                            chat.menu(.shareTemplate)
-                        } label: { AppMenuLabel(String(localized: "Share as template…", comment: "Bot chat menu: shares the agent as a file others can import"), systemImage: "square.and.arrow.up") }
+                            chat.menu(.startFresh)
+                        } label: { AppMenuLabel(String(localized: "Start fresh", comment: "Bot chat menu: leaves the bot's one chat for an empty one; the old chat stays in its chats"), systemImage: "plus.bubble") }
+                        .accessibilityIdentifier("botChat.startFresh")
+                    case .newChat:
+                        // A Mac from before Start fresh has no route for it (issue 1861): the phone starts the chat itself.
+                        Button {
+                            chat.menu(.newChat)
+                        } label: { AppMenuLabel(String(localized: "New chat", comment: "Bot chat menu: starts a new chat with the bot or the group, on a Mac from before Start fresh"), systemImage: "plus.bubble") }
+                        .accessibilityIdentifier("botChat.newChat")
                     }
-                    if let offer = chat.freshOffer {
-                        switch offer {
-                        case .startFresh:
-                            // A bot and a group chat have one chat (items 2609 and 2650): Start fresh leaves it for an empty one,
-                            // and it stays in its chats.
-                            Button {
-                                chat.menu(.startFresh)
-                            } label: { AppMenuLabel(String(localized: "Start fresh", comment: "Bot chat menu: leaves the bot's one chat for an empty one; the old chat stays in its chats"), systemImage: "plus.bubble") }
-                            .accessibilityIdentifier("botChat.startFresh")
-                        case .newChat:
-                            // A Mac from before Start fresh has no route for it (issue 1861): the phone starts the chat itself.
-                            Button {
-                                chat.menu(.newChat)
-                            } label: { AppMenuLabel(String(localized: "New chat", comment: "Bot chat menu: starts a new chat with the bot or the group, on a Mac from before Start fresh"), systemImage: "plus.bubble") }
-                            .accessibilityIdentifier("botChat.newChat")
-                        }
-                    }
-                    if !chat.isDot {
-                        Divider()
-                        Button(role: .destructive) { chat.menu(.delete) } label: { AppMenuLabel(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash") }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .foregroundStyle(Tone.text)
-                        .frame(width: Metric.hit, height: Metric.hit)
-                        .contentShape(Rectangle())
                 }
+                if !chat.isDot {
+                    Divider()
+                    Button(role: .destructive) { chat.menu(.delete) } label: { AppMenuLabel(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash") }
+                }
+            }
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+}
+
+/// The header of a chat that is no bot's own: a task's and a helper's (item 3909). It has a bot's header's parts in the
+/// same places: a pill with the face of who works in it, the chat's title and one line, then the call and "⋯". The pill
+/// opens This chat, as a bot's opens its profile.
+struct TaskHeader: ToolbarContent {
+    let title: String
+    let line: String
+    /// Whose face stands in the pill: the chat's bot, or Dot.
+    let faceId: String
+    let look: AgentLook?
+    let alive: Bool
+    let find: () -> Void
+    let panels: HeaderPanels
+    let call: (() -> Void)?
+    let sendResult: (() -> Void)?
+    let stopTask: (() -> Void)?
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            HeaderPill(
+                name: title, line: line,
+                hint: String(localized: "Opens what this chat changed", comment: "VoiceOver hint of the pill in a task chat's header"),
+                open: panels.files
+            ) {
+                LivingBotFace(id: faceId, look: look, size: 32, alive: alive)
+            }
+        }
+        .sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .topBarTrailing) {
+            HeaderControls(call: call, callLabel: String(localized: "Call Dot", comment: "Chat menu: starts a spoken conversation with Dot on a call screen")) {
+                TaskMenuLines(stopTask: stopTask, sendResult: sendResult)
+                FindMenuLine(find: find)
+                PanelMenuLines(panels: panels)
+            }
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+}
+
+/// The sheets of a chat its "⋯" menu opens, the same in every kind of chat.
+struct HeaderPanels {
+    let gallery: () -> Void
+    let files: () -> Void
+    let helpers: () -> Void
+}
+
+/// A face, a name and one line under it on glass: the middle of every chat's header but Dot's own with its mascot.
+private struct HeaderPill<Face: View>: View {
+    let name: String
+    let line: String?
+    let hint: String
+    let open: () -> Void
+    @ViewBuilder let face: () -> Face
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: Space.xs) {
+                face()
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name).dotRole(.namePill).foregroundStyle(Tone.text).lineLimit(1)
+                    if let line {
+                        Text(line).textRole(.micro).foregroundStyle(Tone.secondary).lineLimit(1)
+                    }
+                }
+            }
+            .padding(.leading, Space.xs)
+            .padding(.trailing, Space.m)
+            .frame(minHeight: Metric.hit)
+            .interactiveGlass(in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityValue(line ?? "")
+        .accessibilityHint(hint)
+        .accessibilityIdentifier("botChat.pill")
+    }
+}
+
+/// The call and "⋯" on one piece of glass, at the end of every chat's header.
+private struct HeaderControls<Lines: View>: View {
+    let call: (() -> Void)?
+    let callLabel: String
+    @ViewBuilder let lines: () -> Lines
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if let call {
+                Button(action: call) { glyph("phone") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(callLabel)
+                    .accessibilityIdentifier("botChat.call")
+            }
+            Menu(content: lines) { glyph("ellipsis") }
                 .buttonStyle(.plain)
                 .accessibilityLabel(String(localized: "More", comment: "VoiceOver: the ⋯ menu of a bot's chat"))
                 .accessibilityIdentifier("botChat.menu")
-            }
-            .interactiveGlass(in: Capsule())
         }
-        .sharedBackgroundVisibility(.hidden)
+        .interactiveGlass(in: Capsule())
+    }
+
+    private func glyph(_ name: String) -> some View {
+        Image(systemName: name)
+            .foregroundStyle(Tone.text)
+            .frame(width: Metric.hit, height: Metric.hit)
+            .contentShape(Rectangle())
+    }
+}
+
+/// The first lines of a chat's "⋯" menu: what can be done with the task at work.
+private struct TaskMenuLines: View {
+    let stopTask: (() -> Void)?
+    let sendResult: (() -> Void)?
+
+    var body: some View {
+        if let stopTask {
+            Button(action: stopTask) { AppMenuLabel(String(localized: "Stop the task", comment: "Chat menu: stops the whole task at work, keeping the draft in the composer"), systemImage: "stop.fill") }
+                .accessibilityHint(String(localized: "Stops the whole task", comment: "VoiceOver hint of Stop: stops the whole task (ask dock and composer)"))
+                .accessibilityIdentifier("chat.stopTask")
+            Divider()
+        }
+        if let sendResult {
+            Button(action: sendResult) { AppMenuLabel(String(localized: "Send to the chat", comment: "Chat menu of a task: sends the task's result to the chat it is a task of"), systemImage: "arrowshape.turn.up.left") }
+                .accessibilityIdentifier("chat.sendResult")
+        }
+    }
+}
+
+private struct FindMenuLine: View {
+    let find: () -> Void
+
+    var body: some View {
+        Button(action: find) { AppMenuLabel(String(localized: "Find in chat", comment: "Bot chat menu: searches the open chat"), systemImage: "magnifyingglass") }
+    }
+}
+
+private struct PanelMenuLines: View {
+    let panels: HeaderPanels
+
+    var body: some View {
+        Button(action: panels.gallery) { AppMenuLabel(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") }
+        Button(action: panels.files) { AppMenuLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder") }
+            .accessibilityIdentifier("chat.files")
+        Button(action: panels.helpers) { AppMenuLabel(String(localized: "Helpers", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2") }
+            .accessibilityIdentifier("chat.helpers")
     }
 }
 

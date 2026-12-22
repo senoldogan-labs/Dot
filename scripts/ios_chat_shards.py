@@ -113,6 +113,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testFoldStepsStartsAFinishedRunsStepsFoldedAndATapOpensThem",
         "testStopTheTaskInTheMenuKeepsTheDraft",
         "testALoadedEmptyChatHasNoSyncingOverItsHero",
+        "testEveryChatHasTheSameHeader",
     ),
 }
 

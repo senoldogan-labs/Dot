@@ -882,7 +882,7 @@ and the mascot stands on the chat itself. Dot's own chat draws no scroll-edge ba
 header keeps the row of chat chips clear of the head. At the accessibility text sizes the large words would run
 through the name, so there the transcript fades out under the head instead (item 3904). A chat without that head
 keeps the band: a task's chat opened
-from another chat and a helper's, whose title is plain text (item 3867), the chats of other bots and of groups, and
+from another chat and a helper's, the chats of other bots and of groups, and
 Dot's own with **Show Dot in chats** off. So do the pages of Settings. It is the system's hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band
 under the title instead of mixing with it, the band covering the whole header and the chips under it. In a truly empty chat with Dot —
 nothing sent, nothing pending, no run starting — the mascot appears above the composer instead, with no
@@ -895,7 +895,9 @@ history. Reduce Motion and Low Power Mode show a still. VoiceOver reads the masc
 name and state in the header. While a task works, a word under the name says what it does ("🔎 Searching",
 "✍️ Writing"). When the live line says what the task is doing, Dot Next leaves out the typing bubble and the header's
 “Thinking” caption (item 3139). Another bot's or a group chat's header is its face and name with one line under it: what
-it is at, in the same words, else the bot's role or the group's bots (item 3802). Opening the steps can replace the live line with **Hide steps**; then the dots can
+it is at, in the same words, else the bot's role or the group's bots (item 3802). A task's chat and a helper's have the same header (item 3909): the
+face of who works in it, the chat's title and one line, and a tap opens **This chat**. In every chat the call and ⋯
+follow, and ⋯ holds **Gallery**, **Changes and files** and **Helpers**. Opening the steps can replace the live line with **Hide steps**; then the dots can
 show again. Settings › Chat › **Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back,
 and leaves the live line in place. Settings › Chat › **Moving faces** (item 3548, on until turned off, kept on this
 phone alone and never sent to the Mac) holds the mascot and every bot's face still while it is off, as Reduce Motion
