@@ -7425,8 +7425,10 @@ class Store:
 
     async def _last_queue_place(self, thread_id: str) -> int:
         """The place after the last message of a chat's queue. It begins the write that stores a message there, so that
-        no other process takes the same place meanwhile; the caller stores and commits."""
-        await self._db.execute("BEGIN IMMEDIATE")
+        no other process takes the same place meanwhile; the caller stores and commits. A write unit that is already
+        open on the connection (``BEGIN IMMEDIATE`` holds the write lock) is the one this joins."""
+        if not self._db.in_transaction:
+            await self._db.execute("BEGIN IMMEDIATE")
         row = await self._one(
             "SELECT COALESCE(MAX(position), 0) AS top FROM queued_messages WHERE thread_id = ?", (thread_id,)
         )
