@@ -1609,7 +1609,8 @@ APNs pushes (item 2335), the calendars are offered with Dot Next closed too: an 
 waiting sends every paired phone a background push (`apns-push-type: background`, priority 5, `{"aps":
 {"content-available": 1}, "dot": "asks", "phone": "<the phone's id>"}`, nothing of the ask), iOS wakes Dot Next for about 30 seconds, and it takes
 and answers the asks that wait (`PhoneAskLoop.answerWaiting`), the phone locked or not: its key and EventKit's store are
-readable after the first unlock. The ask waits 25 s for the woken phone, then says it cannot be reached; iOS sends a few
+readable after the first unlock. When no push was taken and a refusal was only for the moment, the phones it surely did
+not reach get one more within ten seconds (item 3663). The ask waits 25 s for the woken phone, then says it cannot be reached; iOS sends a few
 such pushes an hour, later in Low Power Mode, and none to an app swiped away. The location is never asked of a woken
 phone: served unseen it would be the owner's live location given silently (roadmap item 2333, O5), so it stays an ask
 of Dot Next on the screen. Nor are the contacts (item 2621): Dot Next answers a contacts search only while it is in
