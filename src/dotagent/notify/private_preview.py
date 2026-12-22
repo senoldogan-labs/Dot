@@ -51,9 +51,9 @@ async def keep_opt_in(store: Store, phone: str) -> None:
     await store.kv_set(f"{_OPT_IN_PREFIX}{phone}", "1")
 
 
-async def forget_opt_in(store: Store, phone: str) -> None:
+async def forget_opt_in(store: Store, phone: str) -> bool:
     """Forget that ``phone`` opted in: it turned previews off, or it was removed, or APNs said it is gone."""
-    await store.kv_delete(f"{_OPT_IN_PREFIX}{phone}")
+    return await store.kv_delete(f"{_OPT_IN_PREFIX}{phone}")
 
 
 async def opted_in(store: Store, phone: str) -> bool:

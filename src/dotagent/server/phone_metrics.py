@@ -140,9 +140,9 @@ async def keep_reports(store: Store, phone_id: str, reports: list[PhoneReport]) 
     return len(kept)
 
 
-async def forget_reports(store: Store, phone_id: str) -> None:
+async def forget_reports(store: Store, phone_id: str) -> bool:
     """Forget the reports of ``phone_id``: the phone was removed."""
-    await store.kv_delete(_key(phone_id))
+    return await store.kv_delete(_key(phone_id))
 
 
 def _total(values: list[float | None]) -> float:
