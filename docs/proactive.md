@@ -14,7 +14,7 @@ quarter of an hour before it starts, no model) and **Mail that needs you** (a ma
 you can change: a mail a person wrote you that needs your answer or your action, such as a client, an invoice, a
 payment, an offer, an appointment, a deadline or a reply to something you sent; not newsletters, marketing, receipts or
 automatic notifications). Their names and words are in the language you write to Dot in (Turkish when most of your
-newest messages in the app are, as `channels/words.py` hears it, else the language of Dot.app's own words). They are
+newest messages in the app are, as `channels/words.py` hears it, else English). They are
 yours from then on: switch the brief off on its card, change or delete a watcher in its panel, and neither is given
 again, nor is anything without an account. Dot's own initiative ([On its own](#on-its-own)) stays off until you switch
 it on. What is given is told once, as it is given (*Dot now comes to you*, a tell like any other: your phone's push and

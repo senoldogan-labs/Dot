@@ -418,8 +418,6 @@
                     200,
                     #"{"packages":[{"name":"fastapi","version":"0.121.0","licence":"MIT","url":"https://fastapi.tiangolo.com"}],"bundled":[],"tools":[{"name":"Google Chrome","does":"Dot's browser","where":"/Applications/Google Chrome.app","licence":"Proprietary","url":"https://www.google.com/chrome/"}]}"#
                 )
-            case ("GET", "/api/desktop-app"): return (200, #"{"start_at_login":true,"language":"en"}"#)
-            case ("PUT", "/api/desktop-app"): return (200, #"{"start_at_login":false,"language":"en"}"#)
             case ("POST", "/api/plugin-gallery/notes") where behaviour == .pluginGallery:
                 let wasInstalled = Self.galleryNotesInstalled.withLock { installed in
                     let previous = installed

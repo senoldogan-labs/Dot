@@ -135,7 +135,7 @@ struct MaintenancePage: View {
             if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
             LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { picture in
                 // Off, developer mode (item 3020) leaves out the versions, Diagnostics, Speed and this phone's
-                // performance; the updates, Dot app, Snapshots and the licences stay.
+                // performance; the updates, Snapshots and the licences stay.
                 if model.developerMode {
                     GroupedSection(header: String(localized: "Your Mac", comment: "Maintenance section: the paired Mac"), footer: nil) {
                         NavigationRow(
@@ -156,7 +156,6 @@ struct MaintenancePage: View {
                         systemImage: "arrow.uturn.forward", title: String(localized: "Continue after restart", comment: "Maintenance: resume interrupted tasks after a restart"),
                         description: String(localized: "Resume interrupted tasks after an update or restart.", comment: "Maintenance: what continue after restart does"), isOn: resumeBinding(picture), footnote: nil)
                 }
-                DesktopAppSection()
                 GroupedSection(header: nil, footer: nil) {
                     if model.developerMode {
                         NavigationRow(systemImage: "stethoscope", title: String(localized: "Diagnostics", comment: "Maintenance: diagnose Dot on the Mac"),

@@ -22,7 +22,6 @@ import { explain } from "./errors.js";
 import { t, uiLanguage } from "./i18n.js";
 import { icon, wordmark } from "./icons.js";
 import { buildShell } from "./shell.js";
-import { tellShellLanguage } from "./shelllanguage.js";
 import { requestCompose } from "./shortcuts.js";
 import { clearStage } from "./stage.js";
 import { getSnapshot, onChange, refresh, runLifecycle } from "./state.js";
@@ -887,7 +886,6 @@ async function connect() {
   if (snapshot.outdated && reloadForBuild(snapshot.status.pages)) {
     return;
   }
-  void tellShellLanguage();
   beginSession();
   // A chat that was rewound and whose answer this page never saw gets its message back in a box (item 3073).
   attempt(recoverRewinds);

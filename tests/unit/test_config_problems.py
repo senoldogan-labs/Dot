@@ -135,6 +135,26 @@ def test_the_meetings_table_an_older_file_has_is_ignored_and_named_in_one_log_li
     assert seen == [("config_ignored_removed_keys", ("meetings",))]
 
 
+def test_the_mac_apps_table_an_older_file_has_is_ignored_and_named_in_one_log_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3851: the Mac app is gone, and a ``config.toml`` that still has its ``[desktop_app]`` table loads."""
+    seen: list[tuple[str, object]] = []
+
+    def info(event: str, **kwargs: object) -> None:
+        seen.append((event, kwargs.get("keys")))
+
+    monkeypatch.setattr("dotagent.config.log.info", info)
+    path: Path = tmp_path / "config.toml"
+    path.write_text(
+        '[agent]\ngoal_patience = 2\n\n[desktop_app]\nstart_at_login = false\nlanguage = "tr"\n', encoding="utf-8"
+    )
+    loaded = load_config(path)
+    assert loaded.agent.goal_patience == 2
+    assert not hasattr(loaded, "desktop_app")
+    assert seen == [("config_ignored_removed_keys", ("desktop_app",))]
+
+
 def test_the_context_sizes_an_older_file_sets_are_ignored_and_named_in_one_log_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

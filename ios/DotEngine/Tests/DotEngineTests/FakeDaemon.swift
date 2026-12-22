@@ -677,11 +677,6 @@ final class FakeDaemon: @unchecked Sendable {
             return ok(#"{"provider":"none","key_name":"GOOGLE_API_KEY","key_set":true}"#)
         case ("PUT", ["api", "judge"]):
             return ok(#"{"provider":"\#(fields["provider"]?.string ?? "")","key_name":"GOOGLE_API_KEY","key_set":true}"#)
-        case ("GET", ["api", "desktop-app"]):
-            return ok(#"{"start_at_login":true,"language":"en"}"#)
-        case ("PUT", ["api", "desktop-app"]):
-            let start: Bool = fields["start_at_login"]?.bool ?? true
-            return ok(#"{"start_at_login":\#(start),"language":"\#(fields["language"]?.string ?? "en")"}"#)
         case ("GET", ["api", "channels"]), ("POST", ["api", "channels", "imessage", "poll"]):
             return ok(#"{"imessage":{"on":true,"handles":["+358401234567"],"problem":null,"chat_run_id":"run_im"},"progress":true}"#)
         case ("POST", ["api", "channels", "progress"]):

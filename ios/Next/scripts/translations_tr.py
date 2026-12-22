@@ -480,7 +480,7 @@ TR: dict[str, str] = {
     "Settings › Snapshots": "Ayarlar › Ekran görüntüleri",
     "Settings › Speed": "Ayarlar › Hız",
     "Settings › Open source licences": "Ayarlar › Açık kaynak lisansları",
-    # Items 2205-2207: the safety switches and Dot.app's own settings on the phone.
+    # Item 2205: the safety switches on the phone.
     "Safety": "Güvenlik",
     "Switch these on here. Switching one off is done on your Mac, so a lost phone cannot loosen them.": "Bunları buradan açabilirsin. Kapatmak yalnızca Mac'inde yapılır; böylece kaybolan bir telefon onları gevşetemez.",
     "Keep Dot's commands in a safe box": "Dot'un komutlarını güvenli bir kutuda tut",
@@ -489,10 +489,6 @@ TR: dict[str, str] = {
     "TypeSafe checks the clicks and steps no rule knows.": "TypeSafe, hiçbir kuralın bilmediği tıklamaları ve adımları denetler.",
     "Needs the TypeSafe key first: Settings › AI services.": "Önce TypeSafe anahtarı gerekir: Ayarlar › Yapay zekâ hizmetleri.",
     "Default (%@)": "Varsayılan (%@)",
-    "Dot app on your Mac": "Mac'indeki Dot uygulaması",
-    "Applies on your Mac within a second.": "Mac'inde bir saniye içinde uygulanır.",
-    "Open at login": "Oturum açılınca aç",
-    "Menu language": "Menü dili",
     # Item 2215: the line a task's scope_add leaves in the chat, with Remove.
     "Scope added: %@": "Kapsam eklendi: %@",
     "Removed": "Kaldırıldı",
@@ -1382,8 +1378,8 @@ TR: dict[str, str] = {
     "Updates": "Güncellemeler",
     "Opens the Mac's live screen; nothing plays until you open it.": "Mac'in canlı ekranını açar; sen açana kadar hiçbir şey oynamaz.",
     "Search chats": "Sohbetlerde ara",
-    "updates resume restart continue desktop app login language": "güncellemeler sürdür yeniden başlat devam masaüstü uygulama oturum açma dil",
-    "updates versions resume restart continue performance battery hangs crashes desktop app login language": "güncellemeler sürümler sürdür yeniden başlat devam performans pil donma çökme masaüstü uygulama oturum açma dil",
+    "updates resume restart continue": "güncellemeler sürdür yeniden başlat devam",
+    "updates versions resume restart continue performance battery hangs crashes": "güncellemeler sürümler sürdür yeniden başlat devam performans pil donma çökme",
     "updates versions resume restart continue": "güncellemeler sürümler sürdür yeniden başlat devam",
     # V1 (items 1838-1840): watch the Mac, follow a run live, take its page over. Words of the web's watch.* and
     # computer.js where they exist.

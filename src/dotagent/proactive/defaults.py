@@ -132,16 +132,13 @@ def watcher_requests(account: Account, has: frozenset[str], language: Language) 
 
 async def owner_language(runtime: Runtime) -> Language:
     """The language the owner writes to Dot in: that of most of their newest messages in the app (the goals of their
-    own runs, :func:`dotagent.channels.words.language_of`), else the language Dot.app's own words are in
-    (``[desktop_app] language``), which stays English until the web UI in its window is switched."""
+    own runs, :func:`dotagent.channels.words.language_of`), and English while neither leads."""
     runs: list[RunRecord] = await runtime.store.list_runs(_RUNS_READ, None)
     heard: list[Language | None] = [
         language_of(run.goal) for run in runs if run.source in APP_MESSAGE_SOURCES and run.parent_run_id is None
     ]
     turkish: int = heard.count("tr")
     english: int = heard.count("en")
-    if turkish == english:
-        return runtime.config.desktop_app.language
     return "tr" if turkish > english else "en"
 
 

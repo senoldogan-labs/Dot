@@ -740,15 +740,6 @@ class DesktopConfig(FrozenModel):
     osascript_timeout_s: float = Field(gt=0, allow_inf_nan=False)
 
 
-class DesktopAppConfig(FrozenModel):
-    """What the desktop shell (Dot.app, ``desktop/src-tauri``) reads of this file each second: whether it opens at
-    login, in the menu bar with its window hidden, and the language its own words (menu, tip, the page shown while the
-    daemon is down, update dialogs) are in, which the web UI in its window writes when its own language differs."""
-
-    start_at_login: bool
-    language: Literal["en", "tr"]
-
-
 type SnapshotSound = Literal["click", "pop", "glass", "off"]
 
 
@@ -1624,7 +1615,6 @@ class AppConfig(FrozenModel):
     web: WebConfig
     browser: BrowserConfig
     desktop: DesktopConfig
-    desktop_app: DesktopAppConfig
     snapshots: SnapshotsConfig
     channels: ChannelsConfig
     reactions: ReactionsConfig
@@ -1795,9 +1785,9 @@ _REMOVED_KEYS: tuple[tuple[str, str], ...] = (
 
 # Tables an older Dot had that this one removed whole (item 2732: ``[budget]``, the caps of what the runs spend, and
 # ``[posts]``, the shares of post cards; item 2726: ``[harness]``, the self-improvement loop; item 2712: ``[meetings]``,
-# the Meet feature; item 3331: ``[phone]``, the WebDriverAgent link). A file that still has one loads: the table is
-# dropped before validation and named with the removed keys.
-_IGNORED_TABLES: tuple[str, ...] = ("budget", "posts", "harness", "meetings", "phone")
+# the Meet feature; item 3331: ``[phone]``, the WebDriverAgent link; item 3851: ``[desktop_app]``, the Mac app). A file
+# that still has one loads: the table is dropped before validation and named with the removed keys.
+_IGNORED_TABLES: tuple[str, ...] = ("budget", "posts", "harness", "meetings", "phone", "desktop_app")
 
 
 def _without_custom_model_windows(custom: JsonObject) -> tuple[JsonObject, list[str]]:

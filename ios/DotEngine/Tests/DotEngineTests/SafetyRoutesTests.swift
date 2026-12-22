@@ -3,7 +3,7 @@ import XCTest
 
 @testable import DotEngine
 
-/// The global settings the phone gained (items 2205-2207): each call sends what the daemon's route takes and reads its
+/// The global settings the phone gained (item 2205): each call sends what the daemon's route takes and reads its
 /// answer.
 final class SafetyRoutesTests: XCTestCase {
     private var daemon: FakeDaemon!
@@ -30,17 +30,5 @@ final class SafetyRoutesTests: XCTestCase {
         let off: JudgeView = try await api.switchJudgeOff()
         XCTAssertFalse(off.on)
         XCTAssertEqual(try sent("PUT", "/api/judge")["provider"]?.string, "none")
-    }
-
-    func testDotAppsStartAtLoginAndLanguageAreWrittenOneAtATime() async throws {
-        let api: DaemonAPI = daemon.api()
-        let read: DesktopAppView = try await api.desktopApp()
-        XCTAssertTrue(read.startAtLogin)
-        let off: DesktopAppView = try await api.setDesktopAppStartAtLogin(false)
-        XCTAssertFalse(off.startAtLogin)
-        XCTAssertEqual(try sent("PUT", "/api/desktop-app").keys.sorted(), ["start_at_login"], "the language is left as it is")
-        let turkish: DesktopAppView = try await api.setDesktopAppLanguage("tr")
-        XCTAssertEqual(turkish.language, "tr")
-        XCTAssertEqual(try sent("PUT", "/api/desktop-app").keys.sorted(), ["language"])
     }
 }

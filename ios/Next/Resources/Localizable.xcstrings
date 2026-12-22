@@ -3382,17 +3382,6 @@
         }
       }
     },
-    "Applies on your Mac within a second.": {
-      "comment": "Maintenance: when a desktop app setting takes effect",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'inde bir saniye içinde uygulanır."
-          }
-        }
-      }
-    },
     "Applies only to Dot Next.": {
       "comment": "General: footer under the language",
       "localizations": {
@@ -7321,17 +7310,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot bir hatayla yanıt verdi (kod %lld). Mac'teki Dot'a bak."
-          }
-        }
-      }
-    },
-    "Dot app on your Mac": {
-      "comment": "Maintenance section: the desktop app's own settings",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'indeki Dot uygulaması"
           }
         }
       }
@@ -13163,17 +13141,6 @@
         }
       }
     },
-    "Menu language": {
-      "comment": "Maintenance: the language of Dot.app's own menus and words",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Menü dili"
-          }
-        }
-      }
-    },
     "Message": {
       "comment": "Draft: an iMessage\nHome search: a result is a message in a chat",
       "localizations": {
@@ -16414,17 +16381,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tailscale'i aç"
-          }
-        }
-      }
-    },
-    "Open at login": {
-      "comment": "Maintenance: Dot.app opens when the owner logs in to the Mac",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Oturum açılınca aç"
           }
         }
       }
@@ -30074,24 +30030,24 @@
         }
       }
     },
-    "updates resume restart continue desktop app login language": {
+    "updates resume restart continue": {
       "comment": "Settings search synonyms of Maintenance (space separated), developer mode off",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "güncellemeler sürdür yeniden başlat devam masaüstü uygulama oturum açma dil"
+            "value": "güncellemeler sürdür yeniden başlat devam"
           }
         }
       }
     },
-    "updates versions resume restart continue performance battery hangs crashes desktop app login language": {
+    "updates versions resume restart continue performance battery hangs crashes": {
       "comment": "Settings search synonyms of Maintenance (space separated)",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "güncellemeler sürümler sürdür yeniden başlat devam performans pil donma çökme masaüstü uygulama oturum açma dil"
+            "value": "güncellemeler sürümler sürdür yeniden başlat devam performans pil donma çökme"
           }
         }
       }
