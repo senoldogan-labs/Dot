@@ -2,20 +2,24 @@
 
 import asyncio
 import sqlite3
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from structlog.testing import capture_logs
 
+from dotagent.config import load_default_config
 from dotagent.core.errors import StoreError
+from dotagent.server import routes_runs
 from dotagent.server.context import ServerContext
-from dotagent.server.routes_runs import _start_run
+from dotagent.server.routes_queue import _place_message
+from dotagent.server.routes_runs import _start_run, _steer_run
 from dotagent.server.sending import send_once
-from dotagent.server.views import StartRunRequest
+from dotagent.server.views import QueueMessageRequest, QueueView, StartRunRequest, SteerRequest
 from dotagent.store.db import Store
 from dotagent.store.models import NO_PICKS, RunMode, RunRecord, SentClaim
 
@@ -53,7 +57,9 @@ async def scene(tmp_path: Path) -> AsyncIterator[Scene]:
     path = tmp_path / "store.db"
     store = await Store.open(path, tmp_path / "shots")
     manager = InertManager(store)
-    runtime = SimpleNamespace(store=store, workspace=tmp_path, bus=SimpleNamespace(emit=None))
+    runtime = SimpleNamespace(
+        store=store, workspace=tmp_path, bus=SimpleNamespace(emit=None), config=load_default_config()
+    )
     try:
         yield cast(ServerContext, SimpleNamespace(manager=manager, runtime=runtime)), store, manager, path
     finally:
@@ -79,6 +85,35 @@ async def test_failure_after_run_admission_keeps_its_receipt(scene: Scene, stage
         again = await _start_run(ctx, request, asyncio.Lock())
         assert again.id == runs[0]
     assert manager.calls == 1 and records(path) == (runs, receipts)
+
+
+async def test_a_message_taken_before_is_answered_before_its_files_are_looked_for(scene: Scene) -> None:
+    """Its answer was lost, and its file is gone by the time the phone sends it again (item 3708)."""
+    ctx, store, manager, _ = scene
+    gone: tuple[str, ...] = ("att_gone",)
+    run: RunRecord = await _start_run(ctx, StartRunRequest(goal="Read my draft", key=KEY, mode="chat"), asyncio.Lock())
+    again: RunRecord = await _start_run(
+        ctx, StartRunRequest(goal="Read my draft", key=KEY, mode="chat", attachments=gone), asyncio.Lock()
+    )
+    assert again.id == run.id and manager.calls == 1
+    # A loop asked for with it may not have been made the first time: it is made, or found, on the run there is.
+    with patch.object(routes_runs, "_make_loop", new_callable=AsyncMock) as looped:
+        looping: StartRunRequest = StartRunRequest(
+            goal="Read my draft", key=KEY, mode="chat", loop="2h", attachments=gone
+        )
+        assert (await _start_run(ctx, looping, asyncio.Lock())).id == run.id
+    assert [call.args[2:] for call in looped.await_args_list] == [(run.id, "2h", "Read my draft")]
+    for kind in ("queue", "steer"):
+        claim: SentClaim = SentClaim(key=f"{kind}:{KEY}", sent_at=time.time())
+        assert await store.claim_sent(claim.key, claim.sent_at, 0, 0) is None
+        await store.settle_sent(claim, run.id)
+    placed: QueueView = await _place_message(
+        ctx, run.thread_id, QueueMessageRequest(text="Read my draft", key=KEY, attachments=gone)
+    )
+    assert placed.beside_run_id == run.id
+    with patch.object(routes_runs, "run_detail", side_effect=lambda _ctx, target: target):
+        steered: object = await _steer_run(ctx, run.id, SteerRequest(text="Read my draft", key=KEY, attachments=gone))
+    assert steered == run.id
 
 
 async def test_failure_before_admission_frees_the_key(scene: Scene) -> None:
