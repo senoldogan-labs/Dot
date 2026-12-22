@@ -145,7 +145,6 @@ from dotagent.tools.meta import build_meta_tools
 from dotagent.tools.notes import build_notes_tools
 from dotagent.tools.office import build_office_tools
 from dotagent.tools.pages import build_page_tools
-from dotagent.tools.phone import build_phone_tools
 from dotagent.tools.phone_app import build_phone_app_tools
 from dotagent.tools.recall import build_recall_tools
 from dotagent.tools.recon import build_recon_tool
@@ -353,8 +352,6 @@ def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[Registered
         *((build_terminal_tools(),) if config.shell.terminal_sessions > 0 else ()),
         *((build_code_tools(),) if config.policy.code_sources else ()),
         *(((build_judge_items_tool(),),) if judge_items else ()),
-        # The phone tool exists only while the owner has [phone] on (docs/phone-control.md).
-        *((build_phone_tools(),) if config.phone.enabled else ()),
         # The Dot Next app's calendars and location (item 2051): a run has them while Dot Next is open
         # (item 2127).
         build_phone_app_tools(),

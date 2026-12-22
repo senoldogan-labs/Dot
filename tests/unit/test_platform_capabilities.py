@@ -32,7 +32,7 @@ def test_detect_capabilities_for_macos_linux_and_windows() -> None:
     mac = detect_capabilities("darwin")
     assert mac.platform == "macos"
     assert mac.desktop_control and mac.apple_script and mac.imessage and mac.keychain and mac.launchd
-    assert mac.shell_sandbox and mac.voice_native and mac.phone_usb and mac.keep_awake
+    assert mac.shell_sandbox and mac.voice_native and mac.keep_awake
     assert mac.browser and mac.web_ui and mac.schedules and mac.mcp
     assert supported_tool_groups(mac) == real_groups
 
@@ -47,7 +47,6 @@ def test_detect_capabilities_for_macos_linux_and_windows() -> None:
             or caps.launchd
             or caps.shell_sandbox
             or caps.voice_native
-            or caps.phone_usb
             or caps.keep_awake
         )
         assert caps.browser and caps.web_ui and caps.schedules and caps.mcp

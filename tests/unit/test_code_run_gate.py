@@ -307,7 +307,7 @@ def test_each_tool_a_code_cannot_call_is_named_has_a_reason_and_is_a_tool_of_dot
     }
     assert named <= set(NOT_CALLABLE)
     assert set(NOT_CALLABLE_PREFIXES) == {"terminal_", "phone_"}
-    assert all(refusal_for(name) for name in (*NOT_CALLABLE, "terminal_open", "phone_status"))
+    assert all(refusal_for(name) for name in (*NOT_CALLABLE, "terminal_open", "phone_location"))
     assert refusal_for("read_file") is None and refusal_for("mcp__github__list_issues") is None
     # Each is a tool Dot has: a tool renamed would leave its old name in the list and let the new one through.
     config = load_default_config()

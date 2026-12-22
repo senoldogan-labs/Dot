@@ -1,6 +1,6 @@
-"""The iPhone link and ``phone_status``, offline: a stand-in WebDriverAgent on this Mac answers the real adapter, the
-real tool registry and the real loop run with a scripted model, and the Mac's ``devicectl`` is a stand-in that flips the
-stand-in's server up when it is asked to launch the runner. Nothing reaches a real phone."""
+"""The iPhone link, offline: a stand-in WebDriverAgent on this Mac answers the real adapter, and the Mac's
+``devicectl`` is a stand-in that flips the stand-in's server up when it is asked to launch the runner. Nothing reaches
+a real phone."""
 
 import asyncio
 import json
@@ -10,36 +10,22 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 import pytest
 import pytest_asyncio
 
-from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import PhoneError
-from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
-from dotagent.evals.scripted import ScriptedProvider
-from dotagent.evals.types import ScriptedCall, ScriptedTurn
-from dotagent.llm.router import parse_model_ref
 from dotagent.phone.desk import PhoneDesk
 from dotagent.phone.handover import PhoneHandover
-from dotagent.phone.keeper import keep_once
+from dotagent.phone.keeper import keep_once, state_line
 from dotagent.phone.types import LeaseEnd, PhoneState, TakeAsk
 from dotagent.phone.wda import WdaClient
-from dotagent.runtime import Runtime, close_runtime, open_runtime
-from dotagent.store.models import EventRecord, RunRecord
-from dotagent.tools.meta import FINISH_TOOL
-from dotagent.tools.phone import render_status
-from dotagent.tools.phone_app import PHONE_APP_TOOLS
-from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
-_PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _UDID: str = "00008110-0001"
 _RUNNER: str = "dev.dotagent.wda.xctrunner"
-_WAIT_S: float = 60.0
 
 
 @dataclass
@@ -167,11 +153,6 @@ def _config(base: AppConfig, phone: PhoneStandIn) -> AppConfig:
     )
 
 
-@pytest_asyncio.fixture(scope="module", loop_scope="module")
-async def login_env() -> dict[str, str]:
-    return await read_login_env(load_default_config().shell.login_env_timeout_s, ())
-
-
 async def _quiet(run_id: str, why: LeaseEnd) -> None:
     return None
 
@@ -199,85 +180,8 @@ async def standin() -> AsyncIterator[PhoneStandIn]:
         yield phone
 
 
-def _turn(tool: str, arguments: dict[str, object]) -> ScriptedTurn:
-    return ScriptedTurn(text="", calls=(ScriptedCall(tool=tool, arguments=arguments),))
-
-
-@contextmanager
-def _home(config: AppConfig) -> Iterator[tuple[Path, AppConfig]]:
-    with scratch_home() as home, eval_environment(home, {}):
-        yield home, eval_config(config)
-
-
-def _wda_tool(name: str) -> bool:
-    """A tool of the WebDriverAgent link (``[phone]``), not one of the Dot Next app's (item 2051)."""
-    return name.startswith("phone_") and name not in PHONE_APP_TOOLS
-
-
 async def _tell_nobody(title: str, text: str) -> None:
     return None
-
-
-async def test_a_run_asks_the_phone_status_through_the_real_registry_and_sends_only_reads(
-    login_env: dict[str, str], standin: PhoneStandIn
-) -> None:
-    standin.up, standin.locked = True, False
-    turns: list[ScriptedTurn] = [
-        _turn("phone_status", {}),
-        _turn(FINISH_TOOL, {"answer": "Done.", "success": True}),
-    ]
-    with _home(_config(load_default_config(), standin)) as (_, config):
-        runtime: Runtime = await open_runtime(config, login_env)
-        try:
-            # The Dot Next app's tools (item 2051) are always registered and withheld from a run while
-            # Dot Next is not open.
-            assert [name for name in runtime.registry.tools if _wda_tool(name)] == [
-                "phone_status",
-                "phone_snapshot",
-                "phone_screenshot",
-                "phone_act",
-            ]
-            await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, turns))
-            manager: RunManager = RunManager(runtime)
-            try:
-                run: RunRecord = await manager.start(
-                    "Is my phone there?",
-                    "task",
-                    SCRIPTED_MODEL,
-                    None,
-                    "test",
-                    None,
-                    None,
-                    "standard",
-                    None,
-                    "ask",
-                    False,
-                    (),
-                )
-                async with asyncio.timeout(_WAIT_S):
-                    ended: RunRecord = await manager.wait(run.id)
-                assert ended.status == "done", ended
-                results: list[EventRecord] = await runtime.store.events_of_kind(run.id, "tool_result", 10)
-                text: str = str(results[0].data["text"])
-                assert "reachable and unlocked" in text and f"via {standin.url}" in text, text
-                # Dot's own words of the link: the run did not read outside content.
-                assert not await runtime.store.run_ever_tainted(run.id)
-                assert standin.requests and all(method == "GET" for method, _ in standin.requests), standin.requests
-                assert {path for _, path in standin.requests} <= {"/status", "/wda/locked"}
-            finally:
-                await manager.shutdown()
-        finally:
-            await close_runtime(runtime)
-
-
-async def test_the_tool_is_registered_only_while_the_phone_is_on(login_env: dict[str, str]) -> None:
-    with _home(load_default_config()) as (_, config):
-        runtime: Runtime = await open_runtime(config, login_env)
-        try:
-            assert runtime.phone is None
-            assert not [name for name in runtime.registry.tools if _wda_tool(name)]
-        finally:
-            await close_runtime(runtime)
 
 
 async def test_a_locked_or_silent_phone_says_so_in_dots_own_words(standin: PhoneStandIn) -> None:
@@ -286,11 +190,10 @@ async def test_a_locked_or_silent_phone_says_so_in_dots_own_words(standin: Phone
     try:
         locked: PhoneState = await desk.check()
         assert locked.kind == "locked"
-        assert "reachable but locked: it can be neither read nor acted on" in render_status(locked, desk.now(), "u")
+        assert "reachable but locked: it can be neither read nor acted on" in state_line(locked, desk.now())
         standin.up = False
         silent: PhoneState = await desk.check()
-        line: str = render_status(silent, desk.now(), standin.url)
-        assert silent.kind == "unreachable" and line.startswith("iPhone: not reachable") and " via " not in line
+        assert silent.kind == "unreachable" and state_line(silent, desk.now()).startswith("not reachable")
     finally:
         await desk.aclose()
 
@@ -314,7 +217,7 @@ async def test_an_address_that_will_not_say_whether_it_is_locked_is_unclear_and_
         state: PhoneState = await keep_once(desk, tell, 0.0)
         assert (state.kind, state.url) == ("unclear", standin.url)
         assert len(told) == 1 and "cannot tell" in told[0][0]
-        line: str = render_status(state, desk.now(), standin.url)
+        line: str = state_line(state, desk.now())
         assert "not saying whether it is locked" in line and "Ignore" not in line
         with pytest.raises(PhoneError) as caught:
             await client.locked()
