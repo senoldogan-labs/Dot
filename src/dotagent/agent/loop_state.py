@@ -1,6 +1,7 @@
 """The ledger and the progress ladder of a run, stored so a resumed run does not start them again.
 
-The loop writes one ``loop_state`` event at the end of a step and after a compaction. A run that goes on from another
+The loop writes one ``loop_state`` event as a step begins, after the owner's words are taken in, after a compaction and
+after a step's calls (item 3786). A run that goes on from another
 reads that run's newest event and continues from it. A run with no such event starts both again, and its note says so.
 The limit clock is not in the snapshot: a resumed run starts its own minutes and tokens.
 
@@ -22,7 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import ConfigDict, JsonValue, ValidationError
+from pydantic import JsonValue, ValidationError
 
 from dotagent.agent.continuity import RunLedger
 from dotagent.agent.progress import WatchState
@@ -47,10 +48,7 @@ type Reminder = Literal["failure", "paths", "evidence"]
 
 class LoopState(FrozenModel):
     """What a resumed run picks up: the ledger, the watchdog's rung, what its calls showed, and the counters that decide
-    whether a finish is sent back. A field a later release adds is left out here, so that a snapshot it wrote is still
-    read after a step back to this one."""
-
-    model_config = ConfigDict(frozen=True, extra="ignore")
+    whether a finish is sent back."""
 
     ledger: RunLedger
     watch: WatchState
@@ -140,12 +138,14 @@ async def remember_loop_state(
 
 
 async def load_loop_state(store: Store, run_id: str) -> LoopState | None:
-    """The newest snapshot of ``run_id``, or ``None`` when it kept none or the one it kept cannot be read."""
+    """The newest snapshot of ``run_id``, or ``None`` when it kept none or the one it kept cannot be read. A field a
+    later release added, at any depth, is passed over, so that a snapshot it wrote is still read after a step back to
+    this one."""
     event = await store.last_event(run_id, LOOP_STATE_EVENT)
     if event is None:
         return None
     try:
-        return LoopState.model_validate(event.data)
+        return LoopState.model_validate(event.data, extra="ignore")
     except ValidationError as exc:
         log.warning("loop_state_unreadable", run_id=run_id, error=str(exc))
         return None

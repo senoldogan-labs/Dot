@@ -1432,6 +1432,19 @@ async def notes_to_hand(
     )
 
 
+async def notes_handed_again(
+    runtime: Runtime, handed: HandedNotes, left_out: int, skills: Sequence[Skill], present: str
+) -> str:
+    """The notes ``handed`` with a message that the context ``present`` (its user messages) no longer carries, as they
+    stand now, and the ones forgotten since and not named in it: for the note handed again after a compaction,
+    whichever messages it folded away. A note named as forgotten when the message came is among them (item 3795): the
+    line that said so may be folded away while its old text still stands."""
+    ids: list[str] = [record.id for record in (*handed.kept, *handed.stood_in)]
+    now: list[MemoryRecord] = await runtime.store.get_memories(ids)
+    gone: list[str] = sorted({*handed.forgotten, *ids} - {record.id for record in now})
+    return recalled_again([render_note(record) for record in now], left_out, skills, gone, present)
+
+
 def _too_slow(what: str, deadline: float) -> ProviderTransportError:
     """The error a start reports when the embedding service did not find its ``what`` within ``deadline`` seconds: it
     is slow to answer (a local server loading its model, or serving a chat model at the same time, held a start for
@@ -1569,7 +1582,9 @@ async def _execute_keeping_ended(
     """Run the calls Dot makes itself (a same-goal skill read, a proof check) one at a time, and their results as
     messages. A stop or crash part way keeps the results of the calls that had ended in the thread, as a cut step of
     the model's does (items 159, 552 and 3787), so what goes on there reads what they did instead of making them
-    again; the error that cut them is the one that goes on, whatever keeping them comes to."""
+    again; the error that cut them is the one that goes on, whatever keeping them comes to. The results of calls that
+    all ended are in the thread when this returns (item 3795): a stop that comes with their end wins over what this
+    returns (:func:`_unless_stopped`), and the caller then never sees them."""
     ended: list[ToolOutcome] = []
     try:
         outcomes: list[ToolOutcome] = await execute_calls(calls, registry, {}, context, agent.gate, 1, ended.append)
@@ -1582,6 +1597,7 @@ async def _execute_keeping_ended(
         except Exception as keeping:  # noqa: BLE001 - logged here; the error that cut the calls is raised again
             log.error("ended_calls_not_kept", run_id=agent.run.id, error=str(keeping))
         raise
+    await _store_results(agent, results)
     return outcomes, results
 
 
@@ -1994,7 +2010,6 @@ async def _complete_skill_reads(
             await agent.runtime.store.append_messages(agent.run.thread_id, [asked])
             outcomes, results = await _execute_keeping_ended(agent, (call,), registry, context, can_see)
             history.extend(results)
-            await _store_results(agent, results)
             if outcomes[0].result.is_error:
                 break
     return made
@@ -2502,7 +2517,6 @@ async def _run_proof(
         await runtime.store.append_messages(run.thread_id, [asked])
         ran, results = await _unless_stopped(agent, _execute_keeping_ended(agent, calls, registry, context, can_see))
         history.extend(results)
-        await _store_results(agent, results)
         outcomes = tuple(
             ProofOutcome(
                 check=check,
@@ -4568,19 +4582,11 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     handed_notes: HandedNotes = await notes_to_hand(runtime, run, remembered, carried)
     fresh_notes: list[str] = list(handed_notes.fresh)
     forgotten: list[str] = list(handed_notes.forgotten)
-    stood_in: list[MemoryRecord] = list(handed_notes.stood_in)
     extra_skills: list[Skill] = turn_skills(prompt_facts)
-    recalled_ids: list[str] = [record.id for record in (*handed_notes.kept, *stood_in)]
 
     async def recalled_now(present: str) -> str:
-        """The notes recalled for this message that the context ``present`` (its user messages) no longer carries, as
-        they stand now, and the ones forgotten since and not yet named: for the note handed again after a compaction,
-        whichever messages it folded away."""
-        kept: list[MemoryRecord] = await runtime.store.get_memories(recalled_ids)
-        gone: list[str] = sorted(set(recalled_ids) - {record.id for record in kept})
-        return recalled_again(
-            [render_note(record) for record in kept], recalled.tainted_left_out, extra_skills, gone, present
-        )
+        """What of this message's note a compaction folded away (:func:`notes_handed_again`)."""
+        return await notes_handed_again(runtime, handed_notes, recalled.tainted_left_out, extra_skills, present)
 
     # How the run was started goes under its goal, not into the system prompt (item 1219), and comes again after a
     # compaction that folded it away.
