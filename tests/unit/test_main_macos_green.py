@@ -401,7 +401,8 @@ def test_a_run_that_got_no_machine_says_nothing_of_its_commit(monkeypatch: pytes
     assert green._cancelled(5)
     assert green.main(["report", "--sha", "abc", "--this-run", "5"]) == 0
     assert said == []
-    assert not green.no_machine("ios.yml", [passed, unserved])  # a night with no machine did not pass
+    night: dict[str, object] = {"event": "schedule"}
+    assert not green.no_machine("ios.yml", night, [passed, unserved])  # a night with no machine did not pass
     for red in ({**unserved, "runner_id": 42}, {**unserved, "conclusion": "failure"}):
         answers["jobs"] = [passed, unserved, red, summary, report]
         assert not green._cancelled(5)
@@ -615,3 +616,45 @@ def test_a_partial_iphone_push_run_does_not_close_the_fix_item_but_a_whole_run_d
     assert calls == []
     green._report_suite("abc", passed, [], False)
     assert [call[:2] for call in calls] == [["issue", "close"]]
+
+
+_IOS_UNSERVED: Path = (
+    Path(__file__).resolve().parents[1] / "fixtures" / "main_macos_green" / "ios_no_machine_2026_12_22.json"
+)
+
+
+def _ios_report(
+    monkeypatch: pytest.MonkeyPatch, run: dict[str, object], jobs: list[dict[str, object]]
+) -> list[tuple[str, ...]]:
+    """The failed jobs of each run the report of the iPhone app's ``run`` with ``jobs`` hands to its fix item."""
+    told: list[tuple[str, ...]] = []
+    monkeypatch.setattr(green, "_report_suite", lambda sha, spoke, listed, partial: told.append(spoke.failed_jobs))
+    _fake_github(monkeypatch, {"run": run, "jobs": jobs, "group": []})
+    assert green.main(["report", "--sha", "abc", "--this-run", str(run["id"])]) == 0
+    return told
+
+
+def test_recorded_ios_push_runs_that_got_no_machine_are_neither_red_nor_a_night(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 3886: on 2026-12-22 three push runs of ios.yml on main had `engine` (in one, `build` too) cancelled after a
+    quarter of an hour with no machine, `ios` failed for it, and each was written to the fix item of a red suite. They
+    did not run: the item is neither told nor closed, and no push's run speaks for the night the deploy reads."""
+    loaded: object = json.loads(_IOS_UNSERVED.read_text())
+    assert isinstance(loaded, dict)
+    runs: list[dict[str, object]] = loaded["runs"]
+    assert [_ios_report(monkeypatch, run, loaded["jobs"][str(run["id"])]) for run in runs] == [[], [], []]
+    assert green.night_run(runs) is None
+
+
+def test_an_ios_run_with_a_machine_or_a_failed_job_or_of_a_night_stays_red(monkeypatch: pytest.MonkeyPatch) -> None:
+    loaded: object = json.loads(_IOS_UNSERVED.read_text())
+    assert isinstance(loaded, dict)
+    run: dict[str, object] = loaded["runs"][0]
+    jobs: list[dict[str, object]] = loaded["jobs"][str(run["id"])]
+    # A timeout or a stop by hand of a job that had a machine, and a job that failed beside the one that had none.
+    for change in ({"name": "engine", "runner_id": 42}, {"name": "build", "conclusion": "failure"}):
+        changed = [{**job, **change} if job["name"] == change["name"] else job for job in jobs]
+        assert len(_ios_report(monkeypatch, run, changed)) == 1, change
+    for event in ("schedule", "workflow_dispatch"):
+        assert _ios_report(monkeypatch, {**run, "event": event}, jobs) == [("engine", "ios")], event
