@@ -529,7 +529,10 @@ the bot's header.
    here, and for a finished answer **New chat from here**, item 2866: a chat of its own with the same bot, holding this chat up to
    and including that answer, opened in place with a line at its top, "From" and the first chat's name, that leads back; the first
    chat stays as it was, and a tap sent again after a failure makes one chat); a hold no longer selects an answer's words, Select text does, and its sheet shows the answer as the chat draws it (bold, code, lists, links, no Markdown marker) with every part of it selectable and copied as plain words (item 2891); VoiceOver reaches it as the message's "Message
-   actions", and a press on the dim or VoiceOver's escape closes it. No row stands under a message (item 2571): its copy,
+   actions", and a press on the dim or VoiceOver's escape closes it. With VoiceOver on, an open chat says when
+   an answer has finished (its start, as plain words) and when a card asks something (its title and what it asks);
+   words still being written, older messages and what the chat held as it was opened are not said (item 3903).
+   No row stands under a message (item 2571): its copy,
    its reactions and its time are the hold and the drag; under Dot's answer only the reactions that stand on it show, a
    tap taking one back. A drag of the chat to the left (item 2450) slides
    its rows and shows when each message was written in a column at the right, springing back as the finger lifts; the
