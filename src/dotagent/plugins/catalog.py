@@ -1,6 +1,7 @@
 """The catalog of plugins: every plugins directory read, the usable plugins by name, and what was left out and why."""
 
 import asyncio
+import os
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from dotagent.core.errors import PluginError
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.paths import plugins_data_dir, plugins_dir, workspace_dir
 from dotagent.core.types import FrozenModel, JsonObject
-from dotagent.plugins.manifest import PluginVariables, parse_manifest, parse_servers_file, to_server_config
+from dotagent.plugins.manifest import PluginVariables, inside, parse_manifest, parse_servers_file, to_server_config
 from dotagent.plugins.types import (
     MANIFEST_DIR,
     MANIFEST_FILE,
@@ -68,38 +69,48 @@ def _listed(value: str | list[str]) -> list[str]:
 
 
 def _skill_dirs(folder: Path, manifest: PluginManifest) -> tuple[tuple[Path, ...], tuple[PluginProblem, ...]]:
-    """``skills/`` when it exists, plus the directories the manifest names, which must exist."""
+    """``skills/`` when it exists, plus the directories the manifest names, which must exist; each within ``folder``."""
     found: list[Path] = []
     problems: list[PluginProblem] = []
-    default: Path = folder / SKILLS_DIR
-    if default.is_dir():
-        found.append(default)
-    for entry in _listed(manifest.skills):
-        named: Path = folder / entry
-        if named.is_dir():
+    default: list[str] = [SKILLS_DIR] if (folder / SKILLS_DIR).is_dir() else []
+    for entry in (*default, *_listed(manifest.skills)):
+        try:
+            named: Path = inside(folder, entry)
+        except PluginError as exc:
+            problems.append(PluginProblem(path=folder, reason=_reason(exc)))
+            continue
+        # os.path.isdir: a path the file system cannot look up (too long) is one that does not exist.
+        if os.path.isdir(named):
             found.append(named)
         else:
             problems.append(PluginProblem(path=named, reason="a skills directory named in plugin.json does not exist"))
     return tuple(found), tuple(problems)
 
 
-def _server_entries(folder: Path, manifest: PluginManifest) -> dict[str, tuple[McpServerJson, Path]]:
-    """The servers of ``.mcp.json`` and those of the manifest, each with the file it came from."""
+def _server_entries(
+    folder: Path, manifest: PluginManifest
+) -> tuple[dict[str, tuple[McpServerJson, Path]], tuple[PluginProblem, ...]]:
+    """The servers of ``.mcp.json`` and those of the manifest, each with the file it came from; a file that is not
+    within ``folder`` is not read."""
     entries: dict[str, tuple[McpServerJson, Path]] = {}
-    mcp_file: Path = folder / MCP_FILE
-    if mcp_file.is_file():
-        for name, entry in parse_servers_file(mcp_file, _read_text(mcp_file)).mcp_servers.items():
-            entries[name] = (entry, mcp_file)
-    manifest_path: Path = folder / MANIFEST_DIR / MANIFEST_FILE
+    problems: list[PluginProblem] = []
     inline: str | dict[str, McpServerJson] = manifest.mcp_servers
+    files: list[str] = [MCP_FILE] if (folder / MCP_FILE).is_file() else []
     if isinstance(inline, str):
-        named: Path = folder / inline
+        files.append(inline)
+    for written in files:
+        try:
+            named: Path = inside(folder, written)
+        except PluginError as exc:
+            problems.append(PluginProblem(path=folder, reason=_reason(exc)))
+            continue
         for name, entry in parse_servers_file(named, _read_text(named)).mcp_servers.items():
             entries.setdefault(name, (entry, named))
-    else:
+    if not isinstance(inline, str):
+        manifest_path: Path = folder / MANIFEST_DIR / MANIFEST_FILE
         for name, entry in inline.items():
             entries.setdefault(name, (entry, manifest_path))
-    return entries
+    return entries, tuple(problems)
 
 
 def _written_values(entry: McpServerJson) -> list[str]:
@@ -117,19 +128,19 @@ def _data_dir(plugin: str, entries: dict[str, tuple[McpServerJson, Path]]) -> Pa
 
 
 def read_plugin(folder: Path) -> PluginReading:
-    """The plugin in ``folder``. A server that cannot be configured or a skills directory that is missing is reported
-    and left out; the rest of the plugin is used."""
+    """The plugin in ``folder``. A server that cannot be configured, a skills directory that is missing, and a skills
+    directory or servers file that is not within ``folder`` is reported and left out; the rest of the plugin is used."""
     manifest_path: Path = folder / MANIFEST_DIR / MANIFEST_FILE
     if not manifest_path.is_file():
         raise PluginError("the folder has no .claude-plugin/plugin.json, so it is not a plugin", {"path": str(folder)})
     manifest: PluginManifest = parse_manifest(manifest_path, _read_text(manifest_path))
-    entries: dict[str, tuple[McpServerJson, Path]] = _server_entries(folder, manifest)
+    entries, outside = _server_entries(folder, manifest)
     variables: PluginVariables = PluginVariables(
         root=folder, data=_data_dir(manifest.name, entries), project=workspace_dir()
     )
     skill_dirs, problems = _skill_dirs(folder, manifest)
     servers: list[McpServerConfig] = []
-    reported: list[PluginProblem] = list(problems)
+    reported: list[PluginProblem] = [*problems, *outside]
     for name, (entry, path) in entries.items():
         try:
             servers.append(to_server_config(manifest.name, name, entry, variables, path))

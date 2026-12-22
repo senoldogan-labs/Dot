@@ -12,6 +12,7 @@ bounds: the gallery lists it, its updates are looked for and it is not proposed 
 read is logged and taken as empty: the next night looks again, and nothing it held was installed by it.
 """
 
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -21,6 +22,7 @@ from pydantic import Field, ValidationError
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.plugins.gallery import GalleryCategory, GalleryEntry, GalleryMarker, installed_marker
+from dotagent.proactive.text import one_line
 
 log = get_logger(__name__)
 
@@ -32,6 +34,8 @@ MAX_LOOKED: int = 600
 MAX_SEEN: int = 2000
 MAX_DECLINED: int = 5000
 MAX_FINDINGS: int = 40
+# The most characters of why a review's risk is what it is.
+WHY_CHARS: int = 280
 
 # Where a candidate comes from, by how far Dot trusts the publisher before reading a line: Anthropic's own marketplaces
 # and the makers of what the skills are about ("a"), the rest that passed the rules ("b").
@@ -61,6 +65,8 @@ class Finding(FrozenModel):
     severity: Severity
     path: str
     detail: str = Field(max_length=200)
+    # The files it stands for: more than one for a finding that sums several (the first of them is ``path``).
+    count: int = Field(default=1, ge=1)
 
 
 class Review(FrozenModel):
@@ -110,6 +116,25 @@ class Candidate(FrozenModel):
     failure: str | None = None
 
 
+def scan_refusal(review: Review, findings: Sequence[Finding]) -> Review:
+    """``review`` as it stands, or, when the scan has a ``high`` finding, refused at high risk whatever it said, with
+    the rules of those findings before its reason when the model had not refused it itself."""
+    rules: str = ", ".join(dict.fromkeys(finding.rule for finding in findings if finding.severity == "high"))
+    if not rules:
+        return review
+    why: str = review.why if review.refuse else one_line(f"[{rules}] {review.why}", WHY_CHARS)
+    return review.model_copy(update={"risk": "high", "refuse": True, "why": why})
+
+
+def _held_to_scan(candidate: Candidate) -> Candidate:
+    """``candidate``, refused when it still waits for the owner though its scan has a ``high`` finding (one kept by a
+    Dot that proposed it all the same)."""
+    if candidate.state not in ("proposed", "installing") or all(one.severity != "high" for one in candidate.findings):
+        return candidate
+    review: Review | None = None if candidate.review is None else scan_refusal(candidate.review, candidate.findings)
+    return candidate.model_copy(update={"state": "refused", "review": review})
+
+
 class ScoutState(FrozenModel):
     """The candidates, newest first, what was looked at (``repository@commit``), each plugin a night took and when
     (``seen``, ``repository:path``, the latest last: the next nights take first those taken longest ago), and when the
@@ -148,14 +173,16 @@ def looked_key(repository: str, commit: str) -> str:
 
 
 def read_state(raw: str | None) -> ScoutState:
-    """The state the store keeps; an empty one when it holds none, or one that cannot be read (logged)."""
+    """The state the store keeps; an empty one when it holds none, or one that cannot be read (logged). No candidate
+    with a ``high`` finding comes out of it as one that waits."""
     if raw is None:
         return ScoutState()
     try:
-        return ScoutState.model_validate_json(raw)
+        state: ScoutState = ScoutState.model_validate_json(raw)
     except ValidationError as error:
         log.warning("scout_state_unreadable", error=str(error)[:300])
         return ScoutState()
+    return state.model_copy(update={"candidates": tuple(_held_to_scan(one) for one in state.candidates)})
 
 
 def bounded(state: ScoutState) -> ScoutState:
