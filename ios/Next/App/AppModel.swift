@@ -997,8 +997,8 @@ final class AppModel {
         }
     }
 
-    /// Tells the Mac what iOS lets Dot Next reach now (item 2622), for the web's Access page. A refusal (a task holds the
-    /// phone, an older Mac) is logged and the next coming to the front tells it again: the page only shows it.
+    /// Tells the Mac what iOS lets Dot Next reach now (item 2622), for the web's Access page. A refusal (an older Mac) is
+    /// logged and the next coming to the front tells it again: the page only shows it.
     func tellAccess() async {
         guard let api: DaemonAPI = engine?.api else { return }
         let report: AccessReport = AccessPermissions.now()

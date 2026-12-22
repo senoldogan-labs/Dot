@@ -13,15 +13,13 @@ wherever it opens (:data:`PAGE_HEADERS`).
 """
 
 import asyncio
-import functools
 import hashlib
 import hmac
 import ipaddress
 import os
-import re
 import secrets
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 from starlette.datastructures import Headers, MutableHeaders
@@ -345,58 +343,6 @@ def refuse_from_a_phone(scope: Scope, what: str, where: str = _ON_YOUR_MAC) -> N
         raise PhoneRefused(f"a phone cannot {what}: do it on your Mac", mac_only_context(where))
 
 
-# What a phone a run holds may still do (item 2338): read, and end the hold (``DELETE /api/phone/lease``).
-_READING_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS"})
-PHONE_LEASE_PATH: str = "/api/phone/lease"
-# The writes of Dot Next's own plumbing, which a held phone still makes (item 2393, the owner's yes of 2026-12-01): the
-# tokens APNs gives it for its alerts and Live Activities, and the answer to an ask Dot put to the phone (a calendar's
-# events, a reminder made), which is the phone's data and no answer of the owner's. Notification choices, pairing and a
-# payment key are the owner's and stay refused.
-_HELD_PHONE_PLUMBING: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("POST", "/api/phone/apns"),
-        ("DELETE", "/api/phone/apns"),
-        ("POST", "/api/phone/apns/activity"),
-        ("DELETE", "/api/phone/apns/activity"),
-        ("POST", "/api/phone/live-start-token"),
-        ("DELETE", "/api/phone/live-start-token"),
-    }
-)
-_PHONE_ASK_ANSWER: re.Pattern[str] = re.compile(r"/api/phone/asks/[A-Za-z0-9_-]+")
-_DESKTOP_HOLD_DROP: re.Pattern[str] = re.compile(r"/api/desktop/hold/[A-Za-z0-9_-]+")  # item 3501
-_HELD_PHONE: str = (
-    "Dot is using this iPhone for a task, so nothing it sends counts as your answer until you take it back: lock the "
-    "phone, switch apps, or press Take back"
-)
-_PAIRING_PAUSED: str = "Pairing is paused while Dot is using the iPhone. Take it back, then try again."
-
-# Whether a run holds the paired phone of this id now (:meth:`dotagent.phone.handover.PhoneHandover.leased_phone`).
-type HeldPhone = Callable[[str], bool]
-
-
-def held_phone_refusal(method: str, path: str, held: bool) -> Refusal | None:
-    """Why a request made with the key of a paired phone must not be served while a run holds that phone (item 2338,
-    the owner's yes of 2026-12-01): every write is refused (an approval answered, a message or a share sent, free mode
-    switched), whatever screen of the phone it came from, so that no answer the owner alone gives rests on what the
-    phone tools refuse to drive. A read is served, and so is the take back, ``DELETE /api/phone/lease`` exactly (item
-    2499: the answer to a handover question below it is a write as any other), and Dot Next's own plumbing
-    (:data:`_HELD_PHONE_PLUMBING`, an ask's answer, item 2393): refused, the app's alerts went to a token that changed
-    meanwhile and an ask a run waited on was lost."""
-    if not held or method.upper() in _READING_METHODS:
-        return None
-    if method.upper() == "DELETE" and path == PHONE_LEASE_PATH:
-        return None
-    if (method.upper(), path) in _HELD_PHONE_PLUMBING:
-        return None
-    if method.upper() == "POST" and _PHONE_ASK_ANSWER.fullmatch(path) is not None:
-        return None
-    if method.upper() == "DELETE" and _DESKTOP_HOLD_DROP.fullmatch(path) is not None:
-        return None
-    if method.upper() == "POST" and path == PAIR_PATH:
-        return Refusal(status=423, message=_PAIRING_PAUSED)
-    return Refusal(status=_HTTP_FORBIDDEN, message=_HELD_PHONE)
-
-
 def check_request(
     path: str,
     host: str | None,
@@ -533,18 +479,6 @@ def _ends_when_removed(receive: Receive, removed: asyncio.Event, gone: Message) 
     return guarded_receive
 
 
-def _ends_when_held(receive: Receive, held: Callable[[], bool]) -> Receive:
-    """``receive`` that tells the Talk session of a phone's key the socket went away once a run holds the phone (item
-    2338): the next frame the phone sends, a tenth of a second of microphone at most, ends the session instead of
-    reaching it."""
-
-    async def guarded_receive() -> Message:
-        message: Message = await receive()
-        return dict(_SOCKET_GONE) if held() else message
-
-    return guarded_receive
-
-
 class LocalGuard:
     """ASGI middleware that applies :func:`check_request` to every request and adds the security headers. ``phones``
     are the phones that hold a key of their own (item 670); none when it is ``None``."""
@@ -556,13 +490,10 @@ class LocalGuard:
         port: int,
         reach: frozenset[str],
         phones: PairedPhones | None = None,
-        held: HeldPhone | None = None,
         routes: Sequence[BaseRoute] = (),
     ) -> None:
         self._app: ASGIApp = app
         self._routes: Sequence[BaseRoute] = routes
-        # Whether a run holds a paired phone (item 2338); ``None`` where no phone can be held.
-        self._held: HeldPhone | None = held
         self._token: str = token
         self._port: int = port
         self._reach: frozenset[str] = reach
@@ -570,8 +501,7 @@ class LocalGuard:
 
     async def _socket(self, scope: Scope, receive: Receive, send: Send) -> None:
         """The Talk socket: a page of this Mac (:func:`check_socket`), or a paired phone's app with its key
-        (:func:`check_phone_socket`, item 2739), refused while a run holds the phone (item 2338: a session starts runs
-        from the phone's key, as a write does); one the phone opened ends when the phone is removed or held."""
+        (:func:`check_phone_socket`, item 2739); one the phone opened ends when the phone is removed."""
         headers: Headers = Headers(scope=scope)
         phone: str | None = (
             None if self._phones is None else self._phones.authenticate(bearer_token(headers.get("authorization")))
@@ -583,9 +513,6 @@ class LocalGuard:
             if phone is None
             else check_phone_socket(scope["path"], hosts, origins, self._port, self._reach)
         )
-        held: HeldPhone | None = self._held
-        if refused is None and phone is not None and held is not None and held(phone):
-            refused = Refusal(status=_HTTP_FORBIDDEN, message=_HELD_PHONE)
         if refused is not None:
             log.warning("socket_refused", path=scope["path"], reason=refused.message, phone=phone)
             await send({"type": "websocket.close", "code": 1008})
@@ -594,8 +521,6 @@ class LocalGuard:
             scope.setdefault("state", {})[PHONE_STATE] = phone
             await self._phones.used(phone, time.time())
             receive = _ends_when_removed(receive, self._phones.removed(phone), _SOCKET_GONE)
-            if held is not None:
-                receive = _ends_when_held(receive, functools.partial(held, phone))
         await self._app(scope, receive, send)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -633,8 +558,6 @@ class LocalGuard:
         )
         if refusal is None and paired is not None:
             refusal = _declared_phone_refusal(self._routes, scope)
-        if refusal is None and paired is not None and self._held is not None:
-            refusal = held_phone_refusal(str(scope.get("method", "")), path, self._held(paired))
         if refusal is None:
             if phone is not None and self._phones is not None:
                 scope.setdefault("state", {})[PHONE_STATE] = phone
