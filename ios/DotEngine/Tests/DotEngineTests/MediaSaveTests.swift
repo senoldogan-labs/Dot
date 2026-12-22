@@ -89,6 +89,63 @@ final class MediaSaveTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "the 150,000 bytes that came are not kept")
     }
 
+    func testAnImageThatGrewPastTheLastKnownSizeIsStoppedWithoutALength() async {
+        MediaStandIn.answer(.body(Data(repeating: 3, count: 513), length: -1))
+        do {
+            _ = try await api().fileImage(path: "growing.png", limit: 512)
+            XCTFail("the actual response is larger than the last preview")
+        } catch {
+            guard case .undecodable = error else { return XCTFail("expected the size limit, got \(error)") }
+        }
+    }
+
+    func testAnImageExactlyAtTheLimitKeepsItsOriginalBytes() async throws {
+        let body = Data((0..<127).map { UInt8($0) })
+        MediaStandIn.answer(.body(body, length: -1))
+        let actual = try await api().fileImage(path: "sample.png", limit: body.count)
+        XCTAssertEqual(actual, body)
+    }
+
+    func testAnExistingDestinationIsNeitherOverwrittenNorRemoved() async throws {
+        let file = destination()
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let original = Data("existing".utf8)
+        try original.write(to: file)
+        MediaStandIn.answer(.body(Data("new".utf8), length: 3))
+        do {
+            try await api().saveFileMedia(path: "sample.mp4", to: file, limit: 32)
+            XCTFail("saving must not replace an existing file")
+        } catch { guard case .request(.undecodable) = error else { return XCTFail("unexpected failure: \(error)") } }
+        XCTAssertEqual(try Data(contentsOf: file), original)
+    }
+
+    func testLaterChunkPreservesOrderAtTheLimitOrRemovesThePartialFileOverIt() async throws {
+        for limit in [6, 5] {
+            let prefix = Data([4, 8, 3])
+            let suffix = Data([12, 0, 9])
+            let file = destination()
+            let client = api()
+            MediaStandIn.answer(.paused(prefix))
+            let copy = Task {
+                try await client.saveFileMedia(path: "sample.mp4", to: file, limit: limit)
+            }
+            defer { copy.cancel() }
+            // Do not release the second network chunk until the first is visible at the disk sink.
+            for _ in 0..<200 where (try? Data(contentsOf: file)) != prefix { try await Task.sleep(for: .milliseconds(25)) }
+            guard (try? Data(contentsOf: file)) == prefix else { return XCTFail("the first chunk never reached disk") }
+            MediaStandIn.finishPaused(with: suffix)
+            do {
+                try await copy.value
+                XCTAssertEqual(limit, 6, "a stream exceeding the limit cannot succeed")
+                XCTAssertEqual(try Data(contentsOf: file), prefix + suffix)
+            } catch {
+                XCTAssertEqual(error as? MediaSaveFailure, .tooLarge(limit: 5))
+                XCTAssertEqual(limit, 5)
+                XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+            }
+        }
+    }
+
     func testCancellingStopsTheTransferAndRemovesTheFile() async throws {
         MediaStandIn.answer(.stalls(after: Data(repeating: 9, count: 200_000)))
         let file: URL = destination()
@@ -118,13 +175,21 @@ final class MediaStandIn: URLProtocol, @unchecked Sendable {
         case status(Int, String)
         case breaksAfter(Data)
         case stalls(after: Data)
+        case paused(Data)
     }
 
     private static let lock: NSLock = NSLock()
     nonisolated(unsafe) private static var next: Answer = .status(404, "")
     nonisolated(unsafe) private static var log: [String] = []
 
-    static func reset() { lock.withLock { next = .status(404, ""); log = [] } }
+    nonisolated(unsafe) private static var paused: MediaStandIn?
+    static func reset() { lock.withLock { next = .status(404, ""); log = []; paused = nil } }
+    static func finishPaused(with data: Data) {
+        let held = lock.withLock { let held = paused; paused = nil; return held }
+        guard let held else { return XCTFail("the first network chunk was not sent") }
+        held.client?.urlProtocol(held, didLoad: data)
+        held.client?.urlProtocolDidFinishLoading(held)
+    }
     static func answer(_ answer: Answer) { lock.withLock { next = answer } }
     static var seen: [String] { lock.withLock { log } }
 
@@ -164,6 +229,10 @@ final class MediaStandIn: URLProtocol, @unchecked Sendable {
             respond(200, length: nil)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+        case .paused(let prefix):
+            respond(200, length: nil)
+            Self.lock.withLock { Self.paused = self }
+            client?.urlProtocol(self, didLoad: prefix)
         case .stalls(let data):
             respond(200, length: nil)
             client?.urlProtocol(self, didLoad: data)

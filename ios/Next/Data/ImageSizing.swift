@@ -11,6 +11,8 @@ enum ImageSizing {
     static let preview: CGFloat = 240
     /// The long side of a screenshot drawn in the chat, in pixels.
     static let display: CGFloat = 1600
+    /// The full-screen viewer keeps room to zoom without holding an original camera bitmap.
+    static let zoom: CGFloat = 4096
     /// The JPEG quality of a photo sent.
     static let quality: CGFloat = 0.8
 
@@ -18,6 +20,49 @@ enum ImageSizing {
     /// image. ImageIO decodes straight to the smaller size, so the whole picture is never held in memory.
     static func decoded(_ data: Data, longest: CGFloat) -> UIImage? {
         guard let source: CGImageSource = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: NSNumber(value: false)] as CFDictionary) else { return nil }
+        return thumbnail(source, longest: longest)
+    }
+
+    static func fits(width: Int, height: Int, pixels: Int) -> Bool {
+        width > 0 && height > 0 && width <= pixels / height
+    }
+
+    /// The size a picture says it has, read without drawing it; `nil` when it is no picture.
+    static func pixels(_ data: Data) -> (width: Int, height: Int)? {
+        CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap(pixels)
+    }
+
+    private static func pixels(_ source: CGImageSource) -> (width: Int, height: Int)? {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,
+            let height = properties[kCGImagePropertyPixelHeight] as? NSNumber
+        else { return nil }
+        return (width.intValue, height.intValue)
+    }
+
+    /// Avoid doing a full-screen photo's thumbnail decode on the main actor during presentation.
+    static func preparedMediaPreview(_ data: Data, longest: CGFloat?, pixelLimit: Int = 64_000_000) async -> UIImage? {
+        let job = Task.detached(priority: .userInitiated) {
+            guard !Task.isCancelled else { return nil as UIImage? }
+            return mediaPreview(data, longest: longest, pixelLimit: pixelLimit)
+        }
+        let image = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+        return Task.isCancelled ? nil : image
+    }
+
+    /// Check the source dimensions before asking a codec to draw, even when the file is short.
+    static func mediaPreview(_ data: Data, longest: CGFloat?, pixelLimit: Int = 64_000_000) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+            let size = pixels(source), fits(width: size.width, height: size.height, pixels: pixelLimit)
+        else { return nil }
+        let edge = max(size.width, size.height)
+        guard let image = thumbnail(source, longest: longest ?? CGFloat(edge)), let raster = image.cgImage else { return nil }
+        if longest == nil, max(raster.width, raster.height) != edge ||
+            min(raster.width, raster.height) != min(size.width, size.height) { return nil }
+        return image
+    }
+
+    private static func thumbnail(_ source: CGImageSource, longest: CGFloat) -> UIImage? {
         let options: [CFString: NSNumber] = [
             kCGImageSourceCreateThumbnailFromImageAlways: NSNumber(value: true),
             kCGImageSourceCreateThumbnailWithTransform: NSNumber(value: true),

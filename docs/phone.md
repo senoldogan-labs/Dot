@@ -545,6 +545,12 @@ the bot's header.
    task to stop or ask aside, `/` offers `/plan` and the skills and starters already available there. The lists are read
    when a composer opens, not on each letter (item 2999).
 
+   When a file preview shows a photo, the phone limits the bytes as they arrive, even if the file changed on the Mac.
+   The full-screen attachment shows up to 4096 pixels on its long side; sharing the original file preserves its detail.
+   A byte-verified picture can still be shared or saved when it is too large to draw. A PDF copy uses every page
+   at the resolution sent by the Mac; the phone never offers a lower-resolution or partial PDF as the file.
+   Site icons are read up to 512 KiB and drawn at up to 96 pixels (item 3664).
+
    With a hardware keyboard, Settings › General › Messages chooses what sends: **Return** sends and Shift+Return adds a
    line, or **⌘Return** sends and Return adds a line (the default). An open command list takes a plain Return first;
    Shift+Return always adds a line, and ⌘Return keeps sending in both choices. On a touch screen Return always adds a
