@@ -75,6 +75,15 @@ async def _until(subscription: Subscription, run_id: str, kind: str) -> EventRec
             return event
 
 
+async def _until_each(subscription: Subscription, run_ids: frozenset[str], kind: str) -> None:
+    """Wait until each of ``run_ids`` has published an event of ``kind``, in whatever order they do."""
+    left: set[str] = set(run_ids)
+    while left:
+        event: EventRecord = await subscription.queue.get()
+        if event.kind == kind:
+            left.discard(event.run_id)
+
+
 async def _cut_in(child: asyncio.subprocess.Process, tool: str) -> str:
     """Read what the process of a run says until a call of ``tool`` starts; the id of the run."""
     assert child.stdout is not None
@@ -379,8 +388,7 @@ async def test_a_run_the_store_cannot_read_is_marked_failed_and_the_other_runs_s
                 async with runtime.bus.subscribe(None) as subscription:
                     runs: list[RunRecord] = [await _start(manager, goal) for goal in ("Row", "History", GOAL)]
                     async with asyncio.timeout(_TIME_LIMIT_S):
-                        for run in runs:
-                            await _until(subscription, run.id, "approval_requested")
+                        await _until_each(subscription, frozenset(run.id for run in runs), "approval_requested")
             finally:
                 await manager.shutdown()
             database: Path = db_path()
