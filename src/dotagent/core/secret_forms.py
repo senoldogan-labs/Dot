@@ -11,7 +11,9 @@ import html
 import json
 import re
 import string
-from collections.abc import Iterable, Iterator
+from bisect import bisect_left
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from functools import lru_cache
 from urllib.parse import quote, quote_plus
 
@@ -151,7 +153,84 @@ def forget_forms() -> None:
     forms_of.cache_clear()
     _ordered.cache_clear()
     _word_patterns.cache_clear()
+    _read_back_forms.cache_clear()
     re.purge()
+
+
+# A character as HTML writes it: by its number or by a name.
+_ENTITY: re.Pattern[str] = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
+# One character as an address writes it, the bytes of its UTF-8, or as JSON does, two halves for one past U+FFFF.
+_ESCAPED_CHARACTER: re.Pattern[str] = re.compile(
+    r"%[0-7][0-9A-Fa-f]|%[C-Dc-d][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ee][0-9A-Fa-f](?:%[89ABab][0-9A-Fa-f]){2}"
+    r"|%[Ff][0-4](?:%[89ABab][0-9A-Fa-f]){3}"
+    r"|\\u[Dd][89ABab][0-9A-Fa-f]{2}\\u[Dd][C-Fc-f][0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}"
+)
+
+
+@dataclass(frozen=True)
+class _Reading:
+    """A text read one way, and where its characters stand in ``of``, the reading it was made from (None: the text
+    itself): each place of ``joins`` (a character that several of ``of``'s were read as) moves what comes after it on by
+    ``shifts`` in all."""
+
+    text: str
+    joins: tuple[int, ...]
+    shifts: tuple[int, ...]
+    of: "_Reading | None"
+
+    def place(self, at: int) -> int:
+        """Where the reading's character ``at`` begins in the text itself; for the end of a run of characters, where it
+        ends."""
+        before: int = bisect_left(self.joins, at)
+        there: int = at + (self.shifts[before - 1] if before else 0)
+        return there if self.of is None else self.of.place(there)
+
+
+def _escaped_character(escape: str) -> str:
+    """The character ``escape`` (of :data:`_ESCAPED_CHARACTER`) writes; an escape of none is given back as it is."""
+    try:
+        if escape[0] == "%":
+            return bytes.fromhex(escape.replace("%", "")).decode("utf-8")
+        return bytes.fromhex(escape.replace("\\u", "")).decode("utf-16-be")
+    except UnicodeDecodeError:
+        return escape
+
+
+def _read_back(reading: _Reading, written: re.Pattern[str], character_of: Callable[[str], str]) -> _Reading:
+    """``reading`` with each character that ``written`` finds read back by ``character_of``."""
+    parts: list[str] = []
+    joins: list[int] = []
+    shifts: list[int] = []
+    done: int = 0
+    length: int = 0
+    for found in written.finditer(reading.text):
+        character: str = character_of(found.group())
+        if len(character) != 1:
+            continue
+        parts += (reading.text[done : found.start()], character)
+        length += found.start() - done + 1
+        done = found.end()
+        joins.append(length - 1)
+        shifts.append(done - length)
+    return _Reading("".join((*parts, reading.text[done:])), tuple(joins), tuple(shifts), reading)
+
+
+def _unescaped(text: str) -> _Reading:
+    """``text`` with its HTML entities read back, then its ``%41`` and ``\\u0041`` escapes."""
+    reading: _Reading = _Reading(text, (), (), None)
+    if "&" in text:
+        reading = _read_back(reading, _ENTITY, html.unescape)
+    if "%" in reading.text or "\\u" in reading.text:
+        reading = _read_back(reading, _ESCAPED_CHARACTER, _escaped_character)
+    return reading
+
+
+@lru_cache(maxsize=_SETS_KEPT)
+def _read_back_forms(values: frozenset[str], min_chars: int) -> tuple[str, ...]:
+    """The forms of ``values``, each read back as a text is (:func:`_unescaped`), so that the two meet whatever way the
+    text wrote each character in. One that is then shorter than ``min_chars`` is left out."""
+    forms: set[str] = {_unescaped(form).text for form in _ordered(values, min_chars)}
+    return tuple(sorted((form for form in forms if len(form) >= min_chars), key=lambda form: (-len(form), form)))
 
 
 def _found(text: str, form: str) -> Iterator[tuple[int, int]]:
@@ -169,26 +248,35 @@ def _found(text: str, form: str) -> Iterator[tuple[int, int]]:
 
 def mask_each(text: str, held: Iterable[tuple[Iterable[str], str]], min_chars: int) -> str:
     """:func:`mask_values` for values of more than one mask, each group of ``held`` with its own. Every form is looked
-    for in ``text`` as it was, and places that overlap become one, under the mask of the longest: masked one group
-    after the other, a value that stands inside a longer one would break it, and what is left of the longer one would
-    be found by no mask (item 3842)."""
-    places: list[tuple[int, int, str]] = sorted(
-        (start, end, mask)
-        for values, mask in held
-        for form in held_forms(values, min_chars)
-        for start, end in _found(text, form)
+    for in ``text`` as it was, and in the text with its escapes read back, as a page may mix the ways it writes a
+    value's characters and no list of forms holds them all (item 3850). Places that overlap become one, under the mask
+    of the longest: masked one group after the other, a value that stands inside a longer one would break it, and what
+    is left of the longer one would be found by no mask (item 3842)."""
+    groups: list[tuple[frozenset[str], str]] = [(frozenset(values), mask) for values, mask in held]
+    plain: _Reading = _Reading(text, (), (), None)
+    searched: list[tuple[_Reading, str, str]] = [
+        (plain, form, mask) for values, mask in groups for form in _ordered(values, min_chars)
+    ]
+    read: _Reading = _unescaped(text)
+    if read.text != text:
+        searched += [(read, form, mask) for values, mask in groups for form in _read_back_forms(values, min_chars)]
+    # A place, the length of the form found there (a run of places that overlap is longer), and its mask.
+    places: list[tuple[int, int, int, str]] = sorted(
+        (reading.place(start), reading.place(end), len(form), mask)
+        for reading, form, mask in searched
+        if form in reading.text
+        for start, end in _found(reading.text, form)
     )
     parts: list[str] = []
     done: int = 0
     index: int = 0
     while index < len(places):
-        start, end, mask = places[index]
-        longest: int = end - start
+        start, end, longest, mask = places[index]
         index += 1
         while index < len(places) and places[index][0] < end:
-            inner_start, inner_end, inner_mask = places[index]
-            if inner_end - inner_start > longest:
-                longest, mask = inner_end - inner_start, inner_mask
+            _, inner_end, length, inner_mask = places[index]
+            if length > longest:
+                longest, mask = length, inner_mask
             end = max(end, inner_end)
             index += 1
         parts += (text[done:start], mask)
@@ -198,8 +286,18 @@ def mask_each(text: str, held: Iterable[tuple[Iterable[str], str]], min_chars: i
 
 def mask_values(text: str, values: Iterable[str], mask: str, min_chars: int) -> str:
     """``text`` with each of ``values`` of ``min_chars`` characters or more replaced by ``mask`` in each of the forms
-    of :func:`forms_of`, the longest first. A shorter value is left alone: masking it would cut ordinary words. The
-    forms of a set of values are made once and kept, so a long text costs one search for each."""
-    for form in _ordered(frozenset(values), min_chars):
-        text = text.replace(form, mask)
-    return text
+    of :func:`forms_of`, however the text mixes them (:func:`mask_each`). A shorter value is left alone: masking it
+    would cut ordinary words. The forms of a set of values are made once and kept, so a long text costs one search for
+    each. A mask can stand beside the text around a value so that a later value now stands there (``***`` and ``suffix``
+    make ``***suffix``), as it did when each value was masked after the one before: the pass is made again while it
+    makes the text shorter. A pass that does not shorten it only found a value inside a mask
+    (``vault`` in ``[filled from your vault]``), and repeating that would grow the text for good. A text with nothing to
+    hide is read once."""
+    held: tuple[str, ...] = tuple(values)
+    masked: str = mask_each(text, ((held, mask),), min_chars)
+    while masked != text:
+        text = masked
+        again: str = mask_each(masked, ((held, mask),), min_chars)
+        if len(again) < len(masked):
+            masked = again
+    return masked

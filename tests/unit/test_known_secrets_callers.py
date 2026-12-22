@@ -34,6 +34,8 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     # a key the owner's message holds.
     "agent/work_words.py:_phrase": (True,),
     "agent/work_words.py:_tell": (True,),
+    # A page's text, in one pass with the values its chat filled, so that a short one breaks no other (item 3850).
+    "browser/session.py:BrowserSession._held": (True,),
     # The events of a call, then what its tool returned (item 857: before the run reads it).
     "agent/executor.py:_execute_one": (True, True),
     "agent/executor.py:_record_yolo": (True,),
