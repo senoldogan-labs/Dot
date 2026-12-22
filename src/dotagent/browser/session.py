@@ -57,6 +57,8 @@ from dotagent.browser.driver import (
     bring_to_front,
     capture_page,
     cookie_secrets,
+    cut_page_text,
+    cut_script_value,
     document_of,
     element_now,
     fill_login_field,
@@ -3764,7 +3766,7 @@ class BrowserSession:
             page_text: str = await self._read_held(
                 tab, lambda: visible_text(tab.page, ref, _ms(self._config.action_timeout_s))
             )
-            text: str = squeeze_text(self.held_back(thread_id, page_text))
+            text: str = squeeze_text(cut_page_text(self.held_back(thread_id, page_text), len(page_text)))
             return TextView(
                 url=tab.page.url, text=text[offset : offset + max_chars], offset=offset, total_chars=len(text)
             )
@@ -5070,7 +5072,7 @@ class BrowserSession:
             try:
                 before: _Watch = self._watch(thread, tab)
                 started: float = time.monotonic()
-                end, text = await run_script(tab.page, script, timeout_s, refs, self._still_ours)
+                end, text, cut = await run_script(tab.page, script, timeout_s, refs, self._still_ours)
                 if hide_secrets:
                     self._cookie_values.setdefault(thread_id, set()).update(await cookie_secrets(tab.page, address))
                 seconds: float = time.monotonic() - started
@@ -5107,9 +5109,11 @@ class BrowserSession:
                     requests=sum(sent.values()),
                     hosts=", ".join(sorted({line.split(" ", 1)[1].split("/", 1)[0] for line in sent})),
                 )
+            given: str = self.held_back(thread_id, text)
             return ScriptRun(
                 end=end,
-                text=self.held_back(thread_id, text),
+                text=cut_script_value(given) if cut else given,
+                cut=cut,
                 url=self.held_back(thread_id, current.page.url),
                 surprise=None if told is None else self.held_back(thread_id, told),
                 seconds=seconds,

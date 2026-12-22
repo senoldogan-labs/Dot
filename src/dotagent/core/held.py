@@ -9,7 +9,7 @@ import errno
 import os
 import stat
 from collections.abc import Sequence
-from io import BufferedWriter
+from io import BufferedReader, BufferedWriter
 from pathlib import Path
 
 
@@ -72,15 +72,26 @@ def open_regular(folder: int, name: str) -> int:
     return descriptor
 
 
-def read_regular(path: Path) -> bytes:
-    """What the regular file at the resolved ``path`` holds, read with no link followed along the path. Blocking."""
+def _held_file(path: Path) -> BufferedReader:
     folder: int = held_folder(path.parent)
     try:
         descriptor: int = open_regular(folder, path.name)
     finally:
         os.close(folder)
-    with os.fdopen(descriptor, "rb") as handle:
+    return os.fdopen(descriptor, "rb")
+
+
+def read_regular(path: Path) -> bytes:
+    """What the regular file at the resolved ``path`` holds, read with no link followed along the path. Blocking."""
+    with _held_file(path) as handle:
         return handle.read()
+
+
+def read_start(path: Path, max_bytes: int) -> bytes:
+    """The first ``max_bytes`` bytes of the regular file at the resolved ``path``, read as :func:`read_regular` reads
+    one. A file of any size costs no more than that. Blocking."""
+    with _held_file(path) as handle:
+        return handle.read(max_bytes)
 
 
 def open_new(folder: int, name: str) -> BufferedWriter:

@@ -29,6 +29,9 @@ class _Web:
         self.pages: dict[str, tuple[int, str, bytes]] = pages
         self.asked: list[str] = []
 
+    async def get_page(self, url: str) -> FetchedDocument:
+        return await self.get(url, 0)
+
     async def get(self, url: str, max_bytes: int) -> FetchedDocument:
         path: str = urlsplit(url).path
         self.asked.append(path)
