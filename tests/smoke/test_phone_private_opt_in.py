@@ -115,6 +115,17 @@ async def test_a_phone_that_lets_go_of_the_mac_is_pushed_nothing_and_a_late_post
         assert [device.phone_id for device in await store.list_apns_devices()] == [phone_id]
 
 
+async def test_a_late_post_of_an_iphones_old_pairing_does_not_take_its_address_back(own_home: Path) -> None:
+    """Item 3657: the iPhone paired again and registered; a post it made under the old pairing then comes in."""
+    async with served(own_home) as (client, _, runtime):
+        _, old = await pair_phone(client)
+        new_id, new = await pair_phone(client)
+        for phone, place, status in ((old, "100", 204), (new, "200", 204), (old, "101", 409)):
+            answer = await client.post("/phone/apns", json=_TOKENS, headers={**phone, ORDER_HEADER: place})
+            assert answer.status_code == status, answer.text
+        assert [device.phone_id for device in await runtime.store.list_apns_devices()] == [new_id]
+
+
 async def test_the_opt_in_is_kept_before_the_device_is(own_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """An event handled between the two writes would send detailed text to a phone opting in for the first time
     (item 3026): the opt-in is already there when the device row is written."""

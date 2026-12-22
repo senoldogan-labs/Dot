@@ -145,7 +145,8 @@ final class PhonePush {
 
     /// Whether a push, or a card, that names the pairing `phone` is of the Mac this phone is paired with now. A Mac the
     /// phone left while it was off may still push. One that names none (an older Mac's) counts as this Mac's, and so does
-    /// any while the key cannot be read: the request it leads to then fails and says so.
+    /// any while the key cannot be read: an answer to an approval then reads the key again and is sent to no other Mac,
+    /// and a tap or a wake only asks the Mac this phone is paired with.
     nonisolated static func isOurs(_ phone: Any?, key: () throws(KeychainError) -> String?) -> Bool {
         guard let phone = phone as? String else { return true }
         do throws(KeychainError) {

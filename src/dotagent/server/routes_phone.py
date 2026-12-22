@@ -42,6 +42,7 @@ from dotagent.notify.private_preview import (
     forget_order,
     opted_in,
     record_opt_in,
+    refuse_an_older_pairings_post,
     take_order,
 )
 from dotagent.notify.settings import PushSettings, forget_push_settings, keep_push_settings, push_settings_of
@@ -338,7 +339,9 @@ async def _register_apns(
 ) -> Response:
     phone_id: str = asking_phone(http)
     async with ctx.preview_keys.registering:
-        await take_order(ctx.runtime.store, phone_id, http.headers.get(ORDER_HEADER))
+        place: str | None = http.headers.get(ORDER_HEADER)
+        await take_order(ctx.runtime.store, phone_id, place)
+        await refuse_an_older_pairings_post(ctx.runtime.store, phone_id, registration.device_token, place)
         await _keep_registration(ctx, phones, registration, phone_id, http.headers.get(KEY_HEADER))
     return Response(status_code=204)
 

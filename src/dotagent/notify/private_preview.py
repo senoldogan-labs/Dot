@@ -77,6 +77,23 @@ async def take_order(store: Store, phone: str, sent: str | None) -> None:
     await store.kv_set(f"{_ORDER_PREFIX}{phone}", sent)
 
 
+async def refuse_an_older_pairings_post(store: Store, phone: str, device_token: str, sent: str | None) -> None:
+    """Refuse a device post of ``phone`` whose ``device_token`` another pairing registered with a later place (item
+    3657): the token is one app on one iPhone, which numbers its posts across the Macs and pairings it had, so this one
+    is its old pairing's, late, and would take the address from the pairing in use. Called as :func:`take_order` is,
+    which has checked ``sent``."""
+    if sent is None:
+        return
+    for device in await store.list_apns_devices():
+        if device.phone_id == phone or device.device_token != device_token:
+            continue
+        kept: str | None = await store.kv_get(f"{_ORDER_PREFIX}{device.phone_id}")
+        if kept is not None and int(sent) <= int(kept):
+            raise RegistrationOutrun(
+                "a later pairing of this phone is registered", {"order": int(sent), "kept": int(kept)}
+            )
+
+
 async def forget_order(store: Store, phone: str) -> bool:
     """Forget the place of the last device post of ``phone``, which was removed; whether one was kept."""
     return await store.kv_delete(f"{_ORDER_PREFIX}{phone}")
