@@ -1785,6 +1785,19 @@ def _split_words(text: str) -> list[str] | None:
         return None
 
 
+class _QuotedWord(str):
+    """A word whose operator characters the line quotes (``grep -F ">" notes.txt``): never a redirect or an operator,
+    though it reads as one once they are given back (item 3844)."""
+
+    __slots__ = ()
+
+
+def _shown(token: str) -> str:
+    """``token`` with its quoted operator characters given back, told apart from an operator of the line."""
+    shown: str = token.translate(_SHOW_OPERATORS)
+    return token if shown == token else _QuotedWord(shown)
+
+
 def _commands(tokens: list[str]) -> list[tuple[str, list[str]]]:
     """The simple commands of ``tokens``, each with the operator before it ("" for the first), their quoted operator
     characters given back. A bare ``{`` or ``}`` ends a command too, so that zsh's ``if test { cmd }`` shows ``cmd``."""
@@ -1798,13 +1811,15 @@ def _commands(tokens: list[str]) -> list[tuple[str, list[str]]]:
             current = []
             operator = token
         else:
-            current.append(token.translate(_SHOW_OPERATORS))
+            current.append(_shown(token))
     if current:
         commands.append((operator, current))
     return commands
 
 
 def _is_redirect(token: str) -> bool:
+    if isinstance(token, _QuotedWord):
+        return False
     return token != "" and all(char in "<>&|" for char in token) and token not in _OPERATORS
 
 
