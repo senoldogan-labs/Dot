@@ -133,6 +133,7 @@ from dotagent.vault.choices import LoginChoice, find_login, login_choices
 from dotagent.vault.hosts import elsewhere_advice, fills_on, same_site, site_key, site_label
 from dotagent.vault.items import MOST_NOTES_CHARS, LoginDraft, LoginFill
 from dotagent.vault.onepassword import Login, LoginSecret, VaultError, kept_token
+from dotagent.vault.secretstore import VaultStoreError
 
 _log = get_logger(__name__)
 
@@ -2228,12 +2229,49 @@ async def _notes_of(ctx: ToolContext, item_id: str) -> SecretStr | None:
         return None
 
 
-async def _undo_login(ctx: ToolContext, item_id: str, before: LoginDraft | None) -> None:
-    """A login whose fill failed: a new one is removed, one that stood is given back what it held."""
-    if before is None:
-        await ctx.runtime.vault_items.remove(item_id)
-    else:
-        await ctx.runtime.vault_items.update(item_id, before)
+async def _undo_login(ctx: ToolContext, item_id: str, before: LoginDraft | None) -> str | None:
+    """A login whose fill failed: a new one is removed, one that stood is given back what it held. Why that could not
+    be done, or ``None``: raised, it would stand in place of the fill's own failure and of its warning, or of the
+    call's cancel (item 3716)."""
+    try:
+        if before is None:
+            await ctx.runtime.vault_items.remove(item_id)
+        else:
+            await ctx.runtime.vault_items.update(item_id, before)
+    except Exception as error:  # noqa: BLE001 - told with the fill's failure, which it may not replace
+        # Its kind alone, but for the vault's own refusal, whose words hold no value: another error may quote what was
+        # being written.
+        _log.warning("login_undo_failed", run_id=ctx.run_id, login=item_id, error=type(error).__name__)
+        return error.message if isinstance(error, VaultStoreError) else type(error).__name__
+    return None
+
+
+def _fill_failed(item_id: str, failure: Exception, not_undone: str | None) -> str:
+    """What a run is told when the fill of a new login failed; ``not_undone`` says why the login could not be taken
+    back either."""
+    if not_undone is None:
+        return (
+            "filling the new login failed and Dot did not keep it: do not send this form, whose fields may "
+            f"hold part of it; open the page again and call {CREATE_LOGIN_TOOL} again. The failure: {failure}"
+        )
+    return (
+        f"filling the new login failed, and the login could not be taken back either ({not_undone}): a login for this "
+        f"account (id {item_id}) may stand in the vault with a password no account has. Do not send this form; tell "
+        f"the owner. The failure: {failure}"
+    )
+
+
+def _require_one_login(same: Sequence[VaultRecord], username: str, website: str) -> None:
+    """Refuse an account the vault holds more than one login of (item 3716): which of them works is not known, so Dot
+    changes none and makes no new one."""
+    if len(same) <= 1:
+        return
+    ids: str = ", ".join(item.id for item in same)
+    raise ToolInputError(
+        f"the vault holds {len(same)} logins of {username} on {site_label(website)} (ids {ids}): nothing was made or "
+        f"changed. Sign in with {FILL_LOGIN_TOOL} and one of them, or ask the owner to remove the extra ones.",
+        {"website": website},
+    )
 
 
 def _create_login_tool() -> RegisteredTool:
@@ -2297,6 +2335,7 @@ def _create_login_tool() -> RegisteredTool:
                 for item in await ctx.runtime.vault_items.of_kind("login")
                 if _same_account(item, website, args.username)
             ]
+            _require_one_login(existing, args.username, website)
             old_notes: str = ""
             old_password: SecretStr | None = None
             old_notes_secret: SecretStr | None = None
@@ -2350,12 +2389,8 @@ def _create_login_tool() -> RegisteredTool:
             except Exception as error:
                 # Not filled, so no account holds it: the vault does not keep a login that was never used. A field may
                 # hold part of it already, and a form sent so would make an account with a password kept nowhere.
-                await _undo_login(ctx, record.id, before)
-                raise ToolExecutionError(
-                    "filling the new login failed and Dot did not keep it: do not send this form, whose fields may "
-                    f"hold part of it; open the page again and call {CREATE_LOGIN_TOOL} again. The failure: {error}",
-                    {},
-                ) from error
+                not_undone: str | None = await _undo_login(ctx, record.id, before)
+                raise ToolExecutionError(_fill_failed(record.id, error, not_undone), {}) from error
             except BaseException:
                 await _undo_login(ctx, record.id, before)
                 raise
