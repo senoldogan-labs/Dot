@@ -142,7 +142,7 @@ def test_the_query_takes_a_time_and_refuses_what_is_not_one() -> None:
         with pytest.raises(ValidationError):
             RunsQuery(before=bad)
     # A token that is not one the daemon could have given is refused, not read as a place in the list.
-    for bad_token in ("", "run_1", "c1.", "c1.not-a-token!", "c2." + token[3:]):
+    for bad_token in ("", "run_1", "c1.", "c1.not-a-token!", "c2." + token[3:], run_cursor(1700000000.5, "\ud800")):
         assert read_run_cursor(bad_token) is None
         with pytest.raises(ValidationError):
             RunsQuery(before_cursor=bad_token)

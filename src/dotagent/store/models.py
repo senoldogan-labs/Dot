@@ -343,7 +343,8 @@ def read_run_cursor(token: str) -> RunCursor | None:
     began, run_id = pair
     if isinstance(began, bool) or not isinstance(began, (int, float)) or not math.isfinite(began) or began <= 0:
         return None
-    if not isinstance(run_id, str) or not 1 <= len(run_id) <= 64:
+    # A run's id is ASCII; JSON can carry half of a surrogate pair, which the database cannot take.
+    if not isinstance(run_id, str) or not run_id.isascii() or not 1 <= len(run_id) <= 64:
         return None
     return RunCursor(created_at=float(began), run_id=run_id)
 
