@@ -1,5 +1,6 @@
 """PDF text through PDFKit, the PDF reader of macOS."""
 
+from collections.abc import Iterator
 from typing import Protocol
 
 from dotagent.core.errors import WebError
@@ -24,14 +25,29 @@ def pdf_to_text(data: bytes, url: str) -> str:
     return _opened(data, url).string() or ""
 
 
+def pdf_to_text_cut(data: bytes, url: str, max_chars: int) -> tuple[str, bool]:
+    """:func:`pdf_to_text`, at most ``max_chars`` of it, and whether that cut it. The pages are read one at a time
+    first, so that the text of a PDF over the limit is never built whole."""
+    opened: PdfDocumentLike = _opened(data, url)
+    texts: list[str] = []
+    size: int = 0
+    for text in _page_texts(opened):
+        # The whole document's text has no line for a page without text.
+        if text:
+            texts.append(text)
+            size += len(text) + 1
+        if size > max_chars + 1:
+            return "\n".join(texts)[:max_chars], True
+    whole: str = opened.string() or ""
+    return whole[:max_chars], len(whole) > max_chars
+
+
 def pdf_to_text_within(data: bytes, url: str, max_chars: int) -> str:
     """:func:`pdf_to_text`, read page by page and refused as soon as the pages hold more than ``max_chars``."""
     opened: PdfDocumentLike = _opened(data, url)
     texts: list[str] = []
     size: int = 0
-    for index in range(opened.pageCount()):
-        page: PdfPageLike | None = opened.pageAtIndex_(index)
-        text: str = "" if page is None else page.string() or ""
+    for text in _page_texts(opened):
         size += len(text)
         if size > max_chars:
             raise WebError(
@@ -40,6 +56,12 @@ def pdf_to_text_within(data: bytes, url: str, max_chars: int) -> str:
             )
         texts.append(text)
     return "\n".join(texts)
+
+
+def _page_texts(opened: PdfDocumentLike) -> Iterator[str]:
+    for index in range(opened.pageCount()):
+        page: PdfPageLike | None = opened.pageAtIndex_(index)
+        yield "" if page is None else page.string() or ""
 
 
 def _opened(data: bytes, url: str) -> PdfDocumentLike:

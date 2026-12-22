@@ -5,6 +5,8 @@ with a fresh random nonce; the line above the fence is produced by Dot.
 """
 
 import asyncio
+import contextlib
+import hashlib
 import json
 import os
 import re
@@ -33,6 +35,7 @@ from dotagent.core.errors import (
     WebHandshakeRefused,
 )
 from dotagent.core.held import read_start, workspace_folder, write_new
+from dotagent.core.logs import get_logger
 from dotagent.core.text import text_window
 from dotagent.core.types import JsonObject
 from dotagent.llm.router import ModelRef, parse_model_ref
@@ -73,11 +76,11 @@ from dotagent.web.crawl import (
     page_links,
     scope_of,
 )
-from dotagent.web.documents import ReadableText, ReadDocument, without_body
+from dotagent.web.documents import KEPT_CHARS, ReadableText, ReadDocument, within_budget, without_body
 from dotagent.web.extract import Extraction, FieldSpec, extract
 from dotagent.web.keyed import SEARCH_KEYS, WebResearchSearch
 from dotagent.web.ladder import SearchEngine, SearchOutcome
-from dotagent.web.pdf import pdf_to_text, pdf_to_text_within
+from dotagent.web.pdf import pdf_to_text_cut, pdf_to_text_within
 from dotagent.web.search import AnthropicSearch, ReadPage, engine_attempts, search, search_ladder
 from dotagent.web.text import DocumentKind, ReadablePage, decode_body, document_kind, html_to_text
 from dotagent.web.types import REFUSED_STATUS, FetchedDocument, SearchHit
@@ -85,10 +88,14 @@ from dotagent.web.types import REFUSED_STATUS, FetchedDocument, SearchHit
 if TYPE_CHECKING:
     from dotagent.runtime import Runtime
 
+log = get_logger(__name__)
+
 _NONCE_BYTES: int = 8
 _HEADROOM_CHARS: int = 1200  # room next to the text for the header, the fence lines and the hints
 _SUMMARY_CHARS: int = 240
 _SHOWN_URL_CHARS: int = 200
+# The longest title a part of a document carries: a page's <title> has no limit of its own.
+_TITLE_CHARS: int = 200
 _ERROR_EXCERPT_CHARS: int = 1500
 _FETCH_TIMEOUT_S: float = 90.0
 _SEARCH_TIMEOUT_S: float = 90.0
@@ -119,6 +126,9 @@ _LIKELY_LINKS: int = 12
 # The shortest word of an address that counts when the front page's links are matched against it.
 _PATH_WORD_CHARS: int = 3
 _PATH_WORDS: re.Pattern[str] = re.compile(r"[a-z0-9]+")
+# The most of a host a crawl's folder name carries, and what may not stand in it.
+_HOST_SLUG_CHARS: int = 60
+_NOT_IN_A_NAME: re.Pattern[str] = re.compile(r"[^A-Za-z0-9._-]+")
 # The line above a next part cut from a document the run read before (item 956).
 CONTINUED: str = "Continued from this run's earlier read of the document; web_fetch without start reads it anew.\n"
 # The most results web_search returns; a larger number asked is lowered to it, and the result says so.
@@ -171,7 +181,8 @@ async def _readable(document: FetchedDocument, kind: DocumentKind, max_text_byte
             page: ReadablePage = await asyncio.to_thread(_read_html, cut)
             return ReadableText(title=page.title, description=page.description, text=page.text)
         case "pdf":
-            return ReadableText(title="", description="", text=await asyncio.to_thread(pdf_to_text, cut.body, cut.url))
+            text, text_cut = await asyncio.to_thread(pdf_to_text_cut, cut.body, cut.url, max_text_bytes)
+            return ReadableText(title="", description="", text=text, text_cut=text_cut)
         case "text":
             return ReadableText(title="", description="", text=decode_body(cut.body, cut.charset))
         case "binary":
@@ -200,27 +211,26 @@ def render_document(
     budget: int,
     nonce: str,
 ) -> str:
-    """A fetched document as the model reads it: a header line from Dot, the text in a fence, then what to do next."""
-    chunk, end = text_window(readable.text, start, budget)
+    """A fetched document as the model reads it: a header line from Dot, the text in a fence, then what to do next.
+    The title and description come out of ``budget``, so that the whole part fits the result."""
+    head: list[str] = [
+        f"{label}: {value}"
+        for label, value in (("Title", _clip(readable.title, _TITLE_CHARS)), ("Description", readable.description))
+        if value and start == 0
+    ]
+    if head:
+        head.append("")
+    chunk, end = text_window(readable.text, start, budget - sum(len(line) + 1 for line in head))
     total: int = len(readable.text)
     header: str = (
         f"Fetched {shown_url}: HTTP {document.status}, {document.media_type or 'unknown type'}, {total} characters"
     )
     if document.redirected_from:
         header += f", after {len(document.redirected_from)} redirect(s)"
-    inner: list[str] = []
-    if start == 0:
-        inner.extend(
-            f"{label}: {value}"
-            for label, value in (("Title", readable.title), ("Description", readable.description))
-            if value
-        )
-        if inner:
-            inner.append("")
-    inner.append(chunk if chunk else "(no readable text)")
+    inner: list[str] = [*head, chunk if chunk else "(no readable text)"]
     parts: list[str] = [
         f"{header}; showing characters {start}-{end}.",
-        fence_untrusted(document.url, "\n".join(inner), nonce),
+        fence_untrusted(_clip(document.url, _SHOWN_URL_CHARS), "\n".join(inner), nonce),
     ]
     if end < total:
         parts.append(f"More: call web_fetch again with start={end} to continue this document.")
@@ -228,6 +238,8 @@ def render_document(
         parts.append(
             f"The download was cut at {cut_at_bytes} bytes (web size limits); the rest cannot be read this way."
         )
+    if readable.text_cut:
+        parts.append(f"The text was cut at {total} characters (web size limits); the rest cannot be read this way.")
     return "\n".join(parts)
 
 
@@ -380,7 +392,7 @@ async def _fetch_in_browser(ctx: ToolContext, args: FetchArgs, url: str, shown_u
         )
     read: ReadDocument = ReadDocument(
         document=without_body(document),
-        readable=readable,
+        readable=within_budget(readable, KEPT_CHARS),
         cut_at=_cut_at(document, "html", config.web.fetch_max_bytes),
         lead=f"Read in Dot's browser: {why}.\n",
         tail="",
@@ -404,6 +416,14 @@ def render_read(shown_url: str, read: ReadDocument, lead: str, start: int, budge
         return fail(past_the_end(start, len(read.readable.text)))
     body: str = render_document(shown_url, read.document, read.readable, read.cut_at, start, budget, _nonce())
     return mark_untrusted(ok(f"{lead}{body}{read.tail}"))
+
+
+def not_held(shown_url: str, start: int) -> str:
+    """What a call with a ``start`` is told when the run holds no text to continue."""
+    return (
+        f"This run does not hold {shown_url} (not read yet, or read too long ago), so start={start} has no text to "
+        "continue. Call web_fetch without start, then follow its 'More:' line."
+    )
 
 
 def _browser_problem(error: BrowserError) -> str:
@@ -442,7 +462,7 @@ def plain_read_document(
     """A document read by a plain HTTP request, ready to keep for later ``start`` parts and to render."""
     return ReadDocument(
         document=without_body(document),
-        readable=readable,
+        readable=within_budget(readable, KEPT_CHARS),
         cut_at=_cut_at(document, kind, max_text_bytes),
         lead="",
         tail=javascript_note(document, kind, readable, problem),
@@ -577,8 +597,10 @@ async def _run_fetch(args: FetchArgs, ctx: ToolContext) -> ToolResult:
     url: str = checked_url(args.url, config)
     shown_url: str = _clip(url, _SHOWN_URL_CHARS)
     # A next part is cut from the text the run was shown, which its start counts in (item 956).
-    held: ReadDocument | None = ctx.read_documents.held(url) if args.start > 0 else None
-    if held is not None:
+    if args.start > 0:
+        held: ReadDocument | None = ctx.read_documents.read_at(url)
+        if held is None:
+            return fail(not_held(shown_url, args.start))
         return render_read(
             shown_url, held, CONTINUED, args.start, fetch_budget(ctx.output_chars, config.web.fetch_chars)
         )
@@ -865,18 +887,105 @@ def render_index(result: CrawlResult, files: tuple[Path, ...], nonce: str) -> st
     return "\n".join(lines)
 
 
+def inline_pages(pages: tuple[CrawledPage, ...], nonce: str, budget: int) -> str | None:
+    """Every page in its fence, or ``None`` as soon as they hold more than ``budget``: a large crawl is not joined."""
+    blocks: list[str] = []
+    size: int = 0
+    for page in pages:
+        blocks.append(fence_untrusted(page.url, page_markdown(page), nonce))
+        size += len(blocks[-1]) + 2
+        if size - 2 > budget:
+            return None
+    return "\n\n".join(blocks)
+
+
+def excerpt_pages(pages: tuple[CrawledPage, ...], nonce: str, budget: int) -> tuple[str, int, bool]:
+    """The pages in order while they fit ``budget``, the first that does not cut to what is left; with how many are
+    shown and whether the last one is cut."""
+    blocks: list[str] = []
+    left: int = budget
+    for page in pages:
+        room: int = left - len(fence_untrusted(page.url, "", nonce))
+        if room <= 0:
+            break
+        text: str = page_markdown(page)
+        chunk, end = text_window(text, 0, room)
+        blocks.append(fence_untrusted(page.url, chunk, nonce))
+        left -= len(blocks[-1]) + 2
+        if end < len(text):
+            return "\n\n".join(blocks), len(blocks), True
+    return "\n\n".join(blocks), len(blocks), False
+
+
+def unwritten_crawl(result: CrawlResult, nonce: str, budget: int, why: str) -> str:
+    """The result of a crawl whose files could not be written: why, the index, and the pages that fit."""
+    index: str = render_index(result, (), nonce)
+    excerpt, shown, cut = excerpt_pages(result.pages, nonce, budget - len(index))
+    return (
+        f"The pages could not be written to files ({why}). {shown} of {len(result.pages)} pages follow"
+        f"{', the last one cut' if cut else ''}; read the others with web_fetch or crawl fewer.\n\n{index}\n\n{excerpt}"
+    )
+
+
+def crawl_folder_name(url: str, stamp: str, nonce: str) -> str:
+    """The folder of a crawl of the host of ``url``: the host made safe and short, with a hash of the whole host when
+    that changed it, the time and a nonce."""
+    host: str = url.split("//", 1)[-1].split("/", 1)[0].replace(":", "-")
+    slug: str = _NOT_IN_A_NAME.sub("-", host).strip("-.")[:_HOST_SLUG_CHARS]
+    if slug != host:
+        slug = f"{slug or 'site'}-{hashlib.sha256(host.encode()).hexdigest()[:8]}"
+    return f"{slug}-{stamp}-{nonce[:6]}"
+
+
+def _new_crawl_folder(crawls: int, name: str) -> str:
+    """Make the folder ``name`` in the open folder ``crawls``, or ``name-2`` or ``name-3`` when that is taken."""
+    for taken in (name, f"{name}-2"):
+        try:
+            os.mkdir(taken, 0o777, dir_fd=crawls)
+            return taken
+        except FileExistsError:
+            log.warning("crawl_folder_taken", folder=taken)
+    os.mkdir(f"{name}-3", 0o777, dir_fd=crawls)
+    return f"{name}-3"
+
+
+def _remove_crawl_folder(crawls: int, name: str, pages: int) -> None:
+    """Take a half-written folder away: the files a crawl makes there, then the folder if that left it empty. What
+    stays is logged, so that the write's own error is the one raised."""
+    try:
+        folder: int = os.open(name, os.O_SEARCH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=crawls)
+        try:
+            for file in (*(f"{number:03d}.md" for number in range(1, pages + 1)), "index.md"):
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(file, dir_fd=folder)
+        finally:
+            os.close(folder)
+        os.rmdir(name, dir_fd=crawls)
+    except OSError as error:
+        log.warning("crawl_folder_left", folder=name, error=str(error))
+
+
 def _crawl_files(workspace: Path, name: str, result: CrawlResult, nonce: str, turn: WriteTurn) -> tuple[Path, ...]:
     """Write every page of the crawl as a Markdown file in the new folder ``name`` of the workspace's crawls and the
     index next to them, each folder and file made with no link followed on the way (item 681), and none once the call
-    of ``turn`` has ended (item 3703)."""
+    of ``turn`` has ended (item 3703). A write that fails takes the folder away again."""
     turn.begin()
     crawls: int = workspace_folder(workspace, (CRAWL_FOLDER,), make=True)
     try:
-        os.mkdir(name, 0o777, dir_fd=crawls)
-        folder: int = os.open(name, os.O_SEARCH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=crawls)
+        made: str = _new_crawl_folder(crawls, name)
+        try:
+            return _write_pages(crawls, made, workspace / CRAWL_FOLDER / made, result, nonce, turn)
+        except OSError:
+            _remove_crawl_folder(crawls, made, len(result.pages))
+            raise
     finally:
         os.close(crawls)
-    root: Path = workspace / CRAWL_FOLDER / name
+
+
+def _write_pages(
+    crawls: int, name: str, root: Path, result: CrawlResult, nonce: str, turn: WriteTurn
+) -> tuple[Path, ...]:
+    folder: int = os.open(name, os.O_SEARCH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=crawls)
     try:
         files: list[Path] = []
         for number, page in enumerate(result.pages, start=1):
@@ -955,21 +1064,24 @@ def _crawl_tool() -> RegisteredTool:
         if not result.pages:
             # The addresses left out are the pages' own words too.
             return mark_untrusted(fail(render_index(result, (), nonce)))
-        inline: str = "\n\n".join(fence_untrusted(page.url, page_markdown(page), nonce) for page in result.pages)
         budget: int = _text_budget(ctx.output_chars)
-        if len(inline) <= budget:
+        inline: str | None = inline_pages(result.pages, nonce, budget)
+        if inline is not None:
             return mark_untrusted(ok(f"{render_index(result, (), nonce)}\n\n{inline}"))
-        host: str = scope.url.split("//", 1)[-1].split("/", 1)[0].replace(":", "-")
-        name: str = f"{host}-{time.strftime('%Y%m%d-%H%M%S')}-{nonce[:6]}"
-        root: Path = ctx.workspace / CRAWL_FOLDER / name
-        files: tuple[Path, ...] = await in_write_turn(
-            root, lambda turn: _crawl_files(ctx.workspace, name, result, nonce, turn)
-        )
+        name: str = crawl_folder_name(scope.url, time.strftime("%Y%m%d-%H%M%S"), nonce)
+        try:
+            files: tuple[Path, ...] = await in_write_turn(
+                ctx.workspace / CRAWL_FOLDER / name,
+                lambda turn: _crawl_files(ctx.workspace, name, result, nonce, turn),
+            )
+        except OSError as error:
+            log.warning("crawl_files_failed", folder=name, error=str(error))
+            return mark_untrusted(ok(unwritten_crawl(result, nonce, budget, error.strerror or str(error))))
         return mark_untrusted(
             ok(
-                f"{render_index(result, files, nonce)}\n\nThe pages are {len(inline)} characters in all, more than one "
-                f"result holds, so each is a Markdown file under {root} (index.md lists them). Read the ones you need "
-                "with read_file, or pass their paths to web_fetch with mode fields."
+                f"{render_index(result, files, nonce)}\n\nThe pages are more than one result holds, so each is a "
+                f"Markdown file under {files[0].parent} (index.md lists them). Read the ones you need with read_file, "
+                "or pass their paths to web_fetch with mode fields."
             )
         )
 
