@@ -17,6 +17,7 @@ from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.browser.types import PageView, ScriptRun, TextView
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError
+from dotagent.core.secret_forms import held_forms
 from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
@@ -35,6 +36,9 @@ _FILL: str = """() => {
 _HELD: str = "held-session-value-123456"
 _HELD_PAGE: str = f"""<!doctype html><title>Held</title><pre id="log"></pre>
 <script>document.getElementById("log").textContent = "a".repeat(2000000 + 8192 - 5) + "{_HELD}";</script>"""
+# A value whose longest form (each quote HTML-escaped) is many times longer than the margin read past the bound.
+_LONG_HELD: str = "'" * 4096
+_FILL_LOG: str = "() => { document.getElementById('log').textContent = %s; }"
 _CALLS: str = """<!doctype html><title>Calls</title><p id="done"></p>
 <script>
 fetch("/said.json").then((r) => r.text())
@@ -118,10 +122,50 @@ async def test_a_value_held_back_is_not_left_in_part_at_the_cut(browser: Browser
     assert "held-" not in end.text
 
 
+async def test_a_cut_text_of_characters_beyond_the_first_65536_says_it_was_cut(
+    browser: BrowserSession, site: str
+) -> None:
+    """Chrome counts such a character as two, so the text that came was shorter than the bound (item 3841)."""
+    await browser.open_url("emoji", f"{site}/", True)
+    await browser.run_script("emoji", _FILL_LOG % "'😀'.repeat(9000) + 'a'.repeat(3000000)", 30.0, False)
+    first: TextView = await browser.read_text("emoji", None, 0, 200)
+    end: TextView = await browser.read_text("emoji", None, first.total_chars - 200, 200)
+    assert "Dot cut the text here" in end.text
+
+
+@pytest.mark.parametrize("before", [2_000_000 + 8192 - 20_000, 1_000_000 + 8192 - 20_000])
+async def test_a_long_value_held_back_is_not_left_in_part_at_the_cut(
+    browser: BrowserSession, site: str, before: int
+) -> None:
+    """The start of the longest form of a value is longer than the margin (item 3841), in a page and in a script."""
+    form: str = held_forms([_LONG_HELD], 2)[0]
+    assert len(form) > 20_000
+    text: str = f"'a'.repeat({before}) + {json.dumps(form)} + 'a'.repeat(3000000)"
+    await browser.open_url("long", f"{site}/", True)
+    await browser.run_script("long", _FILL_LOG % text, 30.0, False)
+    browser._cookie_values["long"] = {_LONG_HELD}
+    first: TextView = await browser.read_text("long", None, 0, 200)
+    end: TextView = await browser.read_text("long", None, first.total_chars - 40_000, 40_000)
+    run: ScriptRun = await browser.run_script("long", f"() => ({{ kept: [{text}] }})", 30.0, False)
+    for shown in (end.text, run.text):
+        assert form[:12] not in shown
+    assert run.cut and "Dot cut the text here" in end.text
+
+
+async def test_masks_longer_than_what_they_hide_keep_a_cut_text_within_its_bound(
+    browser: BrowserSession, site: str
+) -> None:
+    await browser.open_url("grown", f"{site}/", True)
+    await browser.run_script("grown", _FILL_LOG % "'ABCD'.repeat(700000)", 30.0, False)
+    browser._cookie_values["grown"] = {"ABCD"}
+    assert (await browser.read_text("grown", None, 0, 200)).total_chars <= 2_000_100
+
+
 @pytest.mark.parametrize(
     "script",
     [
         "() => 'x'.repeat(5000000)",
+        "() => '\\x00'.repeat(900000)",
         "() => Array(300000).fill({ name: 'abcdefghij', more: ['klmnopqrst'] })",
         "() => ({ html: '<p>'.repeat(2000000), rest: 'y'.repeat(2000000) })",
     ],

@@ -348,16 +348,19 @@ _OPTION_GRACE_S: float = 1.0
 _OPTION_POLL_S: float = 0.1
 _OPTIONS_ERROR_CHARS: int = 1000
 
-# The most characters of a page's or an element's text, and of a script's value, that are read (item 3704). What Dot
-# holds back is masked in what came and only then is it cut: CUT_MARGIN_CHARS, longer than any such value, are read
-# past the bound and dropped with the end, so that no part of one is left there.
+# The most characters of a page's or an element's text, and of a script's value, that are read (item 3704), with
+# CUT_MARGIN_CHARS past them: what the page cut is cut again once what Dot holds back is masked (:func:`cut_masked`).
 PAGE_TEXT_CHARS: int = 2_000_000
 SCRIPT_VALUE_CHARS: int = 1_000_000
 CUT_MARGIN_CHARS: int = 8_192
-_BODY_TEXT_SCRIPT: str = "(most) => (document.body ? document.body.innerText.slice(0, most) : '')"
+_BODY_TEXT_SCRIPT: str = """(most) => {
+  const text = document.body ? document.body.innerText : '';
+  return [text.slice(0, most), text.length > most];
+}"""
 _ELEMENT_TEXT_SCRIPT: str = """(element, most) => {
   if (!(element instanceof HTMLElement)) throw new Error('Node is not an HTMLElement');
-  return element.innerText.slice(0, most);
+  const text = element.innerText;
+  return [text.slice(0, most), text.length > most];
 }"""
 # Whether a script's value holds more than ``room`` characters, and the value: as it is when it does not, else a copy
 # cut there. A DOM node, a window and a value that holds nothing of its own (a date) are left for Playwright to write.
@@ -417,19 +420,19 @@ _BOUNDED_VALUE_SCRIPT: str = """(value, room) => {
 }"""
 
 
-def cut_script_value(masked: str) -> str:
-    """``masked``, the JSON of a value cut in the page with what is held back taken out, without its end (where a part
-    of such a value could be) and no longer than :data:`SCRIPT_VALUE_CHARS`."""
-    return masked[: max(len(masked) - CUT_MARGIN_CHARS, 0)][:SCRIPT_VALUE_CHARS]
+def cut_masked(text: str, mask: Callable[[str], str], longest: int, most: int) -> str:
+    """At most ``most`` characters of ``text``, which was cut short in the page, with ``mask`` applied. The cut may
+    have left the start of a value to mask at the end, where no mask finds it, so the end goes: ``longest``, the
+    characters of the longest form masked, with :data:`CUT_MARGIN_CHARS` for what closes the JSON of a script's value
+    after it, and more where masks inside that start made it longer (item 3841)."""
+    end: int = longest + CUT_MARGIN_CHARS
+    masked: str = mask(text)
+    return masked[: max(len(masked) - max(end, len(mask(text[-end:]))), 0)][:most]
 
 
-def cut_page_text(masked: str, read_chars: int) -> str:
-    """``masked``, what was read of a text with what is held back taken out: cut, and said to be cut, when
-    ``read_chars``, what was read, is over :data:`PAGE_TEXT_CHARS`."""
-    if read_chars <= PAGE_TEXT_CHARS:
-        return masked
-    kept: str = masked[: max(len(masked) - CUT_MARGIN_CHARS, 0)]
-    return f"{kept}\n[Dot cut the text here: it reads no more than {PAGE_TEXT_CHARS} characters of one]"
+def told_cut(text: str) -> str:
+    """``text``, what is kept of a page's or an element's text, with a last line that says it was cut."""
+    return f"{text}\n[Dot cut the text here: it reads no more than {PAGE_TEXT_CHARS} characters of one]"
 
 
 _VIEWPORT_SCRIPT: str = "() => [window.innerWidth, window.innerHeight]"
@@ -2338,9 +2341,18 @@ async def screenshot_jpeg(
         raise _failure("taking the screenshot failed", page, {}, error) from error
 
 
-async def visible_text(page: Page, ref: str | None, timeout_ms: int) -> str:
+def _read_text(read: object) -> tuple[str, bool]:
+    """What :data:`_BODY_TEXT_SCRIPT` or :data:`_ELEMENT_TEXT_SCRIPT` gave: the text, and whether it was cut."""
+    match read:
+        case [str(text), bool(cut)]:
+            return text, cut
+        case _:
+            return "", False
+
+
+async def visible_text(page: Page, ref: str | None, timeout_ms: int) -> tuple[str, bool]:
     """The rendered text of the whole page, or of the element ``ref``, as far as :data:`PAGE_TEXT_CHARS` and its
-    margin (:func:`cut_page_text`). The whole page is read again on the document
+    margin, and whether it was cut there (:func:`cut_masked`). The whole page is read again on the document
     that replaced it while it was read (:func:`_again_after_navigation`, item 1135): a job ad or an application form
     that sends itself on as it loads failed the read; an element's ref belongs to the document it was read on, and its
     read is not repeated."""
@@ -2349,11 +2361,11 @@ async def visible_text(page: Page, ref: str | None, timeout_ms: int) -> str:
         text: object = await _again_after_navigation(
             page, "reading the page text failed", lambda: page.evaluate(_BODY_TEXT_SCRIPT, most)
         )
-        return text if isinstance(text, str) else ""
+        return _read_text(text)
     try:
         locator: Locator = await live_locator(page, ref, "read")
         inner: object = await locator.evaluate(_ELEMENT_TEXT_SCRIPT, most, timeout=timeout_ms)
-        return inner if isinstance(inner, str) else ""
+        return _read_text(inner)
     except PlaywrightError as error:
         raise _failure("reading the page text failed", page, {"ref": ref}, error) from error
 
@@ -2441,7 +2453,7 @@ async def run_script(
     they are in: the element a click of a step did not move (a button that listens for other events) is reached
     as it is, not found again by a selector. Returns how it ended and the JSON of its value (``null`` for ``undefined``;
     a value JSON cannot hold, a DOM node, comes as Playwright writes it) or the message it threw, and whether
-    the value was cut at :data:`SCRIPT_VALUE_CHARS` and its margin. A script still
+    the value was cut at :data:`SCRIPT_VALUE_CHARS` and its margin, or its JSON is longer than both. A script still
     running when the wait ends goes on in the page. The elements are found before the wait starts: a wait that ends
     while they are found would say a script runs that never began. ``starting`` is called once they are, right before
     the script is given to the page, and what it raises keeps the script out."""
@@ -2471,7 +2483,8 @@ async def run_script(
         if _CONTEXT_DESTROYED in str(error):
             return "navigated", "", False
         return "error", _script_error(str(error)), False
-    return "value", json.dumps(value, ensure_ascii=False, default=str), bool(cut)
+    written: str = json.dumps(value, ensure_ascii=False, default=str)
+    return "value", written, bool(cut) or len(written) > SCRIPT_VALUE_CHARS + CUT_MARGIN_CHARS
 
 
 async def put_in_every_frame(pages: Sequence[Page], script: str, timeout_s: float) -> None:
