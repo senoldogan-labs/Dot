@@ -1324,6 +1324,13 @@ with its state (**Signed in**, **Needs you**, **Off**):
   by hand cannot restart itself, and the view says so.
 - **Talk to Dot** (**Experimental**): the switch, with where the sound goes and what is missing, a Google AI Studio key
   or a Mac that can run it (`GET` and `PUT /api/voice/talk`).
+- **Connected apps** (item 3881; **On**, **Needs you**, **Off**): a search over the apps added and the services only the
+  Mac can add (those a phone may not). A service's view has the fields it asks for and **Connect**; an added app has its
+  state, the engine's words when it failed, **Open the sign-in page**, **Try again** or **Connect again**, and
+  **Remove** with a question. **Add another** takes a name with a web address or a command line, shown whole before
+  **Add** as it runs on the Mac outside the sandbox, and your own OAuth client for a server that registers none
+  (`GET` and `POST /api/mcp/servers`, `POST …/{name}/connect`, `DELETE …/{name}`,
+  [Connect apps](extending.md#settings--connectors)). Choosing which tools of a server Dot gets is not here.
 
 A pasted secret or a code goes into one request and is not kept, shown or logged. The sign-ins, the channel's changes
 and Talk's switch are the Mac's: Dot Pair holds the installation's token for them, and no phone's key makes them. A

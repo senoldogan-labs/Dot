@@ -501,6 +501,11 @@ Connected lists, besides the services, every server Dot
 has from its config, a plugin or another agent, with **Ready** and its tools,
 **Left out** and why, or **Off**.
 
+Dot Pair connects what a phone cannot, under **Set up on this Mac** › **Connected apps**
+([Dot Pair](phone.md#dot-pair-the-macs-pairing-window-item-3137), item 3881): a service's key goes into its secure
+field there, and **Add another** takes a server's address or command line, with your own OAuth client if it takes one.
+The redirect address to register with that client is the one Dot Pair shows, `http://127.0.0.1:<port>/oauth/callback`.
+
 ## Accounts: Google's and Microsoft's own sign-in
 
 Dot Pair signs accounts in too, under **Set up on this Mac**

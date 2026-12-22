@@ -11,11 +11,11 @@ Sizes: small is a row or a button on a route that exists, medium is a new screen
 
 ## To build or move, most important first
 
-1. **Connect an app that needs a key, its own client, a command or a local server.** Dot Pair, large.
-   - Web: `W/views/connectors.js:443`, `W/catalogue.js:373`. Phone: "Finish on your Mac"
-     (`N/Settings/ConnectAppsSheet.swift:1073`); the engine refuses it on purpose (`S/routes_mcp.py:352`, `:391`).
-   - `dotx mcp` only lists. Without this, `config.toml` by hand. At setup, then a few times a month.
-   - Choosing which tools of a server Dot gets is web only too (`W/catalogue.js:453`): the phone can, small.
+1. **Connect an app that needs a key, its own client, a command or a local server.** Done in Dot Pair (item 3881).
+   - **Set up on this Mac** › **Connected apps** connects a service with its key, adds a server by its address or its
+     command line, and removes one (`P/AppViews.swift`). Phone: "Finish on your Mac"
+     (`N/Settings/ConnectAppsSheet.swift:1073`); the engine refuses it on purpose (`S/routes_mcp.py`).
+   - Still to build: choosing which tools of a server Dot gets is web only (`W/catalogue.js:453`): the phone can, small.
 2. **Sign in a mail account, and let it save drafts.** Done in Dot Pair (item 3859).
    - **Set up on this Mac** signs in, signs in again, allows drafts, and signs in to 1Password
      (`P/SetupViews.swift`). The engine records no sign-in that ran out, so **Sign in again** stands on every account.

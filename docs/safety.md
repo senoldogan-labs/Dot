@@ -1057,6 +1057,13 @@ checks hold for such a run, and neither asks you:
   window list four times a second and changes the running stream's filter in place, so that an animation that draws a
   window outside its bounds shows none of it. A frame whose window list cannot be read is not sent, and a filter that
   cannot be refreshed ends the capture. While one phone holds the Mac, no other phone may watch.
+- A connected app's key or OAuth client is typed on the Mac, in Settings › Connect apps or in Dot Pair (**Set up on
+  this Mac** › **Connected apps**, item 3881): a phone types none (item 678). Dot Pair empties the field as you press,
+  sends the value once to the engine on this Mac with the installation's token, after the engine proved it holds that
+  token, and writes it to no file, preference or log; a refusal it shows has the value cut out. The engine keeps it in
+  Dot's `.env` (mode 0600) and takes it out when the app is removed. A server that prints its own key writes it into
+  that server's log on the Mac (`mcp-<name>.log` in Dot's log folder); Dot's own log hides it. A command you add is
+  shown whole before **Add**: it runs on the Mac as you, outside the sandbox of a run's commands.
 - A login of your 1Password is filled by Dot, never by the run's model (item 493). Once you connect 1Password
   (Settings › Connect apps › 1Password: a vault "Shared with Dot" and a service account that only reads it, or a service
   account token of yours), a run sees the logins' titles and websites (`browser_logins`) and names one with the refs

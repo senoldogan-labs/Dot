@@ -4,13 +4,23 @@ import PairCore
 
 /// The views behind "Set up on this Mac", the list first.
 enum SetupPlace: Equatable {
-    case list, mail, vault, messages, talk
+    case list, mail, vault, messages, talk, apps, addApp
+    case app(String)
+
+    /// Where the back button leads.
+    var parent: SetupPlace? {
+        switch self {
+        case .list: nil
+        case .app, .addApp: .apps
+        case .mail, .vault, .messages, .talk, .apps: .list
+        }
+    }
 
     /// How long until the view reads again: a sign-in that waits for the browser shows up without a press.
     var pause: Duration {
         switch self {
-        case .mail, .messages: .seconds(3)
-        case .list, .vault, .talk: .seconds(10)
+        case .mail, .messages, .app: .seconds(3)
+        case .list, .vault, .talk, .apps, .addApp: .seconds(10)
         }
     }
 }
@@ -28,6 +38,11 @@ final class SetupModel {
     private(set) var vault: VaultFacts?
     private(set) var messages: MessagesFacts?
     private(set) var talk: TalkFacts?
+    private(set) var apps: AppListing?
+    /// What is typed in the apps' search box, kept while one app is looked at.
+    var appSearch: String = ""
+    /// Where a sign-in comes back to: what the owner registers with a client of their own.
+    var redirectAddress: String { client.origin + "/oauth/callback" }
     /// While macOS's question stands on the screen.
     private(set) var askingMacOS: Bool = false
     /// The provider whose page in the browser a sign-in waits for.
@@ -102,7 +117,62 @@ final class SetupModel {
         if place == .list || place == .talk {
             failed = await take({ try await client.talk() }, into: { talk = $0 }) ?? failed
         }
+        if showsApps(place) {
+            failed = await take({ try await client.apps() }, into: { apps = $0 }) ?? failed
+        }
         if began == turn { followProblem = failed }
+    }
+
+    private func showsApps(_ place: SetupPlace) -> Bool {
+        switch place {
+        case .list, .apps, .app: true
+        case .mail, .vault, .messages, .talk, .addApp: false
+        }
+    }
+
+    /// Adds a service of the catalogue with what it asks for, or tries one that is left out with new values.
+    func addService(_ id: String, secrets: [String: String]) async {
+        await act(sending: Array(secrets.values)) {
+            try await self.tried(try await self.client.addService(id, secrets: secrets))
+        }
+    }
+
+    /// Adds a server of the owner's own, and shows it once the engine took the request.
+    func addServer(name: String, address: String, client own: OwnClient?) async {
+        await act(sending: [own?.id, own?.secret].compactMap(\.self)) {
+            let app: ConnectedApp = try await self.client.addServer(name: name, address: address, client: own)
+            try await self.tried(app)
+            self.place = .app(app.name)
+        }
+    }
+
+    func connectApp(_ name: String) async {
+        await act { try await self.tried(try await self.client.connectApp(name)) }
+    }
+
+    func removeApp(_ name: String) async {
+        await act { self.apps = try await self.client.removeApp(name) }
+        if problem == nil { show(.apps) }
+    }
+
+    /// Opens the sign-in page the engine waits on, then reads how the apps stand.
+    private func tried(_ app: ConnectedApp) async throws {
+        if app.state == .signingIn, let link: String = app.link {
+            try openSignIn(link)
+        }
+        apps = try await client.apps()
+    }
+
+    /// The press on "Open the sign-in page" of an app that still waits.
+    func openSignInPage(_ link: String) async {
+        await act { try self.openSignIn(link) }
+    }
+
+    private func openSignIn(_ link: String) throws {
+        guard let page: URL = signInPage(link) else {
+            throw EngineError(path: "sign-in link", status: nil, body: "the engine gave no https address")
+        }
+        open(page)
     }
 
     func signIn(_ provider: MailProvider) async {
@@ -175,6 +245,11 @@ final class SetupModel {
 
     /// One press at a time: what it did not do is said in the engine's own words.
     private func act(_ work: () async throws -> Void) async {
+        await act(sending: [], work)
+    }
+
+    /// A press that sends `secrets`: the words of a refusal never hold one of them.
+    private func act(sending secrets: [String], _ work: () async throws -> Void) async {
         guard !busy else { return }
         busy = true
         turn += 1
@@ -184,7 +259,7 @@ final class SetupModel {
             followProblem = nil
             vaultProblem = nil
         } catch {
-            problem = reason(error)
+            problem = hiding(secrets, in: reason(error))
         }
         turn += 1
         busy = false
