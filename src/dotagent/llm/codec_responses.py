@@ -30,13 +30,16 @@ from dotagent.llm.types import (
     empty_usage,
 )
 from dotagent.llm.wire import (
+    Gathered,
     data_url,
+    gathered_text,
     get_int,
     get_obj,
     get_objects,
     get_scalar_text,
     get_str,
     hoist_tool_images,
+    joined,
     non_blank,
     parse_tool_arguments,
     split_instructions,
@@ -207,7 +210,7 @@ class StreamedText(FrozenModel):
 
     index: int | None
     item_id: str
-    text: str
+    text: Gathered[str]
     refused: bool
 
 
@@ -216,11 +219,11 @@ class ResponsesState(FrozenModel):
 
     model: str
     items: dict[int, JsonObject]
-    text: str
+    text: Gathered[str]
     # The streamed words split by the item that streamed them, in the order the items first came, so a reply can put
     # back exactly the items the terminal list leaves out (item 3653).
     streamed: tuple[StreamedText, ...]
-    thinking: str
+    thinking: Gathered[str]
     status: str
     stop_reason: str
     usage: Usage
@@ -233,9 +236,9 @@ def initial_responses_state(model: str) -> ResponsesState:
     return ResponsesState(
         model=model,
         items={},
-        text="",
+        text=gathered_text(""),
         streamed=(),
-        thinking="",
+        thinking=gathered_text(""),
         status="",
         stop_reason="",
         usage=empty_usage(),
@@ -255,7 +258,7 @@ def _usage_of(response: JsonObject) -> Usage:
 def _with_text(state: ResponsesState, piece: str) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
     if not piece:
         return state, ()
-    return state.model_copy(update={"text": state.text + piece}), (StreamDelta(kind="text", text=piece),)
+    return state.model_copy(update={"text": state.text.added(piece)}), (StreamDelta(kind="text", text=piece),)
 
 
 def _with_refusal(state: ResponsesState, piece: str) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
@@ -300,12 +303,12 @@ def _streamed_into(
     """``streamed`` with ``piece`` added to the words of the item that streamed it, else as a new item's."""
     place: int | None = _place_of(streamed, index, item_id)
     if place is None:
-        return (*streamed, StreamedText(index=index, item_id=item_id, text=piece, refused=refused))
+        return (*streamed, StreamedText(index=index, item_id=item_id, text=gathered_text(piece), refused=refused))
     item: StreamedText = streamed[place]
     grown: StreamedText = StreamedText(
         index=index if item.index is None else item.index,
         item_id=item.item_id or item_id,
-        text=item.text + piece,
+        text=item.text.added(piece),
         refused=item.refused or refused,
     )
     return (*streamed[:place], grown, *streamed[place + 1 :])
@@ -338,23 +341,27 @@ def _with_message_opened(state: ResponsesState, data: JsonObject) -> ResponsesSt
     item: JsonObject = get_obj(data, "item")
     if get_str(item, "type") != "message":
         return state
-    opened: StreamedText = StreamedText(index=_index_of(data), item_id=get_str(item, "id"), text="", refused=False)
+    opened: StreamedText = StreamedText(
+        index=_index_of(data), item_id=get_str(item, "id"), text=gathered_text(""), refused=False
+    )
     return state.model_copy(update={"streamed": (*state.streamed, opened)})
 
 
 def _with_thinking(state: ResponsesState, piece: str) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
     if not piece:
         return state, ()
-    return state.model_copy(update={"thinking": state.thinking + piece}), (StreamDelta(kind="thinking", text=piece),)
+    return state.model_copy(update={"thinking": state.thinking.added(piece)}), (
+        StreamDelta(kind="thinking", text=piece),
+    )
 
 
 def _reasoning_part_added(state: ResponsesState) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
-    return _with_thinking(state, "\n\n") if state.thinking else (state, ())
+    return _with_thinking(state, "\n\n") if state.thinking.count else (state, ())
 
 
 def _added_item(state: ResponsesState, item: JsonObject) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
     item_kind: str = get_str(item, "type")
-    if item_kind == "message" and state.text:
+    if item_kind == "message" and state.text.count:
         return _with_text(state, "\n\n")
     if item_kind == "function_call":
         # A call's start is the reply's first word when it has no words before it (item 2303).
@@ -520,7 +527,7 @@ def _held_by_id(segment: StreamedText, item: JsonObject) -> bool:
 
 
 def _held_by_words(segment: StreamedText, item: JsonObject) -> bool:
-    return segment.text.strip() == _message_text(item).strip()
+    return joined(segment.text).strip() == _message_text(item).strip()
 
 
 def _first_holder(
@@ -576,7 +583,7 @@ def _slot_of(held: tuple[int | None, ...], at: int, kept: tuple[JsonObject, ...]
 
 def _message_of(segment: StreamedText, status: str) -> JsonObject:
     """A message item for streamed words no item holds, with no made-up id (``store`` is off)."""
-    text: str = segment.text.strip("\n")
+    text: str = joined(segment.text).strip("\n")
     part: JsonObject = (
         {"type": "refusal", "refusal": text}
         if segment.refused
@@ -590,7 +597,7 @@ def _with_missing_text(state: ResponsesState, kept: tuple[JsonObject, ...]) -> t
     place in the output, so the raw items the next request replays do not lose shown words (item 3653). A segment is
     held by the kept message item with its id, else by one with the same words; each item holds one segment."""
     segments: tuple[StreamedText, ...] = _in_output_order(
-        tuple(segment for segment in state.streamed if segment.text.strip())
+        tuple(segment for segment in state.streamed if joined(segment.text).strip())
     )
     unplaced: tuple[int | None, ...] = tuple(None for _ in segments)
     held: tuple[int | None, ...] = _matched(
@@ -659,8 +666,8 @@ def responses_reply(state: ResponsesState) -> ModelReply:
     )
     return ModelReply(
         model=state.model,
-        text="\n\n".join(text for text in texts if text) or state.text,
-        thinking="\n\n".join(text for text in thoughts if text) or state.thinking,
+        text="\n\n".join(text for text in texts if text) or joined(state.text),
+        thinking="\n\n".join(text for text in thoughts if text) or joined(state.thinking),
         tool_calls=calls,
         usage=state.usage,
         finish="other" if declined else _finish_of(state, bool(calls)),

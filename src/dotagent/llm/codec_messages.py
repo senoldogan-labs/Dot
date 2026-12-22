@@ -32,9 +32,12 @@ from dotagent.llm.types import (
     own_call_id,
 )
 from dotagent.llm.wire import (
+    Gathered,
+    gathered_text,
     get_int,
     get_obj,
     get_str,
+    joined,
     non_blank,
     parse_tool_arguments,
     split_instructions,
@@ -248,12 +251,12 @@ class BlockState(FrozenModel):
     ``starting_input`` is the input its opening event held (item 3653), ``stopped`` that its closing event came."""
 
     kind: str
-    text: str
-    signature: str
+    text: Gathered[str]
+    signature: Gathered[str]
     data: str
     call_id: str
     name: str
-    json_text: str
+    json_text: Gathered[str]
     starting_input: JsonValue = None
     stopped: bool = False
 
@@ -289,12 +292,12 @@ def _started(block: JsonObject) -> BlockState:
     kind: str = get_str(block, "type")
     return BlockState(
         kind=kind,
-        text=get_str(block, "text") or get_str(block, "thinking"),
-        signature=get_str(block, "signature"),
+        text=gathered_text(get_str(block, "text") or get_str(block, "thinking")),
+        signature=gathered_text(get_str(block, "signature")),
         data=get_str(block, "data"),
         call_id=get_str(block, "id"),
         name=get_str(block, "name"),
-        json_text="",
+        json_text=gathered_text(""),
         starting_input=block.get("input") if kind == "tool_use" else None,
     )
 
@@ -309,16 +312,16 @@ def _block_delta(block: BlockState, delta: JsonObject) -> tuple[BlockState, tupl
     kind: str = get_str(delta, "type")
     if kind == "text_delta":
         piece: str = get_str(delta, "text")
-        return block.model_copy(update={"text": block.text + piece}), _words("text", piece)
+        return block.model_copy(update={"text": block.text.added(piece)}), _words("text", piece)
     if kind == "thinking_delta":
         piece = get_str(delta, "thinking")
-        return block.model_copy(update={"text": block.text + piece}), _words("thinking", piece)
+        return block.model_copy(update={"text": block.text.added(piece)}), _words("thinking", piece)
     if kind == "signature_delta":
-        return block.model_copy(update={"signature": block.signature + get_str(delta, "signature")}), ()
+        return block.model_copy(update={"signature": block.signature.added(get_str(delta, "signature"))}), ()
     if kind == "input_json_delta":
         # Input after a block-stop means the block had not finished after all; a later stop finishes it.
         return block.model_copy(
-            update={"json_text": block.json_text + get_str(delta, "partial_json"), "stopped": False}
+            update={"json_text": block.json_text.added(get_str(delta, "partial_json")), "stopped": False}
         ), ()
     return block, ()
 
@@ -326,9 +329,10 @@ def _block_delta(block: BlockState, delta: JsonObject) -> tuple[BlockState, tupl
 def _block_started(state: MessagesState, data: JsonObject) -> tuple[MessagesState, tuple[StreamDelta, ...]]:
     block: BlockState = _started(get_obj(data, "content_block"))
     blocks: dict[int, BlockState] = {**state.blocks, get_int(data, "index"): block}
+    words: str = joined(block.text)
     opening: tuple[StreamDelta, ...] = (
-        (StreamDelta(kind="thinking" if block.kind == "thinking" else "text", text=block.text),)
-        if block.text and block.kind in ("text", "thinking")
+        (StreamDelta(kind="thinking" if block.kind == "thinking" else "text", text=words),)
+        if words and block.kind in ("text", "thinking")
         # A call's start is the reply's first word when it has no words before it (item 2303).
         else (StreamDelta(kind="call", text=""),)
         if block.kind == "tool_use"
@@ -398,8 +402,9 @@ def _tool_arguments(block: BlockState) -> JsonObject:
     starting: JsonValue = block.starting_input
     if starting is not None and not isinstance(starting, dict):
         raise ProviderProtocolError(f"tool call {block.name} opened with an input that is not an object", context)
-    if block.json_text.strip():
-        parsed: JsonObject = parse_tool_arguments(block.json_text)
+    streamed: str = joined(block.json_text)
+    if streamed.strip():
+        parsed: JsonObject = parse_tool_arguments(streamed)
         broken: bool = invalid_arguments_text(parsed) is not None
         if starting:
             if broken:
@@ -439,12 +444,14 @@ def _tool_call_of(block: BlockState, used: set[str]) -> ToolCall:
 
 def _raw_block(block: BlockState, call: ToolCall | None) -> JsonObject | None:
     """The block as the server would have sent it whole; empty text and thinking are left out (the API rejects them)."""
+    text: str = joined(block.text)
     if block.kind == "text":
-        return _text_block(block.text) if block.text else None
+        return _text_block(text) if text else None
     if block.kind == "thinking":
-        if not block.text and not block.signature:
+        signature: str = joined(block.signature)
+        if not text and not signature:
             return None
-        return {"type": "thinking", "thinking": block.text, "signature": block.signature}
+        return {"type": "thinking", "thinking": text, "signature": signature}
     if block.kind == "redacted_thinking":
         return {"type": "redacted_thinking", "data": block.data}
     if block.kind == "tool_use" and call is not None:
@@ -474,8 +481,8 @@ def messages_reply(state: MessagesState) -> ModelReply:
         entry: JsonObject | None = _raw_block(block, call)
         if entry is not None:
             raw.append(entry)
-    texts: list[str] = [block.text for block in ordered if block.kind == "text" and block.text]
-    thoughts: list[str] = [block.text for block in ordered if block.kind == "thinking" and block.text]
+    texts: list[str] = [text for block in ordered if block.kind == "text" and (text := joined(block.text))]
+    thoughts: list[str] = [text for block in ordered if block.kind == "thinking" and (text := joined(block.text))]
     return ModelReply(
         model=state.model,
         text="\n\n".join(texts),

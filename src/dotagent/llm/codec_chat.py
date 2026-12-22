@@ -4,9 +4,9 @@ from collections.abc import Sequence
 
 from pydantic import JsonValue
 
-from dotagent.core.errors import ProviderProtocolError
+from dotagent.core.errors import JsonParseError, ProviderProtocolError
 from dotagent.core.ids import new_id
-from dotagent.core.jsonutil import dumps_compact
+from dotagent.core.jsonutil import dumps_compact, parse_json_object
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.connector import StreamCodec, parse_event_object
 from dotagent.llm.http import SseEvent
@@ -24,13 +24,16 @@ from dotagent.llm.types import (
     empty_usage,
 )
 from dotagent.llm.wire import (
+    Gathered,
     data_url,
     function_tools,
+    gathered_text,
     get_int,
     get_obj,
     get_objects,
     get_str,
     hoist_tool_images,
+    joined,
     non_blank,
     parse_tool_arguments,
     split_instructions,
@@ -165,26 +168,27 @@ def build_chat_body(request: ChatRequest, traits: ModelTraits, options: ChatOpti
 
 
 class PartialCall(FrozenModel):
-    """A tool call being assembled from deltas; ``index`` is the server's slot number."""
+    """A tool call being assembled from deltas; ``index`` is the server's slot number, or the call's place among the
+    calls when the server sends none."""
 
     index: int
     id: str
     name: str
-    arguments: str
+    arguments: Gathered[str]
     # What the server sent beside the call and asks back with it (Gemini's ``extra_content``).
     extra: JsonObject | None = None
 
 
 class ChatState(FrozenModel):
     """Everything accumulated from the event stream so far. ``done`` becomes true at ``[DONE]``; ``details`` are the
-    reasoning details the server sent (OpenRouter's), joined into whole ones (:func:`merge_details`), when the codec
-    sends them back (``ChatOptions.replay_details``)."""
+    pieces of reasoning details the server sent (OpenRouter's), which the reply joins into whole ones
+    (:func:`merge_details`), when the codec sends them back (``ChatOptions.replay_details``)."""
 
     model: str
-    text: str
-    thinking: str
+    text: Gathered[str]
+    thinking: Gathered[str]
     calls: tuple[PartialCall, ...]
-    details: tuple[JsonObject, ...]
+    details: Gathered[JsonObject]
     usage: Usage
     finish: str
     done: bool
@@ -194,7 +198,14 @@ class ChatState(FrozenModel):
 
 def initial_chat_state(model: str) -> ChatState:
     return ChatState(
-        model=model, text="", thinking="", calls=(), details=(), usage=empty_usage(), finish="", done=False
+        model=model,
+        text=gathered_text(""),
+        thinking=gathered_text(""),
+        calls=(),
+        details=Gathered([], 0),
+        usage=empty_usage(),
+        finish="",
+        done=False,
     )
 
 
@@ -210,21 +221,24 @@ def merge_details(kept: tuple[JsonObject, ...], pieces: Sequence[JsonObject]) ->
     on with the last detail (the same type and index, no other id) adds its text (``text``, ``summary``, ``data``) to
     it, and its other fields that say something (a signature, an id) replace the last one's; any other piece starts a
     new detail."""
-    merged: list[JsonObject] = list(kept)
+    merged: list[JsonObject] = [dict(detail) for detail in kept]
+    # What each detail's texts gained, joined once at the end.
+    gained: list[dict[str, list[str]]] = [{} for _ in merged]
     for piece in pieces:
-        last: JsonObject | None = merged[-1] if merged else None
-        if last is None or not _continues(last, piece):
+        if not merged or not _continues(merged[-1], piece):
             merged.append(dict(piece))
+            gained.append({})
             continue
-        joined: JsonObject = dict(last)
         for key, value in piece.items():
-            before: JsonValue = joined.get(key)
-            if key in _DETAIL_TEXTS and isinstance(value, str) and isinstance(before, str):
-                joined[key] = before + value
+            if key in _DETAIL_TEXTS and isinstance(value, str) and isinstance(merged[-1].get(key), str):
+                gained[-1].setdefault(key, []).append(value)
             elif value is not None and value != "":
-                joined[key] = value
-        merged[-1] = joined
-    return tuple(merged)
+                merged[-1][key] = value
+                gained[-1].pop(key, None)
+    return tuple(
+        {**detail, **{key: get_str(detail, key) + "".join(more) for key, more in texts.items()}}
+        for detail, texts in zip(merged, gained, strict=True)
+    )
 
 
 def _detail_words(pieces: Sequence[JsonObject]) -> str:
@@ -270,23 +284,66 @@ def _slot_for(calls: tuple[PartialCall, ...], index: int, call_id: str) -> int |
     return None
 
 
-def _fold_call(calls: tuple[PartialCall, ...], entry: JsonObject) -> tuple[PartialCall, ...]:
+def _is_whole_object(arguments: str) -> bool:
+    try:
+        parse_json_object(arguments, "tool call arguments")
+    except JsonParseError:
+        return False
+    return True
+
+
+def _is_another_call(last: PartialCall, name: str, piece: str, place: int) -> bool:
+    """Whether an entry with no index and no id of its own is a call of its own and not more of ``last``. Arguments
+    alone go on with the last call, and so does its name said again with no new object of arguments. Else it is
+    another call when it stands after another in the same delta (a delta lists a call once), or when ``last``
+    already holds a whole arguments object, which nothing can be added to. What is left is a name sent in pieces."""
+    if not name or (name == last.name and not piece.lstrip().startswith("{")):
+        return False
+    return place > 0 or _is_whole_object(joined(last.arguments))
+
+
+def _slot_unindexed(calls: tuple[PartialCall, ...], call_id: str, name: str, piece: str, place: int) -> int | None:
+    """The slot of an entry with no index: the one with its id, else the last one, ``None`` when it starts a call."""
+    if call_id:
+        held: int | None = next((at for at in reversed(range(len(calls))) if calls[at].id == call_id), None)
+        if held is not None:
+            return held
+        if calls and calls[-1].id:
+            return None
+    if not calls or _is_another_call(calls[-1], name, piece, place):
+        return None
+    return len(calls) - 1
+
+
+def _fold_call(calls: tuple[PartialCall, ...], entry: JsonObject, place: int) -> tuple[PartialCall, ...]:
+    """``calls`` with the entry at ``place`` of a delta's list folded in."""
     function: JsonObject = get_obj(entry, "function")
-    index: int = get_int(entry, "index")
+    given: JsonValue = entry.get("index")
+    index: int | None = get_int(entry, "index") if isinstance(given, int) else None
     call_id: str = get_str(entry, "id")
     name: str = get_str(function, "name")
     piece: str = _arguments_piece(function)
     # A server that wants state back with its call sends it whole, beside the function.
     extra: JsonObject | None = get_obj(entry, "extra_content") or None
-    position: int | None = _slot_for(calls, index, call_id)
+    position: int | None = (
+        _slot_unindexed(calls, call_id, name, piece, place) if index is None else _slot_for(calls, index, call_id)
+    )
     if position is None:
-        return (*calls, PartialCall(index=index, id=call_id, name=name, arguments=piece, extra=extra))
+        opened: PartialCall = PartialCall(
+            index=len(calls) if index is None else index,
+            id=call_id,
+            name=name,
+            arguments=gathered_text(piece),
+            extra=extra,
+        )
+        return (*calls, opened)
     current: PartialCall = calls[position]
     updated: PartialCall = PartialCall(
-        index=index,
+        index=current.index,
         id=current.id or call_id,
-        name=current.name or name,
-        arguments=current.arguments + piece,
+        # A name may come in pieces; a server that says the whole name again in every piece gives it once.
+        name=current.name if name == current.name else current.name + name,
+        arguments=current.arguments.added(piece) if piece else current.arguments,
         extra=extra or current.extra,
     )
     return (*calls[:position], updated, *calls[position + 1 :])
@@ -306,27 +363,27 @@ def fold_chat_event(
     choice: JsonObject = choices[0] if choices else {}
     delta: JsonObject = get_obj(choice, "delta")
     deltas: list[StreamDelta] = []
-    text: str = state.text
-    thinking: str = state.thinking
+    text: Gathered[str] = state.text
+    thinking: Gathered[str] = state.thinking
     pieces: list[JsonObject] = get_objects(delta, "reasoning_details") if options.replay_details else []
     # The words of the thinking come once: as a string where the server sends one, else from the details.
     reasoning: str = get_str(delta, "reasoning_content") or get_str(delta, "reasoning") or _detail_words(pieces)
     if reasoning:
-        thinking += reasoning
+        thinking = thinking.added(reasoning)
         deltas.append(StreamDelta(kind="thinking", text=reasoning))
     content: str = get_str(delta, "content")
     if content:
-        text += content
+        text = text.added(content)
         deltas.append(StreamDelta(kind="text", text=content))
     # A model that declines says so in ``refusal`` and not in ``content``: its words reach the owner as an answer's do,
     # and the reply says it declined (item 552).
     refusal: str = get_str(delta, "refusal")
     if refusal:
-        text += refusal
+        text = text.added(refusal)
         deltas.append(StreamDelta(kind="text", text=refusal))
     calls: tuple[PartialCall, ...] = state.calls
-    for entry in get_objects(delta, "tool_calls"):
-        calls = _fold_call(calls, entry)
+    for place, entry in enumerate(get_objects(delta, "tool_calls")):
+        calls = _fold_call(calls, entry, place)
     if len(calls) > len(state.calls):
         # A call's start is the reply's first word when it has no words before it (item 2303).
         deltas.append(StreamDelta(kind="call", text=""))
@@ -336,7 +393,7 @@ def fold_chat_event(
             "text": text,
             "thinking": thinking,
             "calls": calls,
-            "details": merge_details(state.details, pieces) if pieces else state.details,
+            "details": state.details.added(*pieces) if pieces else state.details,
             "usage": _usage_of(usage_object) if usage_object else state.usage,
             "finish": get_str(choice, "finish_reason") or state.finish,
             "refused": state.refused or bool(refusal),
@@ -359,15 +416,16 @@ def _tool_calls_of(slots: tuple[PartialCall, ...]) -> tuple[ToolCall, ...]:
     calls: list[ToolCall] = []
     used: set[str] = set()
     for slot in slots:
+        arguments: str = joined(slot.arguments)
         if not slot.name:
             raise ProviderProtocolError(
                 "stream carried a tool call without a function name",
-                {"call_id": slot.id, "arguments": slot.arguments[:300]},
+                {"call_id": slot.id, "arguments": arguments[:300]},
             )
         identifier: str = slot.id if slot.id and slot.id not in used else new_id("call")
         used.add(identifier)
         calls.append(
-            ToolCall(id=identifier, name=slot.name, arguments=parse_tool_arguments(slot.arguments), extra=slot.extra)
+            ToolCall(id=identifier, name=slot.name, arguments=parse_tool_arguments(arguments), extra=slot.extra)
         )
     return tuple(calls)
 
@@ -379,13 +437,13 @@ def chat_reply(state: ChatState) -> ModelReply:
     declined: bool = state.refused and not calls
     return ModelReply(
         model=state.model,
-        text=state.text,
-        thinking=state.thinking,
+        text=joined(state.text),
+        thinking=joined(state.thinking),
         tool_calls=calls,
         usage=state.usage,
         finish="other" if declined else _finish_of(state, bool(calls)),
         raw_finish="refusal" if declined else state.finish,
-        raw=state.details,
+        raw=merge_details((), state.details.pieces()),
     )
 
 

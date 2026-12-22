@@ -17,6 +17,7 @@ from dotagent.llm.codec_responses import (
 from dotagent.llm.http import SseEvent
 from dotagent.llm.provider_errors import classify_openai
 from dotagent.llm.types import StreamDelta
+from dotagent.llm.wire import gathered_text, joined
 
 
 def _sse(data: JsonObject, event: str | None) -> SseEvent:
@@ -29,16 +30,16 @@ def test_refusal_and_reasoning_part_helpers_preserve_empty_and_non_empty_transit
     assert not unchanged.refused and deltas == ()
 
     declined, deltas = _with_refusal(initial, "No.")
-    assert declined.refused and declined.text == "No."
+    assert declined.refused and joined(declined.text) == "No."
     assert deltas == (StreamDelta(kind="text", text="No."),)
 
     still_declined, empty_deltas = _with_refusal(declined, "")
     assert still_declined.refused and empty_deltas == ()
 
     assert _reasoning_part_added(initial) == (initial, ())
-    thinking_state: ResponsesState = initial.model_copy(update={"thinking": "First"})
+    thinking_state: ResponsesState = initial.model_copy(update={"thinking": gathered_text("First")})
     separated, sep_deltas = _reasoning_part_added(thinking_state)
-    assert separated.thinking == "First\n\n"
+    assert joined(separated.thinking) == "First\n\n"
     assert sep_deltas == (StreamDelta(kind="thinking", text="\n\n"),)
 
 
@@ -47,9 +48,9 @@ def test_added_and_done_item_helpers_separate_messages_and_announce_calls() -> N
     assert _added_item(initial, {"type": "message"}) == (initial, ())
     assert _added_item(initial, {"type": "reasoning"}) == (initial, ())
 
-    with_words: ResponsesState = initial.model_copy(update={"text": "First paragraph."})
+    with_words: ResponsesState = initial.model_copy(update={"text": gathered_text("First paragraph.")})
     spaced, text_deltas = _added_item(with_words, {"type": "message"})
-    assert spaced.text == "First paragraph.\n\n"
+    assert joined(spaced.text) == "First paragraph.\n\n"
     assert text_deltas == (StreamDelta(kind="text", text="\n\n"),)
 
     after_call, call_deltas = _added_item(initial, {"type": "function_call"})
