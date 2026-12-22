@@ -231,16 +231,20 @@ is the answer (a small model that is offered both writes the call out as text).
   When a provider rejects a prompt for being too long, Dot uses a smaller budget (stepping back to a gentler cut when
   halving would squeeze below the fixed prompt floor), remembers that smaller ceiling for that model on later steps of
   the run (item 2925), and tries that same step once if
-  the prompt shrinks. It keeps the latest exchange; if that still does not fit, the rejection follows the usual
+  the prompt shrinks. It keeps your latest message; if that still does not fit, the rejection follows the usual
   error handling. A longer context means fewer summaries and more input tokens per step. The
-  summary may use a tenth of the context and never more than 1 500 words, so a long run's summary does not grow with
+  summary may use a tenth of the context, of the run's window as well as the writer's, and never more than 1 500 words,
+  so a long run's summary does not grow with
   each compaction until every step compacts, and does not cost the main model minutes of writing. A compaction keeps as
   many of the newest messages as fit next to the system prompt, the tool definitions and its note in 85 % of the size at
   which it starts (340 000 tokens), and
   never less than the model's last reply with its results, so the steps after it have room: when that reply's results
-  are too large for the window, Dot shortens the largest of them to fit, and when they still cannot, or a summary
-  would leave the prompt still over the window, the run ends with an error that names `num_ctx` rather than
-  summarising again (items 2823 and 3788); a summary that leaves the prompt above 85 % but inside the window is
+  are too large for the window, Dot shortens the largest of them to fit; when they still cannot and you wrote last, it
+  keeps what you wrote and summarises the reply before it too. A summary that would leave the prompt over the window
+  gives way to the newest part of the conversation as it was. When nothing fits, the run ends with an error that names
+  `num_ctx` rather than summarising again (items 2823, 3788 and 3750). A first message far over a window smaller than
+  the usual budget ends the run with the same error, before it is sent. The notes recalled for a message are handed
+  again after a summary only when they fit; a summary that leaves the prompt above 85 % but inside the window is
   kept, and the run summarises again only once its prompt has grown past that size by the 15 % of the starting size a
   compaction leaves free, or past the window, not at its next step. Its writer may write the words of a summary at its limit and slack and 4 000 tokens of thinking at most (7 000 tokens for 1 500 words, item
   1191: a writer that ran on wrote 35 060 tokens in 400 s while its run waited; a writer on the Claude plan,
