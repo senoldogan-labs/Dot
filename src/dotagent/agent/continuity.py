@@ -7,8 +7,8 @@ pins it again from the loop's state instead of summarising the previous pin.
 
 :func:`check_continuity` validates a model's summary against the history it replaced: the sections it must have, and
 the identifiers (paths, addresses, ids) it names that appear nowhere in that history or the ledger, which are flagged as
-unverified instead of being trusted. When no model summary can be had, :func:`mechanical_summary` condenses the history
-without a model. Every function here is pure.
+unverified instead of being trusted once the writer was asked to write them again (``agent.loop``). When no model
+summary can be had, :func:`mechanical_summary` condenses the history without a model. Every function here is pure.
 """
 
 import re
@@ -102,6 +102,10 @@ class RunLedger(FrozenModel):
     # The ids of Dot's own records the run's calls and their results named, oldest first (item 924): a compaction note
     # lists them, so that the run can read each back with the recall tool rather than lose it to the summary.
     named: tuple[str, ...] = ()
+    # How many entries fell out of ``touched`` and ``named`` as newer ones came, so that a note still counts them
+    # (item 3751). One that came back after it fell out is in the count and the list both.
+    touched_dropped: int = 0
+    named_dropped: int = 0
     # The estimated tokens of the prompt right after the run's last compaction, ``None`` before its first (item
     # 3788): a compaction that left the prompt above the point of summary is summarised again only once the prompt
     # has grown past it by the room a compaction leaves, not at the next step.
@@ -194,7 +198,9 @@ def with_actions(ledger: RunLedger, done: Sequence[tuple[ToolCall, bool, str]]) 
             "actions": (*ledger.actions, *actions)[-_LEDGER_ACTIONS:],
             "action_count": ledger.action_count + len(actions),
             "touched": tuple(touched)[-_LEDGER_TOUCHED:],
+            "touched_dropped": ledger.touched_dropped + max(0, len(touched) - _LEDGER_TOUCHED),
             "named": tuple(named)[-_LEDGER_NAMED:],
+            "named_dropped": ledger.named_dropped + max(0, len(named) - _LEDGER_NAMED),
         }
     )
 
@@ -388,13 +394,14 @@ def _task_sections(ledger: RunLedger, plan: PlanPayload) -> list[str]:
 
 
 def _newest_fitting(lines: Sequence[str], max_chars: int) -> list[str]:
-    """The newest of ``lines`` (given oldest first) that fit together in ``max_chars`` characters, oldest first."""
+    """The newest of ``lines`` (given oldest first) that fit together in ``max_chars`` characters, oldest first. One
+    too long for the room left is passed over, so that a single long address does not leave the list empty."""
     kept: list[str] = []
     used: int = 0
     for line in reversed(lines):
+        if used + len(line) + 1 > max_chars:
+            continue
         used += len(line) + 1
-        if used > max_chars:
-            break
         kept.append(line)
     return kept[::-1]
 
@@ -403,34 +410,54 @@ def _unlisted(count: int) -> str:
     return f" ({count} earlier ones not listed)" if count > 0 else ""
 
 
+def _left_out(count: str, lines: Sequence[str], kept: Sequence[str]) -> str:
+    """The words for ``count`` entries a list does not show: earlier ones when ``kept`` is the newest of ``lines``."""
+    newest: bool = list(lines[len(lines) - len(kept) :]) == list(kept)
+    return f" ({count} {'earlier ones' if newest else 'of them'} not listed)"
+
+
+def _left_out_of_window(lines: Sequence[str], kept: Sequence[str], dropped: int) -> str:
+    """:func:`_left_out` for a ledger window that already lost ``dropped`` entries: an upper count then, since one that
+    came back is listed again."""
+    count: int = len(lines) - len(kept) + dropped
+    if count == 0:
+        return ""
+    return _left_out(f"up to {count}" if dropped else str(count), lines, kept)
+
+
 def render_pinned(ledger: RunLedger, plan: PlanPayload, max_chars: int) -> str:
     """The facts of the ledger as the model reads them in a continuity note, in about ``max_chars`` characters (the
     headings of the lists come on top).
 
     The task and newest owner instructions (with excerpts and missing history marked) are pinned before the plan.
-    Of the files, addresses and tool actions, the newest that fit are listed (files and addresses take up to a third
-    of the room left); the headings say how many earlier ones are not.
+    Of the files, addresses, ids and tool actions, the newest that fit are listed (files and addresses take up to a
+    third of the room left); the headings say how many are not, those that fell out of the ledger included.
     """
     sections: list[str] = _task_sections(ledger, plan)
     room: int = max_chars - len("\n".join(sections))
-    touched: list[str] = _newest_fitting([f"- {item}" for item in ledger.touched], room // 3)
+    paths: list[str] = [f"- {item}" for item in ledger.touched]
+    touched: list[str] = _newest_fitting(paths, room // 3)
     # The ids the run named (item 924) take up to a sixth of the room, out of what the actions would have.
-    named: list[str] = _newest_fitting(list(ledger.named), room // 6)
-    actions: list[str] = _newest_fitting(
-        [_action_line(action) for action in ledger.actions],
-        room - len("\n".join(touched)) - len(", ".join(named)),
-    )
+    named: list[str] = _newest_fitting(ledger.named, room // 6)
+    ran: list[str] = [_action_line(action) for action in ledger.actions]
+    actions: list[str] = _newest_fitting(ran, room - len("\n".join(touched)) - len(", ".join(named)))
     if ledger.actions:
-        unlisted: str = _unlisted(ledger.action_count - len(actions))
+        missing: int = ledger.action_count - len(actions)
+        unlisted: str = _left_out(str(missing), ran, actions) if missing else ""
         sections.append(f"## Tool actions that already ran, recorded by the system (oldest first{unlisted})")
         sections.extend(actions)
     if ledger.touched:
-        sections.append(f"## Files and addresses touched so far{_unlisted(len(ledger.touched) - len(touched))}")
+        paths_left: str = _left_out_of_window(paths, touched, ledger.touched_dropped)
+        sections.append(f"## Files and addresses touched so far{paths_left}")
         sections.extend(touched)
+    ids_left: str = _left_out_of_window(ledger.named, named, ledger.named_dropped)
     if named:
         # The ids the run named, on one line: each can be read back with recall, with the ids next to it.
-        sections.append(f"## Ids of Dot's records named so far, newest last (read one back with {_RECALL})")
+        sections.append(f"## Ids of Dot's records named so far, newest last (read one back with {_RECALL}){ids_left}")
         sections.append(", ".join(named))
+    elif ledger.named:
+        # Not the heading above: ``named_ids`` would take the line after it for the ids.
+        sections.append(f"## Dot's record ids do not fit here{ids_left}")
     return "\n".join(sections)
 
 
@@ -513,8 +540,9 @@ def _commands_on(line: str) -> list[str]:
 
 
 def _stands_in(command: str, words: str) -> bool:
-    """Whether ``command`` stands whole in ``words``: ``rm -rf ~/`` is no part of ``rm -rf ~/old``."""
-    return re.search(rf"{re.escape(command)}(?![\w/~*-]|\.\w)", words) is not None
+    """Whether ``command`` stands whole in ``words``: ``rm -rf ~/`` is no part of ``rm -rf ~/old``, nor ``sh -c`` of
+    ``bash -c``."""
+    return re.search(rf"(?<![\w-])(?<!\w\.){re.escape(command)}(?![\w/~*-]|\.\w)", words) is not None
 
 
 def commands_the_owner_never_gave(summary: str, ledger: RunLedger, plan: PlanPayload) -> tuple[str, ...]:

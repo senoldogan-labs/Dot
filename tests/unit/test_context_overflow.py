@@ -24,7 +24,7 @@ from dotagent.agent.loop import (
 )
 from dotagent.agent.plan import EMPTY_PLAN, PlanPayload
 from dotagent.config import CONTEXT_TOKENS, load_default_config
-from dotagent.core.errors import ProviderHttpError
+from dotagent.core.errors import ProviderError, ProviderHttpError
 from dotagent.core.text import CHARS_PER_TOKEN
 from dotagent.core.types import JsonObject
 from dotagent.llm.calls import CallOrigin
@@ -270,6 +270,7 @@ async def test_a_compaction_kept_above_the_summary_point_is_not_followed_by_anot
 
 # A cloud model with the usual budget writes the summary of a run whose own window is 16,000 tokens.
 _SMALL_WINDOW: int = 16_000
+_INVENTED: str = "https://files.example.com/never-read.pdf"
 
 
 def _summary(words: int) -> str:
@@ -351,6 +352,44 @@ async def test_a_summary_too_large_for_the_window_gives_way_to_the_newest_messag
     assert "No model summary could be written" in current[0].content
     assert estimated <= _SMALL_WINDOW
     assert ledger.compacted_at == estimated
+
+
+@pytest.mark.parametrize(
+    ("second", "kept", "flagged"),
+    [
+        ("clean", "written again", []),
+        (_INVENTED, "written first", [_INVENTED]),
+        (None, "written first", [_INVENTED]),
+    ],
+)
+async def test_a_summary_that_invents_a_path_is_written_once_more(
+    monkeypatch: pytest.MonkeyPatch, second: str | None, kept: str, flagged: list[str]
+) -> None:
+    """``second`` is what the writer says when asked again: no path, the same invented one, or (``None``) no answer."""
+    agent, events, _ = _compacting_agent(monkeypatch, _summary)
+    asked: list[ChatRequest] = []
+
+    async def complete(_ref: ModelRef, request: ChatRequest, _on_delta: object, _origin: CallOrigin, /) -> ModelReply:
+        asked.append(request)
+        if len(asked) == 1:
+            text: str = f"{_summary(12)}\nwritten first {_INVENTED}"
+        elif second is None:
+            raise ProviderError("provider answered HTTP 500", {})
+        else:
+            text = f"{_summary(12)}\nwritten again {'' if second == 'clean' else second}"
+        return ModelReply.model_construct(text=text, thinking="", finish="stop", raw_finish="stop")
+
+    agent.runtime.router.complete = complete
+    current, _, _ = await _fit_context(
+        agent, _long_run(), system_message("System."), (), 1.0, new_ledger("Go on."), _SMALL_WINDOW
+    )
+    assert len(asked) == 2
+    assert _INVENTED in asked[1].messages[1].content and _INVENTED not in asked[1].messages[0].content
+    assert kept in current[0].content
+    assert events[0]["method"] == "model"
+    assert events[0]["attempts"] == 2
+    check = events[0]["check"]
+    assert isinstance(check, dict) and check["unverified"] == flagged
 
 
 async def test_a_long_message_after_a_long_answer_is_kept_and_the_answer_summarised(

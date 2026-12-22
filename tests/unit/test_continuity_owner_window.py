@@ -84,6 +84,8 @@ async def test_the_snapshot_keeps_its_strict_wire_shape_and_never_guesses_a_lost
         "touched",
         "compactions",
         "named",
+        "touched_dropped",
+        "named_dropped",
         "compacted_at",
     }
     store = await Store.open(tmp_path / "synthetic.sqlite3", tmp_path / "images")

@@ -568,6 +568,13 @@ _SUMMARY_CUT_PROMPT: str = (
     "Your summary ran past {tokens} tokens and was cut off. Write it again, whole, under {max_words} words: shorten "
     "finished work to one line per step and keep every identifier. "
 )
+_SUMMARY_IDENTIFIERS_PROMPT: str = (
+    "Your summary named identifiers that appear nowhere in the history; they are listed above the draft that follows "
+    "it. Write it again, complete, with every section: copy each path, address and id exactly as the history has it, "
+    "and leave out any the history does not hold. "
+)
+# The names stand with the draft and not in the instructions above: a model made them up.
+_SUMMARY_UNKNOWN_HEADING: str = "\n\n## Your earlier summary, which named these the history does not hold: {names}\n"
 NO_TOOL_NOTE: str = (
     "[system note] You replied without calling a tool. If the goal is achieved or impossible, call finish with your "
     "complete final answer, repeating your reply whole and dropping nothing from it. Otherwise continue by calling "
@@ -824,6 +831,98 @@ def summary_output_cap(max_words: int) -> int:
     return round(max_words * _SUMMARY_SLACK / _WORDS_PER_TOKEN) + _SUMMARY_THINKING_TOKENS
 
 
+@dataclass(frozen=True)
+class _SummaryLimits:
+    """What one writer is asked within: the words and tokens its summary may have, and the transcript it is given."""
+
+    max_words: int
+    cap: int
+    transcript: str
+
+
+def _summary_limits(window: int, transcript: str, part_chars: int) -> _SummaryLimits:
+    """The limits of a writer with a window of ``window`` tokens, in a run that leaves the summary ``part_chars``."""
+    share: float = min(window * _SUMMARY_SHARE, part_chars / CHARS_PER_TOKEN)
+    max_words: int = min(_SUMMARY_MAX_WORDS, max(1, round(share * _WORDS_PER_TOKEN)))
+    if window < CONTEXT_TOKENS:
+        # A writer with a smaller window needs room for its instructions, corrections and output.
+        transcript = truncate_middle(transcript, round(window * 0.6 * CHARS_PER_TOKEN))
+    return _SummaryLimits(max_words, min(summary_output_cap(max_words), max(1, window // 4)), transcript)
+
+
+async def _summary_reply(
+    agent: AgentRun, ref: ModelRef, prompt: str, history: str, cap: int, effort: Literal["off", "low"]
+) -> ModelReply:
+    """One request for a summary, within the time a model call may take."""
+    request: ChatRequest = ChatRequest(
+        model=ref.model,
+        messages=(system_message(prompt), user_message(history, ())),
+        tools=(),
+        temperature=0.2,
+        max_output_tokens=cap,
+        effort=effort,
+        speed="standard",
+        session_key=f"{agent.run.thread_id}:summary",
+        cache_mark=None,
+        prompt_reuse="single",
+    )
+    async with asyncio.timeout(agent.runtime.config.agent.model_call_timeout_s):
+        return await agent.runtime.router.complete(
+            ref, request, _discard, CallOrigin(run_id=agent.run.id, purpose="compaction")
+        )
+
+
+def _rewrite_stands(
+    reply: ModelReply, draft: str, max_words: int, unverified: Callable[[str], tuple[str, ...]]
+) -> bool:
+    """Whether the summary written again takes the place of ``draft``: whole, within its words, lacking no section the
+    draft has, and naming fewer identifiers nobody can vouch for."""
+    text: str = reply.text.strip()
+    return (
+        bool(text)
+        and reply.finish != "length"
+        and len(text.split()) <= max_words * _SUMMARY_SLACK
+        and set(missing_sections(text)) <= set(missing_sections(draft))
+        and len(unverified(text)) < len(unverified(draft))
+    )
+
+
+async def _checked_summary(
+    agent: AgentRun,
+    ref: ModelRef,
+    transcript: str,
+    part_chars: int,
+    unverified: Callable[[str], tuple[str, ...]],
+) -> tuple[str | None, int, str | None]:
+    """:func:`_model_summary`, and one more try among its attempts when the summary names identifiers ``unverified``
+    does not find in the history (item 3751). The first summary is kept when the try fails or is no better, and the
+    note's check flags what is left."""
+    draft, attempts, problem = await _model_summary(agent, ref, transcript, part_chars)
+    if draft is None:
+        return None, attempts, problem
+    invented: tuple[str, ...] = unverified(draft)
+    if not invented or attempts >= _SUMMARY_ATTEMPTS:
+        return draft, attempts, problem
+    attempts += 1
+    problem = f"the summary named {len(invented)} identifiers the history does not hold"
+    log.warning(
+        "summary_identifiers_unverified", run_id=agent.run.id, model=ref.label, attempt=attempts, count=len(invented)
+    )
+    limits: _SummaryLimits = _summary_limits(_context_tokens(agent.runtime.config, ref), transcript, part_chars)
+    history: str = limits.transcript + _SUMMARY_UNKNOWN_HEADING.format(names=", ".join(invented)) + draft
+    prompt: str = _SUMMARY_IDENTIFIERS_PROMPT + _SUMMARY_PROMPT.format(max_words=limits.max_words)
+    try:
+        reply: ModelReply = await _summary_reply(agent, ref, prompt, history, limits.cap, "low")
+    except (ProviderError, MissingSecretError, TimeoutError) as error:
+        said: str = "the summary request timed out" if isinstance(error, TimeoutError) else error.message
+        log.warning("summary_failed", run_id=agent.run.id, model=ref.label, attempt=attempts, error=said)
+        return draft, attempts, problem
+    if not _rewrite_stands(reply, draft, limits.max_words, unverified):
+        log.warning("summary_rewrite_unused", run_id=agent.run.id, model=ref.label, attempt=attempts)
+        return draft, attempts, problem
+    return reply.text.strip(), attempts, problem
+
+
 async def _model_summary(
     agent: AgentRun, ref: ModelRef, transcript: str, part_chars: int
 ) -> tuple[str | None, int, str | None]:
@@ -839,13 +938,10 @@ async def _model_summary(
     lacks a section is returned as it is, for the check to say so. A provider error or a timeout ends the attempts at
     once, as the provider already retried what can be retried.
     """
-    window: int = _context_tokens(agent.runtime.config, ref)
-    share: float = min(window * _SUMMARY_SHARE, part_chars / CHARS_PER_TOKEN)
-    max_words: int = min(_SUMMARY_MAX_WORDS, max(1, round(share * _WORDS_PER_TOKEN)))
-    cap: int = min(summary_output_cap(max_words), max(1, window // 4))
-    if window < CONTEXT_TOKENS:
-        # A writer with a smaller window needs room for its instructions, corrections and output.
-        transcript = truncate_middle(transcript, round(window * 0.6 * CHARS_PER_TOKEN))
+    limits: _SummaryLimits = _summary_limits(_context_tokens(agent.runtime.config, ref), transcript, part_chars)
+    max_words: int = limits.max_words
+    cap: int = limits.cap
+    transcript = limits.transcript
     base: str = _SUMMARY_PROMPT.format(max_words=max_words)
     prompt: str = base
     history: str = transcript
@@ -856,23 +952,10 @@ async def _model_summary(
     # since a writer that spent the cap thinking would think more with a little reasoning allowed (item 1191).
     cut_last: bool = False
     for attempt in range(1, _SUMMARY_ATTEMPTS + 1):
-        request: ChatRequest = ChatRequest(
-            model=ref.model,
-            messages=(system_message(prompt), user_message(history, ())),
-            tools=(),
-            temperature=0.2,
-            max_output_tokens=cap,
-            effort="off" if attempt == 1 or cut_last else "low",
-            speed="standard",
-            session_key=f"{agent.run.thread_id}:summary",
-            cache_mark=None,
-            prompt_reuse="single",
-        )
         try:
-            async with asyncio.timeout(agent.runtime.config.agent.model_call_timeout_s):
-                reply: ModelReply = await agent.runtime.router.complete(
-                    ref, request, _discard, CallOrigin(run_id=agent.run.id, purpose="compaction")
-                )
+            reply: ModelReply = await _summary_reply(
+                agent, ref, prompt, history, cap, "off" if attempt == 1 or cut_last else "low"
+            )
         except (ProviderError, MissingSecretError, TimeoutError) as error:
             problem = "the summary request timed out" if isinstance(error, TimeoutError) else error.message
             log.warning("summary_failed", run_id=agent.run.id, model=ref.label, attempt=attempt, error=problem)
@@ -961,12 +1044,18 @@ async def _compact(
     main_problem: str | None = None if paused is None else f"{unavailable_text(paused, now)} cannot answer now"
     if paused is not None:
         log.info("summary_main_paused", run_id=agent.run.id, main=main.label, own=own.label, until=paused.until)
-    text, attempts, problem = await _model_summary(agent, writer, transcript, part_chars)
+    reference: str = history_text(head)
+    home: str = str(Path.home())
+
+    def unverified(said: str) -> tuple[str, ...]:
+        return check_continuity(said, reference, ledger, home).unverified
+
+    text, attempts, problem = await _checked_summary(agent, writer, transcript, part_chars, unverified)
     if text is None and writer.label != own.label:
         main_problem = problem if problem is not None else "no reply"
         log.warning("summary_main_failed", run_id=agent.run.id, main=main.label, own=own.label, problem=main_problem)
         writer = own
-        text, own_attempts, problem = await _model_summary(agent, own, transcript, part_chars)
+        text, own_attempts, problem = await _checked_summary(agent, own, transcript, part_chars, unverified)
         attempts += own_attempts
     # The summary stays in the run's context and its record: the secrets Dot holds, and any of a known form, are
     # masked in it (review Y3).
@@ -990,7 +1079,7 @@ async def _compact(
     if text is None:
         return without_a_model(problem if problem is not None else "no reply")
     summary: str = redact_known(text, secrets)
-    check: ContinuityCheck = check_continuity(summary, history_text(head), ledger, str(Path.home()))
+    check: ContinuityCheck = check_continuity(summary, reference, ledger, home)
     if check.missing_sections:
         log.warning(
             "summary_sections_left_empty",

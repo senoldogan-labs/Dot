@@ -252,7 +252,9 @@ is the answer (a small model that is offered both writes the call out as text).
   cut off at that cap is asked again once, whole and shorter and without reasoning, a summary far over the limit is
   asked again with the limit and the overrun in front, and one that lacks a section (a section is there as a heading,
   not as a word of a sentence) is asked again once with the missing sections named and
-  the first draft carried along; when the main model gives no text,
+  the first draft carried along. One that names a path, link or id found nowhere in the conversation is asked again
+  once too, within those three tries, with the names carried along (item 3751); the first draft stays unless the new
+  one names fewer and lacks no section the first had. When the main model gives no text,
   a summary far too long or cut off at its cap at every try, an error or a timeout, the run's own model writes it, and while the main model is paused after
   a quota, rate-limit or key error (see `standby`) the run's own model writes it without asking the main one (item 240);
   the `compacted` event names the main model's problem; when neither writes one, a mechanical summary takes its place
@@ -264,8 +266,9 @@ is the answer (a small model that is offered both writes the call out as text).
   step and its targets, and your newest 20 steering messages, oldest first. It marks goals over 4,000 characters and
   messages over 600 as excerpts. If older messages fell out, it says how many; after restoring a full window, the
   number is unknown. Later corrections and cancellations take precedence; the summary cannot replace missing words.
-  The note also keeps the newest completed work and paths that fit in another tenth of the context (it says how many
-  earlier ones it leaves out), and the
+  The note also keeps the newest completed work and paths that fit in another tenth of the context (an entry too long
+  for the room left is passed over for older ones). It says how many it leaves out, counting the paths and ids that
+  fell out of the newest 60 of each the run keeps ("up to" then, as one used again is listed and counted), and the
   ids of Dot's own records the run's calls and their results named (a run, a chat, a thing on Dot's list, a work order,
   a schedule, an approval; the newest 60, item 924), each of which `recall` reads back with the ids next
   to it (the chat of a run, the runs of a chat, the run of a thing to do), so that a run that comes back to old work
@@ -684,7 +687,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   whose cut run the daemon did not resume when it started (a run of a messaging
   app, a schedule or `dotx`, a helper's, one with a call held back, or any with `[agent] resume = "off"`): nothing would
   end it done, so the daemon holds the queue as it starts and the page shows Resume (item 2716). A resumed run keeps the ledger and the progress ladder of the run it goes on from when those were stored, and one the daemon resumes on its own keeps the goal check's rounds and the plan's reminders too, while a run you resume by hand starts them again (item 3070: one that failed with "the goal is still not reached after 4 rounds" failed again at its first finish),
-  and its note says so; when they were not, the note says they start again (see
+  and its note says so; when they were not, or cannot be read, the note says they start again (see
   [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). What the calls before the cut showed goes
   on too, whoever resumes it: an act the run made and never looked at holds its end as it would have without the cut
   (item 3786). A run stores them, masked as its events

@@ -221,7 +221,7 @@ class InterruptedCall(FrozenModel):
 class Resumption(FrozenModel):
     """What a resumed run takes over from the run it resumes: how that run stopped (a cut-off, or blocked, failed or
     continued), the calls of the step it was in and its plan with its targets. ``automatic`` is true when the daemon
-    resumed it on its own. ``identities`` are the ledger ids a compaction kept, empty when the thread has none."""
+    resumed it on its own. ``identities`` are the ids of Dot's records that run named, empty when none are known."""
 
     from_run_id: str
     cut_off: HandOff
@@ -452,7 +452,7 @@ def _call_line(call: InterruptedCall) -> str:
 
 def resume_note(goal: str, resumption: Resumption) -> str:
     """The first message of a resumed run: how the run it resumes stopped, its goal, the calls of the step it was in
-    and its plan, the ledger ids a compaction kept, and to go on from where it stopped. A cut-off uses the words it
+    and its plan, the ids of Dot's records it named, and to go on from where it stopped. A cut-off uses the words it
     always has. The note is the opening message, not part of the system prompt."""
     if resumption.automatic and resumption.cut_off in _CUT_OFF_TEXT:
         # OpenClaw's words for the same moment (``session-restart-resume-prompt.ts``), as its runs follow (item 1854).
@@ -488,8 +488,7 @@ def resume_note(goal: str, resumption: Resumption) -> str:
         )
     if resumption.identities:
         parts.append(
-            "Ids of Dot's records named so far, which a compaction keeps (read one back with recall): "
-            + ", ".join(resumption.identities)
+            "Ids of Dot's records named so far (read one back with recall): " + ", ".join(resumption.identities)
         )
     if resumption.ladder == "restored":
         parts.append(
@@ -497,7 +496,7 @@ def resume_note(goal: str, resumption: Resumption) -> str:
             "minutes and tokens starts again with this run."
         )
     elif resumption.ladder == "reset":
-        parts.append("Its ledger of actions and its progress ladder start again: no snapshot of them was kept.")
+        parts.append("Its ledger of actions and its progress ladder start again: no snapshot of them could be read.")
     parts.append(
         "Pick up where it left off: do not redo what is done, check what a call that was cut off may have changed, and "
         "finish the goal."
