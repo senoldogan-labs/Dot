@@ -280,6 +280,14 @@ struct ComposerView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if buttons.primary != .confirmEdit {
                     if let quoted = quote { QuoteChip(quote: quoted, remove: { quote = nil }) }
+                    // A mentioned bot or team wears its face and tag colour over the box while typing (item 3778);
+                    // the field itself is plain words, so the tags stand where the quote chip stands.
+                    let mentioned: [MentionTag] = mentionTags(in: text, agents: app.agents, teams: app.teams)
+                    if !mentioned.isEmpty {
+                        MentionChips(tags: mentioned)
+                            .padding(.horizontal, Space.m)
+                            .padding(.top, Space.s)
+                    }
                     if !attachments.isEmpty { attachmentStrip }
                     if preparing != nil {
                         ProgressView(String(localized: "Preparing attachments…", comment: "Composer status while opening or exporting selected files"))

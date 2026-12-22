@@ -8083,6 +8083,7 @@ class Store:
         source_run: str,
         tainted: bool,
         new_expiry: float | None,
+        seen_at: float | None,
     ) -> MemoryRewrite:
         """A run's rewrite of a memory's text and tags. A note the owner wrote, pinned or corrected
         (:data:`_OWNER_APPROVED`) keeps its words, author, mark and time: the rewrite waits beside it as a proposal of
@@ -8091,17 +8092,37 @@ class Store:
         written now by ``source_run``: a tainted run's rewrite marks it tainted, a clean one leaves the mark it had, the
         owner's correction mark comes off (this text is the run's), and ``new_expiry`` is when it now stops holding
         (``None`` keeps the time it had). Which of the two is judged in the write itself, so that a pin made while the
-        rewrite waits on its embedding holds."""
+        rewrite waits on its embedding holds. With ``seen_at``, the ``updated_at`` of the note the rewrite was judged
+        for (item 3711), a note changed since is a conflict and nothing is written, a proposal neither."""
         proposed = await self._db.execute(
             "UPDATE memories SET proposed_content = ?, proposed_tags = ?, proposed_by = ?, proposed_tainted = ?,"
-            f" proposed_at = ? WHERE id = ? AND {_OWNER_APPROVED}",
-            (content, ",".join(tags), source_run, int(tainted), time.time(), memory_id, OWNER_EDIT),
+            f" proposed_at = ? WHERE id = ? AND {_OWNER_APPROVED} AND (? OR updated_at = ?)",
+            (
+                content,
+                ",".join(tags),
+                source_run,
+                int(tainted),
+                time.time(),
+                memory_id,
+                OWNER_EDIT,
+                seen_at is None,
+                seen_at,
+            ),
         )
         if proposed.rowcount == 1:
             await self._db.commit()
             return MemoryRewrite(record=await self.get_memory(memory_id), proposed=True)
         record: MemoryRecord = await self._rewrite_memory(
-            memory_id, content, tags, vector, source_run, "MAX(tainted, ?)", int(tainted), None, new_expiry
+            memory_id,
+            content,
+            tags,
+            vector,
+            source_run,
+            "MAX(tainted, ?)",
+            int(tainted),
+            None,
+            new_expiry,
+            seen_at=seen_at,
         )
         return MemoryRewrite(record=record, proposed=False)
 
@@ -8147,17 +8168,25 @@ class Store:
 
     @_writing
     async def propose_memory_change(
-        self, memory_id: str, content: str, tags: Sequence[str], source_run: str, tainted: bool
+        self,
+        memory_id: str,
+        content: str,
+        tags: Sequence[str],
+        source_run: str,
+        tainted: bool,
+        seen_at: float | None,
     ) -> MemoryRecord:
         """Keep a run's rewrite of note ``memory_id`` beside it as the change proposed to the owner, whoever wrote the
-        note (item 1865: a scheduled task, a watcher's task or a helper changes no note on its own); the note stays."""
+        note (item 1865: a scheduled task, a watcher's task or a helper changes no note on its own); the note stays.
+        ``seen_at`` as for :meth:`update_memory`."""
         updated = await self._db.execute(
             "UPDATE memories SET proposed_content = ?, proposed_tags = ?, proposed_by = ?, proposed_tainted = ?,"
-            " proposed_at = ? WHERE id = ?",
-            (content, ",".join(tags), source_run, int(tainted), time.time(), memory_id),
+            " proposed_at = ? WHERE id = ? AND (? OR updated_at = ?)",
+            (content, ",".join(tags), source_run, int(tainted), time.time(), memory_id, seen_at is None, seen_at),
         )
         if updated.rowcount == 0:
-            raise NotFoundError("memory not found", {"memory_id": memory_id})
+            await self.get_memory(memory_id)
+            raise RunConflict("this note changed; read it again", {"memory_id": memory_id})
         await self._db.commit()
         return await self.get_memory(memory_id)
 

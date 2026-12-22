@@ -56,7 +56,7 @@ async def test_a_tainted_runs_rewrite_of_a_pinned_core_note_leaves_it_handed(
         saved: MemoryRecord = (await save_memory(index, OWNERS, ["core"], "run_first", None, None, False)).record
         await pin_memory(index, saved.id, 10.0)
         assert await _handed(index) == (OWNERS,)
-        rewrite: MemoryRewrite = await rewrite_memory_note(index, saved.id, REWRITE, ["core"], RUN, True, None)
+        rewrite: MemoryRewrite = await rewrite_memory_note(index, saved.id, REWRITE, ["core"], RUN, True, None, None)
         handed: tuple[str, ...] = await _handed(index)
     finally:
         await store.close()
@@ -75,7 +75,7 @@ async def test_a_clean_runs_rewrite_of_the_owners_core_note_keeps_it_theirs_and_
     index, store = await _index(tmp_path, monkeypatch)
     try:
         saved: MemoryRecord = (await save_memory(index, OWNERS, ["core"], None, None, None, False)).record
-        rewrite: MemoryRewrite = await rewrite_memory_note(index, saved.id, REWRITE, ["core"], RUN, False, None)
+        rewrite: MemoryRewrite = await rewrite_memory_note(index, saved.id, REWRITE, ["core"], RUN, False, None, None)
         handed: tuple[str, ...] = await _handed(index)
     finally:
         await store.close()
@@ -93,7 +93,7 @@ async def test_a_run_rewrite_of_a_note_the_owner_corrected_waits_for_them(
     try:
         saved: MemoryRecord = (await save_memory(index, "The printer is upstairs.", [], RUN, None, None, True)).record
         await update_memory_note(index, saved.id, OWNERS, [])
-        rewrite: MemoryRewrite = await rewrite_memory_note(index, saved.id, REWRITE, [], RUN, False, None)
+        rewrite: MemoryRewrite = await rewrite_memory_note(index, saved.id, REWRITE, [], RUN, False, None, None)
     finally:
         await store.close()
     assert rewrite.proposed is True
@@ -106,7 +106,7 @@ async def test_a_clean_runs_rewrite_of_a_runs_note_is_written_as_before(
     index, store = await _index(tmp_path, monkeypatch)
     try:
         saved: MemoryRecord = (await save_memory(index, OWNERS, [], "run_first", None, None, False)).record
-        rewrite: MemoryRewrite = await rewrite_memory_note(index, saved.id, REWRITE, [], RUN, False, None)
+        rewrite: MemoryRewrite = await rewrite_memory_note(index, saved.id, REWRITE, [], RUN, False, None, None)
     finally:
         await store.close()
     assert rewrite.proposed is False
@@ -121,7 +121,7 @@ async def test_a_tainted_runs_rewrite_of_a_runs_note_reaches_no_run(
     index, store = await _index(tmp_path, monkeypatch)
     try:
         saved: MemoryRecord = (await save_memory(index, OWNERS, ["core"], "run_first", None, None, False)).record
-        rewrite: MemoryRewrite = await rewrite_memory_note(index, saved.id, REWRITE, ["core"], RUN, True, None)
+        rewrite: MemoryRewrite = await rewrite_memory_note(index, saved.id, REWRITE, ["core"], RUN, True, None, None)
         handed: tuple[str, ...] = await _handed(index)
     finally:
         await store.close()
@@ -138,7 +138,7 @@ async def test_the_owner_takes_a_proposed_change_as_their_own_words(
         saved: MemoryRecord = (await save_memory(index, OWNERS, ["core"], "run_first", None, None, False)).record
         await pin_memory(index, saved.id, 10.0)
         proposed: MemoryRecord = (
-            await rewrite_memory_note(index, saved.id, REWRITE, ["core", "character"], RUN, True, None)
+            await rewrite_memory_note(index, saved.id, REWRITE, ["core", "character"], RUN, True, None, None)
         ).record
         assert proposed.proposed is not None
         with pytest.raises(RunConflict):
@@ -165,8 +165,12 @@ async def test_the_owner_drops_a_proposed_change_and_the_note_stays(
     index, store = await _index(tmp_path, monkeypatch)
     try:
         saved: MemoryRecord = (await save_memory(index, OWNERS, ["core"], None, None, None, False)).record
-        first: MemoryRecord = (await rewrite_memory_note(index, saved.id, "First.", ["core"], RUN, False, None)).record
-        newer: MemoryRecord = (await rewrite_memory_note(index, saved.id, REWRITE, ["core"], RUN, True, None)).record
+        first: MemoryRecord = (
+            await rewrite_memory_note(index, saved.id, "First.", ["core"], RUN, False, None, None)
+        ).record
+        newer: MemoryRecord = (
+            await rewrite_memory_note(index, saved.id, REWRITE, ["core"], RUN, True, None, None)
+        ).record
         listed: list[MemoryRecord] = await store.memories_with_proposals(10)
         assert first.proposed is not None and newer.proposed is not None
         dropped: MemoryRecord = await drop_proposed_change(index, saved.id, newer.proposed.at)
@@ -188,7 +192,7 @@ async def test_a_proposal_the_store_refuses_to_take_stays_proposed(
     try:
         saved: MemoryRecord = (await save_memory(index, OWNERS, ["core"], None, None, None, False)).record
         proposed: MemoryRecord = (
-            await rewrite_memory_note(index, saved.id, REWRITE, ["core"], RUN, False, None)
+            await rewrite_memory_note(index, saved.id, REWRITE, ["core"], RUN, False, None, None)
         ).record
         assert proposed.proposed is not None
         narrow: MemoryIndex = MemoryIndex(
