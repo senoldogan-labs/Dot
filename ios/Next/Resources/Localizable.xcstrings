@@ -22475,6 +22475,17 @@
         }
       }
     },
+    "Still in the queue: %@": {
+      "comment": "Toast: the Mac did not take a queued message out; the argument is why",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesaj hâlâ sırada: %@"
+          }
+        }
+      }
+    },
     "Still paused": {
       "comment": "Diagnostics: a pause is ongoing",
       "localizations": {
@@ -23572,6 +23583,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu kod artık geçersiz. Mac’indeki Dot Pair’da görünen yeni kodu kullan."
+          }
+        }
+      }
+    },
+    "That did not go through: %@": {
+      "comment": "Toast: the Mac did not take a stop, a reaction or a change of the queue; the argument is why",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu işlem yapılamadı: %@"
           }
         }
       }
@@ -30051,6 +30073,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "· sormadan"
+          }
+        }
+      }
+    },
+    "your Mac did not answer": {
+      "comment": "Why something the owner did was not taken; ends a sentence",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’in yanıt vermedi"
+          }
+        }
+      }
+    },
+    "your Mac refused it": {
+      "comment": "Why something the owner did was not taken; ends a sentence",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’in kabul etmedi"
+          }
+        }
+      }
+    },
+    "your Mac's disk is nearly full": {
+      "comment": "Why something the owner did was not taken; ends a sentence",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’inin diski neredeyse dolu"
           }
         }
       }

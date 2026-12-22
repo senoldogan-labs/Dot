@@ -517,6 +517,10 @@ struct ChatScreen: View {
             }
             .task(id: galleryFocus) { if let item = galleryFocus { await focusGallery(item) } }
             .toastHost($toast, seconds: 4) { _ in }
+            // The queue sheet, while it is up, says them itself: this toast would stand under it.
+            .onChange(of: model.refusedDoings(in: thread), initial: true) { _, refused in
+                if panel != .queue, let said = model.tellRefused(refused) { toast = said }
+            }
             .modifier(RouteToastHost(thread: thread, routeToast: $routeToast, moving: $moving, open: { openTask($0) }, tell: { toast = $0 }))
             // Pushed inside the Settings root, this chat hides the floating bar while it stands (item 3669);
             // everywhere else nothing is handed down and this says nothing.
@@ -1037,7 +1041,7 @@ struct ChatScreen: View {
                 // its reactions and its time are a long press and a drag away, not a row under it.
                 if endedAt != nil, let target = chat.flatMap({ reactionTarget(of: id, in: $0) }) {
                     StandingReactions(
-                        on: Set((view?.reactions ?? []).filter { $0.runId == target.run && $0.message == target.message }.map(\.reaction)),
+                        on: reactionsOn(target),
                         toggle: { reaction in react(reaction, target: target) })
                 }
             }
@@ -1438,7 +1442,7 @@ struct ChatScreen: View {
     private func focusReactions(of answer: String) -> FocusReactions? {
         guard let target = chat.flatMap({ reactionTarget(of: answer, in: $0) }) else { return nil }
         return FocusReactions(
-            on: Set((view?.reactions ?? []).filter { $0.runId == target.run && $0.message == target.message }.map(\.reaction)),
+            on: reactionsOn(target),
             toggle: { reaction in react(reaction, target: target) })
     }
 
@@ -1455,8 +1459,12 @@ struct ChatScreen: View {
         }
     }
 
+    private func reactionsOn(_ target: (run: String, message: String)) -> Set<String> {
+        DotEngine.reactionsOn(view?.reactions ?? [], run: target.run, message: target.message, outbox: model.outbox)
+    }
+
     private func react(_ reaction: ReactionKind, target: (run: String, message: String)) {
-        let on: Bool = !(view?.reactions ?? []).contains { $0.runId == target.run && $0.message == target.message && $0.reaction == reaction.rawValue }
+        let on: Bool = !reactionsOn(target).contains(reaction.rawValue)
         model.perform(.react(run: target.run, thread: thread, message: target.message, reaction: reaction.rawValue, on: on))
         if on {
             toast = ToastMessage(id: UUID(), text: reaction.meaning, systemImage: "checkmark", actionTitle: nil)

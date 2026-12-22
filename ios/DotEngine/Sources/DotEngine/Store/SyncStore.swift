@@ -52,6 +52,8 @@ public struct EngineSnapshot: Sendable, Equatable {
     /// The chats whose delete the daemon refused (a run or a helper of theirs at work, 409), with its words: the list
     /// says so, as the outbox drops a refused doing (item 1800).
     public var refusedDeletes: [String: String]
+    /// What the owner did in a chat and the Mac did not take, until that chat has said so (item 3639).
+    public var refusedDoings: [RefusedDoing]
     /// The Mac's Dot was reset and the owner was not told yet (the old chats left this phone).
     public var reset: DaemonReset?
     /// How many lifecycle events (a run queued, started or ended, an ask, a draft, a queue changed...) the list's stream
@@ -63,7 +65,7 @@ public struct EngineSnapshot: Sendable, Equatable {
 
     public static let empty: EngineSnapshot = EngineSnapshot(
         list: ListProjection(), chats: [:], outbox: [], accepted: [:], transport: .connecting, lastContact: nil, online: true, savedAt: [:],
-        workingAt: [:], startedChats: [:], refusedDeletes: [:], reset: nil, heard: 0, deletesAwaiting: [])
+        workingAt: [:], startedChats: [:], refusedDeletes: [:], refusedDoings: [], reset: nil, heard: 0, deletesAwaiting: [])
 
     /// The list as the screens draw it: the chats a delete of this phone is on its way for are hidden at once (item 1964),
     /// until the Mac's answer is handled, and come back if it refuses.
@@ -433,6 +435,10 @@ public actor SyncStore {
     }
 
     public func outcome(_ outcome: OutboxOutcome) {
+        if case .refused(let item, let failure) = outcome, let refused: RefusedDoing = RefusedDoing(item, failure: failure) {
+            state.refusedDoings.append(refused)
+            publish()
+        }
         if case .refused(let item, _) = outcome, case .removeQueued(_, let queued) = item.action {
             // The Mac kept the message in its queue: its overlay comes back.
             for (key, message) in removingQueued where message.queuedId == queued {
@@ -503,6 +509,13 @@ public actor SyncStore {
     public func forgetRefusedDeletes() {
         guard !state.refusedDeletes.isEmpty else { return }
         state.refusedDeletes = [:]
+        publish()
+    }
+
+    /// A chat told the owner of these refused doings: they are let go.
+    public func forgetRefusedDoings(_ told: Set<String>) {
+        guard state.refusedDoings.contains(where: { told.contains($0.id) }) else { return }
+        state.refusedDoings.removeAll { told.contains($0.id) }
         publish()
     }
 

@@ -175,6 +175,21 @@ func failureWords(_ failure: OutboxItem.Failure) -> String {
     }
 }
 
+/// What the owner did in a chat and the Mac did not take, with why (item 3639).
+func refusedDoingWords(_ doing: RefusedDoing) -> String {
+    let why: String =
+        switch doing.failure {
+        case .refused(_, let detail) where !detail.isEmpty: detail
+        case .noAnswer: String(localized: "your Mac did not answer", comment: "Why something the owner did was not taken; ends a sentence")
+        case .macDiskFull: String(localized: "your Mac's disk is nearly full", comment: "Why something the owner did was not taken; ends a sentence")
+        default: String(localized: "your Mac refused it", comment: "Why something the owner did was not taken; ends a sentence")
+        }
+    if doing.keptInQueue != nil {
+        return String(localized: "Still in the queue: \(why)", comment: "Toast: the Mac did not take a queued message out; the argument is why")
+    }
+    return String(localized: "That did not go through: \(why)", comment: "Toast: the Mac did not take a stop, a reaction or a change of the queue; the argument is why")
+}
+
 /// A helper's state word from its run's status.
 func helperState(_ status: String) -> HelperState {
     helperPhase(status)
@@ -816,6 +831,16 @@ extension AppModel {
     func forgetRefusedDeletes() {
         guard let engine else { return }
         Task { await engine.store.forgetRefusedDeletes() }
+    }
+
+    /// What the owner did in the chat and the Mac did not take, not said yet (item 3639).
+    func refusedDoings(in thread: String) -> [RefusedDoing] { refusedDoings.filter { $0.thread == thread } }
+
+    /// The toast that says the newest of `refused`, which are told with it; `nil` when there is none.
+    func tellRefused(_ refused: [RefusedDoing]) -> ToastMessage? {
+        guard let newest: RefusedDoing = refused.last, let engine else { return nil }
+        Task { await engine.store.forgetRefusedDoings(Set(refused.map(\.id))) }
+        return ToastMessage(id: UUID(), text: refusedDoingWords(newest), systemImage: "exclamationmark.triangle", actionTitle: nil)
     }
 }
 

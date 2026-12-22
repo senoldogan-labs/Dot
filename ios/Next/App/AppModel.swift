@@ -133,6 +133,7 @@ final class AppModel {
     private(set) var startedChats: [String: String] = [:]
     /// The chats whose delete the daemon refused, with its words (item 1800).
     private(set) var refusedDeletes: [String: String] = [:]
+    private(set) var refusedDoings: [RefusedDoing] = []
     /// The chats deleted here, on the Mac or on another phone, or on their way to be (`EngineSnapshot.goneChats`).
     private(set) var goneChats: Set<String> = []
     /// The deletions the list was told of at the last snapshot, so that only a new one reads the agents again.
@@ -300,6 +301,7 @@ final class AppModel {
         if next.workingAt != workingAt { workingAt = next.workingAt }
         if next.startedChats != startedChats { startedChats = next.startedChats }
         if next.refusedDeletes != refusedDeletes { refusedDeletes = next.refusedDeletes }
+        if next.refusedDoings != refusedDoings { refusedDoings = next.refusedDoings }
         if next.reset != reset {
             if next.reset != nil { clearGallery() }
             reset = next.reset
