@@ -92,7 +92,7 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "notify/apns_watch.py:_masked": (True,),
     "channels/router.py:ChannelRouter._follow": (True,),
     "channels/router.py:ChannelRouter._say_progress": (True,),
-    "channels/router.py:ChannelRouter._say": (True,),
+    "channels/router.py:ChannelRouter._worded": (True,),
     "channels/router.py:ChannelRouter._say_answer": (True,),
     "repair/look.py:look": (True,),
     "channels/service.py:Channels._seen": (True,),

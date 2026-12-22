@@ -1401,6 +1401,10 @@ phone's language selects the English or Turkish task notice. The web uses Settin
 notices. In the clear the alert contains fixed copy and the chat's route, and an answerable approval's id. A stopped task
 stays quiet.
 
+An alert that surely did not go (no connection to APNs was made, or it answered 429, 500 or 503) is tried three more
+times, the first 10 seconds later, then within 40 seconds of the one before, each phone on its own (item 3880). One that
+may have reached APNs is not sent again, so that it does not come twice. A restart drops the tries left.
+
 The web also carries routine warnings and ends, drafts, the morning brief and watcher notices.
 Dot Next's notification switches cover questions and approvals and the three task outcomes above.
 

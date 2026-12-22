@@ -17,6 +17,9 @@ approve. A message links to its page in Dot only when ``[channels] links`` is on
 ``[server] reach``, the name a phone reaches Dot by; with none there is no address a phone can open, and no link is sent
 (item 611). Without a link, the line says the rest, or the answer, is in Dot on the Mac.
 
+An answer, the line of a wait and the line of a restart (item 3880) that surely did not go are tried again, a few times
+and in tasks of their own; one that may have gone is not, as it would come twice.
+
 A run that a message on a channel started and that works longer than 15 seconds sends a few messages of progress too
 (item 618, ``[channels] progress``): what it did since the last one, from the calls of its tools and its newest thought,
 at most one a minute and four in all (item 918), a command as *ran a command*, never what a tool answered.
@@ -29,8 +32,9 @@ first goes at once, and those that come inside it are held and told when it ends
 
 import asyncio
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from pydantic import JsonValue
@@ -47,9 +51,10 @@ from dotagent.channels.progress import APART_S, FIRST_AFTER_S, Progress, first_s
 from dotagent.channels.text import as_plain_text, cut_answer, cut_with_link, one_line
 from dotagent.channels.types import TITLES, Channel, ChannelId, is_stop
 from dotagent.channels.words import ENGLISH, SpokenLanguage, Words
-from dotagent.core.errors import DotError, NotFoundError, RunConflict, StartStopped
+from dotagent.core.errors import ChannelNotSent, DotError, NotFoundError, RunConflict, StartStopped
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path
+from dotagent.core.retry import LaterTries, RetryPolicy
 from dotagent.core.text import redact_json, redact_known
 from dotagent.events import Subscription
 from dotagent.notify.owner import OWNER_TOLD_EVENT, OwnerTold
@@ -83,11 +88,13 @@ _FOLLOWED_MAX: int = 512
 # A stop must release its channel even if the acknowledgement cannot be sent.
 _STOP_NOTICE_TIMEOUT_S: float = 5.0
 # The kv key of the chat of each channel (``channels.thread.imessage``).
-_THREAD_KEY: str = "channels.thread."
+THREAD_KEY: str = "channels.thread."
 # A run waits for the owner a few times in a row now and then: the owner is told of the first at once, and of the waits
 # that come inside this time as one line when it is over. A watcher tells a few things in a row too: a channel gets one
 # line of them in this time, and the rest as one line after it.
 ASKS_APART_S: float = 20.0
+# The tries that follow a send that surely did not go (item 3880): after 10 s, then twice more, each within 40 s.
+SEND_AGAIN: RetryPolicy = RetryPolicy(attempts=3, base_delay_s=10.0, max_delay_s=40.0)
 # The title of a line that holds tells of different titles.
 _FOLDED_TITLE: str = "Dot"
 # How far up from a helper's run the run of the channel's chat is looked for.
@@ -111,6 +118,15 @@ DEFAULT_CHOICES: ChatChoices = ChatChoices(
 async def _emergency_stop_engaged() -> bool:
     """Whether the owner's emergency stop is engaged: its STOP file exists, as the scheduler and the watchers look."""
     return await asyncio.to_thread(failsafe_path().exists)
+
+
+async def _wanted() -> bool:
+    """An answer is wanted however late it goes."""
+    return True
+
+
+def _not_sent(error: Exception) -> bool:
+    return isinstance(error, ChannelNotSent)
 
 
 @dataclass
@@ -203,11 +219,19 @@ class ChannelRouter:
         # A lock of each channel, held by a stop from it until its "Stopping the run." is out, and by the telling of a
         # run's end on it: the end of a run that stop ended is told after that line, never before it (item 2964).
         self._stopping: dict[ChannelId, asyncio.Lock] = {}
+        self._again: LaterTries = LaterTries(SEND_AGAIN)
+
+    async def settled(self) -> None:
+        """Wait until no send is left to try again."""
+        await self._again.settled()
+
+    async def close(self) -> None:
+        await self._again.close()
 
     async def load(self) -> None:
         """Read which thread is the chat of each channel."""
         for channel_id in self._channels:
-            stored: str | None = await self._store.kv_get(f"{_THREAD_KEY}{channel_id}")
+            stored: str | None = await self._store.kv_get(f"{THREAD_KEY}{channel_id}")
             if stored is not None:
                 self._chats[stored] = channel_id
 
@@ -221,7 +245,7 @@ class ChannelRouter:
 
     async def chat_run_id(self, channel_id: ChannelId) -> str | None:
         """The newest run of the channel's chat, which the page of the channel links to; ``None`` before the first."""
-        stored: str | None = await self._store.kv_get(f"{_THREAD_KEY}{channel_id}")
+        stored: str | None = await self._store.kv_get(f"{THREAD_KEY}{channel_id}")
         if stored is None:
             return None
         try:
@@ -375,7 +399,7 @@ class ChannelRouter:
 
     async def _thread(self, channel_id: ChannelId) -> ThreadRecord:
         """The chat of ``channel_id``, made with the first message, and again when the owner deleted it."""
-        key: str = f"{_THREAD_KEY}{channel_id}"
+        key: str = f"{THREAD_KEY}{channel_id}"
         async with self._making:
             stored: str | None = await self._store.kv_get(key)
             if stored is not None:
@@ -561,13 +585,18 @@ class ChannelRouter:
             log.info("channel_waits_over_before_told", channel=channel_id, waits=len(asks))
             return
         newest: _HeldAsk = waiting[-1]
-        await self._say(
+        message, known = await self._worded(
             channel_id,
             self._asking(newest.event, self.link(newest.run_id), len(waiting) - 1, self._words()),
             newest.run_id,
         )
+        await self._deliver_surely(channel_id, message, known, partial(self._any_waits, waiting))
         self._asked_at[channel_id] = self._clock()
         log.info("channel_wait_told", channel=channel_id, waits=len(waiting))
+
+    async def _any_waits(self, asks: list[_HeldAsk]) -> bool:
+        """Whether a line about ``asks`` is still true, asked before it is tried again."""
+        return any([await self._still_waits(ask) for ask in asks])
 
     async def _still_waits(self, ask: _HeldAsk) -> bool:
         """Whether the approval or the question of ``ask`` is still open. One the store does not know is taken as open:
@@ -706,11 +735,42 @@ class ChannelRouter:
         """Send ``text`` to the owner on ``channel_id``: masked of the secrets Dot holds, as plain text and cut to the
         channel's size, with the link to the run's page for the rest (or, with no address a phone can open, the words
         that say it is in Dot). A failure is logged."""
+        message, known = await self._worded(channel_id, text, run_id)
+        await self._deliver(channel_id, message, known)
+
+    async def _worded(self, channel_id: ChannelId, text: str, run_id: str | None) -> tuple[str, tuple[str, ...]]:
+        """``text`` as :meth:`_say` sends it, with the secrets that were masked."""
         channel: Channel = self._channels[channel_id]
         known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
         words: str = as_plain_text(redact_known(text, known))
         link: str | None = self._base if run_id is None else self.link(run_id)
-        await self._deliver(channel_id, cut_with_link(words, channel.limit, link, self._words()), known)
+        return cut_with_link(words, channel.limit, link, self._words()), known
+
+    async def tell_restart(
+        self,
+        channel_id: ChannelId,
+        text: str,
+        sending: Callable[[], Awaitable[None]],
+        not_sent: Callable[[], Awaitable[None]],
+    ) -> None:
+        """Send the line of what a restart cut off (item 3880). ``sending`` notes it as told before each try and
+        ``not_sent`` takes that back when it surely did not go: a daemon that ends between the tries tells it again at
+        its next start, and one that ends during a send does not."""
+        message, known = await self._worded(channel_id, text, None)
+
+        async def once() -> None:
+            await sending()
+            try:
+                await self._channels[channel_id].send(message)
+            except ChannelNotSent:
+                await not_sent()
+                raise
+
+        async def again() -> None:
+            if self._reachable(channel_id):
+                await once()
+
+        await self._try(channel_id, once, again, known)
 
     async def _say_answer(self, channel_id: ChannelId, text: str, run_id: str, pictures: bool) -> None:
         """Send the answer of the run ``run_id`` (item 617): as :meth:`_say` sends a text, then, as messages of their
@@ -737,7 +797,7 @@ class ChannelRouter:
         body: str = cut_answer(words, self._answer_words, room, self.link(run_id), said) if words else ""
         message: str = "\n\n".join(part for part in (body, note) if part)
         if message:
-            await self._deliver(channel_id, message, known)
+            await self._deliver_surely(channel_id, message, known, _wanted)
         unsent: list[str] = []
         for picture in found.pictures:
             try:
@@ -759,8 +819,43 @@ class ChannelRouter:
             await self._deliver(channel_id, told, known)
 
     async def _deliver(self, channel_id: ChannelId, message: str, known: tuple[str, ...]) -> None:
-        """Hand ``message``, already masked and cut, to the channel; a failure is logged."""
+        """Hand ``message``, already masked and cut, to the channel once; a failure is logged."""
         try:
             await self._channels[channel_id].send(message)
         except DotError as error:
-            log.warning("channel_send_failed", channel=channel_id, error=redact_known(error.message, known))
+            self._log_not_sent(channel_id, known, error)
+
+    async def _deliver_surely(
+        self, channel_id: ChannelId, message: str, known: tuple[str, ...], still: Callable[[], Awaitable[bool]]
+    ) -> None:
+        """Hand ``message`` to the channel, and again when it surely did not go. A later try goes only while the owner
+        can be told on the channel and ``still`` says the message is true."""
+
+        async def once() -> None:
+            await self._channels[channel_id].send(message)
+
+        async def again() -> None:
+            if self._reachable(channel_id) and await still():
+                await once()
+
+        await self._try(channel_id, once, again, known)
+
+    async def _try(
+        self,
+        channel_id: ChannelId,
+        once: Callable[[], Awaitable[None]],
+        again: Callable[[], Awaitable[None]],
+        known: tuple[str, ...],
+    ) -> None:
+        """Run the send ``once``; when it surely did not send, run ``again`` later, without holding the caller."""
+        try:
+            await once()
+        except ChannelNotSent as error:
+            self._log_not_sent(channel_id, known, error)
+            gave_up: Callable[[DotError], None] = partial(self._log_not_sent, channel_id, known)
+            self._again.add(f"channel_send:{channel_id}", again, _not_sent, gave_up)
+        except DotError as error:
+            self._log_not_sent(channel_id, known, error)
+
+    def _log_not_sent(self, channel_id: ChannelId, known: tuple[str, ...], error: DotError) -> None:
+        log.warning("channel_send_failed", channel=channel_id, error=redact_known(error.message, known))

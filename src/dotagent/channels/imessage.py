@@ -58,11 +58,11 @@ from dotagent.channels.sends import runs_sending_at
 from dotagent.channels.staging import Staged, Staging
 from dotagent.channels.types import ChannelId, Receive, is_stop
 from dotagent.channels.words import ENGLISH, SpokenLanguage, Words
-from dotagent.core.errors import ChannelError, DesktopError, DesktopPermissionError
+from dotagent.core.errors import ChannelError, ChannelNotSent, DesktopError, DesktopPermissionError
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.desktop.codes import open_messages_db
-from dotagent.desktop.script import ScriptLanguage
+from dotagent.desktop.script import ScriptLanguage, osascript_error
 from dotagent.drafts.scripts import SCRIPTS
 from dotagent.store.db import Store
 
@@ -80,6 +80,12 @@ _SAME_WORDS_LEAST: int = 20
 # The key of the kv table that holds what Dot sent lately (item 918), so that a row of Dot's words read after a restart
 # is known as Dot's as well as one read before it.
 SENT_KEY: str = "imessage.sent"
+# The row being dealt with (item 3880), and one the daemon's end came in the middle of, until the owner was told.
+READING_KEY: str = "channels.imessage.reading"
+LOST_KEY: str = "channels.imessage.lost"
+# osascript's errors that come before Messages is asked to send: it does not run, or it has no account or participant
+# for the handle. After any other failure the message may have gone.
+_NOT_SENT_ERRORS: frozenset[int] = frozenset({-600, -1728})
 
 
 class SentWords(FrozenModel):
@@ -710,6 +716,23 @@ class IMessageChannel:
             )
         if self._staging is not None:
             await asyncio.to_thread(self._staging.sweep_old, self._clock())
+        reading: str | None = await self._store.kv_get(READING_KEY)
+        if reading is not None:
+            # A row above the cursor is read again; one at or below it is not (item 3880).
+            if SeenCommand.model_validate_json(reading).rowid <= (self._state.cursor or 0):
+                await self._store.kv_set(LOST_KEY, reading)
+            await self._store.kv_delete(READING_KEY)
+
+    async def lost(self) -> SeenCommand | None:
+        """A message the daemon's end came in the middle of, which is not read again (item 3880)."""
+        kept: str | None = await self._store.kv_get(LOST_KEY)
+        return None if kept is None else SeenCommand.model_validate_json(kept)
+
+    async def keep_lost(self, row: SeenCommand) -> None:
+        await self._store.kv_set(LOST_KEY, row.model_dump_json())
+
+    async def forget_lost(self) -> None:
+        await self._store.kv_delete(LOST_KEY)
 
     def seen(self) -> Seen:
         """What the channel sees of Messages' database, for Settings › Channels."""
@@ -809,9 +832,14 @@ class IMessageChannel:
             await self._keep(cursor=upto)
             return
         for row in self._joined(rows):
-            # The cursor moves before the message is handled: one that fails is not read again.
+            # The cursor moves before the message is handled: one that fails is not read again. So the row is marked
+            # until it is dealt with, and one the daemon's end cuts in between is told at its next start (item 3880).
+            if _row_drop(row) is None:
+                marked_row: SeenCommand = SeenCommand(rowid=row.rowid, at=self._clock())
+                await self._store.kv_set(READING_KEY, marked_row.model_dump_json())
             await self._keep(cursor=row.rowid)
             await self._handle(row, receive)
+            await self._store.kv_delete(READING_KEY)
         if upto > (self._state.cursor or 0):
             await self._keep(cursor=upto)
 
@@ -959,6 +987,9 @@ class IMessageChannel:
 
     async def _deliver(self, row: Row, text: str, attached: bool, receive: Receive) -> None:
         """Read any attached files for an accepted row, update reply state, log, and hand the command to ``receive``."""
+        # Before the files are waited for: a restart meanwhile is told in this conversation (item 3880).
+        if row.chat != self._state.reply_to:
+            await self._keep(reply_to=row.chat)
         files: tuple[Incoming, ...] = ()
         if attached and not is_stop(text):
             read: tuple[tuple[Incoming, ...], int] | None = await self._files_of(row, text)
@@ -966,8 +997,6 @@ class IMessageChannel:
                 return
             files, unread = read
             text = _with_notes(text, files, unread)
-        if row.chat != self._state.reply_to:
-            await self._keep(reply_to=row.chat)
         log.info(
             "imessage_message_read",
             rowid=row.rowid,
@@ -1167,6 +1196,9 @@ class IMessageChannel:
             self._write_problem = problem
         failure: str = f"Messages did not take the message: {detail}"
         self._watch.failed(failure, self._clock())
+        known: tuple[int, str] | None = osascript_error(detail)
+        if known is not None and known[0] in _NOT_SENT_ERRORS:
+            return ChannelNotSent(failure, {})
         return ChannelError(failure, {})
 
     # ----- pairing ---------------------------------------------------------------------------

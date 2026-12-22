@@ -70,7 +70,8 @@ KV_KEEP_PREFIXES: tuple[str, ...] = (
 )  # fmt: skip
 # Every other key the code writes is reset, and so is any key not named here.
 KV_RESET: frozenset[str] = frozenset({
-    "away.read_at", "channels.imessage.command", "detached_helpers", "emergency_stop_asks", "health.canary_at",
+    "away.read_at", "channels.imessage.command", "channels.imessage.lost", "channels.imessage.reading",
+    "detached_helpers", "emergency_stop_asks", "health.canary_at",
     "health.chat", "health.deployed", "health.report_at", "imessage.pictures", "imessage.sent",
     "memory.embed_model", "memory_document_tidy_day", "owner.section", "plugins.scout",
     "proactive.watchers.chat", "repair.book", "schedule_failures", "schedule_failures.unreadable", "schedule_retries",
@@ -79,8 +80,8 @@ KV_RESET: frozenset[str] = frozenset({
     "thread_revision",
 })  # fmt: skip
 KV_RESET_PREFIXES: tuple[str, ...] = (
-    "branch_key:", "branched_from:", "channels.thread.", "main_chat:", "phone.metrics.", "prompt_pin:",
-    "queued_mode:", "scheduler.idle.", "scheduler.watch.", "team_main_chat:", "thread_deleted:",
+    "branch_key:", "branched_from:", "channels.thread.", "channels.told.", "main_chat:", "phone.metrics.",
+    "prompt_pin:", "queued_mode:", "scheduler.idle.", "scheduler.watch.", "team_main_chat:", "thread_deleted:",
 )  # fmt: skip
 # Carried settings whose value also names reset state: those fields are cleared on the way over (the brief
 # and check-in keep time, days and lines but no schedule; the paired handles stay, the read cursor goes).

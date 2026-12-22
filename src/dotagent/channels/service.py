@@ -4,6 +4,7 @@ no message of a channel reaches a chat before them, and stops it before the mana
 
 import asyncio
 import contextlib
+import sqlite3
 from collections.abc import Awaitable, Callable
 from functools import partial
 from pathlib import Path
@@ -20,15 +21,16 @@ from dotagent.channels.imessage import (
 )
 from dotagent.channels.pictures import Pictures
 from dotagent.channels.progress import APART_S, FIRST_AFTER_S
-from dotagent.channels.router import ASKS_APART_S, WATCHED_KINDS, ChannelRouter
-from dotagent.channels.seen import Seen, SeenError
+from dotagent.channels.restart import TOLD_KEY, RestartNotice, restart_notice
+from dotagent.channels.router import ASKS_APART_S, THREAD_KEY, WATCHED_KINDS, ChannelRouter
+from dotagent.channels.seen import Seen, SeenCommand, SeenError
 from dotagent.channels.staging import STAGED_KEPT_S, Staging
 from dotagent.channels.types import Channel, ChannelId
 from dotagent.channels.views import AutomationAnswer, ChannelsView, ImessageView
 from dotagent.channels.words import SpokenLanguage
 from dotagent.connections import mac
 from dotagent.connections.mac import AutomationState
-from dotagent.core.errors import DesktopError
+from dotagent.core.errors import DesktopError, DotError
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import staging_dir
 from dotagent.core.text import redact_known
@@ -174,6 +176,7 @@ class Channels:
         self._tasks: dict[ChannelId, asyncio.Task[None]] = {}
         self._watcher: asyncio.Task[None] | None = None
         self._sweeper: asyncio.Task[None] | None = None
+        self._teller: asyncio.Task[None] | None = None
         self._stack: contextlib.AsyncExitStack = contextlib.AsyncExitStack()
         # One switch and one pairing step at a time.
         self.changing: asyncio.Lock = asyncio.Lock()
@@ -212,13 +215,63 @@ class Channels:
         feed: Subscription = await self._stack.enter_async_context(self._runtime.bus.subscribe_kinds(WATCHED_KINDS))
         self._watcher = asyncio.create_task(_kept_up("watch", partial(self._router.watch, feed)), name="channels-watch")
         self._sweeper = asyncio.create_task(_kept_up("sweep", self._sweep_copies), name="channels-sweep")
+        # What a restart cut off is read before a channel is: a message read first would start a run in front of it
+        # (item 3880). It is sent once the channel is up, and the start does not wait for Messages.
+        lost: SeenCommand | None = await self._imessage.lost()
+        notice: RestartNotice | None = await self._cut_off("imessage", lost)
         for channel_id, on in self._on.items():
             if on:
                 self._launch(channel_id)
+        if notice is not None:
+            self._teller = asyncio.create_task(self._tell_cut_off("imessage", notice, lost), name="channels-restart")
+
+    async def _cut_off(self, channel_id: ChannelId, lost: SeenCommand | None) -> RestartNotice | None:
+        """What a restart cut off in the chat of ``channel_id``, to be told on it; ``None`` when nothing, or when the
+        channel is off or has nobody paired. A record that cannot be read is logged and never keeps Dot from
+        starting."""
+        if not (self._on[channel_id] and self._channels[channel_id].paired()):
+            return None
+        try:
+            thread_id: str | None = await self._runtime.store.kv_get(f"{THREAD_KEY}{channel_id}")
+            notice: RestartNotice | None = await restart_notice(
+                self._runtime, channel_id, thread_id, lost, self._language.words()
+            )
+            if lost is not None and (notice is None or not notice.lost):
+                await self._imessage.forget_lost()
+        except (DotError, sqlite3.Error):
+            log.exception("channel_cut_off_not_read", channel=channel_id)
+            return None
+        return notice
+
+    async def _tell_cut_off(self, channel_id: ChannelId, notice: RestartNotice, lost: SeenCommand | None) -> None:
+        log.info("channel_cut_off_to_tell", channel=channel_id, run_id=notice.run_id, lost=notice.lost)
+        try:
+            await self._send_cut_off(channel_id, notice, lost)
+        except Exception:
+            # Its task is nobody's to await: what goes wrong is said here.
+            log.exception("channel_cut_off_not_told", channel=channel_id)
+
+    async def _send_cut_off(self, channel_id: ChannelId, notice: RestartNotice, lost: SeenCommand | None) -> None:
+        store_key: str = f"{TOLD_KEY}{channel_id}"
+        before: str | None = await self._runtime.store.kv_get(store_key)
+
+        async def sending() -> None:
+            if notice.run_id is not None:
+                await self._runtime.store.kv_set(store_key, notice.run_id)
+            if notice.lost:
+                await self._imessage.forget_lost()
+
+        async def not_sent() -> None:
+            if notice.run_id is not None:
+                await self._runtime.store.kv_set(store_key, before or "")
+            if notice.lost and lost is not None:
+                await self._imessage.keep_lost(lost)
+
+        await self._router.tell_restart(channel_id, notice.text, sending, not_sent)
 
     async def stop(self) -> None:
         tasks: list[asyncio.Task[None]] = [*self._tasks.values()]
-        for kept in (self._watcher, self._sweeper):
+        for kept in (self._watcher, self._sweeper, self._teller):
             if kept is not None:
                 tasks.append(kept)
         for task in tasks:
@@ -227,6 +280,8 @@ class Channels:
         self._tasks.clear()
         self._watcher = None
         self._sweeper = None
+        self._teller = None
+        await self._router.close()
         await self._stack.aclose()
 
     async def _sweep_copies(self) -> None:

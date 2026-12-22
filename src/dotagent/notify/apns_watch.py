@@ -20,12 +20,14 @@ import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
+from functools import partial
 
 from pydantic import ValidationError
 
 from dotagent.agent.held_secrets import all_held_values
 from dotagent.core.errors import DotError, NotFoundError, StoreError
 from dotagent.core.logs import get_logger
+from dotagent.core.retry import LaterTries, RetryPolicy
 from dotagent.core.text import redact_known
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.evals import EVAL_SOURCE
@@ -36,6 +38,7 @@ from dotagent.notify.apns import (
     FLEET_ID,
     FLEET_ROWS,
     WAKE_PAYLOAD,
+    ApnsNotSent,
     ApnsReply,
     ApnsSender,
     FleetState,
@@ -138,6 +141,11 @@ START_AT_ONCE: frozenset[str] = frozenset({"background"})
 START_CHECK_S: float = 5.0
 # What APNs answers a push it took.
 _APNS_OK: int = 200
+# The answers of APNs that say it did not take a push and may when it is sent again: too many pushes, and its own
+# fault. An alert so answered, or one APNs was not connected to for, is tried again (item 3880): after 10 s, then twice
+# more, each within 40 s.
+_NOT_TAKEN: frozenset[int] = frozenset({429, 500, 503})
+ALERT_AGAIN: RetryPolicy = RetryPolicy(attempts=3, base_delay_s=10.0, max_delay_s=40.0)
 # How long an end APNs did not take waits before it goes again (item 3246). Until APNs takes the end, or says its token
 # is gone, the activity stays stored: a forgotten one was never ended and stood "Working" on the phone for hours.
 END_RETRY_S: float = 30.0
@@ -348,6 +356,14 @@ async def _with_step(preview: TaskPreview | None, step: ShownStep | None) -> Tas
     return preview.model_copy(update={"step": await asyncio.to_thread(_safe_step, step)})
 
 
+def _not_sent(error: Exception) -> bool:
+    return isinstance(error, ApnsNotSent)
+
+
+def _alert_lost(phone_id: str, error: DotError) -> None:
+    log.warning("apns_alert_failed", phone=phone_id, error=error.message)
+
+
 class ApnsWatch:
     """Sends the app what the events say, each device and activity on its own: one that fails keeps no other from
     its push, and one APNs calls gone is forgotten."""
@@ -381,6 +397,15 @@ class ApnsWatch:
         self._start_checked_at: float = 0.0
         # When an end failed that goes again after :data:`END_RETRY_S`, while one did (item 3246).
         self._end_failed_at: float | None = None
+        # The alerts that surely did not go and are tried again (item 3880), each phone's on its own.
+        self._again: LaterTries = LaterTries(ALERT_AGAIN)
+
+    async def settled(self) -> None:
+        """Wait until no alert is left to try again."""
+        await self._again.settled()
+
+    async def close(self) -> None:
+        await self._again.close()
 
     async def _forget_if_gone(self, device: ApnsDevice, reply: ApnsReply) -> None:
         # The opt-in stays: it holds nothing private, and a phone that registers as its old token is refused must not
@@ -472,18 +497,22 @@ class ApnsWatch:
             if group is not None and not (await push_settings_of(self._store, device.phone_id)).wants(group):
                 log.info("apns_alert_switched_off", phone=device.phone_id, group=group)
                 continue
+            once: Callable[[], Awaitable[None]] = partial(
+                self._alert_once, device, self._device_alert(device, payload, preview)
+            )
             try:
-                reply: ApnsReply = await self._sender.send(
-                    device.environment,
-                    device.device_token,
-                    "alert",
-                    _AT_ONCE,
-                    self._device_alert(device, payload, preview),
-                )
+                await once()
+            except ApnsNotSent as error:
+                log.warning("apns_alert_failed", phone=device.phone_id, error=error.message)
+                self._again.add(f"apns_alert:{device.phone_id}", once, _not_sent, partial(_alert_lost, device.phone_id))
             except DotError as error:
                 log.warning("apns_alert_failed", phone=device.phone_id, error=error.message)
-                continue
-            await self._forget_if_gone(device, reply)
+
+    async def _alert_once(self, device: ApnsDevice, payload: JsonObject) -> None:
+        reply: ApnsReply = await self._sender.send(device.environment, device.device_token, "alert", _AT_ONCE, payload)
+        if reply.status in _NOT_TAKEN:
+            raise ApnsNotSent("APNs did not take the alert", {"status": reply.status, "reason": reply.reason})
+        await self._forget_if_gone(device, reply)
 
     async def _title_and_agent(self, run: RunRecord) -> tuple[str, str]:
         title: str = (await self._store.get_thread(run.thread_id)).title
@@ -768,28 +797,33 @@ class ApnsWatch:
         return changed
 
 
+async def _watched(failed: str, work: Awaitable[None], run_id: str | None, kind: str | None) -> None:
+    """Do one step of the watch and log its failure, whatever it is: a raw error of the database would otherwise end the
+    watch, and no push would go until a restart (item 3880)."""
+    try:
+        await work
+    except DotError as error:
+        log.warning(failed, run_id=run_id, kind=kind, error=error.message)
+    except Exception as error:
+        log.exception(failed, run_id=run_id, kind=kind, error_type=type(error).__name__)
+
+
 async def watch_apns(watch: ApnsWatch, feed: Subscription, stopping: asyncio.Event) -> None:
     """Send the app what the events of ``feed`` (:data:`APNS_KINDS`) say, until the daemon starts to stop; an event
     that cannot be sent is logged and the next one still goes."""
     try:
-        await watch.settle(time.time())
-    except DotError as error:
-        log.warning("apns_settle_failed", error=error.message)
-    while not stopping.is_set():
-        event: EventRecord | None
-        try:
-            event = await asyncio.wait_for(feed.queue.get(), _WAIT_S)
-        except TimeoutError:
-            event = None
-        if event is not None:
+        await _watched("apns_settle_failed", watch.settle(time.time()), None, None)
+        while not stopping.is_set():
+            event: EventRecord | None
             try:
-                await watch.on_event(event, time.time())
-            except DotError as error:
-                log.warning("apns_event_failed", run_id=event.run_id, kind=event.kind, error=error.message)
-        try:
-            await watch.flush(time.time())
-        except DotError as error:
-            log.warning("apns_flush_failed", error=error.message)
+                event = await asyncio.wait_for(feed.queue.get(), _WAIT_S)
+            except TimeoutError:
+                event = None
+            if event is not None:
+                await _watched("apns_event_failed", watch.on_event(event, time.time()), event.run_id, event.kind)
+            await _watched("apns_flush_failed", watch.flush(time.time()), None, None)
+    finally:
+        await watch.close()
 
 
 # A background push goes "when it suits": Apple takes no other priority for one.

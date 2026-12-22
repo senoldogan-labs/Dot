@@ -139,6 +139,11 @@ folds like Chats does and keeps its fold (item 619, [Dot's web UI](daemon.md#the
   question and went on to need an approval is told when the window of the first line ends, with the newest of the
   waits that still wait and how many more (*… (and 1 more)*); one you answered meanwhile is not told, as the line
   would be false.
+- **A send that surely did not go is tried again** (item 3880): when Messages does not run, or has no account or
+  participant for the handle, an answer's text, the line of a wait (while it still waits) and the line of a restart
+  (below) are tried three more times, the first 10 seconds later, then within 40 seconds of the one before, while the
+  channel is on. A send that may have gone, as one Messages did not answer in time, is not tried again, since it would
+  come twice. Progress, pictures and what Dot tells you on its own are sent once. A restart drops the tries left.
 - **No links, by default** (item 934, the owner's word: *no link to the chat in my messages*): `[channels] links =
   false` sends no message with a link, whatever `[server] reach` says, so each reads as with no address below (*The
   rest of the answer is in Dot on your Mac*, *Answer it in Dot on your Mac, not here*, a tell and nothing after it),
@@ -279,7 +284,13 @@ slept, Dot was off) is not run: Dot says so, and you send it again if you still 
 be read is let go and never answered, as it may be one of Dot's own.
 
 A run that a channel started is not resumed on its own when Dot starts again after it cut the run off (`[agent] resume`
-resumes the runs of the web UI): the chat shows it and **Resume** is yours.
+resumes the runs of the web UI): the chat shows it and **Resume** is yours. With the channel on and a number paired, Dot
+says so on the channel, once, in your language (item 3880): *Dot restarted and the work was cut off. Open Dot to
+continue.*, and between the two how many messages wait in the chat's held queue (*Messages waiting: 1.*). The same line
+comes when the work was started elsewhere and a message you sent on the channel waits behind it. Only the newest run of
+the channel's chat is looked at. A message Dot had read from Messages that had started nothing as the daemon ended (it
+waited for a file, say) is not read again; Dot says that it may not have started, and you send it again if you still
+want it.
 
 ## What Dot sees
 
