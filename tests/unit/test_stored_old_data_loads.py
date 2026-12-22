@@ -59,6 +59,7 @@ from dotagent.process_groups import GroupRecord
 from dotagent.restart_flag import RestartFlag
 from dotagent.scheduler.failures import FiringFailures
 from dotagent.scheduler.idle import IdleState
+from dotagent.scheduler.notes import ScheduleNotes
 from dotagent.scheduler.recovery import ScheduleRetries
 from dotagent.scheduler.watch import WatchState
 from dotagent.server.phone_metrics import _Kept
@@ -130,6 +131,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "ReviewState": ReviewState,
     "RunPicks": RunPicks,
     "ScheduleCommand": ScheduleCommand,
+    "ScheduleNotes": ScheduleNotes,
     "ScheduleRetries": ScheduleRetries,
     "ScoutState": ScoutState,
     "SeenCommand": SeenCommand,

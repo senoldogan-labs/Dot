@@ -2,7 +2,7 @@
   "$defs": {
     "FiredAs": {
       "additionalProperties": false,
-      "description": "What a firing ran of its schedule: the schedule's name, the fingerprint of what it runs (:func:`what_runs`),\nwhether that firing left it switched on (a one-time schedule that fired at its time is switched off by it) and\nwhether the owner started it by hand, whose end is told whatever the schedule's level of notices.",
+      "description": "What a firing ran of its schedule: the schedule's name, the fingerprint of what it runs (:func:`what_runs`),\nwhether that firing left it switched on (a one-time schedule that fired at its time is switched off by it), whether\nthe owner started it by hand, whose end is told whatever the schedule's level of notices, and the schedule's own\nlevel of notices (``None``: the configured one), by which a try of a removed schedule's task is told or not.",
       "properties": {
         "by_hand": {
           "default": false,
@@ -12,6 +12,23 @@
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "notify": {
+          "anyOf": [
+            {
+              "enum": [
+                "always",
+                "problems",
+                "never"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notify"
         },
         "stays_on": {
           "title": "Stays On",

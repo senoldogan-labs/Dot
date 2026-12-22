@@ -2146,6 +2146,26 @@
       "title": "ScheduleCommand",
       "type": "object"
     },
+    "ScheduleNote": {
+      "additionalProperties": false,
+      "description": "One thing that happened to a schedule with no run to show for it: when, and the status that says it.",
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "status"
+      ],
+      "title": "ScheduleNote",
+      "type": "object"
+    },
     "ScheduleOptions": {
       "additionalProperties": false,
       "description": "How the runs of a schedule are started. ``None`` takes what the configuration says when the schedule fires:\nthe main model, its default reasoning level, the standard speed, the configured approvals, no goal mode, the\nconfigured time zone, ``[scheduler] history_runs`` earlier runs' answers in front of the goal and ``[scheduler]\nsame_chat`` (item 257), and ``[scheduler] stop_after_failures`` for how many failed runs in a row switch a\nrepeating schedule off (item 458), and ``[scheduler] notify`` for how its runs' ends are told (item 461). A\nschedule a run makes keeps that run's choices and its chat (item 291). ``agent_id`` names the owner's agent its runs\nrun as, within that agent's bounds (item 462), and ``None`` is Dot, as every schedule was before.",
@@ -2543,6 +2563,14 @@
             }
           ],
           "title": "Next Local"
+        },
+        "notes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ScheduleNote"
+          },
+          "title": "Notes",
+          "type": "array"
         },
         "ran_once": {
           "default": false,

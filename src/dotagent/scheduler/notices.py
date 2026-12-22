@@ -1,11 +1,13 @@
-"""How the end of a schedule's run is told on the phone and the desktop (item 461): ``always`` tells every end, as Dot
-did; ``problems`` tells an end that leaves the owner something to do, and a failure that follows a run that went well;
-``never`` tells nothing (the run's page and the Schedules row still say how it went). A run the owner started by hand is
-told as ``always``: they asked for it. The question a run asks, a draft it leaves, the switch-off of a schedule and the
-other notices of Dot are no run's end and are told whatever the level."""
+"""How a schedule is told of on the phone and the desktop (item 461): ``always`` tells every end of its runs, as Dot
+did; ``problems`` tells an end that leaves the owner something to do, one partly done, and a failure that follows a run
+that went well; ``never`` tells nothing of the schedule: no end of a run, no missed or skipped firing, no switch-off and
+no task not tried again (its row and its History still say them, item 3732). A run the owner started by hand is told as
+``always``: they asked for it. The question a run asks, a draft it leaves and the other notices of Dot are no notices of
+a schedule and are told whatever the level."""
 
+from dotagent.scheduler import EndStatus
 from dotagent.store.db import Store
-from dotagent.store.models import EventRecord, NotifyLevel, RunStatus
+from dotagent.store.models import EventRecord, NotifyLevel
 from dotagent.tools.meta import FINISH_TOOL
 
 # The level of a run started by hand (item 455).
@@ -45,16 +47,16 @@ def notify_level(own: NotifyLevel | None, configured: NotifyLevel) -> NotifyLeve
 
 
 def tells(
-    level: NotifyLevel, status: RunStatus, needs: str, failed_in_row: int | None, nothing_new: bool = False
+    level: NotifyLevel, status: EndStatus, needs: str, failed_in_row: int | None, nothing_new: bool = False
 ) -> bool:
     """Whether the end of a schedule's run is told: at ``problems``, a run that ended with something it needs from the
-    owner (``needs``) unless it was stopped, failed or not, and a failed run when it is the first of a row
-    (``failed_in_row`` is 1, or unknown when the row could not be written). At ``always``, every end but one done that
-    said it found ``nothing_new`` and needs nothing (item 880)."""
+    owner (``needs``) unless it was stopped, failed or not, a run that ended partly done, and a failed run when it is
+    the first of a row (``failed_in_row`` is 1, or unknown when the row could not be written). At ``always``, every end
+    but one done that said it found ``nothing_new`` and needs nothing (item 880)."""
     if level == "always":
         return not (nothing_new and status == "done" and needs.strip() == "")
     if level == "never":
         return False
     if needs.strip() != "" and status != "cancelled":
         return True
-    return status == "failed" and (failed_in_row is None or failed_in_row == 1)
+    return status == "partial" or (status == "failed" and (failed_in_row is None or failed_in_row == 1))

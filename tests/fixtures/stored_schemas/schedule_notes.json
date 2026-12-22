@@ -1,0 +1,43 @@
+{
+  "$defs": {
+    "ScheduleNote": {
+      "additionalProperties": false,
+      "description": "One thing that happened to a schedule with no run to show for it: when, and the status that says it.",
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "status"
+      ],
+      "title": "ScheduleNote",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The notes of every schedule, each one's newest first.",
+  "properties": {
+    "schedules": {
+      "additionalProperties": {
+        "items": {
+          "$ref": "#/$defs/ScheduleNote"
+        },
+        "type": "array"
+      },
+      "title": "Schedules",
+      "type": "object"
+    }
+  },
+  "required": [
+    "schedules"
+  ],
+  "title": "ScheduleNotes",
+  "type": "object"
+}

@@ -863,7 +863,12 @@
             return "["
                 + [
                     one("sch_brief", "Morning brief", "0 8 * * *", true, now + 3240, now - 83160, "done", 0, "Every day at 08:00"),
-                    one("sch_mail", "Client mail check", "0 */2 * * *", true, now + 1800, now - 5400, "failed", 2, "Every 2 hours"),
+                    // Two of its times ran nothing (item 3732): its History says why.
+                    one("sch_mail", "Client mail check", "0 */2 * * *", true, now + 1800, now - 5400, "failed", 2, "Every 2 hours")
+                        .replacingOccurrences(
+                            of: #""ran_once":false}"#,
+                            with: #""ran_once":false,"notes":[{"at":\#(now - 12600),"status":"skipped: the previous task was still going"},{"at":\#(now - 93600),"status":"skipped: the emergency stop is engaged"}]}"#
+                        ),
                     one("sch_ci", "CI follow-up", "30 9 * * 1-5", false, nil, now - 3 * 86400, "done", 0, "Weekdays at 09:30"),
                     // Its runs go on in a chat of the team Desk: the group chat's Routines (item 2289).
                     // Its last time started no task (item 3720): the row and its History say so.

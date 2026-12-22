@@ -9798,10 +9798,12 @@ class Store:
     async def record_schedule_skip(self, schedule_id: str, due: float, next_run_at: float | None, status: str) -> bool:
         """A firing due at ``due`` that did not start a run: move on to ``next_run_at`` (``None`` ends the schedule) and
         count it among the firings skipped in a row (item 1401). Only while the schedule is still due at ``due`` (item
-        1047): an edit of its times or a switch made while the firing was weighed is kept, and nothing moves. Whether
-        it moved on."""
+        1047): an edit of its times or a switch made while the firing was weighed is kept, and nothing moves. A schedule
+        whose run is at work keeps saying ``running``, by which a start of the daemon finds a run it cut (item 3732).
+        Whether it moved on."""
         cursor = await self._db.execute(
-            "UPDATE schedules SET next_run_at = ?, last_status = ?, skipped_in_row = skipped_in_row + 1,"
+            "UPDATE schedules SET next_run_at = ?, skipped_in_row = skipped_in_row + 1,"
+            " last_status = CASE WHEN last_status = 'running' THEN last_status ELSE ? END,"
             " enabled = CASE WHEN ? IS NULL THEN 0 ELSE enabled END WHERE id = ? AND next_run_at IS ?",
             (next_run_at, status, next_run_at, schedule_id, due),
         )

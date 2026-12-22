@@ -53,6 +53,7 @@ from dotagent.scheduler import (
     SCHEDULE_RUN_ENDED_EVENT,
     SCHEDULE_SOURCE,
     SCHEDULE_STOPPED_EVENT,
+    EndStatus,
     NightWork,
     ScheduleMissed,
     ScheduleRunEnded,
@@ -77,6 +78,7 @@ from dotagent.scheduler.history import (
 )
 from dotagent.scheduler.idle import note_end
 from dotagent.scheduler.metrics import metrics_path, roll_up
+from dotagent.scheduler.notes import ScheduleNote, keep_note
 from dotagent.scheduler.notices import BY_HAND_LEVEL, notify_level, said_nothing_new, tells
 from dotagent.scheduler.owner_wait import owner_wait_of
 from dotagent.scheduler.plans import schedule_zone
@@ -499,7 +501,8 @@ class Scheduler:
             if failed_in_row is not None:
                 await self._stop_if_failing(record.id, failed_in_row)
             if cut is not None:
-                await self._say_try(record.id, cut.id, verdict)
+                cut_level: NotifyLevel = self._fired_level(record, await fired_stored(store, cut.id))
+                await self._say_try(record.id, cut.id, verdict, cut_level)
             return
         kept: Retry | NoRetry | None = await self._keep_try(record.id, firing)
         partial: bool = classify_ending(firing.status, firing.result, firing.end_reason) == PARTIAL
@@ -507,12 +510,12 @@ class Scheduler:
             record.id, PARTIAL if partial else firing.status, firing.id
         )
         log.info("schedule_firing_settled", schedule_id=record.id, run_id=firing.id, status=firing.status)
-        if written is not None:
-            fired: FiredAs | None = await fired_stored(store, firing.id)
-            by_hand: bool = fired is not None and fired.by_hand
-            level: NotifyLevel = BY_HAND_LEVEL if by_hand else self._level(record)
-            await self._stop_and_tell(record.id, firing, level, written, by_hand)
-        await self._say_try(record.id, firing.id, kept)
+        fired: FiredAs | None = await fired_stored(store, firing.id)
+        level: NotifyLevel = self._fired_level(record, fired)
+        if written is None:
+            await self._say_try(record.id, firing.id, kept, level)
+            return
+        await self._stop_and_tell(record.id, firing, level, written, fired is not None and fired.by_hand, kept)
 
     async def _last_firing(self, record: ScheduleRecord) -> RunRecord | None:
         """The run the schedule ``record`` keeps as its last firing's (item 3074), by its id: ``None`` when it keeps
@@ -1174,9 +1177,7 @@ class Scheduler:
             return True
         log.warning("schedule_skipped_emergency_stop", schedule_id=record.id)
         _log_missed(record, window.missed.older + 1, window.due, window.missed.newest, "emergency_stop")
-        await store.record_schedule_skip(
-            record.id, window.due, window.following, "skipped: the emergency stop is engaged"
-        )
+        await self._skip(record, window.due, window.following, "skipped: the emergency stop is engaged")
         return True
 
     async def _hold_paused_agent(self, record: ScheduleRecord, window: FiringWindow) -> bool:
@@ -1193,7 +1194,7 @@ class Scheduler:
             return True
         log.info("schedule_skipped_agent_paused", schedule_id=record.id, agent_id=paused.id)
         _log_missed(record, window.missed.older + 1, window.due, window.missed.newest, "agent_paused")
-        await store.record_schedule_skip(record.id, window.due, window.following, f"skipped: {paused.name} is paused")
+        await self._skip(record, window.due, window.following, f"skipped: {paused.name} is paused")
         return True
 
     async def _hold_in_flight(self, record: ScheduleRecord, window: FiringWindow) -> bool:
@@ -1205,9 +1206,7 @@ class Scheduler:
             return True
         log.warning("schedule_skipped_running", schedule_id=record.id, run_id=self._in_flight.get(record.id))
         _log_missed(record, window.missed.older + 1, window.due, window.missed.newest, "previous_running")
-        await self._runtime.store.record_schedule_skip(
-            record.id, window.due, window.following, "skipped: the previous task was still going"
-        )
+        await self._skip(record, window.due, window.following, "skipped: the previous task was still going")
         return True
 
     async def _skip_if_too_late(self, record: ScheduleRecord, window: FiringWindow, now: float) -> bool:
@@ -1219,9 +1218,19 @@ class Scheduler:
         failed_before: FiringFailure | None = await firing_failure(store, record.id)
         overdue: str = overdue_skip_status(window.due, now, window.overdue_s, window.missed.older, failed_before)
         _log_missed(record, window.missed.older + 1, window.due, window.missed.newest, "overdue")
-        await store.record_schedule_skip(record.id, window.due, window.following, overdue)
-        await self._tell_missed(record, overdue)
+        await self._skip(record, window.due, window.following, overdue)
         return True
+
+    async def _skip(self, record: ScheduleRecord, due: float, following: float | None, status: str) -> None:
+        """Move the firing of ``record`` due at ``due`` on to ``following``, skipped with ``status``: kept for its
+        History, and told (:meth:`_tell_missed`) once while it goes on skipping for that reason, whatever its run at
+        work writes of itself meanwhile (item 3732)."""
+        store: Store = self._runtime.store
+        if not await store.record_schedule_skip(record.id, due, following, status):
+            return
+        before: ScheduleNote | None = await keep_note(store, record.id, ScheduleNote(at=due, status=status))
+        if record.skipped_in_row == 0 or before is None or before.status != status:
+            await self._tell_missed(record, status)
 
     async def _hold_busy_chat(self, record: ScheduleRecord) -> bool:
         """Wait, still due, while a run works in the chat ``record`` continues in (item 1951)."""
@@ -1307,8 +1316,7 @@ class Scheduler:
             )
             failed: str = f"skipped: its check failed: {failure_line(error)}"
             _log_missed(record, missed.older + 1, due, missed.newest, "check_failed")
-            await store.record_schedule_skip(record.id, due, _following(record, read_again(now), zone), failed)
-            await self._tell_missed(record, failed)
+            await self._skip(record, due, _following(record, read_again(now), zone), failed)
             return None
         if verdict.wake:
             return verdict
@@ -1367,7 +1375,8 @@ class Scheduler:
     async def _recover(self, schedule_id: str, run: RunRecord) -> None:
         """Try the ended task ``run`` of ``schedule_id`` once more when its end calls for it (:meth:`_keep_try`,
         :meth:`_say_try`)."""
-        await self._say_try(schedule_id, run.id, await self._keep_try(schedule_id, run))
+        record: ScheduleRecord = await self._runtime.store.get_schedule(schedule_id)
+        await self._say_try(schedule_id, run.id, await self._keep_try(schedule_id, run), self._level(record))
 
     async def _keep_try(self, schedule_id: str, run: RunRecord) -> Retry | NoRetry | None:
         """Decide whether the ended task ``run`` of ``schedule_id`` is tried again (item 1206,
@@ -1432,16 +1441,18 @@ class Scheduler:
         )
         return Retry(pending=pending)
 
-    async def _say_try(self, schedule_id: str, run_id: str, verdict: Retry | NoRetry | None) -> None:
+    async def _say_try(
+        self, schedule_id: str, run_id: str, verdict: Retry | NoRetry | None, level: NotifyLevel
+    ) -> bool:
         """Say what :meth:`_keep_try` decided, once the run's end is written: the schedule's status says when the try
-        is due, and a task that would be tried and is not is told to the owner. A schedule just switched off for its
-        failures keeps saying that, and its try is dropped."""
+        is due, and a task that would be tried and is not is told to the owner at ``level``. A schedule just switched
+        off for its failures keeps saying that, and its try is dropped. Whether the owner was told."""
         if verdict is None:
-            return
+            return False
         try:
             record: ScheduleRecord = await self._runtime.store.get_schedule(schedule_id)
             if isinstance(verdict, NoRetry):
-                await self._not_retried(record, run_id, verdict)
+                return await self._not_retried(record, run_id, verdict, level)
             elif record.last_status.startswith("switched off:"):
                 # Its failures just switched it off, and the owner was told that: the try goes without a second notice.
                 await drop_stored(self._runtime.store, schedule_id, verdict.pending.from_run_id)
@@ -1458,19 +1469,26 @@ class Scheduler:
                 error=exc.message,
                 context=exc.context,
             )
+        return False
 
-    async def _not_retried(self, record: ScheduleRecord, run_id: str, refused: NoRetry) -> None:
-        """Tell the owner that the task ``run_id`` of ``record`` is not tried again and why (:meth:`_tell_not_retried`);
-        the schedule's status says so unless it says the schedule was switched off."""
+    async def _not_retried(self, record: ScheduleRecord, run_id: str, refused: NoRetry, level: NotifyLevel) -> bool:
+        """Say that the task ``run_id`` of ``record`` is not tried again and why: its History keeps it, its status says
+        so unless it says the schedule was switched off, and the owner is told (:meth:`_tell_not_retried`) unless
+        ``level`` tells nothing, or the schedule was switched off, which was its own notice. Whether they were told."""
         status: str = not_retried_status(refused)
         log.warning("schedule_task_not_retried", schedule_id=record.id, run_id=run_id, why=refused.why)
-        if not record.last_status.startswith("switched off:"):
+        switched_off: bool = record.last_status.startswith("switched off:")
+        if not switched_off:
             await self._runtime.store.set_schedule_status(record.id, status)
+        await keep_note(self._runtime.store, record.id, ScheduleNote(at=time.time(), status=status))
+        if switched_off or level == "never":
+            return False
         await self._tell_not_retried(record.id, record.name, run_id, status)
+        return True
 
     async def _tell_not_retried(self, schedule_id: str, name: str, run_id: str, status: str) -> None:
-        """Tell the owner ``status`` of the schedule ``name``, whatever its level of notices (item 1206: the owner asked
-        to be told), its tap opening the task ``run_id``."""
+        """Tell the owner ``status`` of the schedule ``name`` (item 1206: the owner asked to be told), its tap opening
+        the task ``run_id``."""
         await tell_owner(
             self._runtime.bus,
             "A schedule's task was not tried again",
@@ -1518,7 +1536,7 @@ class Scheduler:
             log.info("schedule_retry_dropped_gone", schedule_id=schedule_id, run_id=pending.from_run_id)
             return
         refused: NoRetry = NoRetry(why=pending.why, reason=f"the try could not start: {error}")
-        await self._not_retried(record, pending.from_run_id, refused)
+        await self._not_retried(record, pending.from_run_id, refused, self._fired_level(record, pending.fired))
 
     async def _retry(self, schedule_id: str, pending: PendingRetry, now: float) -> None:
         """Start the try ``pending`` of a task of ``schedule_id`` (item 1206). It is not started, and the owner told,
@@ -1546,14 +1564,17 @@ class Scheduler:
         refused: str | None = edited_since(pending.fired, record) or await self._refused_retry(pending, now)
         if refused is not None:
             await drop_stored(store, schedule_id, pending.from_run_id)
-            await self._not_retried(record, pending.from_run_id, NoRetry(why=pending.why, reason=refused))
+            unstarted: NoRetry = NoRetry(why=pending.why, reason=refused)
+            await self._not_retried(record, pending.from_run_id, unstarted, self._fired_level(record, pending.fired))
             return
         paused: AgentRecord | None = await self._paused_agent(record)
         if paused is not None:
             # A pause is the owner's: nobody is told, as for a firing it skips.
             log.info("schedule_retry_dropped_paused", schedule_id=schedule_id, agent_id=paused.id)
             await drop_stored(store, schedule_id, pending.from_run_id)
-            await store.set_schedule_status(schedule_id, f"not tried again: {paused.name} is paused")
+            said: str = f"not tried again: {paused.name} is paused"
+            await store.set_schedule_status(schedule_id, said)
+            await keep_note(store, schedule_id, ScheduleNote(at=now, status=said))
             return
         await self._adopt_resumed(record)
         if schedule_id in self._starting or self._in_flight.get(schedule_id) == pending.from_run_id:
@@ -1581,6 +1602,9 @@ class Scheduler:
             return
         refused: NoRetry = NoRetry(why=pending.why, reason="its schedule was removed")
         log.warning("schedule_task_not_retried", schedule_id=schedule_id, run_id=pending.from_run_id, why=pending.why)
+        configured: NotifyLevel = notify_level(pending.fired.notify, self._runtime.config.scheduler.notify)
+        if (BY_HAND_LEVEL if pending.fired.by_hand else configured) == "never":
+            return
         await self._tell_not_retried(schedule_id, pending.fired.name, pending.from_run_id, not_retried_status(refused))
 
     async def _refused_retry(self, pending: PendingRetry, now: float) -> str | None:
@@ -2052,6 +2076,10 @@ class Scheduler:
         """How the ends of ``record``'s runs are told (item 461): its own level, else the configured one."""
         return notify_level(record.options.notify, self._runtime.config.scheduler.notify)
 
+    def _fired_level(self, record: ScheduleRecord, fired: FiredAs | None) -> NotifyLevel:
+        """The level a run of ``record`` that ``fired`` says of is told at: one started by hand as ``always``."""
+        return BY_HAND_LEVEL if fired is not None and fired.by_hand else self._level(record)
+
     async def _track(self, schedule_id: str, run: RunRecord, level: NotifyLevel, by_hand: bool = False) -> None:
         """Keep ``run`` as the schedule's run at work until it ends; its watch, which starts first, frees the schedule
         and writes the end even when the store fails a write after this, and tells the end at ``level``, read when
@@ -2141,24 +2169,33 @@ class Scheduler:
                         error=exc.message,
                         context=exc.context,
                     )
-            await self._stop_and_tell(schedule_id, finished, level, failed_in_row, by_hand)
-            await self._say_try(schedule_id, finished.id, verdict)
+            await self._stop_and_tell(schedule_id, finished, level, failed_in_row, by_hand, verdict)
         finally:
             # Only its own entry: a later run of the schedule may be the one at work now.
             if self._in_flight.get(schedule_id) == run_id:
                 del self._in_flight[schedule_id]
 
     async def _stop_and_tell(
-        self, schedule_id: str, finished: RunRecord, level: NotifyLevel, failed_in_row: int | None, by_hand: bool
+        self,
+        schedule_id: str,
+        finished: RunRecord,
+        level: NotifyLevel,
+        failed_in_row: int | None,
+        by_hand: bool,
+        verdict: Retry | NoRetry | None,
     ) -> None:
-        """Switch the schedule off when the end of ``finished`` calls for it (:meth:`_stop_if_failing`), and tell that
-        end (:meth:`_tell_end`), even when the switch-off failed."""
+        """Switch the schedule off when the end of ``finished`` calls for it (:meth:`_stop_if_failing`), say what became
+        of its try (:meth:`_say_try`), and tell that end (:meth:`_tell_end`), even when the switch-off failed, unless
+        one of the two told the owner already: one notice an end (item 3732)."""
         partial: bool = classify_ending(finished.status, finished.result, finished.end_reason) == PARTIAL
+        stopped: bool = False
         try:
             if finished.status == "failed" and not partial and failed_in_row is not None:
-                await self._stop_if_failing(schedule_id, failed_in_row)
+                stopped = await self._stop_if_failing(schedule_id, failed_in_row)
         finally:
-            await self._tell_end(schedule_id, finished, level, failed_in_row, by_hand)
+            said: bool = await self._say_try(schedule_id, finished.id, verdict, level)
+            if not (stopped or said):
+                await self._tell_end(schedule_id, finished, level, failed_in_row, by_hand)
 
     async def _tell_end(
         self, schedule_id: str, finished: RunRecord, level: NotifyLevel, failed_in_row: int | None, by_hand: bool
@@ -2169,7 +2206,9 @@ class Scheduler:
         needs: object = None if ended is None else ended.data.get("needs")
         # A run started by hand is told whatever it found: the owner asked for it (item 880).
         quiet: bool = not by_hand and await said_nothing_new(self._runtime.store, finished.id)
-        if not tells(level, finished.status, needs if isinstance(needs, str) else "", failed_in_row, quiet):
+        ending: str = classify_ending(finished.status, finished.result, finished.end_reason)
+        status: EndStatus = "partial" if ending == PARTIAL else finished.status
+        if not tells(level, status, needs if isinstance(needs, str) else "", failed_in_row, quiet):
             log.info("schedule_end_not_told", schedule_id=schedule_id, run_id=finished.id, nothing_new=quiet)
             return
         if finished.status == "done" and await is_brief(self._runtime.store, schedule_id):
@@ -2180,27 +2219,32 @@ class Scheduler:
             await tell_checkin(self._runtime.bus, finished)
             return
         told: ScheduleRunEnded = ScheduleRunEnded(
-            schedule_id=schedule_id, run_id=finished.id, status=finished.status, result=finished.result
+            schedule_id=schedule_id, run_id=finished.id, status=status, result=finished.result
         )
         await self._runtime.bus.emit(SYSTEM_RUN_ID, SCHEDULE_RUN_ENDED_EVENT, told.model_dump(), False)
 
-    async def _stop_if_failing(self, schedule_id: str, failed_in_row: int) -> None:
-        """Switch the schedule off when its runs failed its limit of times in a row, and tell the owner; a schedule
-        switched off or deleted meanwhile is left as it is."""
+    async def _stop_if_failing(self, schedule_id: str, failed_in_row: int) -> bool:
+        """Switch the schedule off when its runs failed its limit of times in a row, keep that for its History and tell
+        the owner unless its level tells nothing; a schedule switched off or deleted meanwhile is left as it is. Whether
+        the owner was told."""
         store: Store = self._runtime.store
         try:
             record: ScheduleRecord = await store.get_schedule(schedule_id)
         except NotFoundError:
-            return
+            return False
         limit: int = stop_limit(record.options.stop_after_failures, self._runtime.config.scheduler.stop_after_failures)
         if not switches_off(record.cron is not None, record.enabled, failed_in_row, limit):
-            return
+            return False
         status: str = f"switched off: its last {failed_in_row} tasks failed"
         if not await store.switch_off_schedule(schedule_id, status):
-            return
+            return False
         log.warning("schedule_switched_off", schedule_id=schedule_id, failures=failed_in_row, limit=limit)
+        await keep_note(store, schedule_id, ScheduleNote(at=time.time(), status=status))
+        if self._level(record) == "never":
+            return False
         stopped: ScheduleStopped = ScheduleStopped(schedule_id=schedule_id, name=record.name, failures=failed_in_row)
         await self._runtime.bus.emit(SYSTEM_RUN_ID, SCHEDULE_STOPPED_EVENT, stopped.model_dump(), False)
+        return True
 
     def _watcher_done(self, watcher: asyncio.Task[None]) -> None:
         self._watchers.discard(watcher)

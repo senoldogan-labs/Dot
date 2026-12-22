@@ -239,6 +239,7 @@ export const EN_APP = {
   "attention.openDotToSeeIt": "Open Dot to see it.",
   "attention.aTaskFailed": "A task failed",
   "attention.aTaskWasStopped": "A task was stopped",
+  "attention.aTaskIsPartlyDone": "A task is partly done",
   "attention.dotHasAQuestion": "Dot has a question",
   "attention.dotNeedsYourHelp": "Dot needs your help",
   "attention.dotDraftedAnEmail": "Dot drafted an email",

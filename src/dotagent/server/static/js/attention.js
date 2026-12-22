@@ -19,7 +19,12 @@ const ALWAYS_KEY = "dot.notify.always";
 // Whether this browser is subscribed to the daemon's web push: then the pushes tell, and the page itself stays quiet.
 const PUSH_KEY = "dot.push";
 const BODY_CHARS = 140;
-const FINISHED_TITLE = { done: t("attention.aTaskIsDone"), failed: t("attention.aTaskFailed"), cancelled: t("attention.aTaskWasStopped") };
+const FINISHED_TITLE = {
+  done: t("attention.aTaskIsDone"),
+  failed: t("attention.aTaskFailed"),
+  cancelled: t("attention.aTaskWasStopped"),
+  partial: t("attention.aTaskIsPartlyDone"),
+};
 const ASKING_TITLE = { question: t("attention.dotHasAQuestion"), handoff: t("attention.dotNeedsYourHelp") };
 const DRAFT_TITLE = { mail: t("attention.dotDraftedAnEmail"), message: t("attention.dotDraftedAMessage") };
 

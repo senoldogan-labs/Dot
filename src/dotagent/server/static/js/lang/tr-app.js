@@ -240,6 +240,7 @@ export const TR_APP = {
   "attention.openDotToSeeIt": "Görmek için Dot'u açın.",
   "attention.aTaskFailed": "Bir görev başarısız oldu",
   "attention.aTaskWasStopped": "Bir görev durduruldu",
+  "attention.aTaskIsPartlyDone": "Bir görev kısmen bitti",
   "attention.dotHasAQuestion": "Dot'un bir sorusu var",
   "attention.dotNeedsYourHelp": "Dot'un yardımınıza ihtiyacı var",
   "attention.dotDraftedAnEmail": "Dot bir e-posta taslağı hazırladı",

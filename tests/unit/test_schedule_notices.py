@@ -41,6 +41,11 @@ def test_a_level_tells_the_ends_it_is_for(
     assert tells(level, status, needs, failed_in_row) is told
 
 
+def test_a_partly_done_end_is_told_at_problems_however_many_failed_before() -> None:
+    assert [tells("problems", "partial", "", failed) for failed in (0, 1, 3)] == [True, True, True]
+    assert tells("never", "partial", "", 0) is False
+
+
 def test_at_always_a_done_end_that_found_nothing_new_and_needs_nothing_is_not_told() -> None:
     """Item 880: the owner's client mail ran every two hours and told them seven times that nobody had answered."""
     assert tells("always", "done", "", 0, nothing_new=True) is False

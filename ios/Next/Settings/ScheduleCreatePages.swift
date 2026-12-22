@@ -290,7 +290,7 @@ func firingSummary(_ result: String) -> String? {
 
 /// Scheduled tasks › a schedule › History: its last runs, at its time and by hand, newest first, each with how it went,
 /// when, and the first line of its answer; a run opens its chat. Above them, why the newest time started no task, or
-/// that it was cut off (`historyFailureWords`).
+/// that it was cut off (`historyFailureWords`); below them, what did not run (`ScheduleView.notes`).
 struct ScheduleHistoryPage: View {
     let schedule: ScheduleView
     @Environment(AppModel.self) private var model: AppModel
@@ -307,8 +307,9 @@ struct ScheduleHistoryPage: View {
                 if let failure {
                     Notice(tone: .failure, message: failure, dismiss: nil).accessibilityIdentifier("scheduleHistory.failed")
                 }
+                let notes: [ScheduleNote] = schedule.notes ?? []
                 if firings.isEmpty {
-                    if failure == nil {
+                    if failure == nil && notes.isEmpty {
                         EmptyState(
                             title: String(localized: "Not started yet", comment: "Schedule history: empty"), systemImage: "clock",
                             detail: String(localized: "Its tasks show here once one starts.", comment: "Schedule history: what fills it"), actionTitle: nil, action: {}
@@ -319,6 +320,11 @@ struct ScheduleHistoryPage: View {
                         ForEach(firings) { firing in row(firing) }
                     }
                 }
+                if !notes.isEmpty {
+                    GroupedSection(header: String(localized: "What did not run", comment: "Schedule history: times it skipped, its switch-off and tasks not tried again"), footer: nil) {
+                        ForEach(notes, id: \.self) { note in noteRow(note) }
+                    }
+                }
             }
         }
         .navigationDestination(item: $chat) { route in PushedBotChat(route: route) { chat = nil } }
@@ -326,12 +332,22 @@ struct ScheduleHistoryPage: View {
         .refreshable { await load() }
     }
 
+    private func when(_ seconds: Double) -> String {
+        Date(timeIntervalSince1970: seconds).formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(locale))
+    }
+
+    private func noteRow(_ note: ScheduleNote) -> some View {
+        ListRow(systemImage: "forward.end", title: when(note.at), description: scheduleNoteWords(note.status), accessory: .none)
+            .accessibilityIdentifier("scheduleHistory.note")
+    }
+
     private func row(_ firing: ScheduleFiring) -> some View {
         let outcome: RunOutcome = RunOutcome(status: firing.run.status)
-        let when: String = Date(timeIntervalSince1970: firing.run.createdAt).formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(locale))
-        let said: String = [outcome.word, firingSummary(firing.run.result)].compactMap { $0 }.joined(separator: " · ")
+        let partial: Bool = endedPartial(status: firing.run.status, endReason: firing.run.endReason)
+        let word: String = partial ? ChatStatus.partlyDone.word : outcome.word
+        let said: String = [word, firingSummary(firing.run.result)].compactMap { $0 }.joined(separator: " · ")
         return Button { chat = model.route(for: firing.run.threadId, knownOwner: firing.run.agentId ?? schedule.agentId) } label: {
-            ListRow(systemImage: outcome.symbol, title: when, description: said, accessory: .chevron)
+            ListRow(systemImage: partial ? "exclamationmark.circle" : outcome.symbol, title: when(firing.run.createdAt), description: said, accessory: .chevron)
         }
         .buttonStyle(RowPressStyle())
         .accessibilityIdentifier("scheduleHistory.run")

@@ -1,0 +1,10 @@
+{
+  "Switched off: %@": "Kapatıldı: %@",
+  "Not tried again: %@": "Yeniden denenmedi: %@",
+  "What did not run": "Çalışmayanlar",
+  "Switched off after %lld failed tasks in a row": "Üst üste %lld görevi başarısız olunca kapatıldı",
+  "Skipped: its previous task was still going": "Atlandı: önceki görevi sürüyordu",
+  "Skipped: the emergency stop was on": "Atlandı: acil durdurma açıktı",
+  "Skipped: %@ was paused": "Atlandı: %@ duraklatılmıştı",
+  "Skipped: %@": "Atlandı: %@"
+}

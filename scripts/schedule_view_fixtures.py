@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 
+from dotagent.scheduler.notes import ScheduleNote
 from dotagent.server.views import ScheduleAgent, ScheduleView
 from dotagent.store.models import AgentLook, ScheduleCommand, ScheduleOptions, ScheduleRecord
 
@@ -103,6 +104,7 @@ def full() -> ScheduleView:
         brief=False,
         ran_once=True,
         last_result="done",
+        notes=(ScheduleNote(at=1_700_000_005, status="skipped: the previous task was still going"),),
     )
 
 
