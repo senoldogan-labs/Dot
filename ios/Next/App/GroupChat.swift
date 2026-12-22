@@ -160,7 +160,7 @@ struct TeamNewChat: View {
                 SettingsScroll(title: botChat?.team?.record.name ?? String(localized: "Group chat", comment: "Group chat: the title before its team is read")) {
                     LoadedPage(state: state, macPlace: teamsOnTheMac, retry: { Task { await load() } }) { _ in EmptyView() }
                 }
-                .toolbar { if let botChat { BotHeader(chat: botChat, alive: false, find: nil, library: nil, call: nil, sendResult: nil, mascot: nil, atWork: nil) } }
+                .toolbar { if let botChat { BotHeader(chat: botChat, alive: false, find: nil, panels: nil, call: nil, sendResult: nil, mascot: nil, atWork: nil) } }
                 .toolbarBackground(.hidden, for: .navigationBar)
             }
         }

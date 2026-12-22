@@ -63,7 +63,8 @@ test("the chat header mascot stands on the chat, larger and lower, with no bar o
   const header = source("App/BotChat");
   assert.match(header, /\.accessibilityIdentifier\("botChat\.pill"\)/);
   assert.match(header, /\.accessibilityIdentifier\("botChat\.menu"\)/);
-  assert.equal(header.match(/\.sharedBackgroundVisibility\(\.hidden\)/g).length, 2);
+  // The pill and the controls, in a bot's header and in a task's (item 3909).
+  assert.equal(header.match(/\.sharedBackgroundVisibility\(\.hidden\)/g).length, 4);
   // The call and ⋯ share one capsule (item 3802), which with ⋯ alone is a circle.
   assert.match(header, /\.accessibilityIdentifier\("botChat\.menu"\)\s*\n\s*\}\s*\n\s*\.interactiveGlass\(in: Capsule\(\)\)/);
 });

@@ -16655,6 +16655,17 @@
         }
       }
     },
+    "Opens what this chat changed": {
+      "comment": "VoiceOver hint of the pill in a task chat's header",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbette değişenleri açar"
+          }
+        }
+      }
+    },
     "Operations": {
       "comment": "Template category: running a company",
       "localizations": {

@@ -559,6 +559,31 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(((field.value as? String) ?? "").contains(words), "the draft survives the stop: \(String(describing: field.value))")
     }
 
+    /// Item 3909: a task's chat, a bot's and a group's have the same header: who and what, the call, then ⋯, whose menu
+    /// holds the files and the helpers.
+    func testEveryChatHasTheSameHeader() {
+        for scene in ["n2-chat", "n2-bot-chat", "n2-group"] {
+            let app: XCUIApplication = launch(scene)
+            let parts: [XCUIElement] = ["botChat.pill", "botChat.call", "botChat.menu"].map { app.buttons[$0] }
+            XCTAssertTrue(parts[0].waitForExistence(timeout: 10), scene)
+            XCTAssertFalse(parts[0].label.isEmpty, scene)
+            let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "header-\(scene)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            for (left, right) in zip(parts, parts.dropFirst()) {
+                XCTAssertTrue(right.exists, "\(scene): \(right)")
+                XCTAssertLessThanOrEqual(left.frame.maxX, right.frame.minX + 1, "\(scene): \(left.frame) \(right.frame)")
+            }
+            XCTAssertFalse(app.buttons["Changes and files"].exists, "\(scene): only in the menu")
+            parts[2].tap()
+            for line in ["Gallery", "Changes and files", "Helpers"] {
+                XCTAssertTrue(app.buttons[line].waitForExistence(timeout: 5), "\(scene): \(line)")
+            }
+            app.terminate()
+        }
+    }
+
     /// Item 1880: the plan is a segment of the one working pill, never a card in the stream; a tap opens its checklist.
     /// The design bar: the pill's segments stand on one line, as tall as each other, centred on the same y, 44 pt tall.
     func testThePlanIsAChipBesideTheCapsuleThatOpensItsChecklist() {
@@ -1611,7 +1636,7 @@ final class ChatUITests: XCTestCase {
         let thought: XCUIElement = app.buttons["thought.row"]
         for _ in 0..<4 where !thought.exists { app.swipeUp() }
         XCTAssertTrue(thought.waitForExistence(timeout: 10), "the steps show first")
-        app.buttons["Changes and files"].tap()
+        app.buttons["botChat.pill"].tap()
         // The sections of This chat start folded (item 2017).
         let messages: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier == 'inspector.section' AND label BEGINSWITH 'Messages,'")).firstMatch
         XCTAssertTrue(messages.waitForExistence(timeout: 5))
@@ -1732,9 +1757,10 @@ final class ChatUITests: XCTestCase {
         let link: XCUIElement = app.buttons["capsule.link"]
         XCTAssertTrue(link.waitForExistence(timeout: 15))
         XCTAssertEqual(link.label, "Mac asleep or unreachable since 14:05")
+        XCTAssertTrue(app.buttons["botChat.pill"].exists)
         for words in ["Syncing", "Reconnecting", "Mac asleep or unreachable"] {
             XCTAssertFalse(
-                app.navigationBars.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.exists, "no link words in the header: \(words)")
+                app.buttons.matching(NSPredicate(format: "identifier == 'botChat.pill' AND value CONTAINS %@", words)).firstMatch.exists, "no link words in the header: \(words)")
         }
         XCTAssertFalse(app.buttons["capsule.stop"].exists, "nothing to stop over no link")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
