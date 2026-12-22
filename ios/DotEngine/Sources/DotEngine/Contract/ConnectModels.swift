@@ -190,14 +190,68 @@ public struct McpServiceView: Codable, Sendable, Hashable {
     }
 }
 
-/// `GET /api/mcp/servers` (and the answer of `PUT /api/mcp/servers/{name}/switch` and `DELETE /api/mcp/servers/{name}`).
+/// One `env` or `headers` entry of a plugin's server, its value as written.
+public struct McpSettingView: Codable, Sendable, Hashable {
+    public let name: String
+    public let value: String
+
+    public init(name: String, value: String) {
+        self.name = name
+        self.value = value
+    }
+}
+
+/// A plugin's MCP server that waits for the owner's approval (item 3735): the command it runs and the folder it runs
+/// in, or the address it calls; what it is given; the secrets it asks for by name; and the `digest` an approval names.
+public struct McpWaitingView: Codable, Sendable, Hashable, Identifiable {
+    public let server: String
+    public let plugin: String
+    public let folder: String
+    public let command: String?
+    public let cwd: String?
+    public let url: String?
+    public let env: [McpSettingView]
+    public let headers: [McpSettingView]
+    public let secrets: [String]
+    public let digest: String
+
+    public var id: String { server }
+
+    public init(
+        server: String, plugin: String, folder: String, command: String?, cwd: String?, url: String?, env: [McpSettingView],
+        headers: [McpSettingView], secrets: [String], digest: String
+    ) {
+        self.server = server
+        self.plugin = plugin
+        self.folder = folder
+        self.command = command
+        self.cwd = cwd
+        self.url = url
+        self.env = env
+        self.headers = headers
+        self.secrets = secrets
+        self.digest = digest
+    }
+}
+
+/// `GET /api/mcp/servers` (and the answer of `PUT /api/mcp/servers/{name}/switch`, `DELETE /api/mcp/servers/{name}` and
+/// `POST /api/plugin-servers/{name}/approve`). `waiting` is empty from a daemon before item 3735.
 public struct McpServersView: Codable, Sendable, Hashable {
     public let servers: [McpServerView]
     public let services: [McpServiceView]
+    public let waiting: [McpWaitingView]
 
-    public init(servers: [McpServerView], services: [McpServiceView]) {
+    public init(servers: [McpServerView], services: [McpServiceView], waiting: [McpWaitingView]) {
         self.servers = servers
         self.services = services
+        self.waiting = waiting
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container: KeyedDecodingContainer<CodingKeys> = try decoder.container(keyedBy: CodingKeys.self)
+        servers = try container.decode([McpServerView].self, forKey: .servers)
+        services = try container.decode([McpServiceView].self, forKey: .services)
+        waiting = try container.decodeIfPresent([McpWaitingView].self, forKey: .waiting) ?? []
     }
 }
 

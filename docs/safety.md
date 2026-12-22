@@ -1412,9 +1412,11 @@ checks hold for such a run, and neither asks you:
   or inline code that names the place (in a word of switches such as `-pe` too). The guard reads the line, not what a
   program does; the sandbox below holds what it cannot read. `write_notes`, which asks nothing, writes its own file in
   the notes folder of the workspace and nothing else: a link at the folder or at the file, which such a line can make,
-  is refused, never followed (item 556). A plugin's MCP servers, and those you added, start with the
-  daemon and are given keys from the key store: put a plugin or a skill in place yourself, or install one from
-  Settings › Plugins, which takes a gallery plugin's skills alone, as its commit pins them (item 542).
+  is refused, never followed (item 556). A plugin's MCP server starts only once you approved it on your iPhone, and
+  is given the secrets that approval names and no others ([what the approval covers](extending.md#plugin-server-approval),
+  item 3735); the servers you added start with the daemon and are given keys from the key store. Put a plugin or a
+  skill in place yourself, or install one from Settings › Plugins, which takes a gallery plugin's skills alone, as its
+  commit pins them (item 542).
 - A file git runs as code is asked about like Dot's own files when a file tool writes it (item 1301): the `config` of a
   git directory (`.git/config`, `.git/modules/<name>/config`, a bare repository's `config`, `config.worktree`: it can
   name a program for `core.fsmonitor`, `core.sshCommand`, an alias or a filter) and what lies under its `hooks` run the

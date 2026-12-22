@@ -228,4 +228,25 @@ final class ConnectCatalogTests: XCTestCase {
             from: try XCTUnwrap(daemon.bodies("PUT", "/api/mcp/servers/web-research/switch").last))
         XCTAssertEqual(onBody["on"]?.bool, true)
     }
+
+    /// Item 3735: a plugin's server that waits is read with what it runs and asks for, and a daemon before it says
+    /// none wait; the yes carries what was shown, signed over the daemon's own words.
+    func testAWaitingPluginServerIsReadAndApprovedAsItWasShown() async throws {
+        let listing: McpServersView = try decode(
+            McpServersView.self,
+            #"{"servers":[],"services":[],"waiting":[{"server":"acme-notes","plugin":"acme","folder":"/p","command":"node s.js","cwd":"/w","url":null,"env":[{"name":"KEY","value":"${TEST_SECRET}"}],"headers":[],"secrets":["TEST_SECRET"],"digest":"abc"}]}"#)
+        let waiting: McpWaitingView = try XCTUnwrap(listing.waiting.first)
+        XCTAssertEqual(waiting.command, "node s.js")
+        XCTAssertEqual(waiting.secrets, ["TEST_SECRET"])
+        XCTAssertEqual(waiting.env, [McpSettingView(name: "KEY", value: "${TEST_SECRET}")])
+        XCTAssertEqual(try decode(McpServersView.self, #"{"servers":[],"services":[]}"#).waiting, [])
+
+        XCTAssertEqual(String(decoding: pluginServerApprovalMessage(at: 1_800_000_000, digest: "abc"), as: UTF8.self), "dot-plugin-server:v1:1800000000:abc")
+        let daemon: FakeDaemon = FakeDaemon(version: "1.0")
+        _ = try await daemon.api().approvePluginServer(waiting, at: 1_800_000_000, signature: "c2ln")
+        let body: [String: JSONValue] = try JSONDecoder().decode(
+            [String: JSONValue].self, from: try XCTUnwrap(daemon.bodies("POST", "/api/plugin-servers/acme-notes/approve").last))
+        XCTAssertEqual(body["digest"]?.string, "abc")
+        XCTAssertEqual(body["signature"]?.string, "c2ln")
+    }
 }

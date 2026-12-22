@@ -79,6 +79,8 @@ async def cmd_mcp_list(command: McpListCommand) -> int:
     bundled: tuple[McpServerConfig, ...] = builtin_servers(config, frozenset(server.name for server in configured))
     built_in: frozenset[str] = frozenset(server.name for server in bundled)
     servers: tuple[McpServerConfig, ...] = (*configured, *bundled)
+    # A plugin's server the owner has not approved is not started here either (item 3735); it is said.
+    sys.stdout.write("".join(f"Left out {problem.path}: {problem.reason}\n" for problem in plugins.problems))
     if not servers:
         sys.stdout.write(
             f"No MCP servers are configured. Add [[mcp]] tables to {config_path()}, or install a plugin with one.\n"

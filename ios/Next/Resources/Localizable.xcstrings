@@ -3492,6 +3492,28 @@
         }
       }
     },
+    "Approve this plugin server.": {
+      "comment": "Face ID prompt: why approving a plugin server asks",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu eklenti sunucusunu onayla."
+          }
+        }
+      }
+    },
+    "Approve with Face ID": {
+      "comment": "A waiting plugin server: approves it after Face ID",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face ID ile onayla"
+          }
+        }
+      }
+    },
     "Approves payments": {
       "comment": "This Mac: a confirmed passkey",
       "localizations": {
@@ -4407,6 +4429,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ ile sesli görüşme"
+          }
+        }
+      }
+    },
+    "Calls": {
+      "comment": "A waiting plugin server: the address Dot connects to",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlandığı adres"
           }
         }
       }
@@ -7465,6 +7498,17 @@
         }
       }
     },
+    "Dot connects to this address and sends it what is listed here. Your yes covers what is shown here, not what the server does.": {
+      "comment": "A waiting plugin server at an address: what approving it means",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot bu adrese bağlanır ve burada yazanları ona gönderir. Onayın burada gösterileni kapsar, sunucunun ne yaptığını değil."
+          }
+        }
+      }
+    },
     "Dot could not connect to the AI service. Check the connection, then send a message here to go on.": {
       "comment": "Why a run failed: no connection to the model's service",
       "localizations": {
@@ -8506,6 +8550,17 @@
         }
       }
     },
+    "Each stays off until you approve it.": {
+      "comment": "Connect apps and Activity: what a waiting plugin server does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sen onaylayana kadar her biri kapalı kalır."
+          }
+        }
+      }
+    },
     "Each time, Dot first reads, with no model: %@. It runs only when something there changed.": {
       "comment": "Schedules: what the offered pages are read as before a run; the argument is their addresses",
       "localizations": {
@@ -9250,6 +9305,17 @@
         }
       }
     },
+    "Face ID is needed to approve it; the passcode is not taken here.": {
+      "comment": "A waiting plugin server: Face ID failed or is off",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onaylamak için Face ID gerekir; burada parola kabul edilmez."
+          }
+        }
+      }
+    },
     "Face ID is needed to confirm it; the passcode is not taken here.": {
       "comment": "This Mac: Face ID failed or is off",
       "localizations": {
@@ -9862,6 +9928,17 @@
         }
       }
     },
+    "Folder it runs in": {
+      "comment": "A waiting plugin server: the folder its command starts in",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalıştığı klasör"
+          }
+        }
+      }
+    },
     "Font": {
       "comment": "Appearance › text areas: the font picker",
       "localizations": {
@@ -10100,6 +10177,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir sonraki komuttan itibaren Dot'un komutlarına erişim sınırları uygulanır. “Yalnızca ödemede sor” modunda bu sınırlar yine uygulanmaz."
+          }
+        }
+      }
+    },
+    "From the plugin %@": {
+      "comment": "A waiting plugin server: the plugin that brings it; the argument is the plugin's name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ eklentisinden"
           }
         }
       }
@@ -10503,6 +10591,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Henüz bakmadı"
+          }
+        }
+      }
+    },
+    "Headers it sends": {
+      "comment": "A waiting plugin server: the request headers Dot sends it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderdiği başlıklar"
           }
         }
       }
@@ -14762,7 +14861,7 @@
       }
     },
     "None": {
-      "comment": "Find in chat: no block holds the words\nMaintenance › Performance: no hang, no crash\nSchedule edit: carries no earlier task history into a firing",
+      "comment": "A waiting plugin server asks for no secret\nFind in chat: no block holds the words\nMaintenance › Performance: no hang, no crash\nSchedule edit: carries no earlier task history into a firing",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -14933,6 +15032,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Taşınamadı: %@"
+          }
+        }
+      }
+    },
+    "Not now": {
+      "comment": "A waiting plugin server: leaves it off and closes the sheet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şimdi değil"
           }
         }
       }
@@ -16017,6 +16127,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir kez"
+          }
+        }
+      }
+    },
+    "Once you approve it, Dot starts it now.": {
+      "comment": "A waiting plugin server: when an approval takes effect",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onayladığında Dot onu hemen başlatır."
           }
         }
       }
@@ -17503,6 +17624,17 @@
         }
       }
     },
+    "Plugin folder": {
+      "comment": "A waiting plugin server: where the plugin is on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklenti klasörü"
+          }
+        }
+      }
+    },
     "Plugin proposal": {
       "comment": "Activity: the sheet of a plugin proposal",
       "localizations": {
@@ -17510,6 +17642,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eklenti önerisi"
+          }
+        }
+      }
+    },
+    "Plugin server": {
+      "comment": "Title of the sheet of a waiting plugin server",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklenti sunucusu"
           }
         }
       }
@@ -19673,6 +19816,17 @@
         }
       }
     },
+    "Runs": {
+      "comment": "A waiting plugin server: the command it runs",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalıştırdığı komut"
+          }
+        }
+      }
+    },
     "Runs Dot's quick checks on your Mac. For the full browser launch check, run dotx doctor on your Mac.": {
       "comment": "This Mac: what the quick setup checks cover and where the full check runs",
       "localizations": {
@@ -20289,6 +20443,17 @@
         }
       }
     },
+    "Secrets it asks for": {
+      "comment": "A waiting plugin server: the names of the secrets it would be given",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İstediği gizli bilgiler"
+          }
+        }
+      }
+    },
     "Security code (optional)": {
       "comment": "Vault form: a card's security code",
       "localizations": {
@@ -20852,6 +21017,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ayarlar"
+          }
+        }
+      }
+    },
+    "Settings it is given": {
+      "comment": "A waiting plugin server: its environment values",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ona verilen ayarlar"
           }
         }
       }
@@ -25138,6 +25314,17 @@
         }
       }
     },
+    "This is a program that runs on your Mac and can reach your files and the network. Your yes covers what is shown here, not what its own files or downloads do.": {
+      "comment": "A waiting plugin server that runs a command: what approving it means",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu, Mac'inde çalışan ve dosyalarına ve ağa erişebilen bir program. Onayın burada gösterileni kapsar, programın kendi dosyalarının veya indirdiklerinin ne yaptığını değil."
+          }
+        }
+      }
+    },
     "This is what Dot remembers. At the start of a conversation, Dot looks here for what fits. A nightly tidy sets aside exact copies and old expired notes. You can edit anything below or ask Dot to forget it.": {
       "comment": "Memory: explanation at the top of the document",
       "localizations": {
@@ -26714,7 +26901,7 @@
       }
     },
     "Waiting for your approval": {
-      "comment": "VoiceOver, the mascot's state: an approval ask waits on the owner",
+      "comment": "Connect apps and Activity: the plugin servers the owner has not approved\nVoiceOver, the mascot's state: an approval ask waits on the owner",
       "localizations": {
         "tr": {
           "stringUnit": {

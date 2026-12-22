@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field
 
-from dotagent.config import McpServerConfig
+from dotagent.config import McpTransport, PluginMcpServerConfig
 from dotagent.core.types import FrozenModel
 
 MANIFEST_DIR: str = ".claude-plugin"
@@ -58,16 +58,42 @@ class PluginManifest(FrozenModel):
     mcp_servers: str | dict[str, McpServerJson] = Field(default_factory=dict, alias="mcpServers")
 
 
+class NamedSetting(FrozenModel):
+    """One entry of a server's ``env`` or ``headers``, its value as written with the plugin variables filled in."""
+
+    name: str
+    value: str
+
+
+class ServerDefinition(FrozenModel):
+    """What the owner is shown of a plugin's MCP server and approves (item 3735): what it runs and in which folder, or
+    the address it calls, what it is given, and the secrets it asks for by name. The approval is the hash of this and
+    nothing else (:func:`dotagent.plugins.approval.digest_of`)."""
+
+    server: str
+    plugin: str
+    folder: str
+    transport: McpTransport
+    command: str | None
+    args: tuple[str, ...]
+    cwd: str | None
+    url: str | None
+    env: tuple[NamedSetting, ...]
+    headers: tuple[NamedSetting, ...]
+    secrets: tuple[str, ...]
+
+
 class Plugin(FrozenModel):
-    """A plugin once read: the skill directories of it that exist, and its MCP servers as Dot configures them
-    (named ``<plugin>-<server>``)."""
+    """A plugin once read: the skill directories of it that exist, its MCP servers as Dot configures them (named
+    ``<plugin>-<server>``), and those that wait for the owner's approval, which nothing may start (item 3735)."""
 
     name: str
     root: Path
     description: str | None
     version: str | None
     skill_dirs: tuple[Path, ...]
-    servers: tuple[McpServerConfig, ...]
+    servers: tuple[PluginMcpServerConfig, ...]
+    waiting: tuple[ServerDefinition, ...] = ()
 
 
 class PluginProblem(FrozenModel):
@@ -83,5 +109,8 @@ class PluginCatalog(FrozenModel):
     plugins: tuple[Plugin, ...]
     problems: tuple[PluginProblem, ...]
 
-    def servers(self) -> tuple[McpServerConfig, ...]:
+    def servers(self) -> tuple[PluginMcpServerConfig, ...]:
         return tuple(server for plugin in self.plugins for server in plugin.servers)
+
+    def waiting(self) -> tuple[ServerDefinition, ...]:
+        return tuple(definition for plugin in self.plugins for definition in plugin.waiting)

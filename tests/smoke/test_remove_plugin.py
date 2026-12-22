@@ -18,6 +18,7 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
+from plugin_approvals import approve_waiting_servers
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -68,6 +69,7 @@ async def setup(
     patch.setenv("DOT_CHROME_DIR", str(tmp_path_factory.mktemp("chrome")))
     patch.setenv("DOT_LOG_DIR", str(tmp_path_factory.mktemp("logs")))
     patch.setattr(routes_mcp, "trash_folder", lambda: trash)
+    approve_waiting_servers(home)
     runtime: Runtime = await build_runtime(load_config(home / "config.toml"))
     manager: RunManager = RunManager(runtime)
     context: ServerContext = ServerContext(

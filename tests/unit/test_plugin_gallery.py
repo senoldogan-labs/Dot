@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from dotagent.config import McpServerConfig, PluginsConfig
+from dotagent.config import PluginMcpServerConfig, PluginsConfig
 from dotagent.core.errors import GalleryError
 from dotagent.help.elsewhere import CopyLimit
 from dotagent.plugins import gallery
@@ -314,7 +314,7 @@ class TestDownload:
 
 
 def test_the_shelf_keeps_the_servers_a_plugin_had_at_the_start(tmp_path: Path) -> None:
-    server: McpServerConfig = McpServerConfig(name="acme-tools-fixture", command="tool")
+    server: PluginMcpServerConfig = PluginMcpServerConfig(name="acme-tools-fixture", command="tool", allowed_secrets=())
     started: Plugin = Plugin(
         name="acme-tools", root=tmp_path, description=None, version=None, skill_dirs=(), servers=(server,)
     )
@@ -328,12 +328,16 @@ def test_the_shelf_keeps_the_servers_a_plugin_had_at_the_start(tmp_path: Path) -
         servers=(server.model_copy(update={"name": "new-one-x"}),),
     )
 
-    shelf.take(PluginCatalog(plugins=(started.model_copy(update={"servers": ()}), later), problems=()))
+    assert shelf.take(PluginCatalog(plugins=(started, later), problems=())) == ()
 
     assert [(plugin.name, [one.name for one in plugin.servers]) for plugin in shelf.plugins] == [
         ("acme-tools", ["acme-tools-fixture"]),
         ("new-one", []),
     ]
+    # One that is no longer approved as it runs stops (item 3735): read with another command, it is not running.
+    changed: Plugin = started.model_copy(update={"servers": (server.model_copy(update={"command": "other"}),)})
+    assert shelf.take(PluginCatalog(plugins=(changed, later), problems=())) == (server,)
+    assert [len(plugin.servers) for plugin in shelf.plugins] == [0, 0]
 
 
 def test_the_shelf_keeps_a_plugin_whose_folder_went_while_its_servers_run_until_remove_plugin_forgets_it(
@@ -342,7 +346,7 @@ def test_the_shelf_keeps_a_plugin_whose_folder_went_while_its_servers_run_until_
     """A plugin whose folder went without Dot stays on the shelf while the servers it started run, so that Remove plugin
     can still stop them (item 497); forgotten, it leaves at the next reading, and one of its name read later starts
     none of them. One that started no server simply leaves."""
-    server: McpServerConfig = McpServerConfig(name="acme-tools-fixture", command="tool")
+    server: PluginMcpServerConfig = PluginMcpServerConfig(name="acme-tools-fixture", command="tool", allowed_secrets=())
     started: Plugin = Plugin(
         name="acme-tools", root=tmp_path / "gone", description=None, version=None, skill_dirs=(), servers=(server,)
     )

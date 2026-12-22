@@ -21,8 +21,8 @@ KEEP_PATHS: frozenset[str] = frozenset({
     "added-servers.json", "api-token", "backups", "bin", "browser-profile", "browser-profiles", "claude_code",
     "connected-servers.json", "daemon.pid", "Dot.app", ".dot-app-build", "hooks.json", "hooks.json.lock",
     "looks", "mcp-sign-ins", "meetings-profile", "opencode", "payment_keys.json", "phone_access.json",
-    "phones.json", "plugins", "plugins-data", "prices.json", "prompt", "runtime", "scopes.toml", "skills",
-    "themes", "updates", "vapid-key.pem", "voice", "watchdog.json",
+    "phones.json", "plugin-servers.json", "plugins", "plugins-data", "prices.json", "prompt", "runtime",
+    "scopes.toml", "skills", "themes", "updates", "vapid-key.pem", "voice", "watchdog.json",
 })  # fmt: skip
 # Kept by prefix: ``.env``/``config.toml`` and their backups, and the database copies' ``backups-*`` folders.
 KEEP_PREFIXES: tuple[str, ...] = (".env", "backups-", "config.toml")

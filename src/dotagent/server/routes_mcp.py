@@ -43,6 +43,7 @@ from dotagent.core.paths import (
     connected_servers_path,
     env_file_path,
     payment_keys_path,
+    plugin_approvals_path,
     plugins_dir,
 )
 from dotagent.help.added import read_added_servers
@@ -70,14 +71,15 @@ from dotagent.mcp.starters import prompt_draft
 from dotagent.mcp.types import LEFT_OUT_PATH, LeftOutTool, McpCatalogue, McpFailure
 from dotagent.oauth.accounts import CameBack, denial_reason
 from dotagent.payments.keys import PaymentKeys, mcp_add_message, phone_signed
-from dotagent.plugins.catalog import read_again
+from dotagent.plugins.approval import forget_plugin
 from dotagent.plugins.removal import is_dots_own, move_to_trash, trash_folder
-from dotagent.plugins.types import Plugin
+from dotagent.plugins.types import Plugin, ServerDefinition
 from dotagent.proactive.defaults import give_defaults_safely
 from dotagent.secrets import remove_env_value, write_env_value
 from dotagent.server.callback_page import Callback, Outcome, Subject, account_callback, render, status_of
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import PHONE_STATE, from_a_phone, mac_only_context, origin_is_local, refuse_from_a_phone
+from dotagent.server.plugin_servers import SpentApprovals, approve_server, reread_plugins, waiting_view
 from dotagent.server.routes_phone import asking_phone
 from dotagent.server.views import (
     McpAddChallenge,
@@ -89,6 +91,7 @@ from dotagent.server.views import (
     McpOfferedTool,
     McpOfferedView,
     McpOrigin,
+    McpPluginApproval,
     McpPromptDraft,
     McpPromptRequest,
     McpReadOnly,
@@ -551,6 +554,78 @@ async def _connect_again(
     return await start(config, origin, page, body.back)
 
 
+async def _stop_try(tries: dict[str, _Try], name: str) -> None:
+    """Let go of the try of the server ``name``, ending it first when it is under way."""
+    attempt: _Try | None = tries.pop(name, None)
+    if attempt is not None and attempt.task is not None and not attempt.task.done():
+        attempt.task.cancel()
+        await asyncio.wait({attempt.task})
+
+
+async def _connect_approved(attempt: _Try, *, ctx: ServerContext, hub: McpHub, tries: dict[str, _Try]) -> None:
+    name: str = attempt.config.name
+    try:
+        await hub.connect(attempt.config)
+    except Exception as error:  # noqa: BLE001 - any failure leaves the server out with its reason, as at the start
+        attempt.error = _start_failure(name, error)
+        return
+    # What was approved may have changed on disk while it started: a reading of the plugins found nothing to stop yet.
+    if not any(attempt.config in plugin.servers for plugin in ctx.runtime.plugins.plugins):
+        await hub.disconnect(name)
+        log.info("plugin_server_stopped", server=name)
+    refresh_mcp_tools(ctx.runtime.registry, hub)
+    if tries.get(name) is attempt:
+        del tries[name]
+
+
+def _start_failure(name: str, error: Exception) -> str:
+    """Why the approved server ``name`` did not start, without what it printed or was given (item 558)."""
+    if isinstance(error, DotError):
+        message, detail = masked_error(error)
+        log.warning("mcp_server_left_out", server=name, error=message, context=detail)
+        return message
+    log.error("mcp_server_crashed", server=name, exc_info=error)
+    return f"{type(error).__name__}: it did not start; Dot's log says more"
+
+
+def _start_approved(name: str, *, ctx: ServerContext, hub: McpHub, tries: dict[str, _Try]) -> None:
+    """Start the server just approved, in a task of its own: the listing shows it as tried until it answered, and why
+    when it did not."""
+    config: McpServerConfig | None = ctx.runtime.plugins.admit(name)
+    if config is None:
+        raise RunConflict("this plugin server changed as it was approved: read it again", {"server": name})
+    attempt: _Try = _Try(
+        config=config, origin="plugin", news=asyncio.Event(), task=None, link=None, error=None, back="page"
+    )
+    tries[name] = attempt
+    attempt.task = asyncio.create_task(
+        _connect_approved(attempt, ctx=ctx, hub=hub, tries=tries), name=f"mcp-try-{name}"
+    )
+
+
+async def _approve_plugin_server(
+    name: str,
+    body: McpPluginApproval,
+    request: Request,
+    *,
+    everything: _Everything,
+    tries: dict[str, _Try],
+    spent: SpentApprovals,
+    hub: McpHub,
+    ctx: ServerContext,
+    listing: _Listing,
+) -> McpServersView:
+    async with ctx.runtime.plugins.deciding:
+        found: tuple[McpServerConfig, McpOrigin] | None = (await everything()).get(name)
+        # An app the owner added under this name is theirs: a plugin's server never takes its place.
+        if found is not None and found[1] not in ("plugin", "builtin"):
+            raise RunConflict(_TAKEN_NAME, {"server": name, "set_up": found[1]})
+        await approve_server(ctx.runtime, name, request, body, spent)
+        await _stop_try(tries, name)
+        _start_approved(name, ctx=ctx, hub=hub, tries=tries)
+    return await listing()
+
+
 async def _remove_server(
     name: str,
     *,
@@ -592,10 +667,7 @@ async def _remove_server(
             "this connected app is set up in Dot's settings file: take its [[mcp]] block out of config.toml",
             {"server": name, "set_up": found[1]},
         )
-    attempt: _Try | None = tries.pop(name, None)
-    if attempt is not None and attempt.task is not None and not attempt.task.done():
-        attempt.task.cancel()
-        await asyncio.wait({attempt.task})
+    await _stop_try(tries, name)
     await hub.disconnect(name)
     refresh_mcp_tools(ctx.runtime.registry, hub)
     await asyncio.to_thread(forget_connected, connected_servers_path(), name)
@@ -675,8 +747,12 @@ def _known(
         off: McpServerConfig | None = builtin_now(name)
         if off is not None:
             servers.setdefault(name, (off.model_copy(update={"enabled": False}), "builtin"))
-    for name, attempt in tries.items():
-        servers.setdefault(name, (attempt.config, attempt.origin))
+    # A plugin's server is listed from the plugins alone: a try of one that left them is nobody's.
+    others: dict[str, tuple[McpServerConfig, McpOrigin]] = {
+        name: (one.config, one.origin) for name, one in tries.items() if one.origin != "plugin"
+    }
+    for name, entry in others.items():
+        servers.setdefault(name, entry)
     return servers
 
 
@@ -892,11 +968,14 @@ def _view(
 
 
 async def _listing(
-    everything: _Everything, view: Callable[[McpServerConfig, McpOrigin], McpServerView]
+    everything: _Everything,
+    view: Callable[[McpServerConfig, McpOrigin], McpServerView],
+    waiting: Callable[[], tuple[ServerDefinition, ...]],
 ) -> McpServersView:
     servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
     return McpServersView(
         servers=tuple(view(config, origin) for config, origin in servers.values()),
+        waiting=tuple(waiting_view(definition) for definition in waiting()),
         services=tuple(
             McpServiceView(
                 id=service.id,
@@ -995,7 +1074,38 @@ async def _switch_server(
         return await listing()
 
 
-async def _remove_plugin(name: str, *, ctx: ServerContext, hub: McpHub, listing: _Listing) -> McpServersView:
+async def _stop_plugin(
+    plugin: Plugin,
+    still: list[McpServerConfig],
+    *,
+    tries: dict[str, _Try],
+    hub: McpHub,
+    ctx: ServerContext,
+) -> None:
+    """Stop the servers of ``plugin`` that run (``still``) or are starting, and forget their approvals, so that the
+    plugin installed again asks again (item 3735)."""
+    await asyncio.to_thread(forget_plugin, plugin_approvals_path(), plugin.name)
+    starting: list[McpServerConfig] = [
+        one for one in plugin.servers if (attempt := tries.get(one.name)) is not None and attempt.origin == "plugin"
+    ]
+    for server in starting:
+        await _stop_try(tries, server.name)
+    for server in (*still, *starting):
+        await hub.disconnect(server.name)
+    refresh_mcp_tools(ctx.runtime.registry, hub)
+    ctx.runtime.plugins.forget(plugin.name)
+
+
+async def _remove_plugin(
+    name: str, *, ctx: ServerContext, hub: McpHub, tries: dict[str, _Try], listing: _Listing
+) -> McpServersView:
+    async with ctx.runtime.plugins.deciding:
+        await _take_plugin_out(name, ctx=ctx, hub=hub, tries=tries)
+    return await listing()
+
+
+async def _take_plugin_out(name: str, *, ctx: ServerContext, hub: McpHub, tries: dict[str, _Try]) -> None:
+    """Stop what runs of the plugin ``name`` and put its folder in the Trash."""
     plugin: Plugin | None = next((one for one in ctx.runtime.plugins.plugins if one.name == name), None)
     running: dict[str, McpServerConfig] = hub.configs()
     # The servers the hub runs as the plugin set them up: one of the same name added since is the owner's.
@@ -1006,29 +1116,22 @@ async def _remove_plugin(name: str, *, ctx: ServerContext, hub: McpHub, listing:
         raise NotFoundError("Dot has no plugin of this name", {"plugin": name})
     if not plugin.root.is_dir():
         # Its folder went without Dot: only its servers are left to stop.
-        for server in still:
-            await hub.disconnect(server.name)
-        refresh_mcp_tools(ctx.runtime.registry, hub)
-        ctx.runtime.plugins.forget(name)
-        await read_again(ctx.runtime.plugins, ctx.runtime.config.plugins, ctx.runtime.config.mcp)
+        await _stop_plugin(plugin, still, tries=tries, hub=hub, ctx=ctx)
+        await reread_plugins(ctx.runtime)
         log.info("plugin_servers_stopped", plugin=name)
-        return await listing()
+        return
     if not is_dots_own(plugin, plugins_dir()):
         raise RunConflict(
             f"the plugin {name} is read from {plugin.root.parent}, a folder of [plugins] dirs: take that folder "
             "out of the config to remove it",
             {"plugin": name, "folder": str(plugin.root.parent)},
         )
-    for server in still:
-        await hub.disconnect(server.name)
-    refresh_mcp_tools(ctx.runtime.registry, hub)
+    await _stop_plugin(plugin, still, tries=tries, hub=hub, ctx=ctx)
     moved = await asyncio.to_thread(move_to_trash, plugin.root, trash_folder())
     # The plugins are read again, so that its skills leave the runs that start after and Customize lists it no more;
     # a plugin of its name installed later starts none of the servers stopped here.
-    ctx.runtime.plugins.forget(name)
-    await read_again(ctx.runtime.plugins, ctx.runtime.config.plugins, ctx.runtime.config.mcp)
+    await reread_plugins(ctx.runtime)
     log.info("plugin_removed", plugin=name, trash=str(moved))
-    return await listing()
 
 
 def _page_origin(origin: str, ctx: ServerContext, reach: frozenset[str]) -> str:
@@ -1081,15 +1184,28 @@ def _mcp_listing_router(
     tries: dict[str, _Try],
     start: _Start,
     challenges: _AddChallenges,
+    ctx: ServerContext,
 ) -> APIRouter:
-    """The first MCP routes in registration order: the listing, prompt expansion, the left-out tools and adding a
-    server, over the state ``mcp_router`` binds."""
+    """The first MCP routes in registration order: the listing, approving a plugin's server, prompt expansion, the
+    left-out tools and adding a server, over the state ``mcp_router`` binds."""
     router: APIRouter = APIRouter()
+    spent: SpentApprovals = set()
 
     @router.get("/api/mcp/servers")
     async def list_servers() -> McpServersView:
-        """Every MCP server Dot has, where it is set up and where it stands, and the catalogue's services."""
+        """Every MCP server Dot has, where it is set up and where it stands, the catalogue's services, and the
+        plugins' servers that wait for the owner. The plugins are read again first, so that a server changed on disk
+        stops and waits (item 3735)."""
+        await reread_plugins(ctx.runtime)
         return await listing()
+
+    @router.post("/api/plugin-servers/{name}/approve")
+    async def approve_plugin_server(name: str, body: McpPluginApproval, request: Request) -> McpServersView:
+        """Approve the waiting server ``name`` of a plugin as it was shown (``digest``) and start it now, in the
+        background. From a phone, with its own Face ID signature over what it was shown (item 3735)."""
+        return await _approve_plugin_server(
+            name, body, request, everything=everything, tries=tries, spent=spent, hub=hub, ctx=ctx, listing=listing
+        )
 
     @router.post("/api/mcp/prompts/expand")
     async def expand_prompt(body: McpPromptRequest) -> McpPromptDraft:
@@ -1234,7 +1350,7 @@ def _mcp_removal_router(
         start after, and its folder goes to the Trash, from which it can be put back. A plugin read from a folder of
         ``[plugins] dirs`` is refused: the owner takes that folder out of the config. A plugin whose folder went
         without Dot, of either place, has only its servers left to stop: those the hub runs as it set them up."""
-        return await _remove_plugin(name, ctx=ctx, hub=hub, listing=listing)
+        return await _remove_plugin(name, ctx=ctx, hub=hub, tries=tries, listing=listing)
 
     @router.get(CALLBACK_PATH, response_model=None)
     async def come_back(
@@ -1281,7 +1397,7 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
         return _view(config, origin, hub=hub, tries=tries, plugin_of=plugin_of)
 
     async def listing() -> McpServersView:
-        return await _listing(everything, view)
+        return await _listing(everything, view, ctx.runtime.plugins.waiting)
 
     async def start(config: McpServerConfig, origin: McpOrigin, page: str, back: McpBack) -> McpServerView:
         return await _start(ctx, hub, sign_ins, tries, view, config, origin, page, back)
@@ -1290,7 +1406,7 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
         return await _chosen_server(everything, name)
 
     router.include_router(_mcp_listing_router(hub=hub, listing=listing, page_origin=page_origin, everything=everything,
-                                              tries=tries, start=start, challenges=challenges))  # fmt: skip
+                                              tries=tries, start=start, challenges=challenges, ctx=ctx))  # fmt: skip
     router.include_router(
         _mcp_server_router(
             ctx=ctx,

@@ -616,10 +616,15 @@ def test_the_plugin_catalog_reports_folders_that_are_not_plugins_and_server_name
     configured: list[McpServerConfig] = [McpServerConfig(name="acme-notes", command="mine")]
     catalog: PluginCatalog = load_plugins(PluginsConfig(dirs=[str(root), str(root / "beta")]), configured)
     assert [plugin.name for plugin in catalog.plugins] == ["acme", "beta"]
-    assert [server.name for server in catalog.servers()] == ["acme-docs", "beta-tools"]
+    # None of them is approved, so all that are not left out wait (item 3735).
+    assert not catalog.servers()
+    assert [server.server for server in catalog.waiting()] == ["acme-docs", "beta-tools"]
+    waits: str = "waits for your approval on your iPhone, in Connect apps: until then it does not start"
     reasons: list[str] = sorted(problem.reason for problem in catalog.problems)
     assert reasons == [
+        f"its MCP server acme-docs {waits}",
         "its MCP server acme-notes has the name of a server of config.toml, so it is left out",
+        f"its MCP server beta-tools {waits}",
         "the folder has no .claude-plugin/plugin.json, so it is not a plugin",
         "the plugins directory does not exist",
     ]

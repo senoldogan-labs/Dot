@@ -89,6 +89,9 @@ def test_every_conditional_route_carries_the_condition_its_handler_enforces() ->
             "one-use challenge for that name and address, with no key or client typed in, and not in place of "
             "a different server of that name"
         ),
+        "POST /api/plugin-servers/{name}/approve": (
+            "a phone may approve a plugin's server only with its own Face ID yes over what it was shown"
+        ),
         "POST /api/rules": (
             "a phone may add only a rule that asks or hands the step to you, not one that lets steps through unasked"
         ),

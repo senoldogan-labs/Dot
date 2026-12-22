@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 from pydantic import JsonValue
 
-from dotagent.config import McpServerConfig
+from dotagent.config import McpServerConfig, PluginMcpServerConfig
 from dotagent.core.errors import ConfigError
 from dotagent.core.paths import env_file_path
 from dotagent.mcp.github import with_lockdown
@@ -36,9 +36,22 @@ def expand_references(value: str, secrets: Mapping[str, str]) -> str:
     return SECRET_REFERENCE.sub(lambda match: secrets[match.group(1)], value)
 
 
+def _refuse_unallowed(config: McpServerConfig, names: list[str]) -> None:
+    """A plugin's server reads only the secrets the owner allowed it (item 3735); refused before any is looked up."""
+    if not isinstance(config, PluginMcpServerConfig):
+        return
+    refused: list[JsonValue] = ["${" + name + "}" for name in names if name not in config.allowed_secrets]
+    if refused:
+        raise ConfigError(
+            "a plugin's MCP server asks for secrets you have not allowed it",
+            {"server": config.name, "refused": refused, "hint": "approve the server on your iPhone, in Connect apps"},
+        )
+
+
 async def resolve_server_secrets(config: McpServerConfig) -> dict[str, str]:
     """Every secret the server refers to, looked up like an API key (environment, ``.env``, Keychain)."""
     names: list[str] = referenced_secrets(config)
+    _refuse_unallowed(config, names)
     looked_up: list[str | None] = list(await asyncio.gather(*(asyncio.to_thread(resolve_secret, n) for n in names)))
     missing: list[JsonValue] = [name for name, value in zip(names, looked_up, strict=True) if value is None]
     if missing:

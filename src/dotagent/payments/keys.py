@@ -100,6 +100,12 @@ def mcp_add_message(phone_id: str, nonce: str, expires_at: int, name: str, addre
     return f"dot-mcp-add:v1:{phone_id}:{nonce}:{expires_at}:{scope}".encode()
 
 
+def plugin_server_message(at: int, digest: str) -> bytes:
+    """What a phone's Face ID key signs to approve a plugin's MCP server (item 3735): the second it was signed and the
+    digest of what the owner was shown, so one yes answers that alone."""
+    return f"dot-plugin-server:v1:{at}:{digest}".encode()
+
+
 def phone_signed(content: KeysFile, phone_id: str, message: bytes, signature: str) -> bool:
     """Whether ``signature`` is the registered Face ID key of ``phone_id`` over ``message`` (a pending key is none)."""
     raw: str | None = content.phones.get(phone_id)

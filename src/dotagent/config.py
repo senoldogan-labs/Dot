@@ -1161,6 +1161,13 @@ class McpServerConfig(FrozenModel):
         return self
 
 
+class PluginMcpServerConfig(McpServerConfig):
+    """A server a plugin brings (item 3735). ``allowed_secrets`` are the names the owner allowed it to read as
+    ``${NAME}`` when they approved it: it is given no other, and none before it is approved."""
+
+    allowed_secrets: tuple[str, ...]
+
+
 class BuiltinMcpConfig(FrozenModel):
     """The MCP servers that come with Dot (``[builtin_mcp]``, item 583), a switch for each, named for its server with
     an underscore for the hyphen: ``web_research`` is the server ``web-research``, which searches the web and reads

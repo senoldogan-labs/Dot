@@ -65,6 +65,7 @@ from dotagent.server.context import ServerContext
 from dotagent.server.guard import read_or_create_token, require_loopback
 from dotagent.server.links import base_url, ui_url
 from dotagent.server.phones import PairedPhones
+from dotagent.server.plugin_servers import tell_waiting
 from dotagent.server.thread_sync import watch_revisions
 from dotagent.store.backup import keep_backups
 from dotagent.store.db import Store
@@ -661,6 +662,7 @@ async def run_daemon(config: AppConfig) -> int:
             # The morning brief and an account's watchers are on unless the owner switched them off (item 2269): given
             # once, here for the accounts signed in before, and as a sign-in comes back for one signed in later.
             await give_defaults_safely(runtime, time.time())
+            await tell_waiting(runtime)  # the plugin servers left for the owner to approve (item 3735)
             # The first start on new code checks it (item 2487): the doctor's checks and one small run; a failure is
             # told to the owner, nothing is rolled back.
             deploy_check: asyncio.Task[None] = asyncio.create_task(_check_deploy(runtime, manager), name="deploy-check")

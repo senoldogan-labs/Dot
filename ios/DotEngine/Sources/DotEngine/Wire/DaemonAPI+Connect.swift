@@ -45,6 +45,19 @@ private struct McpAddressAdd: Encodable {
     enum CodingKeys: String, CodingKey { case name, address, origin, back, nonce, signature; case expiresAt = "expires_at" }
 }
 
+/// `POST /api/plugin-servers/{name}/approve` (item 3735): the digest of what was shown, the second it was signed and
+/// this phone's Face ID signature over both.
+private struct McpPluginApproval: Encodable {
+    let digest: String
+    let at: Int
+    let signature: String
+}
+
+/// What this phone signs with Face ID to approve a plugin's server: the daemon's `plugin_server_message`.
+public func pluginServerApprovalMessage(at: Int, digest: String) -> Data {
+    Data("dot-plugin-server:v1:\(at):\(digest)".utf8)
+}
+
 /// `POST /api/mcp/servers/{name}/connect` (item 2459).
 private struct McpServerReconnect: Encodable {
     let origin: String
@@ -124,6 +137,13 @@ extension DaemonAPI {
 
     /// `GET /api/mcp/servers`.
     public func mcpServers() async throws(DaemonRequestError) -> McpServersView { try await get("/api/mcp/servers", query: []) }
+
+    /// `POST /api/plugin-servers/{name}/approve`: the owner's yes to the waiting server as it was shown, which the
+    /// daemon starts at once; answers with the listing.
+    public func approvePluginServer(_ waiting: McpWaitingView, at: Int, signature: String) async throws(DaemonRequestError) -> McpServersView {
+        let approval: McpPluginApproval = McpPluginApproval(digest: waiting.digest, at: at, signature: signature)
+        return try await send("POST", "/api/plugin-servers/\(waiting.server)/approve", body: Self.json(approval))
+    }
 
     /// This phone's address of the daemon as a page's origin (`https://<name>`, no slash after it), which the daemon
     /// checks against its `[server] reach`.

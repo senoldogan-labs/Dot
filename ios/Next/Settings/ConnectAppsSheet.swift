@@ -110,7 +110,7 @@ struct ConnectAppsSheet: View {
                 PhoneAppAccess().padding(.horizontal, Space.gutter)
             }
         case .loaded(let loaded):
-            list(directory(loaded), servers: loaded.servers.servers)
+            list(directory(loaded), servers: loaded.servers.servers, waiting: loaded.servers.waiting)
         }
     }
 
@@ -118,7 +118,7 @@ struct ConnectAppsSheet: View {
     private var builtinHeader: String { String(localized: "Built in", comment: "Connect apps: section header for capabilities included with Dot") }
     private var builtinTitle: String { String(localized: "Web research", comment: "Connect apps: switch for the built-in web research connection") }
 
-    private func list(_ apps: [ConnectApp], servers: [McpServerView]) -> some View {
+    private func list(_ apps: [ConnectApp], servers: [McpServerView], waiting: [McpWaitingView]) -> some View {
         let words: String = query.trimmingCharacters(in: .whitespaces)
         let skills: [PaletteSkill] = filterSkills(model.palette?.skills ?? [], query: words)
         let found: [GalleryPlugin] = filterPlugins(plugins, query: words)
@@ -134,6 +134,10 @@ struct ConnectAppsSheet: View {
                 .buttonStyle(RowPressStyle())
                 .accessibilityIdentifier("connect.addByAddress")
                 .padding(.horizontal, Space.gutter)
+                if words.isEmpty {
+                    WaitingPluginServers(servers: waiting) { await load() }
+                        .padding(.horizontal, Space.gutter).padding(.vertical, Space.xs)
+                }
                 chips(connectSections(apps))
                 if let refreshProblem {
                     FailureBanner(failure: refreshProblem, macPlace: macPlace, retry: { Task { await load() } })

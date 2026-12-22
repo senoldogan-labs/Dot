@@ -1,0 +1,19 @@
+{
+  "Approve this plugin server.": "Bu eklenti sunucusunu onayla.",
+  "Approve with Face ID": "Face ID ile onayla",
+  "Calls": "Bağlandığı adres",
+  "Dot connects to this address and sends it what is listed here. Your yes covers what is shown here, not what the server does.": "Dot bu adrese bağlanır ve burada yazanları ona gönderir. Onayın burada gösterileni kapsar, sunucunun ne yaptığını değil.",
+  "Each stays off until you approve it.": "Sen onaylayana kadar her biri kapalı kalır.",
+  "Face ID is needed to approve it; the passcode is not taken here.": "Onaylamak için Face ID gerekir; burada parola kabul edilmez.",
+  "Folder it runs in": "Çalıştığı klasör",
+  "From the plugin %@": "%@ eklentisinden",
+  "Headers it sends": "Gönderdiği başlıklar",
+  "Not now": "Şimdi değil",
+  "Once you approve it, Dot starts it now.": "Onayladığında Dot onu hemen başlatır.",
+  "Plugin folder": "Eklenti klasörü",
+  "Plugin server": "Eklenti sunucusu",
+  "Runs": "Çalıştırdığı komut",
+  "Secrets it asks for": "İstediği gizli bilgiler",
+  "Settings it is given": "Ona verilen ayarlar",
+  "This is a program that runs on your Mac and can reach your files and the network. Your yes covers what is shown here, not what its own files or downloads do.": "Bu, Mac'inde çalışan ve dosyalarına ve ağa erişebilen bir program. Onayın burada gösterileni kapsar, programın kendi dosyalarının veya indirdiklerinin ne yaptığını değil."
+}

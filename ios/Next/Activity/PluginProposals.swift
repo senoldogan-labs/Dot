@@ -4,7 +4,7 @@ import SwiftUI
 
 // Activity's plugin proposals (PLAN §26: Dot's proposals reach the owner through Activity; the Installed plugins page of
 // Settings manages what is already there): a plugin the nightly scout found to install or skip (item 712), read and
-// answered in a sheet.
+// answered in a sheet; above them, the servers of installed plugins that wait for the owner's approval (item 3735).
 
 private var proposalsOnTheMac: String {
     String(localized: "Settings › Plugins", comment: "Where on the Mac: installed plugins")
@@ -16,13 +16,15 @@ struct PluginProposalsSection: View {
     let say: (_ words: String, _ symbol: String) -> Void
     @Environment(AppModel.self) private var model: AppModel
     @State private var proposals: Loadable<ScoutProposals> = .loading
+    @State private var servers: Loadable<McpServersView> = .loading
     @State private var plugin: PluginProposal?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.groupedGutter) {
-            if let failure = proposals.failure {
+            if let failure = proposals.failure ?? servers.failure {
                 FailureBanner(failure: failure, macPlace: proposalsOnTheMac, retry: { Task { await load() } })
             }
+            WaitingPluginServers(servers: servers.value?.waiting ?? []) { await load() }
             if !(proposals.value?.proposals.isEmpty ?? true) {
                 GroupedSection(
                     header: String(localized: "Plugins", comment: "Activity: the plugin proposals"),
@@ -48,9 +50,12 @@ struct PluginProposalsSection: View {
     }
 
     private func load() async {
-        let fresh: Loadable<ScoutProposals> = await model.read { api throws(DaemonRequestError) in try await api.pluginProposals() }
+        async let proposed: Loadable<ScoutProposals> = model.read { api throws(DaemonRequestError) in try await api.pluginProposals() }
+        async let listed: Loadable<McpServersView> = model.read { api throws(DaemonRequestError) in try await api.mcpServers() }
+        let fresh: (Loadable<ScoutProposals>, Loadable<McpServersView>) = (await proposed, await listed)
         guard !Task.isCancelled else { return }
-        proposals = proposals.keeping(fresh)
+        proposals = proposals.keeping(fresh.0)
+        servers = servers.keeping(fresh.1)
     }
 }
 
