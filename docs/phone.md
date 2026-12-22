@@ -1919,13 +1919,20 @@ snapshots a run needs to resume are kept in the store, not sent to clients.
 asked or decided, a queue changed...) and `thread_changed` of every chat, a deleted one with `deleted: true`; never a
 run's own steps; `resync` when it fell behind (read the list again).
 
+A run's stream and a chat's stream that fell so far behind that words being written were lost send a `delta` of `kind`
+`reset` for each run that lost some before they write on, so a client never joins words across a hole; the step's stored
+event brings them whole.
+
 **Freshness.** The two thread streams keep their 5 s keepalive by default. A paired phone can send `X-Dot-Heartbeat: 30`; a
 daemon that echoes `X-Dot-Heartbeat: 30` sends idle keepalives every 30 s, and Dot Next reconnects after 45 s
 of silence (12 s without the header). Failed connections and a return to the foreground still read a fresh view.
 A client is live once it read the view after its stream opened and the stream said
 `synchronized`; any break, a `resync` or a `revision` other than the one it holds means reading the view again. The
 daemon tells a moved revision within half a second of the write (it reads the moved revisions every 0.5 s, as it relays
-`dotx` runs). A daemon from before these calls answers them 404: the app says to update Dot on the Mac.
+`dotx` runs). A daemon from before these calls answers them 404: the app says to update Dot on the Mac, and needs no
+relaunch once that is done. It asks the Mac again each time it comes back to the front or back online, and every minute
+while it stays on the screen. A refused key is asked again only on coming to the front or back online, never by a
+clock.
 
 ### Watching from the phone (items 1837-1840)
 

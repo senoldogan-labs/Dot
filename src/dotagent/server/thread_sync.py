@@ -42,7 +42,7 @@ from dotagent.core.first_word import FIRST_DELTA_SENT, mark_run
 from dotagent.core.logs import get_logger
 from dotagent.core.text import truncate_middle
 from dotagent.core.types import FrozenModel, JsonObject
-from dotagent.events import RUN_STARTS, SYSTEM_RUN_ID, EventBus, Subscription
+from dotagent.events import DELTA_EVENT, RUN_STARTS, SYSTEM_RUN_ID, EventBus, Subscription
 from dotagent.events import THREAD_CHANGED_EVENT as THREAD_CHANGED_EVENT
 from dotagent.llm.router import ModelRef, parse_model_ref
 from dotagent.llm.types import Effort
@@ -104,7 +104,6 @@ PHONE_ASK_READY_EVENT: str = "phone_ask_ready"
 # meanwhile joined into one frame (item 1926): a phone's radio and CPU wake about twelve times a second while a model
 # writes, not once a token, and the frames' own bytes are paid once for several tokens.
 DELTA_BATCH_S: float = 0.08
-DELTA_EVENT: str = "delta"
 # The most runs a view holds, and the most events of its newest run.
 MOST_RUNS: int = 50
 NEWEST_EVENTS: int = 200
@@ -830,6 +829,24 @@ async def _incoming_frame(
     return next_frame, next_held, False
 
 
+async def _heard_frames(
+    store: Store,
+    thread_id: str,
+    family: set[str],
+    sent: SentEvents,
+    held: _HeldDelta | None,
+    heard: list[EventRecord],
+) -> tuple[bytes, _HeldDelta | None, bool]:
+    """:func:`_incoming_frame` for each of ``heard``, the frames in one piece, up to a deletion of the chat."""
+    pieces: list[bytes] = []
+    for event in heard:
+        frame, held, deleted = await _incoming_frame(store, thread_id, family, sent, held, event)
+        pieces.append(frame or b"")
+        if deleted:
+            return b"".join(pieces), held, True
+    return b"".join(pieces), held, False
+
+
 async def follow_thread(
     ctx: ServerContext, thread_id: str, cursors: Mapping[str, int], *, heartbeat_s: float = HEARTBEAT_S
 ) -> AsyncIterator[bytes]:
@@ -882,8 +899,9 @@ async def follow_thread(
                 yield caught_up
                 if deleted:
                     return
-            frame, held, ended = await _incoming_frame(store, thread_id, family, sent, held, incoming)
-            if frame is not None:
+            heard: list[EventRecord] = feed.without_holes(incoming)
+            frame, held, ended = await _heard_frames(store, thread_id, family, sent, held, heard)
+            if frame:
                 owed, written = True, time.monotonic()
                 yield frame
             if ended:
