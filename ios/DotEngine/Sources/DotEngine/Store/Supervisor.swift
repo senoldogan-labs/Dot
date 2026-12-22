@@ -60,6 +60,8 @@ public actor Supervisor {
     private var paused: Set<Key> = []
     /// When the app left the screen (`nil` on it): an opened chat is marked seen only while the app is on the screen.
     private var backgroundAt: Double?
+    /// The app left the screen but its streams stay open for what the owner just sent (item 3901): nobody reads a chat.
+    private var offScreen: Bool = false
     private var lastLink: LinkState
     private var halted: Bool = false
     /// The open chats wait, after a halt, for the list's stream to open again.
@@ -168,6 +170,10 @@ public actor Supervisor {
         await store.chatClosed(thread)
     }
 
+    /// The app left the screen and goes to the background once what the owner sent is away: until then the streams stay
+    /// open, and no chat is marked seen.
+    public func leaveScreen() { offScreen = true }
+
     /// The app left the screen: every stream ends (the daemon sees its connection close), the outbox stops sending, and
     /// the address's proof is dropped, so nothing of the return, whichever request comes first, sends the key before the
     /// address proved itself again (item 2957: the name may lead elsewhere after a suspend).
@@ -188,6 +194,7 @@ public actor Supervisor {
     /// The app is back: the streams ended in the background are opened again from their cursors.
     public func enterForeground() async {
         backgroundAt = nil
+        offScreen = false
         await outbox.start()
         await seeOpenChats()
         // Away again meanwhile (item 3709): what was paused stays so until the next return.
@@ -554,7 +561,7 @@ public actor Supervisor {
     /// row holds a lane, its chat's row carries it); never while the app is away from the screen. A mark that fails is
     /// tried again at the list's next look.
     private func seeOpenChats() async {
-        guard !isStopped, backgroundAt == nil else { return }
+        guard !isStopped, backgroundAt == nil, !offScreen else { return }
         let picture: EngineSnapshot = await store.snapshot
         guard !isStopped else { return }
         let rows: [(String, Int)] = chatsToMarkSeen(rows: picture.list.rows, open: Set(picture.chats.keys), sent: seenSent).map {

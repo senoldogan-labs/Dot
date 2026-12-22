@@ -221,7 +221,7 @@ final class DeviceRegistrationTests: XCTestCase {
         // Nothing listens there: only what comes before the Mac is asked is looked at.
         let host: DaemonHost = try XCTUnwrap(parseLoopbackDaemonHost("http://127.0.0.1:9"))
         let api: DaemonAPI = DaemonAPI(host: host, key: "none", session: DaemonAPI.makeSession(), streamSession: DaemonAPI.makeStreamSession())
-        let asks: PhoneAskLoop = PhoneAskLoop(api: api, handler: PhoneAsks(), clock: SystemClock())
+        let asks: PhoneAskLoop = PhoneAskLoop(api: api, handler: PhoneAsks(isOnScreen: PhoneAsks.appIsOnScreen), clock: SystemClock())
         let engine: Engine = Engine(
             api: api, folder: folder, link: LinkWatcher(initial: .down), clock: SystemClock(), jitter: { 0 }, phoneAsks: asks)
         let model = AppModel()

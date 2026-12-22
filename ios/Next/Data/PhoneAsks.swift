@@ -9,14 +9,21 @@ import os
 /// Does Dot's asks on this iPhone (item 2051): reads its calendars through EventKit and says where it is through Core
 /// Location (when in use). Each permission is asked by iOS the first time an ask needs
 /// it, never at launch; a refusal is answered as one, with words the run reads. The engine's `PhoneAskLoop` brings the
-/// asks while the app is in front. Item 2621: finds people in the contacts, only while the app is in front and only once
+/// asks while its streams are open, which may be some seconds after the app left the screen (item 3901): the place is said
+/// only while the app is on the screen. Item 2621: finds people in the contacts, only while the app is in front and only once
 /// the owner connected them on Access (a task never raises that question), returning the fields the ask names alone.
 actor PhoneAsks: PhoneAskHandler {
     private let store: EKEventStore = EKEventStore()
     private let contacts: CNContactStore = CNContactStore()
     /// The longest a look for the phone's place waits for a fix (and the owner's answer to the permission).
     private static let locationWait: Double = 30
+    private let isOnScreen: @MainActor @Sendable () -> Bool
     private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "asks")
+
+    init(isOnScreen: @escaping @MainActor @Sendable () -> Bool) { self.isOnScreen = isOnScreen }
+
+    /// Whether the app is on the screen, also under a question of iOS's own.
+    @MainActor static func appIsOnScreen() -> Bool { UIApplication.shared.applicationState != .background }
 
     func answer(_ ask: PhoneAsk) async -> PhoneAnswer {
         switch ask {
@@ -172,7 +179,16 @@ actor PhoneAsks: PhoneAskHandler {
 
     // MARK: Location
 
+    /// Where the phone is, never of a phone put away: the owner sees Dot ask. Looked at again once the place is found, as the
+    /// phone may be locked meanwhile.
     private func locate() async -> PhoneAnswer {
+        let away: PhoneAnswer = .refused(.failed, message: "Dot Next says where the phone is only while it is open on the screen: ask the owner to open it.")
+        guard await isOnScreen() else { return away }
+        let place: PhoneAnswer = await findPlace()
+        return await isOnScreen() ? place : away
+    }
+
+    private func findPlace() async -> PhoneAnswer {
         await withTaskGroup(of: PhoneAnswer.self) { group in
             group.addTask { await Self.firstFix() }
             group.addTask {

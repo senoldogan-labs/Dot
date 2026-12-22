@@ -567,6 +567,8 @@ final class AppModel {
     @ObservationIgnored private var launchRead: (@Sendable () -> LaunchResult)?
     @ObservationIgnored private var inBackground: Bool = false
     @ObservationIgnored private var foregroundStarted: Bool = false
+    /// Which time away this is, so that the end of one before it does nothing to the app that came back since.
+    @ObservationIgnored private var timesAway: Int = 0
 
     /// The delegate returns before reading the Keychain or decoding saved state. Background push delivery can wait
     /// on the same load rather than missing the asks that woke the app.
@@ -641,7 +643,7 @@ final class AppModel {
         // An actor's synchronous initializer runs where it is called. Construct both cache-owning actors here,
         // before publishing anything that could start a stream or send from the outbox. The engine's supervisor
         // drives the phone-asks loop from the threads stream (item 2990): nothing here starts it or polls.
-        let asks: PhoneAskLoop = PhoneAskLoop(api: api, handler: PhoneAsks(), clock: SystemClock())
+        let asks: PhoneAskLoop = PhoneAskLoop(api: api, handler: PhoneAsks(isOnScreen: PhoneAsks.appIsOnScreen), clock: SystemClock())
         let engine: Engine = Engine(
             api: api, folder: folder, link: LinkWatcher.system(), clock: SystemClock(),
             jitter: { Double.random(in: 0...1) }, phoneAsks: asks
@@ -961,6 +963,7 @@ final class AppModel {
         if phase == .background { inBackground = true }
         if phase == .active {
             inBackground = false
+            UnsentNotice.clear()
             // Before the engine is asked for: a forgotten Mac's key goes while the phone is paired with none (item 3725).
             PreviewKeyStore.removeOwedKey(defaults: .standard, revoke: revokePreviewKey)
             readAgain()
@@ -999,8 +1002,29 @@ final class AppModel {
             cameFromBackground = true
             PhaseMeter.enter("background")
             perf.disappeared()
-            Task { await engine.supervisor.enterBackground() }
+            leave(engine)
         default: break
+        }
+    }
+
+    /// The app left the front: what the owner just sent goes out first, in the time iOS gives, with the streams open that
+    /// say the Mac is there (item 3901). A notice says when something did not go, as nothing is sent until the next
+    /// opening.
+    private func leave(_ engine: Engine) {
+        timesAway += 1
+        let away: Int = timesAway
+        let sending: Task<Bool, Never> = Task {
+            if inBackground, away == timesAway { await engine.supervisor.leaveScreen() }
+            return await engine.outbox.finish(within: BackgroundHold.secondsForSending)
+        }
+        let hold: BackgroundHold = BackgroundHold(name: "messages on their way", short: { sending.cancel() })
+        Task {
+            let arrived: Bool = await sending.value
+            if inBackground, away == timesAway {
+                await engine.supervisor.enterBackground()
+                if !arrived, inBackground { await UnsentNotice.show() }
+            }
+            hold.end()
         }
     }
 
