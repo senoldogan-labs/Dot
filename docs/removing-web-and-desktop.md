@@ -20,41 +20,18 @@ knew its window follow in the next slice. A copy of the app that is still instal
 in Dot Pair, left to the command line, or dropped by a decision written on its item. Measured at `be19636`
 (2026-12-17); each slice checks its own rows again before it deletes anything.
 
-## What is still missing on the phone
+## What closes first
 
-From item 3122's inventory, the gaps that block removal, in the order they must close:
-
-1. **Cold start, pairing and recovery (P0).** Installing Dot, issuing a pairing code or QR, listing and
-   revoking paired phones, and recovering a daemon that will not start are Mac-local today
-   (`src/dotagent/server/phone_routes.py`, `routes_phone.py`). Item 3123 moves issuance, list and revoke
-   into the Pair app; the phone must name local disconnect as local, not as revocation. A signed
-   install, upgrade, rollback and recovery path is not built: Dot installs from source.
-2. **Mac grants guidance (P0).** The phone cannot grant Accessibility or Screen Recording. Item 3124 puts
-   the guidance in the Pair app and gives the phone narrow read-only status with a recheck. Grant
-   continuity across a signed upgrade is checked on a real Mac; existing grants are never promised to
-   carry over.
-3. **Stop everything (P0).** The phone can show or release an engaged stop but has no native engage
-   action; per-run Stop is not Stop All. An independent owner-local stop path stays until the phone can
-   engage it.
-4. **Daily journeys (P1).** The all-handoffs team screen has no dedicated phone counterpart; the Problems/repair screen has no phone destination; queue steering differs
-   (the phone's send-now stops the current task where the Mac steers it); bot and group profile editing
-   is partial (a bot's name, role, instructions and look on the phone, item 3515; effort, approvals and tools carried through); scheduled-task and plugin forms are
-   partial. Each of these is either built on the phone, kept as a deliberate local path in the Pair app
-   or the command line, or dropped by an explicit owner decision recorded on its item. Silence is not a
-   decision.
-5. **Browser state (P1).** The web interface holds unsent work: an indexed outbox of pending messages,
-   approvals, answers, stops and queue edits, plus drafts with their picks and files, and rewind
-   receipts. Before the web route closes, each pending item is reconciled by identity and outcome, with
-   an owner-controlled drain, retention or discard. Nothing is replayed blindly, no credential is copied,
-   and an unknown outcome is never treated as unsent. Preferences (79 local and 5 session key families in
-   item 3122's count) are reselected on the phone or offered for review, not silently imported.
-6. **Shared resources (P1).** Phone theme generation (`ios/Next/scripts/theme_palettes.mjs`) has its own seeds and
-   colour helpers in `ios/Next/scripts/themes/` since item 3404, so only the web parity test in
-   `tests/js/phonethemes.test.js` goes with the interface; the share extension uses the generated palette, plugin logo
-   sync reads web icons (`ios/Next/scripts/sync_plugin_logos.py`), and account sign-in callbacks use
-   static styles and logos (`src/dotagent/server/callback_page.py`). These move to a home that survives
-   the web interface before the interface is deleted. Shown and saved pages keep their own route
-   (`routes_pages.py`), and old `#/runs` links keep decoding.
+- **What only the web interface does**: [What only the web interface still does](phone-only.md) lists it, most important
+  first, with where each goes. The phone gets items 3856, 3857 and 3858, Dot Pair items 3859 and 3860, and item 3862
+  rewords every line that still sends the owner to a page.
+- **The shared resources**: plugin logo sync reads the web's icons (`ios/Next/scripts/sync_plugin_logos.py`), and the
+  account sign-in callbacks use its styles and logos (`src/dotagent/server/callback_page.py`). They move to a home that
+  survives the web interface. Shown and saved pages keep their own route (`routes_pages.py`), and old `#/runs` links
+  keep decoding.
+- **The tests that guard the daemon through a page** move to the API (item 3861).
+- **Work the browser still holds** (unsent messages, drafts) is not copied: the release note says to open the web once
+  before the update, let it send, and copy the drafts.
 
 ## What goes, when its gate closes
 
@@ -62,7 +39,7 @@ From item 3122's inventory, the gaps that block removal, in the order they must 
 
 - `src/dotagent/server/static/` — 511 files, about 123,500 lines: the page shell, 314 JavaScript sources
   under `js/`, styles, fonts, icons and mascot art. The icons and appearance pieces the phone build
-  reads move first (gap 6); the rest is pure removal.
+  reads move first; the rest is pure removal.
 - The mount and its keeper: `app.mount("/", ServedPages(pages))` and `STATIC_DIR` in
   `src/dotagent/server/app.py`, `src/dotagent/server/kept_pages.py`, and the `DOT_WEB_SOURCE` switch.
   The daemon API, shown pages and sign-in callbacks are separate mounts and stay.
@@ -100,9 +77,7 @@ command line in its own slice before it goes:
 
 - The page mount itself (`/` and the static assets) and the controls gallery behind `/controls`
   (`routes_gallery.py`, `gallery.py`), which the phone reaches only in debug builds.
-- The web appearance surface (`routes_themes.py`) once theme generation no longer reads it (gap 6).
-- Repair (`routes_repair.py`) only if gap 4 decides that workflow retires rather than moves; if it moves to the
-  phone, the routes stay and gain phone callers.
+- The web appearance surface (`routes_themes.py`).
 - `routes_desktop_app.py` (the Mac app's login item and menu language) goes with the app's other settings, together
   with the phone's section that calls it.
 - Everything else — runs, threads, agents, teams, schedules, memories, keys, providers, channels,
@@ -116,15 +91,15 @@ command line in its own slice before it goes:
   platforms, overview, configuration, extending, safety and browser-and-computer-use pages lose their
   web passages in the slice that removes the surface they describe, and
   `docs/development.md` loses the web build and browser-test sections when those go. The `mkdocs.yml`
-  navigation follows in the same slices. Item 3122's `docs/phone-only.md` becomes the record of how the
-  gaps closed and is retired last, once nothing links to it.
+  navigation follows in the same slices. `docs/phone-only.md` is the list of
+  what is left and goes with the last of it.
 
 ## Slice order
 
 1. The Mac app: `desktop/`, its workflows and scripts, the gate's job, its documentation; then its settings in the
    daemon and on the phone (item 3851).
-2. The gaps, each its own item (item 3852 lists them against today's code).
-3. The shared resources move (gap 6): appearance, icons, callback styles. The web interface still runs; nothing it
+2. What closes first (above), each its own item.
+3. The shared resources move: appearance, icons, callback styles. The web interface still runs; nothing it
    serves changes.
 4. The web interface: the mount, `static/`, the build, `tests/js/`, the web-only routes above, and `docs/dot-ui.md`
    (item 3853). Slices that only remove may exceed 400 lines and say so.

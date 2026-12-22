@@ -63,4 +63,4 @@ nav:
       - Problems: repair.md
       - Pull request reviewer: pr-review.md
       - Maturity: maturity.md
-      - Phone-only readiness: phone-only.md
+      - What only the web interface still does: phone-only.md
