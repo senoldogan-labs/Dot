@@ -46,6 +46,7 @@ from dotagent.core.paths import (
     plugin_approvals_path,
     plugins_dir,
 )
+from dotagent.core.text import mask_known
 from dotagent.help.added import read_added_servers
 from dotagent.help.added import remove_server as take_back_added_server
 from dotagent.help.elsewhere import dot_server_name
@@ -75,7 +76,7 @@ from dotagent.plugins.approval import forget_plugin
 from dotagent.plugins.removal import is_dots_own, move_to_trash, trash_folder
 from dotagent.plugins.types import Plugin, ServerDefinition
 from dotagent.proactive.defaults import give_defaults_safely
-from dotagent.secrets import remove_env_value, write_env_value
+from dotagent.secrets import known_secrets, remove_env_value, write_env_value
 from dotagent.server.callback_page import Callback, Outcome, Subject, account_callback, render, status_of
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import PHONE_STATE, from_a_phone, mac_only_context, origin_is_local, refuse_from_a_phone
@@ -1159,9 +1160,12 @@ def _plugin_of(ctx: ServerContext, server: str) -> str | None:
 
 
 async def _expand_prompt(hub: McpHub, body: McpPromptRequest) -> McpPromptDraft:
-    """A starter resolved into editable composer text, without starting or steering a run."""
+    """A starter resolved into editable composer text, without starting or steering a run. A value Dot holds is
+    hidden in it: a server is given some of them, and may write one back."""
     result: GetPromptResult = await hub.get_prompt(body.server, body.name, body.arguments)
-    return McpPromptDraft(text=prompt_draft(result, body.server, body.name))
+    draft: str = prompt_draft(result, body.server, body.name)
+    known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+    return McpPromptDraft(text=await asyncio.to_thread(mask_known, draft, known))
 
 
 async def _offered_tools(name: str, *, chosen_server: _ChosenServer, hub: McpHub) -> McpOfferedView:
