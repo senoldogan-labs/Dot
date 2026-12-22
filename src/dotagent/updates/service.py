@@ -13,6 +13,7 @@ import asyncio
 import importlib.metadata
 import os
 import shutil
+import tempfile
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
@@ -43,8 +44,10 @@ from dotagent.updates.plan import (
     UnknownInstall,
     Version,
     back_argv,
+    cargo_settings_above,
     decide,
     install_of,
+    manager_env,
     npm_postinstall_argv,
     parse_release,
     parse_version,
@@ -94,15 +97,15 @@ class UpdateOutcome(FrozenModel):
     detail: str
 
 
-async def run_tool(argv: Sequence[str], env: Mapping[str, str], timeout_s: float) -> CommandOutput:
-    """Run ``argv`` in the owner's home folder with ``env`` but its secrets, in a process group of its own that is
-    ended whole when it runs past ``timeout_s`` or the task is cancelled; its standard output and error, together, are
+async def run_tool(argv: Sequence[str], env: Mapping[str, str], cwd: Path, timeout_s: float) -> CommandOutput:
+    """Run ``argv`` in the folder ``cwd`` with ``env`` but its secrets, in a process group of its own that is ended
+    whole when it runs past ``timeout_s`` or the task is cancelled; its standard output and error, together, are
     kept."""
     words: tuple[str, ...] = tuple(argv)
     try:
         process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
             *words,
-            cwd=str(Path.home()),
+            cwd=str(cwd),
             env=without_secrets(env),
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
@@ -127,7 +130,7 @@ async def run_tool(argv: Sequence[str], env: Mapping[str, str], timeout_s: float
 async def version_text(program: Path, env: Mapping[str, str]) -> str:
     """What ``program --version`` printed, ``""`` when it failed (a version that cannot be read is said so by the
     check that reads it)."""
-    out: CommandOutput = await run_tool((str(program), "--version"), version_env(env), VERSION_TIMEOUT_S)
+    out: CommandOutput = await run_tool((str(program), "--version"), version_env(env), Path.home(), VERSION_TIMEOUT_S)
     if out.code != 0:
         log.warning("update_version_not_read", program=str(program), code=out.code, output=out.output[-300:])
         return ""
@@ -309,7 +312,7 @@ async def _sound(program: Program, path: Path, env: Mapping[str, str], version: 
     """Why ``program`` at ``path`` fails its check after an update to ``version``, ``""`` when it passes: its
     ``--version`` says ``version``, and Claude Code lists the plan's models and gives a run nothing but Dot's tools
     (no model called)."""
-    said: CommandOutput = await run_tool((str(path), "--version"), version_env(env), VERSION_TIMEOUT_S)
+    said: CommandOutput = await run_tool((str(path), "--version"), version_env(env), Path.home(), VERSION_TIMEOUT_S)
     if said.code != 0:
         return said.told()
     if parse_version(said.output) != parse_version(version):
@@ -339,18 +342,49 @@ def _copy_over(source: Path, target: Path) -> None:
     os.replace(beside, target)
 
 
+def _empty_folder() -> Path:
+    """A new folder only the owner reads, by its real path."""
+    return Path(tempfile.mkdtemp(prefix="dot-update-")).resolve()
+
+
+def _remove_folder(own: Path) -> None:
+    """Remove the folder of an update. What stays is logged, as the install is over and its outcome stands."""
+    try:
+        shutil.rmtree(own)
+    except OSError as error:
+        log.warning("update_folder_not_removed", folder=str(own), error=str(error))
+
+
 async def _run_install(
     program: Program, install: Install, argv: tuple[str, ...], env: Mapping[str, str]
 ) -> CommandOutput:
-    """Install with the package manager, then run only a specifically allowed npm postinstall."""
+    """Run ``argv``: Claude Code's own installer in the owner's home folder, npm and cargo in an empty folder made for
+    it, the only one they read settings from (:func:`~dotagent.updates.plan.manager_env`), and removed at the end."""
+    if tool_of(install) is None:
+        return await run_tool(argv, env, Path.home(), INSTALL_TIMEOUT_S[install.kind])
+    own: Path = await asyncio.to_thread(_empty_folder)
+    try:
+        return await _install_in(own, program, install, argv, env)
+    finally:
+        await asyncio.to_thread(_remove_folder, own)
+
+
+async def _install_in(
+    own: Path, program: Program, install: Install, argv: tuple[str, ...], env: Mapping[str, str]
+) -> CommandOutput:
+    """Install with the package manager, then run only a specifically allowed npm postinstall, both from ``own``."""
     timeout_s: float = INSTALL_TIMEOUT_S[install.kind]
-    installed: CommandOutput = await run_tool(argv, env, timeout_s)
+    settled: dict[str, str] = manager_env(install, env, own)
+    above: list[Path] = await asyncio.to_thread(cargo_settings_above, own)
+    if above and isinstance(install, CargoInstall):
+        return CommandOutput(argv=argv, code=None, output=f"cargo was not started, as it would also read {above[0]}")
+    installed: CommandOutput = await run_tool(argv, settled, own, timeout_s)
     if installed.code != 0 or not isinstance(install, NpmInstall):
         return installed
     postinstall: tuple[str, ...] = npm_postinstall_argv(program, install, argv[0])
     if not postinstall:
         return installed
-    return await run_tool(postinstall, env, timeout_s)
+    return await run_tool(postinstall, settled, own, timeout_s)
 
 
 async def _put_back(

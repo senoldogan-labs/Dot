@@ -238,7 +238,9 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
   nothing of yours; with `[updates] auto` the daemon then downloads a newer Claude Code, OpenCode or Firecrawl Local
   with npm, Claude Code's installer or cargo and installs it as you (never with sudo), while no task works. Such an
   install runs the package's own install scripts, as installing it by hand does: an update is only as safe as the
-  release it takes, which is why Claude Code follows its `stable` channel, a week behind `latest`.
+  release it takes, which is why Claude Code follows its `stable` channel, a week behind `latest`. npm and cargo read
+  no settings of theirs that a task may have written: they start with an empty folder of their own (item 3898). The
+  two programs, and the toolchains and settings of rustup where `cargo` is its, stay in folders a task can write.
 - **To your Google and Microsoft accounts, once you sign one in: what the mail and calendar tools ask.** `mail_search`,
   `mail_read` and `calendar_events` ask Gmail and Google Calendar (`googleapis.com`) or Microsoft Graph
   (`graph.microsoft.com`) for your messages and events, with the words of a search (see
