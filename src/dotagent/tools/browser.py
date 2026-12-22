@@ -269,19 +269,36 @@ def went_through(outcome: ActOutcome, sent: int) -> bool:
     return done and counted.failed == 0 and counted.contradicted == 0
 
 
+# How many of a site's actions a page's result shows whole, and how many more it names (item 3717): the line comes on
+# top of what the page's text may take.
+_ACTIONS_SHOWN: int = 20
+_ACTIONS_NAMED: int = 40
+
+
+def _other_actions(names: tuple[str, ...]) -> str:
+    """The line naming the actions past the ones shown whole; empty when there are none."""
+    if not names:
+        return ""
+    unnamed: int = len(names) - _ACTIONS_NAMED
+    more: str = f" and {unnamed} more" if unnamed > 0 else ""
+    return f"\n- also saved: {', '.join(names[:_ACTIONS_NAMED])}{more}"
+
+
 def saved_actions_line(url: str) -> str:
     """The line naming the site actions saved for the site of ``url`` (item 2638), and any whose file could not be
     read; empty when there are none, or when the page is on no host an action is kept for."""
     site: str | None = host_of(url)
     if site is None:
         return ""
-    found: Listing = listing(site_actions_dir(), site)
+    found: Listing = listing(site_actions_dir(), site, _ACTIONS_SHOWN)
     if not found.actions and not found.unreadable:
         return ""
     unreadable: str = "".join(f"\n- unreadable: {why}" for why in found.unreadable)
     # Earlier runs wrote the names and descriptions, almost always after reading pages: fenced as a page's text is.
     fenced: str = fence_untrusted(
-        f"site-actions:{site}", f"{listing_lines(found.actions)}{unreadable}".strip(), _nonce()
+        f"site-actions:{site}",
+        f"{listing_lines(found.actions)}{unreadable}{_other_actions(found.others)}".strip(),
+        _nonce(),
     )
     return (
         f"Saved site actions on {site} (browser_action_run with site {site!r} replays one without you planning each "

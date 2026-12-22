@@ -1,0 +1,123 @@
+import DotEngine
+import PDFKit
+import UIKit
+import XCTest
+
+@testable import DotNext
+
+@MainActor
+final class MediaExportTests: XCTestCase {
+    func testACompleteTallReceiptKeepsBothPagesAndThinLinesInTheExport() async throws {
+        let size = CGSize(width: 48, height: 3200)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor.black.setFill()
+            for row in stride(from: 0, to: 3200, by: 2) {
+                context.fill(CGRect(x: 0, y: CGFloat(row), width: 48, height: 1))
+            }
+        }
+        let png = try XCTUnwrap(image.pngData())
+        let facts = FilePageSize(width: 48, height: 3200)
+        let result = try await FileContent.originalPages([facts, facts], named: "receipt.pdf") { _ in png }
+        let file = try XCTUnwrap(result?.exportURL)
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let document = try XCTUnwrap(PDFDocument(url: file))
+        XCTAssertEqual(document.pageCount, 2)
+        let page = try XCTUnwrap(document.page(at: 1)?.pageRef)
+        let box = page.getBoxRect(.mediaBox)
+        XCTAssertEqual(box.size, size)
+        let width = 48
+        var gray = [UInt8](repeating: 255, count: width * 3200)
+        let drew = gray.withUnsafeMutableBytes { bytes -> Bool in
+            guard let context = CGContext(data: bytes.baseAddress, width: width, height: 3200, bitsPerComponent: 8,
+                bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            else { return false }
+            context.drawPDFPage(page)
+            return true
+        }
+        XCTAssertTrue(drew)
+        let contrast = (100..<200).map { abs(Int(gray[$0 * width + 24]) - Int(gray[($0 + 1) * width + 24])) }
+        XCTAssertGreaterThan(contrast.reduce(0, +) / contrast.count, 180, "thin receipt lines must survive export")
+    }
+
+    func testARefusedPageNeverOffersAPartialExport() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8), format: format).image { context in
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        let valid = try XCTUnwrap(photo.pngData())
+        let facts = FilePageSize(width: 8, height: 8)
+        do {
+            _ = try await FileContent.originalPages([facts, facts], named: "two.pdf") { $0 == 1 ? valid : Data() }
+            XCTFail("missing a page must not produce a shareable PDF")
+        } catch {
+            XCTAssertTrue(String(describing: error).contains("page 2"), "a broken page is told as broken, not as too large: \(error)")
+        }
+        let many = [FilePageSize](repeating: facts, count: phonePdfPages + 1)
+        let tooMany = try await FileContent.originalPages(many, named: "long.pdf") { _ in valid }
+        XCTAssertNil(tooMany?.exportURL, "a PDF over the limit is told as too large")
+    }
+
+    func testCancelledThumbnailCannotKeepOrPublishAnOriginal() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8), format: format).image { context in
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        let bytes = try XCTUnwrap(image.pngData())
+        let target = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        await Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            let display = await ImageSizing.preparedMediaPreview(bytes, longest: 64)
+            XCTAssertNil(display)
+            do throws(DaemonRequestError) {
+                _ = try FileContent.picture(bytes, named: "cancelled.png", display: display) { _, _ in
+                    XCTFail("the cancelled task reached the disk writer")
+                    return target
+                }
+                XCTFail("missing display due to cancellation is not a facts-only original")
+            } catch {
+                guard case .transport(_, let cause) = error else { return XCTFail("unexpected error: \(error)") }
+                XCTAssertEqual(cause.code, .cancelled)
+            }
+            PreviewState.failed("cancelled").publishIfCurrent { _ in XCTFail("cancelled task replaced the sheet") }
+        }.value
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+    }
+
+    func testCancelledDeliveryDropsOnlyItsUndisplayedTemporaryExport() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let file = folder.appending(path: "receipt.png")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data([1]).write(to: file)
+        let facts = ShownFile(path: "receipt.png", name: "receipt.png", size: 1, modified: 0, opens: false, preview: .image)
+        await Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            PreviewState.ready(facts, .facts("no thumbnail", original: file)).publishIfCurrent { _ in
+                XCTFail("a dismissed sheet cannot publish a stale copy")
+            }
+        }.value
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    func testMissingDisplayThumbnailStillExportsTheExactOriginal() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 8), format: format).image { context in
+            context.fill(CGRect(x: 0, y: 0, width: 128, height: 8))
+        }
+        let bytes = try XCTUnwrap(image.pngData())
+        let display = await ImageSizing.preparedMediaPreview(bytes, longest: 64, pixelLimit: 1023)
+        XCTAssertNil(display)
+        let result = try FileContent.picture(bytes, named: "panorama.png", display: display)
+        let file = try XCTUnwrap(result.exportURL)
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+    }
+}

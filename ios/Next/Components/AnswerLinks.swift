@@ -52,6 +52,8 @@ struct OpenedFile: Identifiable, Hashable {
 actor SiteIcons {
     static let shared: SiteIcons = SiteIcons(folder: URL.cachesDirectory.appending(path: "SiteIcons", directoryHint: .isDirectory))
 
+    private static let byteLimit: Int = 512 * 1024
+    private static let pixels: CGFloat = 96
     private let folder: URL
     private let session: URLSession
     private var held: [String: UIImage] = [:]
@@ -75,7 +77,7 @@ actor SiteIcons {
         let file: URL = folder.appending(path: key + ".png")
         let session: URLSession = session
         let task: Task<UIImage?, Never> = Task {
-            if let data: Data = try? Data(contentsOf: file), let image: UIImage = UIImage(data: data) { return image }
+            if let image = Self.cachedImage(at: file) { return image }
             for path in ["/apple-touch-icon.png", "/favicon.ico"] {
                 var parts: URLComponents = URLComponents()
                 parts.scheme = scheme
@@ -84,8 +86,8 @@ actor SiteIcons {
                 parts.path = path
                 guard let address: URL = parts.url else { continue }
                 do {
-                    let (data, response): (Data, URLResponse) = try await session.data(from: address)
-                    guard (response as? HTTPURLResponse)?.statusCode == 200, let image: UIImage = UIImage(data: data), image.size.width >= 8 else { continue }
+                    let data = try await BoundedMedia.bytes(for: URLRequest(url: address), on: session, limit: Self.byteLimit)
+                    guard let image = ImageSizing.mediaPreview(data, longest: Self.pixels), image.size.width >= 8 else { continue }
                     if let png: Data = image.pngData() {
                         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                         try png.write(to: file, options: .atomic)
@@ -102,6 +104,13 @@ actor SiteIcons {
         asking[key] = nil
         if let image { held[key] = image } else { missing.insert(key) }
         return image
+    }
+
+    private static func cachedImage(at url: URL) -> UIImage? {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        guard let data = try? file.read(upToCount: byteLimit + 1), data.count <= byteLimit else { return nil }
+        return ImageSizing.mediaPreview(data, longest: pixels)
     }
 }
 

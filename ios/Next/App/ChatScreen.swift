@@ -195,6 +195,8 @@ struct ChatScreen: View {
     @State private var position: ScrollPosition = ScrollPosition()
     /// The transcript follows new words (the owner is at its end, or went back to it).
     @State private var pinned: Bool = true
+    /// Whether a sheet or the call screen stands over the chat.
+    private var isCovered: Bool { panel != nil || openedHelper != nil || talk.isOn }
     /// The owner's finger moves the transcript, or it glides on after it.
     @State private var ownerScrolls: Bool = false
     /// Whether the transcript is at its end now, as the scroll last said.
@@ -580,6 +582,7 @@ struct ChatScreen: View {
             }
             .onDisappear {
                 PhaseMeter.enter("list")
+                model.leftSight(thread)
                 if chatHasStream(thread, starting: model.startingChats) { model.close(thread) }
                 talk.stop()
             }
@@ -725,6 +728,11 @@ struct ChatScreen: View {
                         block.id.hasPrefix("u:") || block.id.hasPrefix("r:") ? proxy.frame(in: .global) : nil
                     } action: { _ in }
                     .id(block.id)
+                    // A message's answer is timed by its first row drawn in front of the owner (item 3890).
+                    .onAppear {
+                        guard case .item(let item) = block else { return }
+                        if pinned && !ownerScrolls && !isCovered { model.drew(item, in: thread) } else { model.missed(item, in: thread) }
+                    }
                 }
                 if startingSince != nil {
                     // The message went out and no run has started yet: motion at once, replaced in place by the run's
@@ -844,6 +852,10 @@ struct ChatScreen: View {
         .modifier(EndHoldFollow(
             end: ChatEnd(thread: thread, last: items.last, starting: startingSince != nil, run: activeRun?.id),
             reveal: waitingReveal, pinned: $pinned, ownerScrolls: $ownerScrolls, atEnd: $atEnd))
+        // A row far below what the owner reads is not made until they come back, so the wait ends as they leave, and a
+        // message sent from up there has none (item 3890).
+        .modifier(EndInSight(
+            pinned: $pinned, isCovered: isCovered, left: { model.leftSight(thread) }, cameBack: { model.cameInSight(thread) }))
         .safeAreaInset(edge: .bottom) { bottom(items) }
         // A bar, not an inset (item 3570): the scroll-edge effect extends under a `safeAreaBar`, so the hard
         // edge's band covers the header's mascot head where it hangs below the navigation bar (`headerClearance`)
@@ -1868,6 +1880,33 @@ private struct ScrollJumpFollow<Content: View>: View {
                 do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
                 showsJump = !pinned
             }
+    }
+}
+
+/// Says when the end of an open chat goes out of the owner's sight (scrolled up, or under a sheet or the call screen) and
+/// when it is there, as the chat opens too and as a screen pushed over it goes. That the chat left the screen its own
+/// `onDisappear` says. It reads `pinned` itself, so that a change of it does not draw the chat again.
+struct EndInSight: ViewModifier {
+    @Binding var pinned: Bool
+    let isCovered: Bool
+    let left: () -> Void
+    let cameBack: () -> Void
+    @State private var isOnScreen: Bool = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                isOnScreen = true
+                tell(pinned && !isCovered)
+            }
+            .onDisappear { isOnScreen = false }
+            .onChange(of: pinned && !isCovered) { _, inSight in
+                if isOnScreen { tell(inSight) }
+            }
+    }
+
+    private func tell(_ inSight: Bool) {
+        if inSight { cameBack() } else { left() }
     }
 }
 

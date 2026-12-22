@@ -1834,7 +1834,14 @@ updater switched off in Dot's runs:
 | OpenCode (`[providers.opencode] command`) | npm's `latest` of `@opencode/cli`, while it is below 3.0.0: another major version may change the API Dot speaks, so a 3.x is said to be held back and is never installed | npm under the prefix it was installed in |
 | Firecrawl Local (`firecrawl-local`) | crates.io's newest stable version | `cargo install --locked --force --jobs 2` into the folder it was installed in |
 
-Each runs as you, never with sudo. Every npm install and rollback uses `--ignore-scripts`. Dot checks the new
+Each runs as you, never with sudo. npm and cargo run in an empty folder made for the install and removed after it, with
+their settings and their cache there: `~/.npmrc`, npm's `etc/npmrc`, `~/.cargo/config.toml` and the caches in your home
+folder, which a task can write and which can name a program to start, are not read (item 3898). So a mirror or a
+private registry named there is not used either: a release comes from the registry its version was read from, through
+the proxy your login shell names. cargo also reads the settings of every folder above its own; when one is there, it
+is not started and the update fails with that file named. Where `cargo` is rustup's, rustup still picks the toolchain by
+its own settings in `~/.rustup`. A folder that could not be removed is named in the log.
+Every npm install and rollback uses `--ignore-scripts`. Dot checks the new
 release's registry manifest as an advisory check and holds the update if it declares an unrecognised install lifecycle script. After installation,
 Dot can run only the package's explicitly allowed postinstall. Claude Code and OpenCode both use it to put the
 native program in place. Claude Code also declares a known release guard, `prepare`, which Dot skips (item 2954).
@@ -1849,8 +1856,10 @@ day's check the daemon looks again at every tick of the scheduler. Before an ins
 the Mac (where its command finds it, how it was installed, its version), and one that changed since the check installs
 nothing until the next check, nor does a version in the state file that is no release. One program is installed at a
 time; a task that starts during an install (a schedule's) may find the program half replaced for those seconds. After
-an install `--version` must say the new version, and Claude Code must also list the plan's models (no prompt, no model
-called). When the install or that check fails the previous version is put back (npm installs it again from its cache,
+an install `--version` must say the new version, and Claude Code must also list the plan's models and give a run nothing
+but Dot's tools (item 3894), as the first line it writes says with its model's address closed: a version that brings a
+plugin Dot does not know would end every run on the plan. No model is called.
+When the install or that check fails the previous version is put back (npm downloads and installs it again,
 Claude Code's installer keeps its versions, and the `firecrawl-local` program is copied to `updates/kept/` before
 `cargo install` and copied back). A version whose install or check failed, for any reason (`npm` or `cargo` missing
 from the login shell's `PATH` included), is not tried again until a newer one is out; deleting `updates/state.json`

@@ -81,7 +81,8 @@ KV_RESET: frozenset[str] = frozenset({
 })  # fmt: skip
 KV_RESET_PREFIXES: tuple[str, ...] = (
     "branch_key:", "branched_from:", "channels.thread.", "channels.told.", "main_chat:", "phone.metrics.",
-    "prompt_pin:", "queued_mode:", "scheduler.idle.", "scheduler.watch.", "team_main_chat:", "thread_deleted:",
+    "prompt_pin:", "queued_mode:", "scheduler.daily.", "scheduler.idle.", "scheduler.watch.", "team_main_chat:",
+    "thread_deleted:",
 )  # fmt: skip
 # Carried settings whose value also names reset state: those fields are cleared on the way over (the brief
 # and check-in keep time, days and lines but no schedule; the paired handles stay, the read cursor goes).

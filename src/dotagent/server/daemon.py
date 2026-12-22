@@ -451,7 +451,9 @@ async def _start_apns(
         ),
         name="apns",
     )
-    runtime.phone_link.wake_with(functools.partial(wake_phones, runtime.store, sender))
+    runtime.phone_link.wake_with(
+        functools.partial(wake_phones, runtime.store, sender, runtime.phone_link.present_within)
+    )
     phone.mark_live("apns")
     _keep_task(cleanup, apns, functools.partial(_log_push_end, phone, "apns"))
 

@@ -9,10 +9,11 @@ loop. What a file holds is validated into :class:`dotagent.browser.site_actions.
 
 import contextlib
 import fcntl
+import functools
 import os
 import re
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -29,6 +30,13 @@ _NO_LINK: int = os.O_NOFOLLOW | os.O_CLOEXEC
 _VERSION: re.Pattern[str] = re.compile(r"^v([1-9][0-9]{0,5})\.json$")
 _AUDIT: str = "audit.jsonl"
 _MOST_BYTES: int = 1 << 20
+# The highest version a file is named with (:data:`_VERSION`): an action is measured with it before a version is taken.
+_LAST_VERSION: int = 999_999
+
+
+class SiteActionTooLarge(ToolExecutionError):
+    """A site action whose file no read would take: it is not written."""
+
 
 AuditEvent = Literal["saved", "ran", "failed", "refused", "missed", "healed"]
 
@@ -48,10 +56,12 @@ class AuditLine(FrozenModel):
 
 @dataclass(frozen=True, slots=True)
 class Listing:
-    """A site's actions, the newest version of each, and the ones whose file could not be read, with why."""
+    """A site's first actions by name, the newest version of each; the ones among them whose file could not be read,
+    with why; and the names of the rest, whose files were not read."""
 
     actions: tuple[SiteAction, ...]
     unreadable: tuple[str, ...]
+    others: tuple[str, ...]
 
 
 def site_actions_dir() -> Path:
@@ -136,11 +146,30 @@ def load_version(root: Path, site: str, name: str, version: int) -> tuple[SiteAc
 
 def newest(root: Path, site: str, name: str) -> SiteAction | None:
     """The newest version of the action ``name`` of ``site``; ``None`` when there is none."""
+    return _newest(root, site, name, _load)
+
+
+@functools.lru_cache(maxsize=256)
+def _loaded_once(path: Path, written: tuple[int, int, int]) -> SiteAction:
+    """The version in ``path``, read once for as long as the file stays as it was ``written``."""
+    return _load(path)
+
+
+def _load_unless_read(path: Path) -> SiteAction:
+    try:
+        status: os.stat_result = path.lstat()
+    except OSError:
+        # Gone, or not to be seen: the read says why.
+        return _load(path)
+    return _loaded_once(path, (status.st_ino, status.st_mtime_ns, status.st_size))
+
+
+def _newest(root: Path, site: str, name: str, load: Callable[[Path], SiteAction]) -> SiteAction | None:
     folder: Path = _folder(root, site, name)
     versions: list[int] = _versions(folder)
     if not versions:
         return None
-    action: SiteAction = _load(folder / f"v{versions[-1]}.json")
+    action: SiteAction = load(folder / f"v{versions[-1]}.json")
     if (action.site, action.name, action.version) != (site, name, versions[-1]):
         raise ToolExecutionError(
             "a site action's file names another action than its folder",
@@ -149,9 +178,24 @@ def newest(root: Path, site: str, name: str) -> SiteAction | None:
     return action
 
 
+def _refuse_too_large(action: SiteAction) -> None:
+    """Raise when ``action`` would make a file that no read takes: saved, it would hide the version before it."""
+    size: int = len(action.model_copy(update={"version": _LAST_VERSION}).model_dump_json(indent=2).encode("utf-8"))
+    if size <= _MOST_BYTES:
+        return
+    sizes: list[int] = [len(batch.model_dump_json().encode("utf-8")) for batch in action.batches]
+    largest: int = sizes.index(max(sizes))
+    raise SiteActionTooLarge(
+        f"no version was written: the action would take {size} bytes and one may take {_MOST_BYTES}. Batch "
+        f"{largest + 1} of {len(sizes)} is the largest, with {sizes[largest]} bytes: leave it out",
+        {"site": action.site, "action": action.name, "bytes": size, "limit": _MOST_BYTES},
+    )
+
+
 def write_next(root: Path, action: SiteAction) -> SiteAction:
     """``action`` written as the next version of its name, whatever version it carries: the one it gets is returned.
-    The versions before it stay."""
+    The versions before it stay. One too large to be read back is refused."""
+    _refuse_too_large(action)
     folder: Path = _folder(root, action.site, action.name)
     with _locked(folder):
         versions: list[int] = _versions(folder)
@@ -173,24 +217,28 @@ def append_audit(root: Path, site: str, name: str, line: AuditLine) -> None:
             out.write(line.model_dump_json() + "\n")
 
 
-def listing(root: Path, site: str) -> Listing:
-    """The actions of ``site``, the newest version of each, by name."""
+def listing(root: Path, site: str, most: int) -> Listing:
+    """The first ``most`` actions of ``site`` by name, the newest version of each, and the names of the others. A file
+    read before is not read again."""
     folder: Path = root / site_of(f"https://{site}/")
     if not folder.is_dir():
-        return Listing(actions=(), unreadable=())
+        return Listing(actions=(), unreadable=(), others=())
+    names: list[str] = sorted(
+        entry.name
+        for entry in folder.iterdir()
+        if not entry.name.startswith(".") and entry.is_dir() and not entry.is_symlink()
+    )
     actions: list[SiteAction] = []
     unreadable: list[str] = []
-    for entry in sorted(folder.iterdir()):
-        if not entry.is_dir() or entry.is_symlink() or entry.name.startswith("."):
-            continue
+    for name in names[:most]:
         try:
-            action: SiteAction | None = newest(root, site, entry.name)
+            action: SiteAction | None = _newest(root, site, name, _load_unless_read)
         except ToolExecutionError as error:
-            unreadable.append(f"{entry.name}: {error.message}")
+            unreadable.append(f"{name}: {error.message}")
             continue
         if action is not None:
             actions.append(action)
-    return Listing(actions=tuple(actions), unreadable=tuple(unreadable))
+    return Listing(actions=tuple(actions), unreadable=tuple(unreadable), others=tuple(names[most:]))
 
 
 def audit_now(run_id: str, version: int, event: AuditEvent, batch: int, seconds: float, detail: str) -> AuditLine:

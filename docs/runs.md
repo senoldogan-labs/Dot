@@ -691,19 +691,20 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   are, as each step begins, after its calls and after a compaction, the newest alone kept (item 2272); a step that changed
   neither, under the same secrets Dot holds, stores nothing new, and a string masked once is not masked again while
   those secrets stay the same; a secret Dot comes to hold mid-run is masked in all of it at the next store (item 2320).
-- What a run starts in a process group of its own (a shell command, a terminal session, a Claude Code program, a
-  code-mode script) is written down while it works, one file under `process-groups` in Dot's home (its process group,
-  when its leader started, the run, the start of its command, and the Dot process that started it), and forgotten when
-  Dot ends it or is done with it (item 1670). A crash or a `kill -9` of the daemon leaves those groups at work, adopted
-  by the system: a `claude` program spending your plan, a build or a loop, out of reach of any Stop. When Dot starts
-  again, before anything else runs, it ends each group whose Dot process is gone and whose run no longer works, with
-  SIGTERM and, 3 s later, SIGKILL, and logs `orphan_group_stopped` (the group, the run, the kind, the signal). It ends
-  a group only while it is still the one written down: its leader started at the same microsecond, or, its leader gone,
-  each process left in it started after that leader did; a process that only reuses the number is never signalled.
-  The groups of a `dotx run` that still works are left. The note of a run that goes on from one of those runs (a
-  resumed run, a resumed helper) names what was stopped ("a shell command started at 10:41:05: npm run build") and says
-  it no longer runs. A clean stop or restart ends its runs' groups itself, as a Stop does; what a terminal session the
-  daemon's end closed was doing is not named.
+- What Dot starts in a process group of its own (a run's shell command, terminal session, Claude Code program or
+  code-mode script, and OpenCode's server, which serves several runs and is none's own) is written down while it works,
+  one file under `process-groups` in Dot's home (its process group, when its leader started, the run if it has one, the
+  start of its command, and the Dot process that started it), and forgotten when Dot ends it or is done with it (item
+  1670). A crash or a `kill -9` of the daemon leaves those groups at work, adopted by the system: a `claude` program
+  spending your plan, a build or a loop, out of reach of any Stop. When Dot starts again, before anything else runs, it
+  ends each group whose Dot process is gone and whose run, if it has one, no longer works, with SIGTERM and, 3 s later,
+  SIGKILL, and logs `orphan_group_stopped` (the group, the run, the kind, the signal). It ends a group only while it is
+  still the one written down: its leader started at the same microsecond, or, its leader gone, each process left in it
+  started after that leader did; a process that only reuses the number is never signalled. The groups of a `dotx run`
+  that still works are left. The note of a run that goes on from one of those runs (a resumed run, a resumed helper)
+  names what was stopped ("a shell command started at 10:41:05: npm run build") and says it no longer runs. A clean stop
+  or restart ends its runs' groups itself, as a Stop does; what a terminal session the daemon's end closed was doing is
+  not named.
 - The Claude Code program of a run on your Claude plan that is cut off from outside (it ends before its result and
   nobody ended it: killed, crashed) does not end the run (items 1580 to 1582). Dot logs how it ended
   (`claude_code_program_cut`: exit code, signal, the end of its stderr, its steps, the seconds since its last line;

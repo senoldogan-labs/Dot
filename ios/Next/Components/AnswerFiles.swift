@@ -26,7 +26,9 @@ func fileSymbol(_ kind: AnswerFileKind) -> String {
 }
 
 /// The largest image and the most PDF pages the phone shows; a larger file shows its facts and "Open on Mac".
-let phoneImageBytes: Int = 30 * 1024 * 1024
+let phoneImageBytes: Int = BoundedMedia.pictureBytes
+/// The most pixels of one page of a PDF the phone draws.
+private let pagePixels: Int = 16_000_000
 let phonePdfPages: Int = 40
 /// The largest video or sound the phone copies for Save to Files: streamed to disk, and stopped at this many bytes
 /// whatever the Mac says (`DaemonAPI.saveFileMedia`).
@@ -45,13 +47,74 @@ enum FileContent {
     /// delimiter and empty rows not kept), so Share and Save to Files are not offered.
     case table(FileTable)
     /// The facts alone, and why nothing more shows.
-    case facts(String)
+    case facts(String, original: URL? = nil)
+
+    var exportURL: URL? {
+        switch self {
+        case .image(_, let url), .pdf(_, let url), .text(_, _, _, _, let url): url
+        case .facts(_, let original): original
+        case .table, .media: nil
+        }
+    }
+
+    /// Keep confirmed original bytes even when we decline to display the bitmap.
+    static func picture(
+        _ bytes: Data, named name: String, display: UIImage?,
+        keep: (Data, String) throws(DaemonRequestError) -> URL = keptFile(_:named:)
+    ) throws(DaemonRequestError) -> Self {
+        guard !Task.isCancelled else { throw .transport(path: name, underlying: URLError(.cancelled)) }
+        let original = try keep(bytes, name)
+        if let display { return .image(display, original) }
+        return .facts(String(localized: "The phone cannot draw this image.", comment: "File preview: an image of a kind iOS does not draw"), original: original)
+    }
+
+    /// The daemon supplies rendered pages, not an original PDF for an arbitrary path. Keep every raster pixel,
+    /// or decline the copy. A thumbnail or a PDF missing even one page must never become a shareable document.
+    /// `nil` says that the PDF is over what the phone draws; a page that is broken is thrown, with its number.
+    @MainActor static func originalPages(
+        _ pages: [FilePageSize], named name: String, load: @MainActor (Int) async throws(DaemonRequestError) -> Data
+    ) async throws(DaemonRequestError) -> Self? {
+        guard pages.count <= phonePdfPages else { return nil }
+        guard !pages.isEmpty else { throw .undecodable(path: name, detail: "the PDF has no page") }
+        let document = PDFDocument()
+        for (index, size) in pages.enumerated() {
+            guard size.width.isFinite, size.height.isFinite, min(size.width, size.height) > 0 else {
+                throw .undecodable(path: name, detail: "page \(index + 1) of the PDF has no size")
+            }
+            let png = try await load(index + 1)
+            if let pixels = ImageSizing.pixels(png), !ImageSizing.fits(width: pixels.width, height: pixels.height, pixels: pagePixels) { return nil }
+            // Drawn once to know that the page is whole and within the limit, then let go: the document keeps the page as
+            // it arrived and draws it when it is on screen, so a long PDF never holds all its pages drawn.
+            guard await ImageSizing.preparedMediaPreview(png, longest: nil, pixelLimit: pagePixels) != nil,
+                let image = UIImage(data: png),
+                let page = PDFPage(image: image, options: [.mediaBox: CGRect(x: 0, y: 0, width: size.width, height: size.height), .upscaleIfSmaller: true])
+            else {
+                guard !Task.isCancelled else { throw .transport(path: name, underlying: URLError(.cancelled)) }
+                throw .undecodable(path: name, detail: "page \(index + 1) of the PDF cannot be drawn")
+            }
+            document.insert(page, at: index)
+        }
+        guard !Task.isCancelled else { throw .transport(path: name, underlying: URLError(.cancelled)) }
+        guard document.pageCount == pages.count, let bytes = document.dataRepresentation() else {
+            throw .undecodable(path: name, detail: "the pages could not be put together as a PDF")
+        }
+        return .pdf(document, try keptFile(bytes, named: name))
+    }
 }
 
 enum PreviewState {
     case loading
     case failed(String)
     case ready(ShownFile, FileContent)
+
+    @MainActor func publishIfCurrent(_ publish: (Self) -> Void) {
+        guard Task.isCancelled else { publish(self); return }
+        // Every export URL is a private copy in its own temporary directory, never the source on the Mac.
+        if case .ready(_, let content) = self, let copy = content.exportURL {
+            do { try FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
+            catch { answersLogger.warning("an unused file preview could not be removed: \(String(describing: error), privacy: .public)") }
+        }
+    }
 }
 
 /// A file's preview in a sheet (backlog LF1): an image zoomable, a PDF's pages, a video or a sound playing with the
@@ -106,7 +169,10 @@ struct FilePreviewSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(Tone.sheet)
         .tint(Tone.text)
-        .task(id: attachment ?? path) { state = await model.filePreview(path, attachment: attachment, thread: thread) }
+        .task(id: attachment ?? path) {
+            let loaded = await model.filePreview(path, attachment: attachment, thread: thread)
+            loaded.publishIfCurrent { state = $0 }
+        }
         .onDisappear {
             // The copy stops and leaves no file: nobody is left to save it.
             mediaSave.cancel()
@@ -148,7 +214,7 @@ struct FilePreviewSheet: View {
         case .ready(_, .table(let table)):
             FileTableView(table: table)
                 .contentMargins(.bottom, floatingClearance, for: .scrollContent)
-        case .ready(let file, .facts(let why)):
+        case .ready(let file, .facts(let why, _)):
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.l) {
                     InspectorSection(header: nil, footer: why.isEmpty ? nil : why) {
@@ -301,7 +367,7 @@ struct FilePreviewSheet: View {
                     .accessibilityIdentifier("file.openOnMac")
             }
             Spacer()
-            if let local: URL = localFile(shown) {
+            if let local: URL = shown.exportURL {
                 ShareLink(item: local) {
                     AppLabel(String(localized: "Share", comment: "Long press on a link or a file preview: the share sheet"), systemImage: "square.and.arrow.up", textStyle: .body)
                 }
@@ -318,13 +384,6 @@ struct FilePreviewSheet: View {
             notice =
                 failure.map { (.failure, $0) }
                 ?? (.info, String(localized: "Opened on your Mac.", comment: "File preview: the file opened in its application on the Mac"))
-        }
-    }
-
-    private func localFile(_ shown: FileContent) -> URL? {
-        switch shown {
-        case .image(_, let url), .pdf(_, let url), .text(_, _, _, _, let url): url
-        case .facts, .table, .media: nil
         }
     }
 }
@@ -406,24 +465,20 @@ extension AppModel {
         do throws(DaemonRequestError) {
             switch file.preview {
             case .image:
-                guard file.size <= phoneImageBytes else { return .ready(file, .facts(tooLargeWords)) }
-                let data: Data = try await api.fileImage(path: file.path, thread: thread)
-                guard let image: UIImage = UIImage(data: data) else {
-                    return .ready(file, .facts(String(localized: "The phone cannot draw this image.", comment: "File preview: an image of a kind iOS does not draw")))
+                guard (0...phoneImageBytes).contains(file.size) else { return .ready(file, .facts(tooLargeWords)) }
+                let data: Data = try await api.fileImage(path: file.path, thread: thread, limit: file.size)
+                guard data.count == file.size else {
+                    heldFacts[(thread ?? "") + "\n" + path] = nil
+                    return .failed(fileFailureWords(.undecodable(path: file.path, detail: "file size changed since preview")))
                 }
-                return .ready(file, .image(image, try keptFile(data, named: file.name)))
+                let display = await ImageSizing.preparedMediaPreview(data, longest: ImageSizing.display)
+                return .ready(file, try .picture(data, named: file.name, display: display))
             case .pdf(let pages, let widths):
-                guard pages.count <= phonePdfPages, let width: Int = phonePageWidth(widths) else { return .ready(file, .facts(tooLargeWords)) }
-                let document: PDFDocument = PDFDocument()
-                for (index, size) in pages.enumerated() {
-                    let png: Data = try await api.filePage(path: file.path, number: index + 1, width: width, thread: thread)
-                    guard let image: UIImage = UIImage(data: png),
-                        let page: PDFPage = PDFPage(image: image, options: [.mediaBox: CGRect(x: 0, y: 0, width: size.width, height: size.height), .upscaleIfSmaller: true])
-                    else { continue }
-                    document.insert(page, at: document.pageCount)
+                guard let width = phonePageWidth(widths) else { return .ready(file, .facts(tooLargeWords)) }
+                let complete = try await FileContent.originalPages(pages, named: file.name) { number throws(DaemonRequestError) in
+                    try await api.filePage(path: file.path, number: number, width: width, thread: thread)
                 }
-                guard let data: Data = document.dataRepresentation() else { return .ready(file, .facts("")) }
-                return .ready(file, .pdf(document, try keptFile(data, named: file.name)))
+                return .ready(file, complete ?? .facts(tooLargeWords))
             case .text(let text, let cut):
                 let format: FileTextFormat = fileTextFormat(name: file.name)
                 let body: FileTextBody = await Task.detached(priority: .userInitiated) { fileTextBody(text, format: format) }.value
@@ -442,6 +497,7 @@ extension AppModel {
                 return .ready(file, .facts(reason))
             }
         } catch {
+            if case .image = file.preview { heldFacts[(thread ?? "") + "\n" + path] = nil }
             answersLogger.warning("a file could not be shown path=\(path, privacy: .public) error=\(String(describing: error), privacy: .public)")
             return .failed(fileFailureWords(error))
         }
