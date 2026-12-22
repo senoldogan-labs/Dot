@@ -260,22 +260,31 @@ async def accept(store: Store, desk: "WorkDesk", proposal_id: str, now: float) -
             await _move_orders(store, desk, proposal)
             await _save(store, accepted)
         else:
-            schedule: ScheduleRecord = await store.get_schedule(proposal.routine_id)
-            if not schedule.enabled:
-                raise RunConflict("the routine is off already", {"routine": proposal.routine_id})
-            await store.switch_off_schedule(proposal.routine_id, RETIRED_STATUS)
-            await _save(store, accepted)
+            await store.get_schedule(proposal.routine_id)  # one that is gone is said as such
+            await store.retire_schedule(
+                proposal.routine_id, RETIRED_STATUS, TEAM_REVIEW_KEY, accepted.model_dump_json()
+            )
         log.info("team_proposal_accepted", proposal=proposal_id, kind=proposal.kind)
         return accepted
 
 
+def _went_on(order: WorkOrderRecord, to_agent: str) -> bool:
+    """Whether an earlier try at the proposal has dealt with ``order``: it is the proposal's bot's, or it had every
+    attempt an order gets and the move handed it to the owner."""
+    return order.agent_id == to_agent or (order.status == "escalated" and MOVED_NOTE in order.note)
+
+
 async def _move_orders(store: Store, desk: "WorkDesk", proposal: TeamProposal) -> None:
     """Each order goes to the proposal's bot as the lead's ``reassign`` sends it, as an attempt of the run that handed
-    it out. Every order must still be the first bot's and wait for review, or none moves."""
+    it out. Every order must still be the first bot's and wait for review, or none moves. Each move starts a run, so
+    the moves and the card are no one transaction: a try that ended part way (an order's run that did not start, a card
+    that could not be stored) leaves the card waiting, and accepting it again moves only what is left (item 3834)."""
     target: AgentRecord = await store.get_agent(proposal.to_agent)
     orders: list[tuple[WorkOrderRecord, RunRecord]] = []
     for order_id in proposal.order_ids:
         order: WorkOrderRecord = await store.get_work_order(order_id)
+        if _went_on(order, target.id):
+            continue
         if order.agent_id != proposal.agent_id or order.status != "in_review" or order.lead_run_id is None:
             raise RunConflict(
                 "only an order that is still the bot's and waits for review moves: this one moved on",
