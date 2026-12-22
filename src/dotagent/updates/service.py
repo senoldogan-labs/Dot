@@ -5,9 +5,9 @@ installed, its version (``<program> --version``) and the newest published one, a
 npx and uvx packages of its catalogue, the web-research server of its lock) the newest release; it installs nothing.
 :func:`install_due` installs each newer version :func:`check_all` found, one program at a time and only while
 ``idle`` says Dot is: the command of the way it was installed, as the owner's user, then the check (``--version``
-must say the new version; Claude Code must list the plan's models, no prompt and no model called), and when that
-fails the previous version is put back and the version is not tried again. Each outcome is logged and told to the
-owner in one line, a failure with the command and the end of its output."""
+must say the new version; Claude Code must list the plan's models and give a run nothing but Dot's tools, no model
+called), and when that fails the previous version is put back and the version is not tried again. Each outcome is
+logged and told to the owner in one line, a failure with the command and the end of its output."""
 
 import asyncio
 import importlib.metadata
@@ -20,6 +20,7 @@ from typing import Literal
 
 import httpx
 
+from dotagent.claude_code.first_line import first_line_problem
 from dotagent.claude_code.models import list_plan_models
 from dotagent.config import AppConfig, UpdatedProgram
 from dotagent.core.errors import ClaudeCodeError, UpdateError
@@ -306,7 +307,8 @@ async def check_now(config: AppConfig, env: Mapping[str, str], client: httpx.Asy
 
 async def _sound(program: Program, path: Path, env: Mapping[str, str], version: str) -> str:
     """Why ``program`` at ``path`` fails its check after an update to ``version``, ``""`` when it passes: its
-    ``--version`` says ``version``, and Claude Code lists the plan's models (no prompt, no model called)."""
+    ``--version`` says ``version``, and Claude Code lists the plan's models and gives a run nothing but Dot's tools
+    (no model called)."""
     said: CommandOutput = await run_tool((str(path), "--version"), version_env(env), VERSION_TIMEOUT_S)
     if said.code != 0:
         return said.told()
@@ -317,6 +319,12 @@ async def _sound(program: Program, path: Path, env: Mapping[str, str], version: 
             await list_plan_models(path, env)
         except ClaudeCodeError as error:
             return f"Claude Code {version} did not list the plan's models: {error}"
+        try:
+            problem: str | None = await first_line_problem(path, env)
+        except ClaudeCodeError as error:
+            return f"Claude Code {version} did not begin a run: {error}"
+        if problem is not None:
+            return f"Claude Code {version} would end every run: it gives the model more than Dot's tools ({problem})"
     return ""
 
 
