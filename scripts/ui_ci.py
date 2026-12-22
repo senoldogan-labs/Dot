@@ -75,7 +75,6 @@ SETTINGS_PAGES: dict[str, tuple[str, ...]] = {
     # No class of `controls` or `settings-detail` opens these pages.
     "BrowserSettingsPage.swift": _SETTINGS_PAGE,
     "InstalledPluginsPage.swift": _SETTINGS_PAGE,
-    "SavedPages.swift": _SETTINGS_PAGE,
     "UnscheduledPage.swift": _SETTINGS_PAGE,
     "VaultPages.swift": _SETTINGS_PAGE,
     "VoicePage.swift": _SETTINGS_PAGE,
@@ -85,10 +84,11 @@ SETTINGS_PAGES: dict[str, tuple[str, ...]] = {
     "KeysPages.swift": _SETTINGS_PAGE_WALKED,
     "SystemPages.swift": _SETTINGS_PAGE_WALKED,
     # A page a class of `settings-detail` opens (its scenes: channels, web search, maintenance, skills elsewhere,
-    # snapshots, the speed and licences), and `controls` does not walk.
+    # saved pages, snapshots, the speed and licences), and `controls` does not walk.
     "AboutPages.swift": _SETTINGS_PAGE_DETAIL,
     "ChannelsPage.swift": _SETTINGS_PAGE_DETAIL,
     "MaintenancePage.swift": _SETTINGS_PAGE_DETAIL,
+    "SavedPages.swift": _SETTINGS_PAGE_DETAIL,
     "SkillsElsewherePage.swift": _SETTINGS_PAGE_DETAIL,
     "SnapshotsPage.swift": _SETTINGS_PAGE_DETAIL,
     "WebSearchPage.swift": _SETTINGS_PAGE_DETAIL,

@@ -24,7 +24,7 @@ ios_delta = _load("ios_delta")
 ui_ci = _load("ui_ci")
 
 _ENGINE: str = "ios/DotEngine/Sources/DotEngine/Contract/ConnectModels.swift"
-_WHOLE: list[str] = ["ios/Next/App/ChatScreen.swift", "ios/Next/Settings/SavedPages.swift", _ENGINE, "docs/phone.md"]
+_WHOLE: list[str] = ["ios/Next/App/ChatScreen.swift", "ios/Next/Settings/VaultPages.swift", _ENGINE, "docs/phone.md"]
 
 
 def _chosen(status: str, delta: list[str]) -> list[str]:
@@ -39,7 +39,7 @@ def test_a_main_merge_of_docs_alone_selects_no_iphone_part() -> None:
 
 
 def test_a_merge_that_brings_an_iphone_or_iphone_engine_file_selects_exactly_its_parts() -> None:
-    page: list[str] = _chosen("ahead", ["docs/phone.md", "ios/Next/Settings/SavedPages.swift"])
+    page: list[str] = _chosen("ahead", ["docs/phone.md", "ios/Next/Settings/VaultPages.swift"])
     engine: list[str] = _chosen("ahead", [_ENGINE])
 
     assert ui_ci.ios_parts(page) == ["settings", "rows"]

@@ -298,7 +298,8 @@ check from the simulator with no Google key. The same by hand:
    empty row above it (item 3810). The bar hides
    over a pushed chat and while the keyboard is up. Settings is a root of its own, no sheet and no close button
    (a card in a chat that names a setting still opens its page as a sheet). A notification, a push or a link
-   opens its chat from any root, with Chats behind it. It opens on the start screen the owner picked
+   opens its chat over Tasks if you're on Tasks, so Back returns there. From Chats or Settings it opens over Chats.
+   On a cold launch, the app opens on the start screen the owner picked
    (item 3619; Chats by default, Tasks standing on the Tasks root, Dot's chat pushed over Chats), the
    owner's bots (items 1881-1885): Dot as an ordinary plain chat row pinned at the top of **All** for good
    (item 3625; no swipe to hide it, and its menu offers no pin, hide or delete) and one row
@@ -455,7 +456,11 @@ check from the simulator with no Google key. The same by hand:
    `helpers` and `background` and are read again when a chat's revision moves, item 1920; chats selected together are deleted
    in one request and leave every screen at once, coming back if the Mac refuses, and the list refills with older chats
    after a deletion, item 1964-1965; Settings › General › Language chooses English or Türkçe whatever the iPhone's,
-   item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default), **Dot's chat** (Dot's main chat, or the chats list while Dot has none) or **Tasks** (the Tasks root of the floating bar, items 3615 and 3626; a stored Today choice opens it too); the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619). The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
+   item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default), **Dot's chat** (Dot's main chat, or the chats list while Dot has none) or **Tasks** (the Tasks root of the floating bar, items 3615 and 3626; a stored Today choice opens it too); the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619).
+   The last chat can still open when the bots list is empty or the Mac cannot be reached. If you have already
+   switched tabs, opened a sheet or group profile, or started a search, a late answer will not take you back.
+   If the bots and groups cannot be checked, the phone opens the saved thread without changing its owner (item 3670).
+   The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
 
 On the iPhone's Chats root the filters are capsule chips under the title, **All**, **Needs you**, **Working**
 and **Unread** (item 3616, replacing item 3519's underlined words): the chosen chip is filled, each narrower
@@ -592,7 +597,9 @@ the bot's header.
    newest items again every time it opens; pull down to refresh it while it is open.
    Settings › **Saved** opens the same collection as the web. A page Dot shows in a chat carries a bookmark on its
    card and at the top of its full screen: a tap saves it to **Saved** and fills the bookmark, and
-   a second tap on the filled bookmark removes it from **Saved** again.
+   a second tap on the filled bookmark removes it from **Saved** again. In the Saved list, swipe left or hold a
+   row, choose **Remove from Saved**, then confirm. Swiping alone never removes anything. Its saved revisions
+   are removed with it; the original page or file, its chat and other saved items stay.
 
    **The chat look** (items 2997 and 3506, the owner's asks of 2026-12-09 and 2026-12-19): in Graphite and Neutral, a
    chat is drawn on white in light and the page's near black in dark (`Palette.chatGround`: the card's tone in

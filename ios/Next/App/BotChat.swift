@@ -65,6 +65,8 @@ struct BotRoute: Hashable, Sendable, Identifiable {
     let bot: String
     let thread: String?
     let find: ChatFind?
+    /// On an offline restore the thread is known but its owner may not be. Open it by ID without writing a new owner.
+    private(set) var cachedRestoreThread: String?
     /// The tap came from a chat's own row on Home or a row of the Unread list (item 3602): the chat screen may open its
     /// This chat's tasks sheet on arrival when `opensTasksOnArrival` says so. Any other way into a chat leaves it false.
     let arrivesFromHome: Bool
@@ -74,6 +76,11 @@ struct BotRoute: Hashable, Sendable, Identifiable {
         self.thread = thread
         self.find = find
         self.arrivesFromHome = arrivesFromHome
+    }
+
+    init(restoring saved: LastChat, confirmedOwner: String?) {
+        self.init(bot: confirmedOwner ?? saved.bot, thread: saved.thread, find: nil)
+        cachedRestoreThread = confirmedOwner == nil ? saved.thread : nil
     }
 }
 
@@ -178,6 +185,25 @@ struct PushedBotChat: View {
 struct BotChatScreen: View {
     let route: BotRoute
     let back: () -> Void
+    let noteShown: (_ owner: String, _ thread: String?) -> Void
+    let newChatRequest: NewChatRequest
+    @Environment(AppModel.self) private var model: AppModel
+    @State private var presentation = LastChatPresentation()
+
+    private var confirmedOwner: String? {
+        guard presentation.owner == nil, let thread = route.cachedRestoreThread else { return nil }
+        return model.lastChatOwner(savedBot: route.bot, thread: thread)
+    }
+
+    var body: some View {
+        BotChatContent(route: presentation.route(for: route), back: back, noteShown: noteShown, newChatRequest: newChatRequest)
+            .onChange(of: confirmedOwner, initial: true) { _, owner in presentation.confirm(owner) }
+    }
+}
+
+private struct BotChatContent: View {
+    let route: BotRoute
+    let back: () -> Void
     /// Told the bot or team and the chat on screen, `nil` for the empty chat, each time it changes.
     let noteShown: (_ owner: String, _ thread: String?) -> Void
     /// An empty new chat was asked for, counted (items 3556 and 3573).
@@ -202,21 +228,23 @@ struct BotChatScreen: View {
     /// of the bot (a code review Dot starts, a chat begun on the Mac) never takes its place by itself (item 1923).
     @State private var held: String?
 
-    private var bot: Bot? { model.bots.first { $0.id == route.bot } }
+    private var bot: Bot? { route.cachedRestoreThread == nil ? model.bots.first { $0.id == route.bot } : nil }
 
     /// The group chat the route is of (item 2277): the team it names, or the team that leads the chat it names (a chat
     /// found by the search, a notified run), whatever bot the route carries.
     private var group: GroupChat? { model.groups.first { $0.id == route.bot } ?? route.thread.flatMap { model.group(of: $0) } }
 
     var body: some View {
+        let bot = self.bot
         Group {
-            if let group {
+            if route.cachedRestoreThread == nil, let group {
                 GroupChatScreen(group: group, route: route, back: back, noteShown: noteShown)
-            } else if let bot {
+            } else if bot != nil || route.cachedRestoreThread != nil {
                 content(bot)
-                    .environment(\.botChat, header(bot))
+                    .environment(\.botChat, bot.map(header))
                     // A destination takes the environment of the stack, not of the view that declares it: the header goes in by hand.
-                    .navigationDestination(isPresented: $showsProfile) { BotProfile(
+                    .navigationDestination(isPresented: $showsProfile) {
+                        if let bot { BotProfile(
                             botId: bot.id,
                             open: { thread in
                                 chosen = thread
@@ -227,28 +255,31 @@ struct BotChatScreen: View {
                                 startedFresh()
                                 showsProfile = false
                             }).environment(\.botChat, header(bot)) }
+                    }
                     // The empty chat pushed (⇧⌘O, item 3556; an old Mac's New chat, issue 1861), whose first message
                     // starts the chat it shows in place; back is the chat beneath.
                     .navigationDestination(isPresented: $composing) {
-                        PushedNewChat(botId: bot.id, header: header(bot), focusesComposer: composingFocuses)
+                        if let bot { PushedNewChat(botId: bot.id, header: header(bot), focusesComposer: composingFocuses) }
                     }
                     // The chat shown first is held from the moment the screen appears, before its chat's own screen does
                     // (item 1923's review: a newer chat landing in between must not be the one held).
-                    .onAppear { if chosen == nil, route.thread == nil, held == nil { held = bot.opens?.summary.id } }
-                    .onChange(of: shownThread(bot), initial: true) { _, thread in noteShown(bot.id, thread) }
+                    .onAppear { if chosen == nil, route.thread == nil, held == nil { held = bot?.opens?.summary.id } }
+                    .onChange(of: bot.map { BotRoute(bot: $0.id, thread: shownThread($0), find: nil) }, initial: true) { _, shown in
+                        if let shown { noteShown(shown.bot, shown.thread) }
+                    }
                     // A new chat opened under its outbox key becomes the real chat, in place, once the daemon names it.
                     .onChange(of: chosen.flatMap { model.startedChats[$0] }) { _, thread in if let thread { chosen = thread } }
                     .sheet(item: $sharing) { file in ShareSheet(items: [file.url]).presentationDetents([.medium, .large]) }
                     .alert(String(localized: "Rename", comment: "Context menu of a chat"), isPresented: $renaming) {
                         TextField(String(localized: "Name", comment: "Rename alert: the field of the chat's new name"), text: $newName)
                         Button(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), role: .cancel) {}
-                        Button(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits")) { rename(bot) }
+                        Button(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits")) { if let bot { rename(bot) } }
                     }
                     .confirmationDialog(
-                        String(localized: "Delete \(bot.record.name)?", comment: "Confirmation of deleting a bot; the argument is its name"), isPresented: $deleting,
+                        String(localized: "Delete \(bot?.record.name ?? "")?", comment: "Confirmation of deleting a bot; the argument is its name"), isPresented: $deleting,
                         titleVisibility: .visible
                     ) {
-                        Button(String(localized: "Delete", comment: "Confirmation button that deletes a chat"), role: .destructive) { delete(bot) }
+                        Button(String(localized: "Delete", comment: "Confirmation button that deletes a chat"), role: .destructive) { if let bot { delete(bot) } }
                     } message: {
                         Text(String(localized: "Its chats stay, as Dot's. Its face, role and instructions go, and its schedules are switched off.", comment: "Confirmation of deleting a bot: what happens"))
                     }
@@ -294,8 +325,8 @@ struct BotChatScreen: View {
         }
     }
 
-    @ViewBuilder private func content(_ bot: Bot) -> some View {
-        let shown: String? = shownThread(bot)
+    @ViewBuilder private func content(_ bot: Bot?) -> some View {
+        let shown: String? = bot.flatMap(shownThread) ?? route.cachedRestoreThread
         if let thread = shown {
             // A chat this phone started keeps the screen's identity from its first send to the daemon's name for it (item
             // 2025): the key, then the thread that key was named; nothing is pushed or drawn anew at the swap.
@@ -306,11 +337,11 @@ struct BotChatScreen: View {
                 // The bot's chats, behind the Chats button of the composer (item 2722); a row shows its chat in place.
                 .environment(
                     \.chatSwitch,
-                    ChatSwitch(
-                        open: thread, scope: .botChats(bot: bot.id, agent: bot.isDot ? nil : bot.id),
-                        select: { chosen = $0 }))
+                    bot.map { owner in
+                        ChatSwitch(open: thread, scope: .botChats(bot: owner.id, agent: owner.isDot ? nil : owner.id), select: { chosen = $0 })
+                    })
                 .onAppear { if chosen == nil, route.thread == nil, held != thread { held = thread } }
-        } else {
+        } else if let bot {
             // A bot with no main chat (none yet, or after Start fresh): the empty chat in place; its first message opens
             // the chat, which becomes the bot's main chat (item 2608).
             BotNewChat(botId: bot.id, team: nil, opened: { chosen = $0 })
