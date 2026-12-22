@@ -63,6 +63,10 @@ final class PaletteContrastTests: XCTestCase {
                 }
                 XCTAssertEqual(palette.ownerBubble, palette.text, "\(theme) \(variant)")
                 XCTAssertGreaterThanOrEqual(Contrast.ratio(palette.onOwnerBubble, palette.ownerBubble), 4.5, "\(theme) \(variant)")
+                // The time and the ticks on the owner's bubble (item 3801), and on the nested fill of a theme without the look.
+                XCTAssertGreaterThanOrEqual(Contrast.ratio(palette.ownerStamp, palette.ownerBubble), 4.5, "\(theme) \(variant)")
+                XCTAssertGreaterThanOrEqual(Contrast.ratio(palette.ownerSeen, palette.ownerBubble), 4.5, "\(theme) \(variant)")
+                XCTAssertGreaterThanOrEqual(Contrast.ratio(palette.live, palette.nested), 4.5, "\(theme) \(variant)")
                 for ink in [palette.text, palette.secondary, palette.tertiary] {
                     XCTAssertGreaterThanOrEqual(Contrast.ratio(ink, palette.chatCard), 4.5, "\(theme) \(variant)")
                     XCTAssertGreaterThanOrEqual(Contrast.ratio(ink, palette.chatGround), 4.5, "\(theme) \(variant)")

@@ -1,78 +1,118 @@
+import DotEngine
 import SwiftUI
 import UIKit
 import XCTest
 
 @testable import DotNext
 
-/// Item 3506: Dot's answer bubble hugs a short reply as a pill, grows to its share of the row for a long answer as a
-/// rounded rectangle, and keeps a line-shaped decision at every text size. The pure geometry is checked with TextKit;
-/// the hosted view check below locks `AnswerWords` hugging the bubble and filling the column when it is not in one.
+/// Items 3506 and 3801: a message's bubble hugs its words up to its share of the row at every text size, keeps its time
+/// beside a single line and under a longer answer, and wears its tail on the last of a side's run.
 @MainActor
 final class AnswerBubbleTests: XCTestCase {
     private let rowWidth: CGFloat = 360
+    private let long: String = String(
+        repeating: "Dot read the three files, ran the tests twice and found the failing case in the parser. ", count: 8)
 
-    func testAShortAnswerHugsItsWordsAsAPill() {
-        for size in [DynamicTypeSize.large, .accessibility5] {
-            let font: UIFont = ProseColumn.bodyFont(size)
-            let lineHeight: CGFloat = TypeRole.body.scaled(at: size).lineHeight
-            let natural: CGFloat = naturalWidth("Done.", font: font)
-            let bubble: CGFloat = AnswerBubbleGeometry.width(contentWidth: natural, rowWidth: rowWidth)
-            let cap: CGFloat = rowWidth * Metric.answerBubbleFraction
-            XCTAssertEqual(
-                bubble, natural + 2 * AnswerBubbleGeometry.horizontalPadding, accuracy: 0.5, "\(size): hugs its words")
-            XCTAssertLessThan(bubble, cap - 100, "\(size): far inside the bubble's share of the row")
-            XCTAssertEqual(
-                AnswerBubbleGeometry.form(height: font.lineHeight + 2 * AnswerBubbleGeometry.verticalPadding, lineHeight: lineHeight),
-                .pill, "\(size): one line is a pill")
+    func testDotsTimeStandsBesideOneLineAndUnderMore() {
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            let stamp: MessageStamp = MessageStamp(time: 1_796_229_800, ticks: nil)
+            let line: CGSize = dotBubble("Done.", stamp: nil, size: size)
+            XCTAssertEqual(dotBubble("Done.", stamp: stamp, size: size).height, line.height, accuracy: 1, "\(size): the time shares the line")
+            let more: CGFloat = dotBubble(long, stamp: stamp, size: size).height - dotBubble(long, stamp: nil, size: size).height
+            XCTAssertGreaterThan(more, 8, "\(size): the time has a line of its own")
+            XCTAssertLessThan(more, TypeRole.body.scaled(at: size).lineHeight, "\(size): a small one")
         }
     }
 
-    func testALongAnswerGrowsToTheCapAsARoundedRectangle() {
-        let text: String = String(
-            repeating: "Dot read the three files, ran the tests twice and found the failing case in the parser. ", count: 8)
-        for size in [DynamicTypeSize.large, .accessibility5] {
-            let font: UIFont = ProseColumn.bodyFont(size)
-            let lineHeight: CGFloat = TypeRole.body.scaled(at: size).lineHeight
-            let cap: CGFloat = rowWidth * Metric.answerBubbleFraction
-            let inner: CGFloat = cap - 2 * AnswerBubbleGeometry.horizontalPadding
-            let natural: CGFloat = naturalWidth(text, font: font)
-            XCTAssertGreaterThan(natural, inner, "\(size): the answer is longer than the cap")
-            let bubble: CGFloat = AnswerBubbleGeometry.width(contentWidth: natural, rowWidth: rowWidth)
-            XCTAssertEqual(bubble, cap, accuracy: 0.01, "\(size): grows to the bubble's share of the row")
-            let lines: Int = lineCount(text, font: font, width: inner)
-            XCTAssertGreaterThan(lines, 1, "\(size): wraps past one line")
-            let height: CGFloat = CGFloat(lines) * font.lineHeight + 2 * AnswerBubbleGeometry.verticalPadding
-            XCTAssertGreaterThan(height, AnswerBubbleGeometry.pillLimit(lineHeight: lineHeight), "\(size): taller than a pill")
-            XCTAssertEqual(
-                AnswerBubbleGeometry.form(height: height, lineHeight: lineHeight), .roundedRectangle,
-                "\(size): more than one line is a rounded rectangle")
+    func testYourTicksShareTheLastLineWhileThereIsRoomAndNeverCoverTheWords() {
+        let stamp: MessageStamp = MessageStamp(time: 1_796_229_800, ticks: .seen)
+        let line: CGFloat = TypeRole.body.scaled(at: .large).lineHeight
+        XCTAssertEqual(ownerBubble("Tamam", stamp: stamp), ownerBubble("Tamam", stamp: nil), accuracy: 1)
+        // One word longer at a time: a stamp adds nothing or one small line, and does add it for a line that is nearly full.
+        var added: Set<Bool> = []
+        for count in 1...14 {
+            let words: String = Array(repeating: "words", count: count).joined(separator: " ")
+            let more: CGFloat = ownerBubble(words, stamp: stamp) - ownerBubble(words, stamp: nil)
+            XCTAssertTrue(more > -1 && more < line + 1, "\(count) words: \(more)")
+            added.insert(more > 1)
         }
+        XCTAssertEqual(added, [true, false])
+    }
+
+    /// The tags of a sent bubble are hidden from VoiceOver, so no UI test sees them: the row they add is measured.
+    func testAMentionedBotsTagStandsOverTheWordsAndAnUnknownNamesDoesNot() {
+        let model: AppModel = AppModel()
+        model.agents = [
+            AgentSummary(
+                record: AgentRecord(
+                    id: "ag_scout", name: "Scout", role: "", instructions: "", effort: nil, approvals: nil, tools: [], createdAt: 0, updatedAt: 0,
+                    look: nil, pausedAt: nil, refuses: nil),
+                home: nil, load: nil)
+        ]
+        func height(_ words: String) -> CGFloat {
+            measured(UserBubble(text: words).environment(model), width: rowWidth, size: .large).height
+        }
+        let plain: CGFloat = height("Scout look here")
+        XCTAssertGreaterThan(height("@Scout look here"), plain + 16, "the bot's tag has a row of its own")
+        XCTAssertEqual(height("@Nobody look here"), plain, accuracy: 1, "a name nobody has stays plain words")
+    }
+
+    func testOnlyTheLastOfASidesRunWearsTheTailAndAStepEndsTheRun() {
+        func owner(_ id: String) -> TranscriptBlock { .item(.owner(id: id, text: "Hi", delivery: nil, files: [])) }
+        func dot(_ id: String, _ text: String) -> TranscriptBlock { .item(.answer(id: id, text: text, writing: false, endedAt: nil)) }
+        let places: [String: BubblePlace] = bubblePlaces([
+            owner("u:1"), owner("s:2"), dot("a:3", "One"), .steps([.thought(id: "t:4", text: "Hm", live: false)]), dot("a:5", "Two"),
+            dot("a:6", "Three"), dot("w:7", " "),
+        ])
+        XCTAssertEqual(places["u:1"], BubblePlace(joined: false, tail: false))
+        XCTAssertEqual(places["s:2"], BubblePlace(joined: true, tail: true))
+        XCTAssertEqual(places["a:3"], .alone)
+        XCTAssertEqual(places["a:5"], BubblePlace(joined: false, tail: false))
+        XCTAssertEqual(places["a:6"], BubblePlace(joined: true, tail: true), "words not come yet are no bubble")
+        XCTAssertNil(places["w:7"])
+        XCTAssertNil(places["steps:t:4"])
+    }
+
+    func testTheTailReachesPastTheBubbleOnItsOwnSideAlone() {
+        let rect: CGRect = CGRect(x: 0, y: 0, width: 120, height: 40)
+        let mine: CGRect = BubbleShape(edge: .trailing, tail: true).path(in: rect).boundingRect
+        XCTAssertEqual(mine.maxX, rect.maxX + BubbleShape.reach, accuracy: 0.5)
+        XCTAssertEqual(mine.minX, rect.minX, accuracy: 0.5)
+        let dots: CGRect = BubbleShape(edge: .leading, tail: true).path(in: rect).boundingRect
+        XCTAssertEqual(dots.minX, rect.minX - BubbleShape.reach, accuracy: 0.5)
+        XCTAssertEqual(dots.maxX, rect.maxX, accuracy: 0.5)
+        XCTAssertEqual(BubbleShape(edge: .trailing, tail: false).path(in: rect).boundingRect.maxX, rect.maxX, accuracy: 0.5)
+    }
+
+    private func dotBubble(_ text: String, stamp: MessageStamp?, size: DynamicTypeSize) -> CGSize {
+        measured(
+            DotBubble(blank: false) { AnswerWords(text: AttributedString(text)) }
+                .environment(\.messageStamp, stamp).environment(AppModel()),
+            width: rowWidth, size: size)
+    }
+
+    private func ownerBubble(_ text: String, stamp: MessageStamp?) -> CGFloat {
+        measured(UserBubble(text: text).environment(\.messageStamp, stamp).environment(AppModel()), width: rowWidth, size: .large).height
     }
 
     func testAnswerWordsHugInTheBubbleAndFillTheColumnOutsideIt() {
         let model: AppModel = AppModel()
         let font: UIFont = ProseColumn.bodyFont(.large)
         let cap: CGFloat = rowWidth * Metric.answerBubbleFraction
-        let inner: CGFloat = cap - 2 * AnswerBubbleGeometry.horizontalPadding
+        let inner: CGFloat = cap - 2 * BubblePadding.horizontal
         let shortText: String = "Done."
-        let longText: String = String(
-            repeating: "Dot read the three files, ran the tests twice and found the failing case in the parser. ", count: 8)
         let huggingShort: CGSize = measured(
             AnswerWords(text: AttributedString(shortText))
                 .environment(\.answerHugsWords, true)
                 .environment(model),
-            width: inner)
+            width: inner, size: .large)
         XCTAssertLessThan(huggingShort.width, 100, "a short answer stays its words' width inside the bubble")
         XCTAssertLessThan(huggingShort.width, inner / 2, "the bubble hugs far inside its cap")
-        XCTAssertEqual(
-            AnswerBubbleGeometry.width(contentWidth: huggingShort.width, rowWidth: rowWidth),
-            huggingShort.width + 2 * AnswerBubbleGeometry.horizontalPadding, accuracy: 0.5,
-            "the bubble's width rule matches the words SwiftUI measured")
         let huggingLong: CGSize = measured(
-            AnswerWords(text: AttributedString(longText))
+            AnswerWords(text: AttributedString(long))
                 .environment(\.answerHugsWords, true)
                 .environment(model),
-            width: inner)
+            width: inner, size: .large)
         XCTAssertLessThanOrEqual(huggingLong.width, inner + 1, "a long answer wraps at the bubble's inner width")
         XCTAssertGreaterThan(huggingLong.width, inner * 0.85, "a long answer fills the bubble's share of the row")
         XCTAssertGreaterThan(huggingLong.height, font.lineHeight * 2, "a long answer grows taller in the bubble")
@@ -80,35 +120,12 @@ final class AnswerBubbleTests: XCTestCase {
             AnswerWords(text: AttributedString(shortText))
                 .environment(\.answerHugsWords, false)
                 .environment(model),
-            width: inner)
+            width: inner, size: .large)
         XCTAssertEqual(plainShort.width, inner, accuracy: 1, "outside a bubble the words fill the column")
     }
 
-    private func measured<V: View>(_ view: V, width: CGFloat) -> CGSize {
-        let host: UIHostingController<AnyView> = UIHostingController(rootView: AnyView(view.dynamicTypeSize(.large)))
+    private func measured<V: View>(_ view: V, width: CGFloat, size: DynamicTypeSize) -> CGSize {
+        let host: UIHostingController<AnyView> = UIHostingController(rootView: AnyView(view.dynamicTypeSize(size)))
         return host.sizeThatFits(in: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
-    }
-
-    private func naturalWidth(_ text: String, font: UIFont) -> CGFloat {
-        (text as NSString).size(withAttributes: [.font: font]).width
-    }
-
-    private func lineCount(_ text: String, font: UIFont, width: CGFloat) -> Int {
-        let storage: NSTextStorage = NSTextStorage(string: text, attributes: [.font: font])
-        let layout: NSLayoutManager = NSLayoutManager()
-        let container: NSTextContainer = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = 0
-        layout.addTextContainer(container)
-        storage.addLayoutManager(layout)
-        var lines: Int = 0
-        var index: Int = 0
-        let glyphs: Int = layout.numberOfGlyphs
-        while index < glyphs {
-            var range: NSRange = NSRange()
-            layout.lineFragmentRect(forGlyphAt: index, effectiveRange: &range)
-            index = NSMaxRange(range)
-            lines += 1
-        }
-        return lines
     }
 }
