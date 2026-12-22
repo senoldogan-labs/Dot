@@ -1500,8 +1500,8 @@ three.
 - `ready`: something is ready for you to look over: a draft written for you to send, and what Dot tells you on its own
   (the morning brief, what a watcher found).
 - `done`: a run's successful or failed end that does not wait on you, or the notice of a schedule's run.
-  A schedule's level of notices decides, as before, whether its run's end is told; this switch decides whether the
-  phone hears what was told.
+  A schedule's level of notices decides first what is told of it (nothing at "Never notify", item 3732); this switch
+  decides whether the phone hears what was told.
 
 `GET` answers 200 with the switches as they stand:
 

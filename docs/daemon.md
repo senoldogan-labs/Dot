@@ -1453,19 +1453,20 @@ light on the way in; a screenshot tour (`tests/smoke/test_tour.py`) photographs 
 While you are elsewhere, the tab title counts the approvals that wait: `(2) Chat · Dot`. Settings › General ›
 Notifications adds desktop notifications (off until you switch them on; the browser asks for its permission on that
 click): Dot says when it asks for an approval, a question or your help, and when it leaves you a question that a run
-could not wait for (a `yolo` or scheduled run goes on without the answer). Task end notices say when the
-task succeeded, failed or the goal check found it blocked. A stopped task and sub-run ends stay quiet. Task notices
-use fixed copy and open the chat for details. A schedule's run is told at its own notification level, as described
-in [Memory and schedules](memory-and-schedules.md). Dot also tells when a schedule misses a firing that nobody saw (overdue, its run could not start or the firing itself failed; told once while
-the reason stays the same, and not at its level "never"); when a repeating schedule is switched off because its runs failed so many times
-in a row (five by default, items 458 and 3522, once, naming it and how to switch it back on); and when Dot has
-something to tell you on its own: the first line of the morning brief (item
-570) and what a watcher tells (item 571; see [Dot comes to you](proactive.md)). It says nothing while you are looking at
-that run: its page open, the tab visible and the window active. On another page, in a background tab or in an inactive
-window you are told; "Tell me even when I am looking" under the same setting turns the rule off. Clicking a notification
-opens what it tells of. The tab's icon is the app icon chosen in Settings › Appearance (item 2970) with a spot for the
-state of the whole of Dot in its corner (Dot's own colour while something waits for you, amber while a run is active, none
-otherwise), and a notification carries the same app icon.
+could not wait for (a `yolo` or scheduled run goes on without the answer). Task end notices say when the task
+succeeded, failed or the goal check found it blocked. A stopped task and sub-run ends stay quiet. Task notices use
+fixed copy and open the chat for details. A schedule's run is told at its own notification level, as described in
+[Memory and schedules](memory-and-schedules.md). Dot also tells when a schedule misses or skips a firing (skipped for
+a task still going, the emergency stop or a paused bot, overdue, its run could not start or the firing itself failed;
+told once while the reason stays the same); when a repeating schedule is switched off because its runs failed so many
+times in a row (five by default, items 458 and 3522, once, naming it and how to switch it back on), neither of them at
+the schedule's level "never" (item 3732); and when Dot has something to tell you on its own: the first line of the
+morning brief (item 570) and what a watcher tells (item 571; see [Dot comes to you](proactive.md)). It says nothing
+while you are looking at that run: its page open, the tab visible and the window active. On another page, in a
+background tab or in an inactive window you are told; "Tell me even when I am looking" under the same setting turns
+the rule off. Clicking a notification opens what it tells of. The tab's icon is the app icon chosen in Settings ›
+Appearance (item 2970) with a spot for the state of the whole of Dot in its corner (Dot's own colour while something
+waits for you, amber while a run is active, none otherwise), and a notification carries the same app icon.
 
 Ctrl-C stops the daemon: the runs that are going on are cancelled, and the browser and the other services are closed.
 

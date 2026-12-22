@@ -12,6 +12,7 @@ const STATUS_WORDS = {
   done: t("timeline.statusDone"),
   failed: t("timeline.statusFailed"),
   cancelled: t("timeline.statusCancelled"),
+  partial: t("side.statusPartial"),
   blocked: t("timeline.statusWaiting"),
   waiting: t("timeline.statusWaiting"),
 };

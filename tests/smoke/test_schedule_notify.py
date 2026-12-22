@@ -6,6 +6,7 @@ The schedules page says a schedule's own level on its row and offers the levels 
 import asyncio
 import re
 import time
+import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -23,14 +24,17 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.events import SYSTEM_RUN_ID
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
+from dotagent.notify.push import PushMessage, notice_message
 from dotagent.runtime import Runtime, build_runtime, close_runtime
-from dotagent.scheduler import SCHEDULE_RUN_ENDED_EVENT
+from dotagent.scheduler import SCHEDULE_RUN_ENDED_EVENT, runner
+from dotagent.scheduler.recovery import FiredAs, NoRetry, PendingRetry, queue_stored
 from dotagent.scheduler.runner import Scheduler
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
 from dotagent.server.links import ui_url
-from dotagent.store.models import EventRecord, RunRecord, ScheduleRecord
+from dotagent.store.endings import PARTIAL, Ending, classify_ending
+from dotagent.store.models import EventRecord, NotifyLevel, RunRecord, RunStatus, ScheduleRecord
 
 pytestmark = [pytest.mark.asyncio(loop_scope="module")]
 
@@ -299,6 +303,157 @@ async def test_the_switch_off_and_the_notice_of_a_failed_run_are_each_done_when_
         patch.setattr(scheduler, "_stop_if_failing", _store_gone)
         failed: str = await _fired(runtime, manager, scheduler, kept_on.id, False, "")
     assert told.runs.count(failed) == 1, told.runs
+
+
+class Pushes:
+    """Every push the daemon's own events are worth while it listens: a schedule's notices and what Dot tells."""
+
+    def __init__(self) -> None:
+        self.sent: list[PushMessage] = []
+
+    async def listen(self, runtime: Runtime, ready: asyncio.Event) -> None:
+        async with runtime.bus.subscribe(SYSTEM_RUN_ID) as events:
+            ready.set()
+            while True:
+                message: PushMessage | None = notice_message(await events.queue.get())
+                if message is not None:
+                    self.sent.append(message)
+
+    def about(self, name: str, run_id: str) -> list[str]:
+        """The titles of the pushes that name the schedule ``name`` or open the run ``run_id``."""
+        return [sent.title for sent in self.sent if name in sent.body or sent.route == f"#/runs/{run_id}"]
+
+
+@pytest_asyncio.fixture(loop_scope="module")
+async def pushes(runtime: Runtime) -> AsyncIterator[Pushes]:
+    listener: Pushes = Pushes()
+    ready: asyncio.Event = asyncio.Event()
+    task: asyncio.Task[None] = asyncio.create_task(listener.listen(runtime, ready))
+    await ready.wait()
+    try:
+        yield listener
+    finally:
+        task.cancel()
+
+
+async def _notes(client: httpx.AsyncClient, schedule_id: str) -> list[str]:
+    listed: httpx.Response = await client.get("/api/schedules")
+    view: JsonObject = next(view for view in listed.json() if view["record"]["id"] == schedule_id)
+    return [note["status"] for note in view["notes"]]
+
+
+@pytest.mark.parametrize(("notify", "told_times"), [("always", 1), ("problems", 1), ("never", 0)])
+async def test_skips_beside_a_working_run_are_told_once_and_kept_past_its_end(
+    runtime: Runtime,
+    manager: RunManager,
+    scheduler: Scheduler,
+    client: httpx.AsyncClient,
+    pushes: Pushes,
+    notify: NotifyLevel,
+    told_times: int,
+) -> None:
+    name: str = f"skipping {notify}"
+    schedule: ScheduleRecord = await _schedule(
+        client, {"name": name, "goal": "Look.", "cron": "*/5 * * * *", "notify": notify}
+    )
+    assert schedule.next_run_at is not None
+    MODEL.succeed, MODEL.needs, MODEL.held = True, "", asyncio.Event()
+    try:
+        await scheduler.tick(schedule.next_run_at + 1)
+        run_id: str = scheduler._in_flight[schedule.id]
+        for _ in range(2):
+            due: ScheduleRecord = await runtime.store.get_schedule(schedule.id)
+            assert due.next_run_at is not None
+            await scheduler.tick(due.next_run_at + 1)
+        # Its row still says it runs, by which a start of the daemon finds a run it cut.
+        assert (await runtime.store.get_schedule(schedule.id)).last_status == "running"
+    finally:
+        MODEL.held.set()
+        MODEL.held = None
+    async with asyncio.timeout(_WAIT_S):
+        await manager.wait(run_id)
+        await scheduler.drain()
+    await asyncio.sleep(0.1)
+    assert [sent.title for sent in pushes.sent if name in sent.body] == ["A schedule did not run"] * told_times
+    assert (await runtime.store.get_schedule(schedule.id)).last_status == "done"
+    assert await _notes(client, schedule.id) == ["skipped: the previous task was still going"] * 2
+
+
+_OFF: str = "switched off: its last 1 tasks failed"
+_UNTRIED: str = (
+    "not tried again: its task failed on an error of the model service that may pass, and it sent something out"
+)
+
+
+@pytest.mark.parametrize("notify", ["always", "problems", "never"])
+@pytest.mark.parametrize(
+    ("stop_after", "refused", "title", "notes"),
+    [
+        (1, False, "A schedule was switched off", [_OFF]),
+        (0, True, "A schedule's task was not tried again", [_UNTRIED]),
+        (1, True, "A schedule was switched off", [_UNTRIED, _OFF]),
+    ],
+)
+async def test_a_failed_end_is_one_push_and_none_at_never(
+    runtime: Runtime,
+    manager: RunManager,
+    scheduler: Scheduler,
+    client: httpx.AsyncClient,
+    pushes: Pushes,
+    monkeypatch: pytest.MonkeyPatch,
+    notify: NotifyLevel,
+    stop_after: int,
+    refused: bool,
+    title: str,
+    notes: list[str],
+) -> None:
+    name: str = f"failing {notify} {stop_after} {refused}"
+    schedule: ScheduleRecord = await _schedule(
+        client,
+        {"name": name, "goal": "Look.", "cron": "*/5 * * * *", "notify": notify, "stop_after_failures": stop_after},
+    )
+    if refused:
+        verdict: NoRetry = NoRetry(why="passing_error", reason="it sent something out")
+        monkeypatch.setattr(runner, "decide", lambda *_: verdict)
+    run_id: str = await _fired(runtime, manager, scheduler, schedule.id, False, "")
+    assert pushes.about(name, run_id) == ([] if notify == "never" else [title])
+    assert await _notes(client, schedule.id) == notes
+
+
+async def test_a_partly_done_end_is_told_at_problems_after_a_clean_history(
+    runtime: Runtime,
+    manager: RunManager,
+    scheduler: Scheduler,
+    client: httpx.AsyncClient,
+    pushes: Pushes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def ends_partly(status: RunStatus, result: str, stored: str | None) -> Ending:
+        return PARTIAL if status == "failed" else classify_ending(status, result, stored)
+
+    monkeypatch.setattr(runner, "classify_ending", ends_partly)
+    schedule: ScheduleRecord = await _schedule(
+        client, {"name": "half", "goal": "Look.", "cron": "*/5 * * * *", "notify": "problems"}
+    )
+    run_id: str = await _fired(runtime, manager, scheduler, schedule.id, False, "")
+    assert pushes.about("half", run_id) == ["A task is partly done"]
+    after: ScheduleRecord = await runtime.store.get_schedule(schedule.id)
+    assert (after.last_status, after.runs_failed_in_row) == ("partial", 0)
+
+
+@pytest.mark.parametrize(("notify", "told_times"), [(None, 1), ("never", 0)])
+async def test_the_waiting_try_of_a_removed_schedule_is_told_as_that_schedule_told(
+    runtime: Runtime, scheduler: Scheduler, pushes: Pushes, notify: NotifyLevel | None, told_times: int
+) -> None:
+    now: float = time.time()
+    name: str = f"removed {notify}"
+    fired: FiredAs = FiredAs(name=name, what="what", stays_on=True, notify=notify)
+    run_id: str = uuid.uuid4().hex
+    pending: PendingRetry = PendingRetry(from_run_id=run_id, why="cut_off", due_at=now, ended_at=now, fired=fired)
+    await queue_stored(runtime.store, run_id, pending)
+    await scheduler._retry_due(now + 1)
+    await asyncio.sleep(0.1)
+    assert len(pushes.about(name, run_id)) == told_times
 
 
 @pytest.mark.browser

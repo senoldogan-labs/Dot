@@ -42,5 +42,6 @@
   "agent": null,
   "brief": false,
   "ran_once": false,
-  "last_result": null
+  "last_result": null,
+  "notes": []
 }

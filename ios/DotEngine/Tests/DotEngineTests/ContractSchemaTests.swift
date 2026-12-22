@@ -116,6 +116,7 @@ final class ContractSchemaTests: XCTestCase {
         XCTAssertEqual(full.record.threadId, "check-chat")
         XCTAssertEqual(full.record.options.command?.timeoutS, 4)
         XCTAssertEqual(full.lastResult, "done")
+        XCTAssertEqual(full.notes, [ScheduleNote(at: 1_700_000_005, status: "skipped: the previous task was still going")])
     }
 
     func testScheduleRefusesAMissingOrWronglyTypedRequiredZone() throws {

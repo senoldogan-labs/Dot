@@ -64,7 +64,7 @@ final class SettingsWordsTests: XCTestCase {
                     id: "s", name: "Brief", cron: "0 8 * * *", runAt: nil, goal: "g", mode: "task", enabled: enabled, lastRunAt: now.timeIntervalSince1970 - 3600,
                     nextRunAt: now.timeIntervalSince1970 + 3600, lastStatus: status, options: ScheduleOptions(model: nil, effort: nil, approvals: nil, goalMode: nil, timezone: nil, watch: nil, command: nil),
                     runsFailedInRow: failed, threadId: nil),
-                when: "Every day at 08:00", nextLocal: nil, lastLocal: nil, runAtInput: nil, zone: "Europe/Helsinki", agent: nil, lastResult: nil)
+                when: "Every day at 08:00", nextLocal: nil, lastLocal: nil, runAtInput: nil, zone: "Europe/Helsinki", agent: nil, lastResult: nil, notes: nil)
         }
         let app: Bundle = Bundle(for: AppBundleAnchor.self)
         func word(_ key: String.LocalizationValue) -> String { String(localized: key, bundle: app) }
@@ -90,7 +90,7 @@ final class SettingsWordsTests: XCTestCase {
                         id: "s", name: "Brief", cron: "0 8 * * *", runAt: nil, goal: "g", mode: "task", enabled: true, lastRunAt: now.timeIntervalSince1970 - 3600,
                         nextRunAt: now.timeIntervalSince1970 + 3600, lastStatus: status, options: ScheduleOptions(model: nil, effort: nil, approvals: nil, goalMode: nil, timezone: nil, watch: nil, command: nil),
                         runsFailedInRow: failed, threadId: nil),
-                    when: "Every day at 08:00", nextLocal: nil, lastLocal: nil, runAtInput: nil, zone: "Europe/Helsinki", agent: nil, lastResult: nil),
+                    when: "Every day at 08:00", nextLocal: nil, lastLocal: nil, runAtInput: nil, zone: "Europe/Helsinki", agent: nil, lastResult: nil, notes: nil),
                 now: now, locale: english)
         }
         for status in ["failed to fire: no zone", "failed to start: no model"] {
@@ -102,6 +102,16 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(historyFailureWords("interrupted"), word("Its last attempt was cut off before it finished."))
         XCTAssertNil(historyFailureWords("failed"), "its failed task is in the list")
         XCTAssertNil(historyFailureWords("done"))
+        // Item 3732: the row says a switch-off and a task not tried again, whatever the schedule's notices.
+        let why: String = "its agent was deleted"
+        XCTAssertEqual(scheduleStoppedWords("switched off: its last 3 tasks failed"), word("Switched off after \(3) failed tasks in a row"))
+        XCTAssertEqual(scheduleNoteWords("skipped: the previous task was still going"), word("Skipped: its previous task was still going"))
+        XCTAssertEqual(scheduleNoteWords("skipped: the emergency stop is engaged"), word("Skipped: the emergency stop was on"))
+        XCTAssertEqual(scheduleNoteWords("skipped: Scout is paused"), word("Skipped: \("Scout") was paused"))
+        XCTAssertEqual(scheduleNoteWords("skipped: its check failed: exit 1"), word("Skipped: \("its check failed: exit 1")"))
+        XCTAssertEqual(scheduleNoteWords("not tried again: \(why)"), word("Not tried again: \(why)"))
+        XCTAssertTrue(line("switched off: \(why)", failed: 3).contains(word("Switched off: \(why)")), line("switched off: \(why)", failed: 3))
+        XCTAssertTrue(line("not tried again: \(why)", failed: 1).contains(word("Not tried again: \(why)")), line("not tried again: \(why)", failed: 1))
     }
 
     /// Item 3475: while the Mac's schedule defaults are still being read, a run choice's Default row claims neither a

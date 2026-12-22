@@ -251,7 +251,8 @@ async def test_a_paused_agents_repeating_schedule_is_skipped_counting_nothing_an
     assert skipped.enabled and skipped.next_run_at is not None and skipped.next_run_at > schedule.next_run_at
     assert skipped.runs_failed_in_row == 0
     assert len(await runtime.store.list_threads(1000)) == chats_before
-    assert schedule.id not in missed.schedules
+    await asyncio.sleep(0.2)
+    assert missed.schedules.count(schedule.id) == 1
     # The owner is there: Run now, and a message of theirs to the agent, still go.
     by_hand: httpx.Response = await client.post(f"/api/schedules/{schedule.id}/run")
     assert by_hand.status_code == 201, by_hand.text

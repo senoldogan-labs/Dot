@@ -36,12 +36,17 @@ class ScheduleMissed(FrozenModel):
 SCHEDULE_RUN_ENDED_EVENT: str = "schedule_run_ended"
 
 
+# How a schedule's run ended as its owner is told it: the run's status, or ``partial`` for one stored failed that ended
+# partly done (item 2581).
+type EndStatus = RunStatus | Literal["partial"]
+
+
 class ScheduleRunEnded(FrozenModel):
     """What ``schedule_run_ended`` carries: the schedule, its run, how the run ended and its answer."""
 
     schedule_id: str
     run_id: str
-    status: RunStatus
+    status: EndStatus
     result: str
 
 
