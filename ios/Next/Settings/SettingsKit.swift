@@ -222,9 +222,12 @@ extension EnvironmentValues {
 
 extension View {
     /// Let the page show through the navigation bar; its native controls still own their glass and hit targets.
+    /// The floating bar's inset on the stack does not reach a pushed page, so the page makes room for it here
+    /// (item 3893); where no bar stands this adds nothing.
     @ViewBuilder func pushedPageChrome(_ pushed: Bool) -> some View {
         if pushed {
             self
+                .clearHomeBarOnPushedPage()
                 .environment(\.clearNestedPushes, true)
                 .scrollEdgeEffectHidden(true, for: .top)
                 .toolbarBackground(.hidden, for: .navigationBar)

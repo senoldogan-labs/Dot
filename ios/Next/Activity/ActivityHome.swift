@@ -29,6 +29,7 @@ struct ActivityTab: View {
 struct ActivityScreen: View {
     let scope: ActivityScope
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.clearNestedPushes) private var clearPushes: Bool
     @State private var openedChat: BotRoute?
     @State private var toast: ToastMessage?
     /// The run whose chat could not be reached, for the toast's Retry.
@@ -39,7 +40,7 @@ struct ActivityScreen: View {
             .navigationDestination(item: $openedChat) { route in PushedBotChat(route: route) { openedChat = nil } }
             // A failure's Diagnose opens This Mac here too (`FailureBanner`).
             .navigationDestination(for: SettingsPage.self) { page in
-                if case .mac = page { MacPage() }
+                if case .mac = page { MacPage().pushedPageChrome(clearPushes) }
             }
             .toastHost($toast, seconds: 6) { _ in
                 if let retry = retrying { Task { await openRun(retry.run, rootThread: retry.rootThread) } }
@@ -136,6 +137,7 @@ struct ActivityHome: View {
     let scope: ActivityScope
     let actions: ActivityActions
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.clearNestedPushes) private var clearPushes: Bool
     @Environment(\.locale) private var locale: Locale
     @State private var picture: ActivityPicture = .loading
     /// The failure of the last read or write, over the page.
@@ -288,7 +290,7 @@ struct ActivityHome: View {
             }
             if let initiative = picture.initiative.value {
                 NavigationLink {
-                    InitiativePage(actions: actions)
+                    InitiativePage(actions: actions).pushedPageChrome(clearPushes)
                 } label: {
                     ListRow(
                         systemImage: "wand.and.stars", title: String(localized: "On its own", comment: "Activity: Dot's own initiative while the Mac is idle"),
@@ -298,7 +300,7 @@ struct ActivityHome: View {
             }
             if let watchers = picture.watchers.value {
                 NavigationLink {
-                    WatchersPage(actions: actions)
+                    WatchersPage(actions: actions).pushedPageChrome(clearPushes)
                 } label: {
                     ListRow(
                         systemImage: "eye", title: String(localized: "Watchers", comment: "Activity: what Dot keeps an eye on for the owner"),
