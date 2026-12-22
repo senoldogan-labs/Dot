@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 log = get_logger(__name__)
 
 _REFUSALS: dict[RefusalCode, str] = {
-    "off": "Talk to Dot is off: switch it on in Settings › General › Voice",
+    "off": "Talk to Dot is off: switch it on in Dot Pair on your Mac, under Set up on this Mac",
     "unavailable": "Talk to Dot needs a Mac with Apple silicon: its voice does not run on this Mac",
     "missing_key": "Talk to Dot needs your Google AI Studio key: add it in Settings › AI services › Google",
     "unsafe_environment": "the daemon's environment sets CADENCE_SMART_TURN, a voice model Dot cannot check: remove it",
@@ -85,10 +85,7 @@ async def _switch_talk(
     http: Request,
 ) -> TalkView:
     if isinstance(getattr(http.state, PHONE_STATE, None), str):
-        raise PhoneRefused(
-            "Talk to Dot is switched on on your Mac, in Settings › General › Voice",
-            mac_only_context("Settings › General › Voice"),
-        )
+        raise PhoneRefused("Talk to Dot is switched on on your Mac, in Dot Pair", mac_only_context("Dot Pair"))
     await asyncio.to_thread(set_voice_live, config_path(), request.live)
     state["live"] = request.live
     log.info("talk_switched", on=request.live)

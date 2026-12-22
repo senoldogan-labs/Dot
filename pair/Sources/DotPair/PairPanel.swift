@@ -14,12 +14,17 @@ struct PairPanel: View {
         VStack(spacing: 18) {
             header
             stopControl
-            center
-            if let grants = model.grants, let pane = firstMissingPane(grants), model.engine == .up {
-                grantRow(pane: pane, count: grants.missingCount)
-            }
-            if model.engine == .up {
-                phoneList
+            if let place: SetupPlace = model.setup.place, model.engine == .up {
+                SetupScreen(setup: model.setup, place: place)
+            } else {
+                center
+                if let grants = model.grants, let pane = firstMissingPane(grants), model.engine == .up {
+                    grantRow(pane: pane, count: grants.missingCount)
+                }
+                if model.engine == .up {
+                    phoneList
+                    setupRow
+                }
             }
             if let problem: String = model.problem {
                 Text(problem)
@@ -280,6 +285,25 @@ struct PairPanel: View {
         }
         .padding(12)
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
+    }
+
+    /// The way to the things only this Mac can set up, under the pairing part.
+    private var setupRow: some View {
+        Button {
+            model.setup.show(.list)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "gearshape").foregroundStyle(.secondary)
+                Text(words.setup.title).font(.callout)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .padding(12)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 18))
+        .accessibilityIdentifier("pair.setup")
     }
 
     private var phoneList: some View {

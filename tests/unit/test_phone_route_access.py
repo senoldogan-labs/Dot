@@ -154,9 +154,11 @@ async def test_phone_keeps_legacy_refusals_validation_and_public_assets(
         # Handler-only checks keep their particular words/contexts and do not conceal invalid inputs.
         talk = client.put("/api/voice/talk", headers=phone, json={"live": True})
         assert talk.status_code == 403 and talk.json()["code"] == "mac_only"
-        assert talk.json()["where"] == "Settings › General › Voice"
+        assert talk.json()["where"] == "Dot Pair"
         assert talk.json()["context"]["phone"] is True
-        assert "switched on on your Mac" in talk.json()["message"]
+        assert "switched on on your Mac, in Dot Pair" in talk.json()["message"]
+        number = client.post("/api/channels/imessage/code", headers=phone, json={"handle": "+358401234567"})
+        assert number.status_code == 403 and number.json()["where"] == "Dot Pair"
         assert client.put("/api/voice/talk", headers=phone, json={}).status_code == 422
         rule = client.post("/api/rules/abc/move", headers=phone, json={"direction": "up"})
         assert rule.status_code == 403 and "change the order" in rule.json()["message"]

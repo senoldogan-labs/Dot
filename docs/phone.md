@@ -1306,7 +1306,29 @@ Beside the QR code are the code, its countdown, **New code** and **Copy link**. 
 that the engine no longer holds (used, out of tries, or replaced) is replaced at once. **Paired**, with the phone's
 name, shows for a few seconds after a phone pairs. The grants only the Mac can give (Accessibility, Screen Recording;
 `GET` and `POST /api/desktop/permissions`) are shown with **Allow** while one is missing. The paired phones are listed
-with **Remove** (`DELETE /api/phone/phones/<id>`). The window reads the installation's token from `api-token` for every
+with **Remove** (`DELETE /api/phone/phones/<id>`).
+
+Under the pairing part, **Set up on this Mac** (item 3859) opens what only the Mac can set up, each on a view of its own
+with its state (**Signed in**, **Needs you**, **Off**):
+
+- **Mail**: sign in to Google or Microsoft, add an account, **Sign in again** and **Allow drafts and sending**
+  (`GET /api/accounts`, `POST …/start` and `…/{address}/drafts`). The provider's page opens in your browser and the view
+  follows. The engine does not record that a sign-in ran out, so an account always says **Signed in**.
+- **1Password**: **Connect 1Password**, or paste a service account key (`GET /api/vault`, `POST /api/vault/connect` and
+  `/api/vault/token`). A key that reads nothing, or no longer reads, says **Needs you**.
+- **iMessage** (**On**, **Needs you**, **Off**): the channel's switch, the paired numbers and addresses, a code sent to
+  a new one and typed back, and the two macOS grants: **Full Disk Access** (**Open Settings**, then **Restart Dot**) and
+  **Automation** (**Ask macOS**, or **Open Settings** after a no) (`GET /api/channels`,
+  `POST /api/channels/imessage/…`, `POST /api/desktop/permissions/open`, [Channels](channels.md#set-up)). An engine run
+  by hand cannot restart itself, and the view says so.
+- **Talk to Dot** (**Experimental**): the switch, with where the sound goes and what is missing, a Google AI Studio key
+  or a Mac that can run it (`GET` and `PUT /api/voice/talk`).
+
+A pasted secret or a code goes into one request and is not kept, shown or logged. The sign-ins, the channel's changes
+and Talk's switch are the Mac's: Dot Pair holds the installation's token for them, and no phone's key makes them. A
+refusal is shown in the engine's own words, which are English.
+
+The window reads the installation's token from `api-token` for every
 call and never shows it. Before each call that carries the token, and before it shows the engine as running, it asks
 what answers at the engine's address to prove it holds that token (`GET /api/proof` with a fresh challenge, item 3656),
 and sends the token only when the proof matches. No proof is kept between calls; a redirect, or a malformed,
@@ -1722,7 +1744,7 @@ Settings' list on Dot Next has no Permissions, Dot's computer, Memory, Installed
 Browser row, and the web's list no Rules, Memory, Vault, Plugins, Phone or Browser row; Access's row counts the notes
 about you to check. In phone search, Access is still a search word for the pages it contains, and a result opens
 over Access so Back leads there. On Dot Next a Mac row opens its page (Installed plugins, Memory, Permissions, Vault, Dot's computer, Browser;
-Mail says its accounts are signed in on the Mac, in Settings › Connect apps, since iOS lets no app read the Mail app), and
+Mail says its accounts are signed in on the Mac, in Dot Pair, since iOS lets no app read the Mail app), and
 the three iPhone rows are read live from iOS: "Connect" asks iOS's own question then and there (the calendars', the
 contacts' or the location's while in use), "Off in iPhone Settings" opens Dot Next's page of iOS
 Settings, and a given one says what Dot does with it and where to turn it off. On the web the Mac rows open their

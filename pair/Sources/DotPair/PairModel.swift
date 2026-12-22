@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import PairCore
@@ -14,6 +15,8 @@ enum LocalStopStatus: Equatable {
 final class PairModel {
     private let client: EngineClient
     let words: Words
+    /// "Set up on this Mac" (item 3859), which opens a sign-in's page in the owner's browser.
+    let setup: SetupModel
 
     private(set) var engine: EngineState = .unknown
     private(set) var phone: PhoneFacts?
@@ -33,6 +36,7 @@ final class PairModel {
     init(client: EngineClient, words: Words) {
         self.client = client
         self.words = words
+        setup = SetupModel(client: client, words: words, open: { NSWorkspace.shared.open($0) })
     }
 
     var step: Reach { reach(engine: engine, phone: phone) }
