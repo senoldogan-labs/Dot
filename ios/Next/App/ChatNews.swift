@@ -1,0 +1,114 @@
+import DotEngine
+
+/// What VoiceOver says of an open chat (item 3903): an answer that finished, or a card that waits for the owner.
+enum ChatNews: Equatable {
+    case answer(start: String)
+    case ask(Ask)
+}
+
+/// What an open chat has already said or seen, so that nothing is said twice.
+enum ChatHeard: Equatable {
+    /// Not yet seen current: what the chat holds then is no news.
+    case opening
+    /// `keys` name the answers and asks seen; an answer that ended no later than `since` is an older one coming in.
+    case listening(keys: Set<String>, since: Double)
+
+    /// A chat begun on this screen: all it will hold is news.
+    static let newChat: ChatHeard = .listening(keys: [], since: -.infinity)
+}
+
+/// Who is there to hear the news.
+enum ChatEar: Equatable {
+    case here
+    /// The app is not active: the news waits.
+    case away
+    /// Talk says the answers itself: the news counts as heard.
+    case talking
+}
+
+/// A finished answer of the transcript: `key` is its run, so that the same answer under another row id is the same.
+struct FinishedAnswer: Equatable {
+    let key: String
+    let markdown: String
+    let ended: Double
+}
+
+/// What a chat holds now that could be news.
+struct ChatPicture: Equatable {
+    let current: Bool
+    let answers: [FinishedAnswer]
+    let asks: [Ask]
+    /// No answer that ended before this is new to a chat first seen now.
+    let newest: Double
+}
+
+/// The picture of a chat from its projection, the transcript's rows and the dock's entries. Words still being written
+/// are no finished answer, and a card that takes no answer now asks nothing. Pure.
+func chatPicture(chat: ChatProjection?, rows: [TranscriptItem], asks: [DockEntry]) -> ChatPicture {
+    let answers: [FinishedAnswer] = rows.compactMap { row in
+        guard case .answer(let id, let text, false, let ended?) = row else { return nil }
+        let run: String? = chat.flatMap { reactionTarget(of: id, in: $0)?.run }
+        return FinishedAnswer(key: run ?? id, markdown: text, ended: ended)
+    }
+    let runs: [RunRecord] = chat?.heldRuns ?? []
+    // The oldest run held is the floor where nothing has ended yet: the pages before it are older than it.
+    let ends: [Double] = runs.compactMap(\.finishedAt) + answers.map(\.ended) + [runs.map(\.createdAt).min()].compactMap { $0 }
+    return ChatPicture(
+        current: chat?.freshness == .live, answers: answers, asks: asks.filter(\.phase.answerable).map(\.ask),
+        newest: ends.max() ?? -.infinity)
+}
+
+/// What to say of `picture` after `heard`, and what is heard then. Opening a chat says nothing, nor do older messages
+/// loaded on the way back, nor anything said before. Pure.
+func chatNews(_ heard: ChatHeard, picture: ChatPicture, ear: ChatEar) -> (heard: ChatHeard, news: [ChatNews]) {
+    switch heard {
+    case .opening:
+        guard picture.current else { return (.opening, []) }
+        let keys: [String] = picture.answers.map(\.key) + picture.asks.map(\.id)
+        return (.listening(keys: Set(keys), since: picture.newest), [])
+    case .listening(let keys, let since):
+        guard ear != .away else { return (heard, []) }
+        let answers: [FinishedAnswer] = picture.answers.filter { !keys.contains($0.key) }
+        let asks: [Ask] = picture.asks.filter { !keys.contains($0.id) }
+        let next: ChatHeard = .listening(keys: keys.union(answers.map(\.key)).union(asks.map(\.id)), since: since)
+        guard ear == .here else { return (next, []) }
+        let said: [ChatNews] = answers.filter { $0.ended > since }.compactMap { spokenStart($0.markdown).map { .answer(start: $0) } }
+        return (next, said + asks.map { .ask($0) })
+    }
+}
+
+/// How much of an answer or a question is said.
+let spokenLimit: Int = 200
+/// How much of its markdown is read for that, so that a long answer is not parsed whole.
+private let spokenRead: Int = 1000
+
+/// The start of `markdown` as plain words, a line for each of its blocks, cut at a word; `nil` when it has none. Pure.
+func spokenStart(_ markdown: String) -> String? {
+    let lines: [String] = drawnBlocks(String(markdown.prefix(spokenRead))).flatMap(spokenLines)
+        .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        .filter { !$0.isEmpty }
+    let words: String = lines.joined(separator: "\n")
+    guard !words.isEmpty else { return nil }
+    guard words.count > spokenLimit else { return words }
+    let cut: Substring = words.prefix(spokenLimit)
+    return String(cut[..<(cut.lastIndex(where: \.isWhitespace) ?? cut.endIndex)]) + "\u{2026}"
+}
+
+private func spokenLines(_ block: DrawnBlock) -> [String] {
+    switch block {
+    case .heading(_, let text), .paragraph(let text), .listItem(_, _, let text), .quote(let text): [String(text.characters)]
+    case .code(_, let text): [text]
+    case .table(let header, let rows, _): ([header] + rows).map { $0.map { String($0.characters) }.joined(separator: ", ") }
+    case .rule: []
+    }
+}
+
+/// The words VoiceOver says of `news` in a chat with `actor`: a card says its title and what it asks.
+func spokenWords(_ news: ChatNews, actor: String) -> String {
+    switch news {
+    case .answer(let start):
+        String(localized: "\(actor) answered: \(start)", comment: "VoiceOver announcement in a chat: who answered and the start of the answer")
+    case .ask(let ask):
+        [askTitle(ask), spokenStart(ask.text)].compactMap { $0 }.joined(separator: "\n")
+    }
+}
