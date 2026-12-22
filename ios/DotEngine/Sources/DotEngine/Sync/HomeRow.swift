@@ -69,6 +69,56 @@ extension GroupChat {
     }
 }
 
+/// What a home row says of its bot or group (item 3907): where it stands, the chat it opens and describes, whether it
+/// wears the unread dot, and whether anything of it is unread (which a muted row says to VoiceOver alone).
+public struct RowStand: Sendable, Hashable {
+    public let state: RowState
+    public let chat: HomeRowChat
+    public let marked: Bool
+    public let unread: Bool
+}
+
+/// Where a row stands on a list that gives each waiting chat a row of its own (pure, item 3907): its other chats' state,
+/// line and unread mark, so that one wait is said once. The main chat is still the one it opens on when nothing of the
+/// others is unread, whether that chat waits or not.
+private func standBesideWaits(
+    chats: [ThreadRow], opens: ThreadRow?, main: BotMain, muted: Bool, counts: (ThreadRow) -> Bool, unread: (ThreadRow) -> Bool
+) -> RowStand {
+    let others: [ThreadRow] = chats.filter { !needsOwner($0) }
+    let unseen: Bool = others.contains(where: unread)
+    return RowStand(
+        state: strongestState(others.filter(counts)),
+        chat: homeRowChat(chats: others, opens: opens, main: main) { !muted && unread($0) },
+        marked: unseen && !muted, unread: unseen)
+}
+
+extension Bot {
+    /// Its row where nothing else says that it waits: the search, the Hidden page.
+    public func stand(muted: Bool) -> RowStand {
+        RowStand(state: botState(self), chat: rowChat(muted: muted), marked: asks > 0 || (unread > 0 && !muted), unread: unread > 0)
+    }
+
+    /// Its row under or over the waiting chats' own rows, on the home's All list.
+    public func standBesideWaits(muted: Bool) -> RowStand {
+        DotEngine.standBesideWaits(
+            chats: chats, opens: opens, main: main, muted: muted, counts: { isConversation($0.summary) },
+            unread: { ordinaryUnread($0, group: false) })
+    }
+}
+
+extension GroupChat {
+    /// Its row on the home's All list, as a bot's.
+    public func standBesideWaits(muted: Bool) -> RowStand {
+        DotEngine.standBesideWaits(
+            chats: chats, opens: opens, main: main, muted: muted, counts: { _ in true }, unread: { ordinaryUnread($0, group: true) })
+    }
+
+    /// Its row where nothing else says that it waits, as a bot's.
+    public func stand(muted: Bool) -> RowStand {
+        RowStand(state: groupState(self), chat: rowChat(muted: muted), marked: asks > 0 || (unread > 0 && !muted), unread: unread > 0)
+    }
+}
+
 /// Whether the home narrowed to the unread chats stays so (item 2840, pure): it goes back to every chat once nothing is
 /// unread, or when the app comes back to the front, so that the narrowed list is never left behind as the home.
 public func staysNarrowed(unreadChats: Int, cameToFront: Bool) -> Bool {

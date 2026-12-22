@@ -24,6 +24,16 @@ final class RowStatesLiveUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home.bot.' AND label BEGINSWITH %@", name + ",")).firstMatch
     }
 
+    /// The chat that waits on the owner says so on its own row, and its bot's row does not say it again (item 3907).
+    private func assertTheWaitIsSaidOnce(_ app: XCUIApplication, wait: String, bot: String) {
+        let waiting: XCUIElement = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'home.waiting.' AND label CONTAINS %@", wait)).firstMatch
+        XCTAssertTrue(waiting.waitForExistence(timeout: 60), "the waiting chat's row says \(wait)")
+        let asker: XCUIElement = row(app, "Asker")
+        XCTAssertTrue(asker.waitForExistence(timeout: 10))
+        XCTAssertFalse(asker.label.contains(bot), asker.label)
+    }
+
     private func keepShot(_ app: XCUIApplication, _ name: String) {
         let attachment: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
@@ -34,7 +44,7 @@ final class RowStatesLiveUITests: XCTestCase {
     func testEachRowSaysItsStateAndAPinnedBotGoesToTheTop() throws {
         let app: XCUIApplication = try launch("en")
         let states: [(String, String)] = [
-            ("Asker", "Needs you"), ("Worker", "Working"), ("Delegator", "Waiting for 1 helper"), ("Runner", "Waiting · sleep 600"),
+            ("Worker", "Working"), ("Delegator", "Waiting for 1 helper"), ("Runner", "Waiting · sleep 600"),
         ]
         for (name, words) in states {
             let element: XCUIElement = row(app, name)
@@ -43,6 +53,7 @@ final class RowStatesLiveUITests: XCTestCase {
             while !element.label.contains(words), Date() < deadline { _ = element.waitForExistence(timeout: 1) }
             XCTAssertTrue(element.label.contains(words), "\(name) says \(words): \(element.label)")
         }
+        assertTheWaitIsSaidOnce(app, wait: "Approval needed", bot: "Needs you")
         XCTAssertFalse(app.descendants(matching: .any)["row.live"].firstMatch.exists, "no live mark: a row at work shows its time (item 3519)")
         let reader: XCUIElement = row(app, "Reader")
         XCTAssertTrue(reader.label.contains("Unread"), "an answer not yet seen: \(reader.label)")
@@ -118,10 +129,7 @@ final class RowStatesLiveUITests: XCTestCase {
 
     func testTheStatesAreTurkishInTurkish() throws {
         let app: XCUIApplication = try launch("tr")
-        let asker: XCUIElement = row(app, "Asker")
-        XCTAssertTrue(asker.waitForExistence(timeout: 60))
-        expectation(for: NSPredicate(format: "label CONTAINS %@", "Seni bekliyor"), evaluatedWith: asker)
-        waitForExpectations(timeout: 30)
+        assertTheWaitIsSaidOnce(app, wait: "Onay gerekiyor", bot: "Seni bekliyor")
         keepShot(app, "row-states-tr")
     }
 }

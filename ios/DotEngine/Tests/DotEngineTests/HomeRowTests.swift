@@ -40,6 +40,31 @@ final class HomeRowTests: XCTestCase {
         XCTAssertEqual(asking.opens?.summary.id, "main", "the main chat is still the bot's main chat")
     }
 
+    /// Item 3907: on the list where each waiting chat has a row of its own, the bot's row says the rest of it: one wait
+    /// was said on both, and both opened the one chat.
+    func testBesideTheWaitingRowsABotsRowSaysTheRestOfIt() {
+        let asking: Bot = bot([row("main", updated: 10), row("side", updated: 20, asks: 1)], main: .chat("main"))
+        let beside: RowStand = asking.standBesideWaits(muted: false)
+        XCTAssertEqual(beside.state, .rest)
+        XCTAssertEqual(beside.chat, HomeRowChat(why: .main, row: asking.opens))
+        XCTAssertNil(beside.chat.thread, "a tap opens the main chat")
+        XCTAssertFalse(beside.marked)
+        XCTAssertEqual(asking.stand(muted: false).state, .needsYou, "where no waiting row stands it says so itself")
+        XCTAssertTrue(asking.stand(muted: false).marked)
+
+        let unread: Bot = bot(
+            [row("main", updated: 10), row("side", updated: 30, asks: 1), row("news", updated: 20, unread: true)], main: .chat("main"))
+        XCTAssertEqual(unread.standBesideWaits(muted: false).chat.thread, "news")
+        XCTAssertTrue(unread.standBesideWaits(muted: false).marked)
+        XCTAssertFalse(unread.standBesideWaits(muted: true).marked, "a muted bot wears no dot")
+        XCTAssertNil(unread.standBesideWaits(muted: true).chat.thread)
+
+        // The main chat itself waits: its own row says so, and the bot's row still opens it.
+        let main: Bot = bot([row("main", updated: 10, asks: 1)], main: .chat("main"))
+        XCTAssertEqual(main.standBesideWaits(muted: false).state, .rest)
+        XCTAssertEqual(main.standBesideWaits(muted: false).chat.row?.summary.id, "main")
+    }
+
     func testAnAskBeatsAnUnreadChatAndTheNewestAskWins() {
         let bot: Bot = bot(
             [row("unread", updated: 30, unread: true), row("old-ask", updated: 10, asks: 1), row("new-ask", updated: 20, asks: 2)], main: .chat("old-ask"))
