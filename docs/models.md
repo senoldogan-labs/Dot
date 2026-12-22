@@ -893,8 +893,10 @@ estimate). `DOT_PRICES_URL` sets another address, and an empty one fetches nothi
 
 Each model call a run made is priced on its own model (its `model_call` event: the main model, a standby model, the
 summaries), at the list's dollars per million tokens of input, output, cache reads and cache writes; a cached or
-cache-written token the list gives no price for is billed as input, and a call whose input is above a dearer tier's
-context size is priced at that tier. Tokens a run counts beyond its calls (OpenCode's own agent records none, a deleted
+cache-written token the list gives no price for is billed as input. For the direct Messages route, an hour's write is
+priced at twice input. The reported split takes precedence; with no split, the conversation's requested cache time
+applies. Older call records with no hour count keep their original estimate. A call whose input is above a dearer
+tier's context size is priced at that tier. Tokens a run counts beyond its calls (OpenCode's own agent records none, a deleted
 chat's run keeps only its totals) are its own model's, with no cache.
 
 How a model's tokens are paid for decides what is shown:
