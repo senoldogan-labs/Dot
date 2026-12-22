@@ -594,6 +594,9 @@ struct FoldedRows<Item, ID: Hashable, Row: View>: View {
             }
             .buttonStyle(.plain)
             .listRowBackground(Tone.ground)
+            .listRowSeparatorTint(Tone.separator)
+            // The list starts a row's line at its first words, which stand in the middle here.
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
             .listRowInsets(EdgeInsets(top: Space.xs, leading: Space.gutter, bottom: Space.xs, trailing: Space.gutter))
             .accessibilityIdentifier("\(section).more")
         }
