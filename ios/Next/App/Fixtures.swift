@@ -189,6 +189,9 @@
         /// Desk wear their faces and tag colours at the bubble's head, `@Nobody` stays plain; typing a mention in the
         /// box raises its tag over the composer. Checked in Turkish, light and dark.
         case mentions = "n2-mentions"
+        /// How far your messages have come (item 3801): the one a run began with and one sent into it, read; one it has not
+        /// read yet, in its place right after; and two short answers of Dot's that stand together.
+        case ticks = "n2-ticks"
 
         /// What `n2-new-chat-kept` was handed as kept (item 3582), over the fixture daemon's Opus.
         static let keptChoices: ChatSettingsDraft = ChatSettingsDraft(
@@ -407,8 +410,31 @@
             """
         }
 
+        /// `n2-ticks` (item 3801): one run at work, begun with a message and sent three more.
+        private func ticksViewJSON(now: Double) -> String {
+            """
+            {"revision":1,"thread":{"id":"thr_fixture","title":"Oulu trip","source":"phone","created_at":\(now - 900),"updated_at":\(now),"agent_id":null},"summary":null,"runs":[{"id":"run_a","thread_id":"thr_fixture","goal":"Find a train to Oulu for Friday","mode":"task","model":"claude_code:opus","status":"running","created_at":\(now - 600),"finished_at":null,"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":1200,"output_tokens":240,"approvals":"auto"}],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,"queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},"asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[]}
+            """
+        }
+
+        private func ticksEventsJSON(now: Double) -> String {
+            let at: Double = now - 600
+            return "["
+                + [
+                    #"{"id":1,"run_id":"run_a","ts":\#(at + 1),"kind":"run_started","data":{}}"#,
+                    #"{"id":2,"run_id":"run_a","ts":\#(at + 20),"kind":"assistant","data":{"text":"On it.","step":1}}"#,
+                    #"{"id":3,"run_id":"run_a","ts":\#(at + 60),"kind":"assistant","data":{"text":"There are four trains on Friday; the 13:22 is the fastest.","step":2}}"#,
+                    #"{"id":4,"run_id":"run_a","ts":\#(at + 120),"kind":"steer","data":{"text":"Morning would be better"}}"#,
+                    #"{"id":5,"run_id":"run_a","ts":\#(at + 120),"kind":"steer_seen","data":{"reaction":"👋"}}"#,
+                    #"{"id":6,"run_id":"run_a","ts":\#(at + 180),"kind":"tool_call","data":{"call_id":"t1","tool":"browser_open","args":{"url":"https://trains.example"}}}"#,
+                    #"{"id":7,"run_id":"run_a","ts":\#(at + 240),"kind":"steer","data":{"text":"And a window seat"}}"#,
+                    #"{"id":8,"run_id":"run_a","ts":\#(at + 250),"kind":"steer","data":{"text":"In the quiet carriage if there is one left, please"}}"#,
+                ].joined(separator: ",") + "]"
+        }
+
         private func viewJSON(now: Double) -> String {
             if self == .emptyChat { return emptyChatViewJSON(now: now) }
+            if self == .ticks { return ticksViewJSON(now: now) }
             if self == .failedEnds { return failedEndsViewJSON(now: now) }
             if self == .firstMessage { return firstMessageViewJSON(now: now) }
             if self == .mentions { return mentionsViewJSON(now: now) }
@@ -466,6 +492,7 @@
             }
             if self == .failedEnds { return failedEndsEventsJSON(now: now) }
             if self == .firstMessage { return firstMessageEventsJSON(now: now) }
+            if self == .ticks { return ticksEventsJSON(now: now) }
             if self == .mentions {
                 return """
                 [{"id":1,"run_id":"run_a","ts":\(now - 180),"kind":"run_finished","data":{"status":"done","result":"Scout and the Desk team are on it."}}]

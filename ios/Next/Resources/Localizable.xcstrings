@@ -20279,7 +20279,7 @@
       }
     },
     "Seen": {
-      "comment": "Under an owner's message sent while a task works: the task read it at its next step (item 2947); a waving hand stands before the word",
+      "comment": "VoiceOver, an owner's message: the task read it (items 2947 and 3801); its two ticks turn blue",
       "localizations": {
         "tr": {
           "stringUnit": {
