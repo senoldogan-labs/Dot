@@ -471,7 +471,12 @@ async def _start_apns(
 
 
 async def _recover_and_seed(runtime: Runtime, manager: RunManager, same_chat: bool, unclean: bool) -> int:
-    """Close interrupted runs, tidy the store, seed bot and team main chats, and report an unclean stop."""
+    """Mark the screen, close interrupted runs, tidy the store, seed main chats, and report an unclean stop.
+
+    The screen is marked first, before any run resumes or the server answers: a page may have shown a value of the
+    vault as the last daemon ended (item 3772).
+    """
+    note_shown()
     recovered: int = await manager.recover()
     await reconcile_shell_startup(runtime.desktop.remote_hold)  # Legacy sweep first; only new readback proves absence.
     await prune_loop_states(runtime.store)
@@ -589,7 +594,6 @@ async def run_daemon(config: AppConfig) -> int:
     stop: _DaemonStop = _DaemonStop()
 
     with instance_lock(pid_path()), running_mark(running_mark_path()) as unclean:
-        note_shown()  # a page may have shown a value of the vault as the last daemon ended (item 3772)
         async with AsyncExitStack() as cleanup:
             _hold_stop_signals(loop, stop.event, cleanup)
             listener: socket.socket = bind_listener(host, config.server.port)
