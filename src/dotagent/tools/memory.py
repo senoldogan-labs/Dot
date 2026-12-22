@@ -39,7 +39,7 @@ from dotagent.policy.elements import looks_like_key
 from dotagent.policy.types import ActionInfo, Flag
 from dotagent.secrets import known_secrets
 from dotagent.store.kinds import NoteKind
-from dotagent.store.models import AgentRecord, MemoryRecord, MemoryRewrite
+from dotagent.store.models import AgentRecord, MemoryRecord, MemoryRewrite, SeenNote
 from dotagent.store.provenance import holds_saves
 from dotagent.tools.base import (
     ACTING_MODES,
@@ -366,7 +366,7 @@ def _note_bound(record: MemoryRecord) -> str:
 
 async def _judged_note(ctx: ToolContext, memory_id: str, authorized: ActionInfo) -> MemoryRecord:
     """The note a call changes, refused when it is not the one the call was judged for (item 3711). The write is then
-    held to the returned record's ``updated_at``, so that a change made after this read is refused too."""
+    held to the returned record, so that a change made after this read is refused too."""
     record: MemoryRecord = await ctx.runtime.memory.store.get_memory(memory_id)
     if _note_bound(record) != authorized.bound:
         raise ToolExecutionError(_NOTE_CHANGED, {"memory_id": memory_id})
@@ -439,6 +439,7 @@ def _update_tool(max_chars: int) -> RegisteredTool:
         return action.model_copy(update={"bound": _note_bound(record)})
 
     async def write(args: UpdateArgs, ctx: ToolContext, record: MemoryRecord) -> ToolResult:
+        seen: SeenNote = SeenNote(updated_at=record.updated_at, tags=record.tags)
         if holds_saves(await ctx.runtime.memory.store.origin_of_run(ctx.run_id)):
             waiting: MemoryRecord = await propose_memory_rewrite(
                 ctx.runtime.memory,
@@ -447,7 +448,7 @@ def _update_tool(max_chars: int) -> RegisteredTool:
                 _own_tags(args.tags, record.tags),
                 ctx.run_id,
                 ctx.ever_tainted(),
-                record.updated_at,
+                seen,
             )
             # A proposal keeps no time of its own: the note keeps the time it has when the owner takes the change.
             days: str = "" if args.valid_days is None else _HELD_DAYS
@@ -460,7 +461,7 @@ def _update_tool(max_chars: int) -> RegisteredTool:
             ctx.run_id,
             ctx.ever_tainted(),
             expiry_of(args.valid_days, time.time()),
-            record.updated_at,
+            seen,
         )
         if rewrite.proposed:
             return ok(f"{_PROPOSED} The note runs are handed stays: {render_note(rewrite.record)}")

@@ -195,7 +195,10 @@ class ActionInfo(FrozenModel):
     line's command is handed that deletes, writes or runs something (``ShellAssessment.carried``, item 3775), which a
     rule that names the command alone does not let through. ``bound`` is what the step was judged for that its
     summary and target do not hold whole (a login's id and sites, a note's words and tags), which the tool compares
-    again as it runs (item 3711); it is neither shown nor recorded."""
+    again as it runs (item 3711); it is neither shown nor recorded. ``said_harmless`` is whether an added MCP server
+    says its tool only reads, or destroys nothing and reaches nothing outside (item 3736): Dot does not believe it, so
+    every mode that asks asks, but a yolo run is not held up by the ``external_send`` Dot put on the step
+    for want of proof."""
 
     tool: str
     kind: ActionKind
@@ -215,6 +218,7 @@ class ActionInfo(FrozenModel):
     # Whether the step is the lone click of one element of the page the browser tool judged (item 2965): the only
     # kind of payment the owner may let Dot make itself; set by the tool that judged it, false for every other step.
     lone_click: bool = False
+    said_harmless: bool = False
 
 
 class Decision(FrozenModel):

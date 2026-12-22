@@ -449,6 +449,27 @@ def never_pressed(log: str) -> bool:
     return tried is not None and _PRESS_MADE.format(tried.group(1)) not in log
 
 
+# The key of a failed call's context for a press Playwright made and nothing is said to have taken afterwards (item
+# 3684): it may have landed, whatever an earlier try's log says lay in front of its element.
+MAY_HAVE_LANDED: str = "may_have_landed"
+# Playwright's log of a drag's first half, once the pointer goes down on what is dragged.
+_DRAG_PRESSED: str = "performing move and down action"
+
+
+def press_may_have_landed(log: str) -> bool:
+    """Whether Playwright's ``log`` of a failed press has the press made with no other element taking it after. A press
+    another element took is logged as made and then as intercepted, and tried again. A drag that pressed may have
+    landed whatever its log says next: the button is let go where the pointer stands when the drag fails
+    (:func:`_drag_ref`), which can be a drop or a click."""
+    if _DRAG_PRESSED in log:
+        return True
+    tried: re.Match[str] | None = _PRESS_TRIED.search(log)
+    if tried is None:
+        return False
+    made: int = log.rfind(_PRESS_MADE.format(tried.group(1)))
+    return made >= 0 and _INTERCEPTOR.search(log, made) is None
+
+
 def _failure(message: str, page: Page, fields: dict[str, str | None], error: PlaywrightError) -> BrowserError:
     """The error for a failed call; when another element took the click, ``covered_by`` names it, and a press that
     never reached the page is marked (:data:`NEVER_PRESSED`); both are read from the whole Playwright log, before
@@ -461,6 +482,8 @@ def _failure(message: str, page: Page, fields: dict[str, str | None], error: Pla
         context["covered_by"] = truncate_middle(covering.group(2) or covering.group(1), _COVERING_CHARS)
     if never_pressed(raw):
         context[NEVER_PRESSED] = "true"
+    if press_may_have_landed(raw):
+        context[MAY_HAVE_LANDED] = "true"
     return BrowserError(message, context)
 
 

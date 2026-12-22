@@ -31,7 +31,7 @@ step uv run python scripts/check_maturity.py
 step uv run python scripts/check_function_size.py
 step uv run ruff format --check src tests
 step uv run ruff check src tests
-step uv run mypy src
+step uv run mypy
 step npm run check
 step uv run pytest tests/unit -q -n "$workers" -m "not live and not internet and not hosted"
 

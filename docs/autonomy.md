@@ -374,7 +374,12 @@ conversation, as I did it does (the same way to its own task, through the queue 
 once"; when the run does that exact step in that conversation (the same fingerprint), the policy decides it again first,
 and only where it would ask you does your yes let it through, once, recorded as "You allowed it earlier": a rule that
 now refuses or hands it to you, or the run's untrusted reading, still stops it. A yes that cannot reach the conversation
-(a `dotx` run works there) is taken back and the card stays. Rewinding the chat to before the run that kept it takes an
+(a `dotx` run works there) is taken back and the card stays. A payment's card whose yes only carries the work on (a
+send kept for you that pays) leaves no yes to spend: your proof is judged and the card decided before the work is
+carried on, and the pages are told once it was. When the yes cannot be delivered then (a run of another process works
+in the chat, or something else takes the chat at that moment) the card is opened again with the proof dropped, no run
+started, and you answer it again. A daemon that stops between the two, or a carry that fails any other way, leaves the
+card decided: nothing is paid, and you ask Dot again (item 3724). Rewinding the chat to before the run that kept it takes an
 unused yes back too. Skip on a kept step, either kind, holds in that conversation: the same step is refused at once,
 with no card, until you write there again (a message of yours, or a run you start). Allow once is for one step; a
 question open now has **Always allow in this chat** too (under the arrow beside Allow), whose yes holds for the step's kind for the rest of the

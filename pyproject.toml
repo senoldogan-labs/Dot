@@ -142,7 +142,9 @@ platform = "darwin"
 strict = true
 plugins = ["pydantic.mypy"]
 mypy_path = "src"
-files = ["src"]
+# With the daemon of the phone's and the Mac apps' tests, which calls the store directly: an argument it does not pass
+# stops all of those tests at their start (item 3814).
+files = ["src", "ios/Next/scripts/e2e_daemon.py"]
 
 [[tool.mypy.overrides]]
 module = [

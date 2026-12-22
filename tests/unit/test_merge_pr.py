@@ -6,6 +6,7 @@ that skipped its `checks` merges only while the pull request is prose alone or s
 import importlib.util
 import json
 import re
+import subprocess
 from datetime import timedelta
 from pathlib import Path
 from types import ModuleType
@@ -56,6 +57,51 @@ def test_the_ratchet_baselines_never_count_and_the_prompt_surface_still_does() -
         frozenset({"roadmap/INDEX.md", "scripts/complexity_baseline.tsv", "scripts/function_size_baseline.json"})
         == merge_pr.NEVER_SHARED
     )
+
+
+def test_edits_of_one_file_send_the_branch_back_only_when_they_are_near() -> None:
+    """Item 3812: most phone work edits the same few large files, and the whole-file rule ran every open pull request's
+    checks again at nearly every merge."""
+    assert merge_pr.changed_spans("@@ -3 +4 @@\n-a\n+b\n@@ -20,0 +21,5 @@ def x\n+c\n@@ -40,2 +45,0 @@\n-d\n") == [
+        (4, 4),
+        (21, 25),
+        (45, 45),
+    ]
+    assert not merge_pr.edits_are_near([(1, 5)], [(16, 20)], 10)
+    assert merge_pr.edits_are_near([(1, 5)], [(15, 20)], 10) and merge_pr.edits_are_near([(15, 20)], [(1, 5)], 10)
+    assert merge_pr.edits_are_near([(1, 90)], [(40, 41)], 10)
+    assert merge_pr.edits_are_near([], [(1, 1)], 10), "a change with no lines to read is never called far"
+
+
+def test_the_edits_are_read_off_the_merge_git_would_make(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    def git(*argv: str) -> None:
+        identity: list[str] = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", *identity, *argv], check=True, capture_output=True)
+
+    def write(changes: dict[int, str]) -> None:
+        lines: list[str] = [changes.get(number, f"line {number}") for number in range(1, 101)]
+        Path("a.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    git("init", "-q", "-b", "trunk")
+    write({})
+    git("add", ".")
+    git("commit", "-q", "-m", "base")
+    git("branch", "far")
+    git("branch", "near")
+    git("branch", "same")
+    write({10: "main's\nand one more"})
+    git("commit", "-q", "-a", "-m", "main moved")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    verdicts: dict[str, bool] = {}
+    for branch, line in (("far", 60), ("near", 15), ("same", 10)):
+        git("checkout", "-q", branch)
+        write({line: "the pull request's"})
+        git("commit", "-q", "-a", "-m", branch)
+        verdicts[branch] = merge_pr._edited_together("a.txt", branch, merge_pr._merged_tree(branch))
+    assert verdicts == {"far": False, "near": True, "same": True}
+    assert merge_pr._edited_together("docs/limits.md", "far", merge_pr._merged_tree("far")), "a file of totals"
 
 
 def test_the_newest_run_of_the_gate_counts_and_none_refuses_the_merge() -> None:
@@ -460,7 +506,7 @@ def test_the_docstring_says_the_rule() -> None:
             ["ios/DotLook/Package.swift"],
             [],
             "",
-            ("desktop / desktop (missing)", "engine (missing)"),
+            ("engine (missing)",),
         ),
         ("ios.yml", ["docs/development.md"], [], "", ()),
         (

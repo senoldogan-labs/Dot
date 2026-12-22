@@ -60,7 +60,7 @@ class _Gate:
     async def authorize_recorded(self, _action: Any, arguments: Any, *_args: Any, **_kwargs: Any) -> Any:
         self.authorized += 1
         self.arguments.append(arguments)
-        return SimpleNamespace(note="", decision=None, allowance=None)
+        return SimpleNamespace(note="", decision=None, allowance=None, counted=None)
 
     async def wait_free(self) -> float:
         self.waited += 1

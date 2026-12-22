@@ -27,7 +27,7 @@ from dotagent.policy.types import ActionInfo, Amount
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
 from dotagent.store.db import Store
-from dotagent.store.models import EventRecord, RunRecord
+from dotagent.store.models import EventRecord, PaceAsk, RunRecord, StepCount
 from dotagent.tools.base import ALL_MODES, CallTraits, PreparedCall, RegisteredTool, ToolResult, fail, ok
 from dotagent.tools.context import ToolContext
 
@@ -442,7 +442,11 @@ async def test_a_steer_during_the_pace_wait_records_nothing_of_the_step(
             face = OwnersFace(home)
             face.wire(runtime.approvals)
             # An earlier public action on the site: this step, once let through, waits out the spacing after it.
-            await runtime.store.record_paced_action("shop.example", "public", time.time(), "earlier-run")
+            earlier = StepCount(
+                run_id="earlier-run", ts=time.time(), chat_id=None, addresses=(),
+                pace=PaceAsk(host="shop.example", pace="public"), spend=None,
+            )  # fmt: skip
+            assert await runtime.store.count_step(earlier) is not None
             spec = ToolSpec(name=PROBE, description="Count in memory.", parameters={"type": "object"})
             runtime.registry.tools[PROBE] = RegisteredTool(spec, ALL_MODES, False, 10, prepare)
             run = await _start(runtime, manager, turns, approvals="ask")
