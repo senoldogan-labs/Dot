@@ -39,6 +39,7 @@ from dotagent.llm.wire import (
     split_instructions,
     tool_call_id_of,
 )
+from dotagent.llm.wire_usage import bounded_usage, inclusive_usage
 
 _EFFORT_NONE: str = "none"
 # The parts of a streamed reasoning detail that arrive in pieces and are joined; its other fields are replaced.
@@ -251,19 +252,6 @@ def _detail_words(pieces: Sequence[JsonObject]) -> str:
     return "".join(words)
 
 
-def _usage_of(usage: JsonObject) -> Usage:
-    cached: int = (
-        get_int(get_obj(usage, "prompt_tokens_details"), "cached_tokens")
-        or get_int(usage, "cached_tokens")
-        or get_int(usage, "prompt_cache_hit_tokens")
-    )
-    return Usage(
-        input_tokens=get_int(usage, "prompt_tokens"),
-        output_tokens=get_int(usage, "completion_tokens"),
-        cached_tokens=cached,
-    )
-
-
 def _arguments_piece(function: JsonObject) -> str:
     raw: JsonValue = function.get("arguments")
     if isinstance(raw, str):
@@ -394,7 +382,9 @@ def fold_chat_event(
             "thinking": thinking,
             "calls": calls,
             "details": state.details.added(*pieces) if pieces else state.details,
-            "usage": _usage_of(usage_object) if usage_object else state.usage,
+            "usage": inclusive_usage(state.usage, usage_object, "prompt_tokens", "completion_tokens")
+            if usage_object
+            else state.usage,
             "finish": get_str(choice, "finish_reason") or state.finish,
             "refused": state.refused or bool(refusal),
         }
@@ -440,7 +430,7 @@ def chat_reply(state: ChatState) -> ModelReply:
         text=joined(state.text),
         thinking=joined(state.thinking),
         tool_calls=calls,
-        usage=state.usage,
+        usage=bounded_usage(state.usage),
         finish="other" if declined else _finish_of(state, bool(calls)),
         raw_finish="refusal" if declined else state.finish,
         raw=merge_details((), state.details.pieces()),

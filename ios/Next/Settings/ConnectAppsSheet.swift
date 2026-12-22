@@ -62,8 +62,7 @@ struct ConnectAppsSheet: View {
                     }
                 }
                 .navigationDestination(for: SettingsPage.self) { page in
-                    if page == .mac { MacPage() }
-                    if page == .plugins { InstalledPluginsPage(startsOn: .all) }
+                    SettingsDestination(page: page, start: SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed))
                 }
         }
         .environment(\.clearNestedPushes, false)
