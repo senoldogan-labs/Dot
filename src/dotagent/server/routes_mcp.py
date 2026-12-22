@@ -79,7 +79,7 @@ from dotagent.secrets import remove_env_value, write_env_value
 from dotagent.server.callback_page import Callback, Outcome, Subject, account_callback, render, status_of
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import PHONE_STATE, from_a_phone, mac_only_context, origin_is_local, refuse_from_a_phone
-from dotagent.server.plugin_servers import approve_server, reread_plugins, waiting_view
+from dotagent.server.plugin_servers import SpentApprovals, approve_server, reread_plugins, waiting_view
 from dotagent.server.routes_phone import asking_phone
 from dotagent.server.views import (
     McpAddChallenge,
@@ -610,17 +610,19 @@ async def _approve_plugin_server(
     *,
     everything: _Everything,
     tries: dict[str, _Try],
+    spent: SpentApprovals,
     hub: McpHub,
     ctx: ServerContext,
     listing: _Listing,
 ) -> McpServersView:
-    found: tuple[McpServerConfig, McpOrigin] | None = (await everything()).get(name)
-    # An app the owner added under this name is theirs: a plugin's server never takes its place.
-    if found is not None and found[1] not in ("plugin", "builtin"):
-        raise RunConflict(_TAKEN_NAME, {"server": name, "set_up": found[1]})
-    await approve_server(ctx.runtime, name, request, body)
-    await _stop_try(tries, name)
-    _start_approved(name, ctx=ctx, hub=hub, tries=tries)
+    async with ctx.runtime.plugins.deciding:
+        found: tuple[McpServerConfig, McpOrigin] | None = (await everything()).get(name)
+        # An app the owner added under this name is theirs: a plugin's server never takes its place.
+        if found is not None and found[1] not in ("plugin", "builtin"):
+            raise RunConflict(_TAKEN_NAME, {"server": name, "set_up": found[1]})
+        await approve_server(ctx.runtime, name, request, body, spent)
+        await _stop_try(tries, name)
+        _start_approved(name, ctx=ctx, hub=hub, tries=tries)
     return await listing()
 
 
@@ -1097,6 +1099,13 @@ async def _stop_plugin(
 async def _remove_plugin(
     name: str, *, ctx: ServerContext, hub: McpHub, tries: dict[str, _Try], listing: _Listing
 ) -> McpServersView:
+    async with ctx.runtime.plugins.deciding:
+        await _take_plugin_out(name, ctx=ctx, hub=hub, tries=tries)
+    return await listing()
+
+
+async def _take_plugin_out(name: str, *, ctx: ServerContext, hub: McpHub, tries: dict[str, _Try]) -> None:
+    """Stop what runs of the plugin ``name`` and put its folder in the Trash."""
     plugin: Plugin | None = next((one for one in ctx.runtime.plugins.plugins if one.name == name), None)
     running: dict[str, McpServerConfig] = hub.configs()
     # The servers the hub runs as the plugin set them up: one of the same name added since is the owner's.
@@ -1110,7 +1119,7 @@ async def _remove_plugin(
         await _stop_plugin(plugin, still, tries=tries, hub=hub, ctx=ctx)
         await reread_plugins(ctx.runtime)
         log.info("plugin_servers_stopped", plugin=name)
-        return await listing()
+        return
     if not is_dots_own(plugin, plugins_dir()):
         raise RunConflict(
             f"the plugin {name} is read from {plugin.root.parent}, a folder of [plugins] dirs: take that folder "
@@ -1123,7 +1132,6 @@ async def _remove_plugin(
     # a plugin of its name installed later starts none of the servers stopped here.
     await reread_plugins(ctx.runtime)
     log.info("plugin_removed", plugin=name, trash=str(moved))
-    return await listing()
 
 
 def _page_origin(origin: str, ctx: ServerContext, reach: frozenset[str]) -> str:
@@ -1181,6 +1189,7 @@ def _mcp_listing_router(
     """The first MCP routes in registration order: the listing, approving a plugin's server, prompt expansion, the
     left-out tools and adding a server, over the state ``mcp_router`` binds."""
     router: APIRouter = APIRouter()
+    spent: SpentApprovals = set()
 
     @router.get("/api/mcp/servers")
     async def list_servers() -> McpServersView:
@@ -1195,7 +1204,7 @@ def _mcp_listing_router(
         """Approve the waiting server ``name`` of a plugin as it was shown (``digest``) and start it now, in the
         background. From a phone, with its own Face ID signature over what it was shown (item 3735)."""
         return await _approve_plugin_server(
-            name, body, request, everything=everything, tries=tries, hub=hub, ctx=ctx, listing=listing
+            name, body, request, everything=everything, tries=tries, spent=spent, hub=hub, ctx=ctx, listing=listing
         )
 
     @router.post("/api/mcp/prompts/expand")

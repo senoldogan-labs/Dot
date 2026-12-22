@@ -287,6 +287,9 @@ class PluginShelf:
         # One reading at a time: one that began before a plugin went to the Trash must not end after the reading that
         # began once it was there, or the plugin would come back on the shelf.
         self._reading: asyncio.Lock = asyncio.Lock()
+        # One word of the owner's on the plugins at a time, held by the routes from its first look to its last: a server
+        # approved while its plugin is being removed would run on, or keep its approval, once the plugin is gone.
+        self.deciding: asyncio.Lock = asyncio.Lock()
 
     @property
     def plugins(self) -> tuple[Plugin, ...]:

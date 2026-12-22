@@ -8,6 +8,7 @@ import asyncio
 import base64
 import json
 import sys
+import threading
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -26,9 +27,9 @@ from dotagent.mcp.hub import McpHub
 from dotagent.mcp.types import McpTool
 from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.plugins.catalog import load_plugins
-from dotagent.plugins.types import PluginCatalog
+from dotagent.plugins.types import PluginCatalog, ServerDefinition
 from dotagent.runtime import Runtime, build_runtime, close_runtime
-from dotagent.server import routes_mcp
+from dotagent.server import plugin_servers, routes_mcp
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.phones import PairedPhones
@@ -261,6 +262,60 @@ async def test_a_plugin_removed_and_put_back_asks_again(home: _Home) -> None:
         assert _starts(home) == [SECRET]
 
 
+async def test_a_server_approved_while_its_plugin_is_removed_does_not_run(
+    home: _Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _acme(home)
+    moving, go_on = asyncio.Event(), threading.Event()
+    loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
+    move = routes_mcp.move_to_trash
+
+    def slow(source: Path, trash: Path) -> Path:
+        loop.call_soon_threadsafe(moving.set)
+        assert go_on.wait(30)
+        return move(source, trash)
+
+    monkeypatch.setattr(routes_mcp, "move_to_trash", slow)
+    async with _daemon(home) as daemon:
+        digest: str = await _waiting_digest(daemon)
+        removing = asyncio.create_task(daemon.client.delete("/api/installed-plugins/acme"))
+        await asyncio.wait_for(moving.wait(), 30)
+        approving = asyncio.create_task(daemon.client.post(APPROVE, json={"digest": digest}))
+        # Long enough for an approval that waits for nothing to be kept and its server started.
+        await asyncio.wait({approving}, timeout=1)
+        go_on.set()
+        assert (await removing).status_code == 200
+        assert (await approving).status_code == 404
+        assert SERVER not in daemon.runtime.mcp.configs() and not _tools(daemon) and not _starts(home)
+
+
+async def test_a_plugin_removed_while_its_server_is_approved_keeps_no_approval(
+    home: _Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _acme(home)
+    keeping, go_on = asyncio.Event(), threading.Event()
+    loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
+    keep = plugin_servers.keep_approval
+
+    def slow(path: Path, definition: ServerDefinition) -> None:
+        loop.call_soon_threadsafe(keeping.set)
+        assert go_on.wait(30)
+        keep(path, definition)
+
+    monkeypatch.setattr(plugin_servers, "keep_approval", slow)
+    async with _daemon(home) as daemon:
+        approving = asyncio.create_task(daemon.client.post(APPROVE, json={"digest": await _waiting_digest(daemon)}))
+        await asyncio.wait_for(keeping.wait(), 30)
+        removing = asyncio.create_task(daemon.client.delete("/api/installed-plugins/acme"))
+        await asyncio.wait({removing}, timeout=1)
+        go_on.set()
+        assert (await approving).status_code == 200
+        assert (await removing).status_code == 200
+        assert SERVER not in daemon.runtime.mcp.configs() and not _tools(daemon)
+        _acme(home)
+        await _waiting_digest(daemon)
+
+
 async def test_a_phone_approves_only_with_its_own_face_id_over_what_it_was_shown(home: _Home) -> None:
     _acme(home)
     face: ec.EllipticCurvePrivateKey = ec.generate_private_key(ec.SECP256R1())
@@ -289,10 +344,20 @@ async def test_a_phone_approves_only_with_its_own_face_id_over_what_it_was_shown
             answer: httpx.Response = await daemon.client.post(APPROVE, headers=headers, json=refused)
             assert answer.status_code == 403, answer.text
         assert not _starts(home)
-        approved: httpx.Response = await daemon.client.post(APPROVE, headers=headers, json=body(now, digest))
+        yes: JsonObject = body(now, digest)
+        approved: httpx.Response = await daemon.client.post(APPROVE, headers=headers, json=yes)
         assert approved.status_code == 200, approved.text
         await _until_ready(daemon)
         assert _starts(home) == [SECRET]
+        # The same yes is not one to the plugin once it was removed and put back, in another signature neither.
+        assert (await daemon.client.delete("/api/installed-plugins/acme")).status_code == 200
+        _acme(home)
+        assert await _waiting_digest(daemon) == digest
+        for repeated in (yes, body(now, digest)):
+            answer = await daemon.client.post(APPROVE, headers=headers, json=repeated)
+            assert answer.status_code == 403, answer.text
+        again: httpx.Response = await daemon.client.post(APPROVE, headers=headers, json=body(now + 1, digest))
+        assert again.status_code == 200, again.text
 
 
 async def test_a_run_can_neither_read_nor_write_the_record_of_approvals(home: _Home) -> None:
@@ -307,6 +372,13 @@ async def test_a_server_of_the_config_starts_with_dot_as_before(home: _Home) -> 
     async with _daemon(home) as daemon:
         assert "own" in daemon.runtime.mcp.connected() and _starts(home) == [SECRET]
         assert (await _listing(daemon))["waiting"] == []
+
+
+def test_an_address_that_cannot_be_read_leaves_its_server_out_and_dot_starts(home: _Home) -> None:
+    _plugin(home, {"broken": {"url": "http://[::1"}})
+    catalog: PluginCatalog = load_plugins(load_config(home.path / "config.toml").plugins, ())
+    assert not catalog.servers() and not catalog.waiting()
+    assert any("cannot be read" in problem.reason for problem in catalog.problems)
 
 
 @pytest.mark.parametrize(

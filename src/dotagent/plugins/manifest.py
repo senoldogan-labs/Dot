@@ -143,7 +143,12 @@ def _expand_setting(value: str, variables: PluginVariables, path: Path, field: s
 
 def _refuse_plain_http_secrets(url: str, headers: dict[str, str], path: Path) -> None:
     """A secret goes to an ``https`` address, or to this Mac's own loopback one, and to no other (item 3735)."""
-    address: httpx.URL = httpx.URL(url)
+    try:
+        address: httpx.URL = httpx.URL(url)
+    except httpx.InvalidURL as error:
+        raise PluginError(
+            "the address of a plugin MCP server cannot be read", {"path": str(path), "error": str(error)}
+        ) from error
     if address.scheme == "https" or address.host in _LOOPBACK_HOSTS:
         return
     named: list[str] = [match.group(0) for value in headers.values() for match in SECRET_REFERENCE.finditer(value)]

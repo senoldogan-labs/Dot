@@ -28,6 +28,8 @@ log = get_logger(__name__)
 
 # How far the second a phone's signature names may be from the daemon's, as for the phone's own settings.
 _SKEW_S: int = 300
+# What the phones signed in the last minutes and was taken: the phone, the second it signed and the digest.
+type SpentApprovals = set[tuple[str, int, str]]
 _TELL_TITLE: str = "A plugin's server waits for you"
 _TELL_ROUTE: str = "#/settings/connectors"
 _NEEDS_FACE_ID: str = "approving a plugin's server needs a fresh Face ID yes on this phone"
@@ -98,8 +100,10 @@ async def reread_plugins(runtime: Runtime) -> None:
     await tell_waiting(runtime)
 
 
-async def _check_phone_approval(request: Request, body: McpPluginApproval) -> None:
-    """A phone's approval holds only with its own Face ID signature over what it was shown, signed just now."""
+async def _check_phone_approval(request: Request, body: McpPluginApproval, spent: SpentApprovals) -> None:
+    """A phone's approval holds only with its own Face ID signature over what it was shown, signed just now, and once:
+    the same request sent again would otherwise approve a plugin removed and put back meanwhile. ``spent`` goes by what
+    was signed, as a signature can be written in another form that holds too."""
     if not from_a_phone(request.scope):
         return
     phone: str = asking_phone(request)
@@ -108,11 +112,19 @@ async def _check_phone_approval(request: Request, body: McpPluginApproval) -> No
     if abs(time.time() - body.at) > _SKEW_S or not phone_signed(keys, phone, message, body.signature):
         log.warning("plugin_server_approval_refused", phone=phone)
         raise PhoneRefused(_NEEDS_FACE_ID, {})
+    signed: tuple[str, int, str] = (phone, body.at, body.digest)
+    spent.difference_update([one for one in spent if abs(time.time() - one[1]) > _SKEW_S])
+    if signed in spent:
+        log.warning("plugin_server_approval_repeated", phone=phone)
+        raise PhoneRefused(_NEEDS_FACE_ID, {})
+    spent.add(signed)
 
 
-async def approve_server(runtime: Runtime, name: str, request: Request, body: McpPluginApproval) -> None:
+async def approve_server(
+    runtime: Runtime, name: str, request: Request, body: McpPluginApproval, spent: SpentApprovals
+) -> None:
     """Keep the owner's approval of the waiting server ``name``, as long as it is still what they were shown."""
-    await _check_phone_approval(request, body)
+    await _check_phone_approval(request, body, spent)
     await reread_plugins(runtime)
     definition: ServerDefinition | None = next((one for one in runtime.plugins.waiting() if one.server == name), None)
     if definition is None:
