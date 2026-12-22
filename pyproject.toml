@@ -144,7 +144,18 @@ plugins = ["pydantic.mypy"]
 mypy_path = "src"
 # With the daemon of the phone's and the Mac apps' tests, which calls the store directly: an argument it does not pass
 # stops all of those tests at their start (item 3814).
-files = ["src", "ios/Next/scripts/e2e_daemon.py"]
+files = [
+    "src",
+    "ios/Next/scripts/e2e_daemon.py",
+    "scripts/build_template_catalogue.py",
+    "scripts/catalogue_versions.py",
+    "scripts/export_api_contract.py",
+    "scripts/harness_parity_probe.py",
+    "scripts/prompt_surface.py",
+    "scripts/schedule_view_fixtures.py",
+    "scripts/stored_schemas.py",
+    "scripts/thread_sync_schema.py",
+]
 
 [[tool.mypy.overrides]]
 module = [

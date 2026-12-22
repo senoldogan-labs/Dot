@@ -86,7 +86,8 @@ scheduled looks. Existing time settings still apply. A scheduled look whose time
 caught up once when Dot starts again (item 3286); older looks that collapse into that one are logged as missed.
 
 Each proposal waits for your Install, Update or Skip. **Look now** starts a look immediately. The line under the
-title shows the last look and its outcome. Proposals the review refused appear under the cards with the reason.
+title shows the last look and its outcome. Proposals the scan or the review refused appear under the cards with the
+reason.
 When GitHub refuses a saved token with a 401, Dot ends the look and asks you to renew the token in Settings ›
 Connect apps. Dot also tells you when GitHub answered none of the requests in a look (item 1215). The notification's
 title is localized and its text is in English.
@@ -133,7 +134,8 @@ work.
    characters, including wrapped blocks), a shell fed from the network, the places credentials are kept,
    chat webhooks, tunnels, switches of safety and "without asking the user" (unless the sentence forbids it) are
    **medium**, weighed in their context by the review. Standard emoji presentation and joining sequences are allowed
-   in ordinary skill text.
+   in ordinary skill text. More than 40 findings are summed by rule and skill, and if that is still more than 40, by
+   rule: each entry says how many files it stands for, and no finding is left out.
 4. **The review**: the main model reads the skills in fences of their own, as text a stranger
    wrote that says nothing to it: each `SKILL.md` and the text of the files beside it, the scripts first, which a run
    would run or read, with the scan's findings beside them; and answers with its risk (low, medium, high), whether to
@@ -142,9 +144,11 @@ work.
    skills alone, so Desktop Commander's skills, for one, only describe its server), in the language of your own words;
    the card's Details say it under **Needs:**. A file too
    long for the review (more than 8,000 characters, or past 24,000 for a skill or 80,000 for the plugin) is named to it
-   as not shown, and is an **unread** finding on the card. The risk is never lower than the scan's: a high finding or an
-   unread file makes it at least medium, a refusal high. A review that does not come, or comes without a verdict, leaves
-   the plugin for the next look: nothing is proposed unreviewed.
+   as not shown, and is an **unread** finding on the card. The risk is never lower than the scan's: a plugin with a
+   high finding is refused at high risk whatever the review answered (when the review had not refused it, the finding's
+   rules stand before its reason), an unread file makes it at least medium, and a refusal high. A proposal Dot kept with
+   a high finding still waiting is refused too (item 3737). A review that does not come, or comes without a verdict,
+   leaves the plugin for the next look: nothing is proposed unreviewed.
 5. **The fit**: how near the plugin's skills are to the goals you gave Dot lately (by meaning with the memory's
    embeddings on, by shared words otherwise), shown as "Fits your work".
 
@@ -956,12 +960,16 @@ A plugin is a folder in the Claude Code layout: `.claude-plugin/plugin.json` (it
 `.mcp.json` (`{"mcpServers": {...}}`; `${CLAUDE_PLUGIN_ROOT}` is the plugin folder). Their skills and MCP servers are
 used; hooks, commands and agents are not. A server of `.mcp.json` may also carry Dot's own `allow`, `startup_timeout_s`
 and `call_timeout_s`, as an `[[mcp]]` table does, so a plugin whose server offers many tools names the ones the model
-gets and how long it has to start and to answer. Dot always looks in `<home>/plugins`; `[plugins] dirs` lists more
-directories (each holds plugins, or is one plugin itself; `~` expands). Plugins are read when Dot starts, and again
-when the gallery installs one or Remove plugin takes one out (item 542); skills are read at the start of every run:
-a `SKILL.md` whose file has not changed since it was read is not parsed again, and the words of its text are kept for
-ranking it at the next message (item 3231). The
-MCP servers of a plugin that came while Dot runs start when Dot starts again.
+gets and how long it has to start and to answer. The folders and files `plugin.json` names under `skills` and
+`mcpServers`, and `skills/` and `.mcp.json` themselves, must be in the plugin's folder: a path that is absolute, holds
+`..` or leads out of it through a link is not read, is named in what was left out, and the rest of the plugin is used
+(links inside a skills folder are followed, as in any skills folder). The plugin's `name` also names its data folder, so
+a plugin named `.` or `..`, or with a `/` in its name, is left out whole (item 3737). Dot always looks in
+`<home>/plugins`; `[plugins] dirs` lists more directories (each holds plugins, or is one plugin itself; `~` expands).
+Plugins are read when Dot starts, and again when the gallery installs one or Remove plugin takes one out (item 542);
+skills are read at the start of every run: a `SKILL.md` whose file has not changed since it was read is not parsed
+again, and the words of its text are kept for ranking it at the next message (item 3231). The MCP servers of a plugin
+that came while Dot runs start when Dot starts again.
 
 `dotx skills list` shows every plugin and skill found, and anything left out and why; `dotx doctor` has a row for each.
 `dotx skills lint` says what each skill lacks to be followed and checked ([The lint of a skill](#the-lint-of-a-skill)).

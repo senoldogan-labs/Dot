@@ -475,7 +475,7 @@ struct OwnerMessage: View {
     let text: String
     var thread: String? = nil
     @State private var unfolded: Bool = false
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    @Environment(\.messageStamp) private var stamp: MessageStamp?
     /// The lines shown while folded; a message more than twice as long folds.
     static let foldedLines: Int = 12
 
@@ -484,7 +484,14 @@ struct OwnerMessage: View {
         let long: Bool = words.split(whereSeparator: \.isNewline).count > Self.foldedLines * 2 || words.count > Self.foldedLines * 2 * 42
         VStack(alignment: .trailing, spacing: Space.xxs) {
             if let quote { QuoteBlock(quote: quote) }
-            if !words.isEmpty { UserBubble(text: words, thread: thread, lineLimit: long && !unfolded ? Self.foldedLines : nil) }
+            if !words.isEmpty {
+                UserBubble(text: words, thread: thread, lineLimit: long && !unfolded ? Self.foldedLines : nil)
+            } else if let stamp {
+                // A message of files alone has no bubble to wear them.
+                BubbleStamp(stamp: stamp, quiet: Tone.tertiary, seen: Tone.live)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(stamp.words)
+            }
             if long {
                 Button(
                     unfolded
