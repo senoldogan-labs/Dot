@@ -362,8 +362,9 @@ public func submittedAnswers(_ entries: [DockEntry], drafts: [String: QuestionDr
     }
 }
 
-/// The shortest secret a card takes (`SECRET_LEAST_CHARS` of the web's `approvals.js`): a shorter one goes as a message instead.
-public let secretLeastCharacters: Int = 8
+/// The shortest secret a card takes (`SECRET_LEAST_CHARS` of the web's `approvals.js`, item 3782): a shorter one is
+/// refused with its reason on the card and may go as a message instead.
+public let secretLeastCharacters: Int = 4
 
 // MARK: The composer
 

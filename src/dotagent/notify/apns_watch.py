@@ -60,6 +60,7 @@ from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.notify.private_preview import (
     Outcome,
     PreviewKeys,
+    ShownStep,
     TaskPreview,
     forget_opt_in,
     opted_in,
@@ -104,10 +105,15 @@ _AT_ONCE: PushPriority = "10"
 _WHEN_IT_SUITS: PushPriority = "5"
 _WAIT_S: float = 1.0
 # The approvals the lock screen answers: a step of low or medium risk. A step of high risk (money, a message or a post
-# sent for the owner, a credential: ``policy.engine.approval_severity``) opens Dot, as the alert says nothing of what it
-# asks and the owner must see the amount or the receiver first; so do a question (it wants words), a secret (its value)
-# and a handoff (the owner's hands on the Mac).
+# sent for the owner, a credential: ``policy.engine.approval_severity``) opens Dot, where the owner sees the amount or
+# the receiver first; so do a question (it wants words), a secret (its value) and a handoff (the owner's hands on the
+# Mac).
 _ANSWERABLE: frozenset[str] = frozenset({"low", "medium"})
+# A step's summary longer than this is not sealed for the notification (item 3726), which would not show it whole: the
+# phone then offers no Allow there. It also keeps the alert under the 4096 bytes Apple takes.
+_STEP_CHARS: int = 400
+# What a summary that was cut short holds: the mark a tool's clip ends with, and ``core.text.truncate_middle``'s.
+_CUT_MARKS: tuple[str, ...] = ("…", "chars omitted]...")
 _DOT: str = "Dot"
 # How long iOS keeps a Live Activity at work (eight hours, then it ends it): a token older than that is of an activity
 # that is no more, and the app opens a new one at the next run it starts.
@@ -146,6 +152,22 @@ def approval_answerable(event: EventRecord) -> str | None:
         return None
     approval_id: object = event.data.get("approval_id")
     return approval_id if isinstance(approval_id, str) and approval_id else None
+
+
+def shown_step(event: EventRecord) -> ShownStep | None:
+    """The step the notification of an answerable approval must show before it offers to allow it (item 3726): the
+    step's own summary, as its card keeps it. ``None`` when ``event`` asks no such approval, or its summary is not the
+    whole step (it shows the start alone, or was cut) or is too long to show."""
+    approval: str | None = approval_answerable(event)
+    args: object = event.data.get("args")
+    if approval is None or not isinstance(args, dict) or args.get("body"):
+        return None
+    summary: object = args.get("summary")
+    if not isinstance(summary, str) or not summary.strip() or len(summary) > _STEP_CHARS:
+        return None
+    if any(mark in summary for mark in _CUT_MARKS):
+        return None
+    return ShownStep(approval=approval, summary=summary)
 
 
 # The sources of runs that have no Live Activity beside the unwatched ones: an eval's, and a code review's (item 2761).
@@ -197,12 +219,13 @@ def apns_message(event: EventRecord, message: PushMessage) -> PushMessage:
 
 
 class ApprovalAlert(FrozenModel):
-    """A lock-screen approval alert's APNs payload, push-settings group, and the message it was made of (which a
-    private preview is described from, as a plain alert's is)."""
+    """A lock-screen approval alert's APNs payload, push-settings group, the message it was made of (which a private
+    preview is described from, as a plain alert's is) and the step that preview may carry (:func:`shown_step`)."""
 
     payload: JsonObject
     group: PushGroup | None
     message: PushMessage
+    step: ShownStep | None
 
 
 class RowChange(FrozenModel):
@@ -233,7 +256,9 @@ def run_alert(event: EventRecord, run: RunRecord, topic: str) -> ApprovalAlert |
             if topic == DOT_NEXT_TOPIC
             else approval_payload(message.title, message.route, answerable)
         )
-        return ApprovalAlert(payload=payload, group=message_group(event.kind, message), message=message)
+        return ApprovalAlert(
+            payload=payload, group=message_group(event.kind, message), message=message, step=shown_step(event)
+        )
     return message
 
 
@@ -289,12 +314,37 @@ _GENERIC_LINE: dict[LiveStatus, str] = {
 }
 
 
-def _safe_bot_name(name: str) -> str:
+def _masked(text: str) -> str | None:
+    """``text`` with the secrets Dot holds masked, or ``None`` when they cannot be read."""
     try:
         protected = (*known_secrets(filled=True), *all_held_values())
     except (OSError, UnicodeError):
+        return None
+    return redact_known(text, protected)
+
+
+def _safe_bot_name(name: str) -> str:
+    masked: str | None = _masked(name)
+    if masked is None:
         return _DOT  # If credentials cannot be read, use the fixed label rather than display an unmasked name.
-    return "".join(char for char in redact_known(name, protected) if char.isprintable())
+    return "".join(char for char in masked if char.isprintable())
+
+
+def _safe_step(step: ShownStep) -> ShownStep | None:
+    """``step`` with its secrets masked, or ``None`` when they cannot be read: no unmasked summary is sent, and without
+    one the notification offers no Allow."""
+    summary: str | None = _masked(step.summary)
+    if summary is None:
+        log.warning("apns_step_not_masked", approval_id=step.approval)
+        return None
+    return step.model_copy(update={"summary": summary})
+
+
+async def _with_step(preview: TaskPreview | None, step: ShownStep | None) -> TaskPreview | None:
+    """``preview`` carrying ``step`` where there are both."""
+    if preview is None or step is None:
+        return preview
+    return preview.model_copy(update={"step": await asyncio.to_thread(_safe_step, step)})
 
 
 class ApnsWatch:
@@ -581,7 +631,7 @@ class ApnsWatch:
             preview: TaskPreview | None = (
                 await self._preview(run, alert.message) if self._sender.topic == DOT_NEXT_TOPIC else None
             )
-            await self._alert(alert.payload, alert.group, preview)
+            await self._alert(alert.payload, alert.group, await _with_step(preview, alert.step))
         elif alert is not None:
             await self.alert(alert, event.kind, run=run)
 

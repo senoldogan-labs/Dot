@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from typing import Literal
 
 from dotagent.core.secret_forms import held_forms
-from dotagent.core.text import KNOWN_SECRET_MIN_CHARS, redact_known
+from dotagent.core.text import HELD_SECRET_MIN_CHARS, redact_held
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import DeltaSink, StreamDelta
 from dotagent.store.models import RunMode
@@ -144,13 +144,17 @@ class StreamMask:
     def begin(self, known: Sequence[str]) -> None:
         """The stream of the next step: masked with the secrets ``known`` (:func:`dotagent.secrets.known_secrets`);
         what the last one left waiting is dropped."""
-        self._known = tuple(value for value in known if len(value) >= KNOWN_SECRET_MIN_CHARS)
-        self._forms = held_forms(self._known, KNOWN_SECRET_MIN_CHARS)
+        self._known = tuple(value for value in known if len(value) >= HELD_SECRET_MIN_CHARS)
+        self._forms = held_forms(self._known, HELD_SECRET_MIN_CHARS)
         self._waiting = ""
         self._introductions = {}
         self._failed = None
         self._shown_at = -self._window_s
         self._drop_heard()
+
+    def _redact(self, text: str) -> str:
+        """``text`` with the held secrets masked, from :data:`HELD_SECRET_MIN_CHARS` characters on (item 3782)."""
+        return redact_held(text, self._known)
 
     async def __call__(self, delta: StreamDelta) -> None:
         self._raise_failed()
@@ -186,7 +190,7 @@ class StreamMask:
             rest: str = self._waiting
             self._waiting = ""
             if rest:
-                await self._show(StreamDelta(kind=self._kind, text=redact_known(rest, self._known)))
+                await self._show(StreamDelta(kind=self._kind, text=self._redact(rest)))
 
     async def show_heard(self) -> None:
         """Show what was heard now, masked, without waiting for the window to pass: before what a step does next
@@ -244,7 +248,7 @@ class StreamMask:
             rest: str = self._waiting
             self._waiting = ""
             if rest:
-                await self._show(StreamDelta(kind=self._kind, text=redact_known(rest, self._known)))
+                await self._show(StreamDelta(kind=self._kind, text=self._redact(rest)))
             self._kind = kind
         shown, self._waiting = self._settled(self._waiting + text)
         if shown:
@@ -278,8 +282,7 @@ class StreamMask:
         if known is not None:
             return known
         found: bool = any(
-            not redact_known(f"{words}{separator}{_VALUE_PROBE}", self._known).endswith(_VALUE_PROBE)
-            for separator in _SEPARATORS
+            not self._redact(f"{words}{separator}{_VALUE_PROBE}").endswith(_VALUE_PROBE) for separator in _SEPARATORS
         )
         if len(self._introductions) >= _INTRODUCTIONS_KEPT:
             self._introductions.clear()
@@ -288,8 +291,8 @@ class StreamMask:
 
     def _settled(self, waiting: str) -> tuple[str, str]:
         """The start of ``waiting`` that no later text can change, masked, and the rest of it, as it is."""
-        whole: str = redact_known(waiting, self._known)
-        if redact_known(f"{waiting}{_PROBE}", self._known) != f"{whole}{_PROBE}":
+        whole: str = self._redact(waiting)
+        if self._redact(f"{waiting}{_PROBE}") != f"{whole}{_PROBE}":
             return "", waiting
         word: int = _word_start(waiting)
         cut: int = min(
@@ -297,8 +300,8 @@ class StreamMask:
         )
         if cut <= 0:
             return "", waiting
-        head: str = redact_known(waiting[:cut], self._known)
-        if f"{head}{redact_known(waiting[cut:], self._known)}" != whole:
+        head: str = self._redact(waiting[:cut])
+        if f"{head}{self._redact(waiting[cut:])}" != whole:
             # A secret stands across the cut: it is shown once it has ended.
             return "", waiting
         return head, waiting[cut:]

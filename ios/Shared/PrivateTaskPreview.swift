@@ -1,6 +1,26 @@
 import CryptoKit
 import Foundation
 import Security
+import UserNotifications
+
+/// The categories of an approval's notification (item 3726). The Mac sends the first (`APPROVAL_CATEGORY` in
+/// notify/apns.py), which refuses alone. The notification service extension sets the second, which also allows, once it
+/// has put the step's summary on the notification.
+enum ApprovalNotice {
+    static let refuseCategory: String = "DOT_APPROVAL_REFUSE"
+    static let shownCategory: String = "DOT_APPROVAL_SHOWN"
+}
+
+/// Make invisible formatting and direction controls visible in an approval's words.
+func reviewedApprovalText(_ text: String) -> String {
+    text.unicodeScalars.map { scalar in
+        let properties: Unicode.Scalar.Properties = scalar.properties
+        if properties.isDefaultIgnorableCodePoint || properties.generalCategory == .format {
+            return String(format: "<U+%04X>", scalar.value)
+        }
+        return String(scalar)
+    }.joined()
+}
 
 struct PreviewEnrollment: Codable, Equatable, Sendable {
     let phone: String
@@ -23,9 +43,44 @@ enum PrivateTaskOutcome: String, Decodable, Sendable {
     }
 }
 
+/// The step of an approval, sealed by the Mac for the notification to show (`ShownStep` in notify/private_preview.py).
+struct PrivateTaskStep: Decodable, Sendable {
+    let approval: String
+    let summary: String
+}
+
 struct PrivateTaskPreview: Decodable, Sendable {
     let bot: String
     let outcome: PrivateTaskOutcome
+    let step: PrivateTaskStep?
+
+    /// Writes this preview into an alert's `content`. The step goes only on its own approval's alert, as it came from
+    /// the Mac (allowing nothing), and only with the step on it does the alert take the category that also allows.
+    func write(into content: UNMutableNotificationContent) {
+        content.title = bot
+        content.body = outcome.words
+        guard let step, !step.summary.isEmpty, content.categoryIdentifier == ApprovalNotice.refuseCategory,
+            content.userInfo["approval_id"] as? String == step.approval
+        else { return }
+        // iOS strips what reads as a printf escape from a body, and shows `%%` as `%`: a command or an address must
+        // show each of its percent signs.
+        content.body = reviewedApprovalText(step.summary).replacingOccurrences(of: "%", with: "%%")
+        content.categoryIdentifier = ApprovalNotice.shownCategory
+    }
+
+    /// Whether `content` is a notification that shows the step `approval` asks about: the category the extension sets,
+    /// and on it the summary sealed for this phone and that approval. Its age was judged as it arrived.
+    static func shows(approval: String, on content: UNNotificationContent, enrollment: PreviewEnrollment?) -> Bool {
+        guard content.categoryIdentifier == ApprovalNotice.shownCategory, let enrollment,
+            let route = content.userInfo["route"] as? String,
+            let envelope = PrivatePreviewEnvelope(userInfo: content.userInfo),
+            let step = envelope.opened(enrollment: enrollment, route: route, now: envelope.issued)?.step,
+            step.approval == approval, !step.summary.isEmpty
+        else { return false }
+        // Read back, the body may hold `%%` or what iOS shows for it.
+        let shown: String = content.body.replacingOccurrences(of: "%%", with: "%")
+        return shown == reviewedApprovalText(step.summary).replacingOccurrences(of: "%%", with: "%")
+    }
 }
 
 struct PrivatePreviewEnvelope: Sendable {
@@ -37,7 +92,7 @@ struct PrivatePreviewEnvelope: Sendable {
 
     func opened(enrollment: PreviewEnrollment, route: String, now: Int) -> PrivateTaskPreview? {
         guard version == 1, issued > now - 300, issued <= now + 10, route.hasPrefix("#/runs/"),
-            route.utf8.count <= 80, enrollment.key.count == 32, box.utf8.count <= 1_024,
+            route.utf8.count <= 80, enrollment.key.count == 32, box.utf8.count <= 4_096,
             let data = Data(base64Encoded: box),
             let sealed = try? AES.GCM.SealedBox(combined: data)
         else { return nil }
@@ -54,6 +109,16 @@ struct PrivatePreviewEnvelope: Sendable {
             !preview.bot.isEmpty, preview.bot.utf8.count <= 160
         else { return nil }
         return preview
+    }
+}
+
+extension PrivatePreviewEnvelope {
+    /// The envelope an alert's payload carries, if it carries one.
+    init?(userInfo: [AnyHashable: Any]) {
+        guard let payload = userInfo["preview"] as? [String: Any], let version = payload["v"] as? Int,
+            let issued = payload["at"] as? Int, let box = payload["box"] as? String
+        else { return nil }
+        self.init(version: version, issued: issued, box: box)
     }
 }
 

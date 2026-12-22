@@ -1158,15 +1158,16 @@ extension AppModel {
     func giveSecret(_ ask: Ask, value: String) {
         guard let engine else { return }
         askPhases[ask.id] = .submitting
-        answeredHere.insert(ask.id)
         Task {
             do throws(DaemonRequestError) {
                 _ = try await engine.giveSecret(approval: ask.id, value: value)
+                answeredHere.insert(ask.id)
             } catch {
                 if error.statusCode == 409 || error.statusCode == 404 {
                     askPhases[ask.id] = .answeredElsewhere
                 } else if let code = error.statusCode {
-                    askPhases[ask.id] = .refused("HTTP \(code)")
+                    let reason: String = secretRefusalWords(error)
+                    askPhases[ask.id] = .refused(reason.isEmpty ? "HTTP \(code)" : reason)
                 } else {
                     askPhases[ask.id] = .retry(String(describing: error))
                 }
@@ -1178,15 +1179,16 @@ extension AppModel {
     func giveSecrets(_ ask: Ask, answers: [(name: String, value: String)]) {
         guard let engine else { return }
         askPhases[ask.id] = .submitting
-        answeredHere.insert(ask.id)
         Task {
             do throws(DaemonRequestError) {
                 _ = try await engine.giveSecrets(approval: ask.id, answers: answers)
+                answeredHere.insert(ask.id)
             } catch {
                 if error.statusCode == 409 || error.statusCode == 404 {
                     askPhases[ask.id] = .answeredElsewhere
                 } else if let code = error.statusCode {
-                    askPhases[ask.id] = .refused("HTTP \(code)")
+                    let reason: String = secretRefusalWords(error)
+                    askPhases[ask.id] = .refused(reason.isEmpty ? "HTTP \(code)" : reason)
                 } else {
                     askPhases[ask.id] = .retry(String(describing: error))
                 }

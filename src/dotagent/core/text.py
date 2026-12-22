@@ -227,6 +227,9 @@ _MIN_VALUE_CHARS: int = 4
 # The values known to be secrets (:func:`redact_known`) are masked from this many characters on: a shorter one would
 # mask words of every text it is in.
 KNOWN_SECRET_MIN_CHARS: int = 8
+# The shortest value a card holds as a secret (item 3782): shorter values are refused with the reason shown on the card,
+# and a held value from this length on is masked by its exact value where commands print it and the chat shows it.
+HELD_SECRET_MIN_CHARS: int = 4
 
 # The marks of Markdown a plain line leaves out (``plain_line``): a fence's line whole; a heading's, a quote's and a
 # list item's mark at the start of a line; bold, strike and code marks anywhere. A link or an image keeps its words.
@@ -338,6 +341,19 @@ def redact_known(text: str, known: Sequence[str]) -> str:
     """``text`` with every value of ``known`` (secrets Dot holds, :func:`dotagent.secrets.known_secrets`) masked where
     it stands (:func:`mask_known`), then :func:`redact_secrets`."""
     return redact_secrets(mask_known(text, known))
+
+
+def mask_held(text: str, known: Sequence[str]) -> str:
+    """:func:`mask_known` with the floor of a held secret (item 3782): every value of ``known`` from
+    :data:`HELD_SECRET_MIN_CHARS` characters on is masked. ``known`` is :func:`dotagent.secrets.known_secrets` (none
+    shorter than :data:`KNOWN_SECRET_MIN_CHARS`) and the values the chats' cards hold, so a short ordinary word is never
+    among them."""
+    return mask_values(text, known, "***", HELD_SECRET_MIN_CHARS)
+
+
+def redact_held(text: str, known: Sequence[str]) -> str:
+    """:func:`mask_held`, then :func:`redact_secrets`, as :func:`redact_known` is for longer values (item 3782)."""
+    return redact_secrets(mask_held(text, known))
 
 
 def secret_value(name: str, value: str, prose: bool) -> bool:

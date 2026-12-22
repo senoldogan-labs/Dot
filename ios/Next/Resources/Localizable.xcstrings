@@ -1994,6 +1994,17 @@
         }
       }
     },
+    "A key file must be a PEM key (.p8, .pem, .key).": {
+      "comment": "Secret card: a file that is no PEM key was refused",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anahtar dosyası bir PEM anahtarı olmalı (.p8, .pem, .key)."
+          }
+        }
+      }
+    },
     "A key goes to your Mac and is never shown again, here or on the Mac: only its last four characters.": {
       "comment": "AI services: what the page shows of a key",
       "localizations": {
@@ -23433,6 +23444,17 @@
         }
       }
     },
+    "That step was not allowed.": {
+      "comment": "Approval notification: Allow once was not sent, as the notification did not show the step",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O adıma izin verilmedi."
+          }
+        }
+      }
+    },
     "That step was refused.": {
       "comment": "Why a routine's replay stopped: the owner or a rule refused the step",
       "localizations": {
@@ -24474,6 +24496,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ekran gösterilemedi"
+          }
+        }
+      }
+    },
+    "The secret cannot be empty.": {
+      "comment": "Secret card: a value with nothing in it was refused",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gizli bilgi boş olamaz."
+          }
+        }
+      }
+    },
+    "The secret is too long for a card.": {
+      "comment": "Secret card: a value over the card's limit was refused",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gizli bilgi kart için çok uzun."
+          }
+        }
+      }
+    },
+    "The secret must be at least %lld characters.": {
+      "comment": "Secret card: a short secret was refused; the argument is the least length",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gizli bilgi en az %lld karakter olmalı."
           }
         }
       }

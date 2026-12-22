@@ -2215,7 +2215,7 @@ def _create_login_tool() -> RegisteredTool:
             values: dict[VaultFieldKind, SecretStr] = {"username": SecretStr(args.username), "password": password}
             fills: list[VaultFill] = [VaultFill(ref=ref, kind=kind, value=values[kind]) for kind, ref in parts]
             try:
-                view: PageView = await ctx.browser.fill_from_vault(ctx.thread_id, fills, on_site, None)
+                view: PageView = await ctx.browser.fill_from_vault(ctx.thread_id, fills, on_site, authorized.target)
             except Exception as error:
                 # Not filled, so no account holds it: the vault does not keep a login that was never used. A field may
                 # hold part of it already, and a form sent so would make an account with a password kept nowhere.
