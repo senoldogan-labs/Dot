@@ -455,7 +455,11 @@ check from the simulator with no Google key. The same by hand:
    `helpers` and `background` and are read again when a chat's revision moves, item 1920; chats selected together are deleted
    in one request and leave every screen at once, coming back if the Mac refuses, and the list refills with older chats
    after a deletion, item 1964-1965; Settings › General › Language chooses English or Türkçe whatever the iPhone's,
-   item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default), **Dot's chat** (Dot's main chat, or the chats list while Dot has none) or **Tasks** (the Tasks root of the floating bar, items 3615 and 3626; a stored Today choice opens it too); the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619). The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
+   item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default), **Dot's chat** (Dot's main chat, or the chats list while Dot has none) or **Tasks** (the Tasks root of the floating bar, items 3615 and 3626; a stored Today choice opens it too); the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619).
+   The last chat can still open when the bots list is empty or the Mac cannot be reached. If you have already
+   switched tabs, opened a sheet or group profile, or started a search, a late answer will not take you back.
+   If the bots and groups cannot be checked, the phone opens the saved thread without changing its owner (item 3670).
+   The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
 
 On the iPhone's Chats root the filters are capsule chips under the title, **All**, **Needs you**, **Working**
 and **Unread** (item 3616, replacing item 3519's underlined words): the chosen chip is filled, each narrower
