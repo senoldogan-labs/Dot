@@ -41,12 +41,33 @@ final class SettingsControlsUITests: XCTestCase {
         return seen
     }
 
+    /// Whether a tap on `element` reaches it. The floating bar lies over the page, and XCUITest calls a row under it
+    /// hittable while a tap there picks one of the bar's roots (item 3887: "Channels" opened Tasks).
+    private func takesTaps(_ element: XCUIElement) -> Bool {
+        guard element.exists, element.isHittable else { return false }
+        let bar: XCUIElement = app.descendants(matching: .any)["home.tabBar"].firstMatch
+        return !bar.exists || element.frame.midY < bar.frame.minY
+    }
+
+    /// Scrolls the page up, at most eight times, until a tap on `element` reaches it.
+    private func bringClear(_ element: XCUIElement) {
+        let page: XCUIElement = app.scrollViews.firstMatch
+        for _ in 0..<8 {
+            if takesTaps(element) { return }
+            // On screen but under the bar: a drag with no fling, which cannot throw it past the top. Further down: a swipe.
+            if element.exists && element.frame.minY < app.windows.firstMatch.frame.maxY {
+                page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(
+                    forDuration: 0, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)), withVelocity: .slow,
+                    thenHoldForDuration: 0.1)
+            } else {
+                page.swipeUp()
+            }
+        }
+    }
+
     private func element(_ label: String) -> XCUIElement {
         let found: XCUIElement = app.scrollViews.firstMatch.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
-        for _ in 0..<8 {
-            if found.exists && found.isHittable { break }
-            app.scrollViews.firstMatch.swipeUp()
-        }
+        bringClear(found)
         return found
     }
 
@@ -56,11 +77,8 @@ final class SettingsControlsUITests: XCTestCase {
     /// that name stands on this screen, however far it is scrolled.
     private func tap(row label: String) -> Bool {
         let row: XCUIElement = app.scrollViews.firstMatch.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ",")).firstMatch
-        for _ in 0..<8 {
-            if row.exists && row.isHittable { break }
-            app.scrollViews.firstMatch.swipeUp()
-        }
-        guard row.exists, row.isHittable else { return false }
+        bringClear(row)
+        guard takesTaps(row) else { return false }
         let previous = title
         row.tap()
         _ = app.navigationBars[previous].waitForNonExistence(timeout: 1)
@@ -130,13 +148,18 @@ final class SettingsControlsUITests: XCTestCase {
         let rows: [String] = controls(skipping: ["Connect apps"])
         XCTAssertGreaterThan(rows.count, 14, "the rows of Settings: \(rows)")
         for row in rows {
-            let target: XCUIElement = element(row)
+            // The row itself: a section header is named General too, and a tap on it opened the row under it.
+            let target: XCUIElement = app.scrollViews.firstMatch.buttons.matching(NSPredicate(format: "label == %@", row)).firstMatch
+            bringClear(target)
+            XCTAssertTrue(takesTaps(target), "the row \(row) cannot be brought clear of the bar")
             target.tap()
             _ = app.navigationBars["Settings"].waitForNonExistence(timeout: 1)
             XCTAssertNotEqual(title, "Settings", "the row \(row) opened nothing")
             restore(to: "Settings")
             XCTAssertEqual(title, "Settings", "back from \(row)")
         }
+        // Back to the top: the row stands far above the last one.
+        for _ in 0..<8 { app.scrollViews.firstMatch.swipeDown() }
         element("Connect apps").tap()
         XCTAssertTrue(app.navigationBars["Connect apps"].waitForExistence(timeout: 5), "Connect apps opens its sheet")
         app.navigationBars["Connect apps"].buttons["Close"].tap()
