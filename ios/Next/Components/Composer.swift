@@ -159,8 +159,10 @@ private struct ComposerNotice: View {
 struct ComposerView: View {
     @Binding var text: String
     @Binding var attachments: [ComposerAttachment]
-    /// A message the owner quotes (item 1972), shown as a chip above the text; `nil` when none.
+    /// A message the owner quotes (item 1972), shown in a card over the row; `nil` when none.
     @Binding var quote: String?
+    /// Who said the quoted message; `nil` when the phone does not know.
+    var quoteAuthor: QuoteAuthor? = nil
     let placeholder: String
     let buttons: ComposerButtons
     let perform: (ComposerAction) -> Void
@@ -208,6 +210,11 @@ struct ComposerView: View {
         let compact: Bool = layout == .compact
         VStack(alignment: .leading, spacing: Space.xs) {
             suggestionList
+            // A card of its own over the row (item 3863): the box keeps its size.
+            if buttons.primary != .confirmEdit, let quoted = quote {
+                QuoteCard(quote: quoted, author: quoteAuthor, remove: { quote = nil })
+                    .transition(.opacity)
+            }
             if voice.phase.isActive {
                 VoiceRecorderBar(
                     levels: voice.levels, startedAt: voice.startedAt, heard: voice.heard, transcribing: voice.phase == .transcribing,
@@ -240,6 +247,7 @@ struct ComposerView: View {
             }
         }
         .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: layout)
+        .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: quote)
         .photosPicker(isPresented: shown(.photos), selection: $photoItems, maxSelectionCount: OutgoingAttachment.maximumCount, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -323,9 +331,8 @@ struct ComposerView: View {
     private func box(compact: Bool) -> some View {
             VStack(alignment: .leading, spacing: 0) {
                 if buttons.primary != .confirmEdit {
-                    if let quoted = quote { QuoteChip(quote: quoted, remove: { quote = nil }) }
                     // A mentioned bot or team wears its face and tag colour over the box while typing (item 3778);
-                    // the field itself is plain words, so the tags stand where the quote chip stands.
+                    // the field itself is plain words, so the tags stand over it.
                     let mentioned: [MentionTag] = mentionTags(in: text, agents: app.agents, teams: app.teams)
                     if !mentioned.isEmpty {
                         MentionChips(tags: mentioned)

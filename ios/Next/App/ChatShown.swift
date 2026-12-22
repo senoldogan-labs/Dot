@@ -23,8 +23,10 @@ struct ChatDrawn {
     let blocks: [TranscriptBlock]
     /// Where each bubble stands among its side's (item 3801), by its block's id.
     let places: [String: BubblePlace]
+    /// Who said what each sent quote holds, by its message's id (item 3863).
+    let quotes: [String: QuoteSide]
 
-    static let empty: ChatDrawn = ChatDrawn(items: [], blocks: [], places: [:])
+    static let empty: ChatDrawn = ChatDrawn(items: [], blocks: [], places: [:], quotes: [:])
 }
 
 /// What the chat screen built of one chat (item 2633: the Engineering team's chat froze while the owner typed, each key
@@ -46,7 +48,7 @@ final class ChatShown {
         if key == next { return drawn }
         let items: [TranscriptItem] = transcript(of: chat, key: next)
         let blocks: [TranscriptBlock] = TranscriptBlock.of(streamItems(items))
-        drawn = ChatDrawn(items: items, blocks: blocks, places: bubblePlaces(blocks))
+        drawn = ChatDrawn(items: items, blocks: blocks, places: bubblePlaces(blocks), quotes: quoteSides(items))
         key = next
         return drawn
     }

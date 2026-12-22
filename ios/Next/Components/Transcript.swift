@@ -105,6 +105,9 @@ struct DotBubble<Content: View>: View {
 /// they fit there, and the tail on the last of several (item 3801).
 struct UserBubble: View {
     let text: String
+    /// The message these words answer, and who said it.
+    var quote: String? = nil
+    var quoteAuthor: QuoteAuthor? = nil
     /// The chat these words are in, for a file they name by its bare name (item 3307).
     var thread: String? = nil
     /// The lines shown while a long message is folded; `nil` shows it whole.
@@ -124,27 +127,17 @@ struct UserBubble: View {
         let mentioned: [MentionTag] =
             text.contains("@") ? mentionTags(in: text, agents: model?.agents ?? [], teams: model?.teams ?? []) : []
         TrailingFractionLayout(fraction: Metric.bubbleFraction) {
-            VStack(alignment: .trailing, spacing: Space.xxs) {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    // The words below name them; VoiceOver reads each name once.
-                    if !mentioned.isEmpty { MentionChips(tags: mentioned).accessibilityHidden(true) }
-                    Text(words)
-                        .lineLimit(lineLimit)
-                        .tint(Tone.onOwnerBubble)
-                        .textRole(.body)
-                        .foregroundStyle(Tone.onOwnerBubble)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel(String(localized: "You: \(text)", comment: "VoiceOver: the owner's own message; the argument is its text"))
-                        .accessibilityValue(stamp?.words ?? "")
+            Group {
+                if let quote {
+                    // The message it answers stands in the bubble, over the words (item 3863); both are as wide as it.
+                    QuotedLayout(inset: Space.xxs + 1) {
+                        QuotePanel(quote: quote, author: quoteAuthor)
+                        said(mentioned, width: .infinity)
+                    }
+                } else {
+                    said(mentioned, width: nil)
                 }
-                // Folded words end in "…", with no last line to share.
-                if let stamp, lineLimit != nil { ticks(stamp) }
             }
-            .overlay(alignment: .bottomTrailing) { if let stamp, lineLimit == nil { ticks(stamp) } }
-            // No selection on a hold: the hold opens the message's actions, Select text among them (web
-            // `messagesheet.js`: a touch screen's hold is the sheet's alone).
-            .padding(.horizontal, BubblePadding.horizontal)
-            .padding(.vertical, BubblePadding.vertical)
             .background(Tone.ownerBubble, in: BubbleShape(edge: .trailing, tail: tail))
         }
         .environment(
@@ -156,6 +149,32 @@ struct UserBubble: View {
             }
         )
         .sheet(item: $openedFile) { file in FilePreviewSheet(path: file.path, close: { openedFile = nil }, thread: thread) }
+    }
+
+    /// The words with the tags over them and their time, `width` wide at most when a quote's panel sets the measure.
+    private func said(_ mentioned: [MentionTag], width: CGFloat?) -> some View {
+        VStack(alignment: .trailing, spacing: Space.xxs) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                // The words below name them; VoiceOver reads each name once.
+                if !mentioned.isEmpty { MentionChips(tags: mentioned).accessibilityHidden(true) }
+                Text(words)
+                    .lineLimit(lineLimit)
+                    .tint(Tone.onOwnerBubble)
+                    .textRole(.body)
+                    .foregroundStyle(Tone.onOwnerBubble)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(String(localized: "You: \(text)", comment: "VoiceOver: the owner's own message; the argument is its text"))
+                    .accessibilityValue(stamp?.words ?? "")
+            }
+            // Folded words end in "…", with no last line to share.
+            if let stamp, lineLimit != nil { ticks(stamp) }
+        }
+        .frame(maxWidth: width, alignment: .leading)
+        .overlay(alignment: .bottomTrailing) { if let stamp, lineLimit == nil { ticks(stamp) } }
+        // No selection on a hold: the hold opens the message's actions, Select text among them (web
+        // `messagesheet.js`: a touch screen's hold is the sheet's alone).
+        .padding(.horizontal, BubblePadding.horizontal)
+        .padding(.vertical, BubblePadding.vertical)
     }
 
     private var words: AttributedString {

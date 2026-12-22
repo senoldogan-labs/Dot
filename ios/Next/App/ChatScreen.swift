@@ -148,6 +148,9 @@ struct ChatScreen: View {
     /// Stands the words a recovered rewind gave back in the composer, with its toast (the debug fixtures, item
     /// 3531); `false` in the app, where recovery itself puts them there.
     let showsRecoveredWords: Bool
+    /// Stands the chat's last answer as the quote of the next message (the debug fixture `n2-quote`, item 3863); `false`
+    /// in the app.
+    let showsQuote: Bool
     /// Opens the waiting line's detail at once (the debug fixture `n2-waiting`, item 3569), so the scene shows it whole
     /// at every text size; `false` in the app, where a tap opens it.
     let waitingStartsOpen: Bool
@@ -261,7 +264,7 @@ struct ChatScreen: View {
     init(
         thread: String, initialPanel: ChatPanel?, editsFirstQueued: Bool, find: ChatFind?,
         arrivesFromHome: Bool = false,
-        showsEditedFile: Bool = false, showsRecoveredWords: Bool = false, waitingStartsOpen: Bool = false, talkRefused: Bool = false
+        showsEditedFile: Bool = false, showsRecoveredWords: Bool = false, showsQuote: Bool = false, waitingStartsOpen: Bool = false, talkRefused: Bool = false
     ) {
         self.thread = thread
         self.initialPanel = initialPanel
@@ -270,6 +273,7 @@ struct ChatScreen: View {
         self.arrivesFromHome = arrivesFromHome
         self.showsEditedFile = showsEditedFile
         self.showsRecoveredWords = showsRecoveredWords
+        self.showsQuote = showsQuote
         self.waitingStartsOpen = waitingStartsOpen
         self.talkRefused = talkRefused
     }
@@ -551,6 +555,9 @@ struct ChatScreen: View {
                 #if DEBUG
                     if talkRefused { talk.refuseForFixture() }
                 #endif
+                if showsQuote, let answer = built.items.last(where: { if case .answer = $0 { true } else { false } }), case .answer(_, let text, _, _) = answer {
+                    quoteMessage(text)
+                }
                 if showsRecoveredWords {
                     // The owner's own words, as the fixture's messages are: no string of the app's to translate.
                     composer.text = "Book me the dentist for next week, Thursday morning instead, and ask about parking."
@@ -690,6 +697,7 @@ struct ChatScreen: View {
                     // A message wears its time and ticks inside its bubble, and the last of a side's run its tail (item 3801).
                     .environment(\.messageStamp, stamp(of: block))
                     .environment(\.bubbleTail, drawn.places[block.id]?.tail ?? true)
+                    .environment(\.quoteAuthor, drawn.quotes[block.id].map(quoteAuthor))
                     // A find of the home search rings its message for a moment (item 3577), as the web's `.find-hit`.
                     .overlay {
                         if findGlow == block.id {
@@ -1003,13 +1011,13 @@ struct ChatScreen: View {
                     let key: String = String(id.dropFirst(2))
                     SentFilesView(files: sent.files, shares: uploadShares(of: model.outbox.first { $0.id == key }, count: sent.files.count, online: model.online))
                 }
-                OwnerMessage(text: text, thread: thread).modifier(OwnerMessageActions(item: id, text: text, thread: thread, toComposer: toComposer, quote: quoteMessage, tell: { toast = $0 }))
+                OwnerMessage(text: text, thread: thread).modifier(OwnerMessageActions(item: id, text: text, thread: thread, toComposer: toComposer, quote: { quoteMessage(ownWords($0)) }, tell: { toast = $0 }))
                 // The ticks in the bubble say how far it came (item 3801); a line says what they cannot: why it waits, or
                 // why it was refused, with what the owner can do.
                 if let delivery, saysMore(delivery) || uploads(id) { deliveryLine(id: id, delivery: delivery) }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .swipeToQuote(text, quote: quoteMessage)
+            .swipeToQuote(ownWords(text), quote: quoteMessage)
         case .note(_, let text):
             DotNoteRow(text: text)
         case .helperReport(_, let report):
@@ -1203,6 +1211,7 @@ struct ChatScreen: View {
             if (entries.isEmpty && !hasCorrectionFixture) || dockFolded {
                 ChatComposerBar(
                     thread: thread, composer: composer, voice: voice, attachments: $attachments, quote: $quoted,
+                    quoteAuthor: quoted.flatMap { quoteSide(of: $0, in: items[...]) }.map(quoteAuthor),
                     placeholder: model.startingChats[thread] != nil
                         ? String(localized: "Starting the chat…", comment: "Placeholder of the composer while a new chat waits for the Mac to name it")
                         // A run at work keeps the box's own words (item 2946): a message to it steers it.
@@ -1294,6 +1303,20 @@ struct ChatScreen: View {
     /// Puts a message's words in the composer as the quote of the next message.
     private func quoteMessage(_ words: String) {
         quoted = quoteOf(words)
+    }
+
+    /// The name and the colour a quote of `side` wears in this chat.
+    private func quoteAuthor(_ side: QuoteSide) -> QuoteAuthor {
+        switch side {
+        case .owner:
+            return QuoteAuthor(name: String(localized: "You", comment: "Chat: over a quoted message the owner wrote"), colour: nil)
+        case .dot:
+            let bot: AgentRecord? = botChat?.record
+            let id: String = bot?.id ?? dotAgentId
+            return QuoteAuthor(
+                name: bot?.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
+                colour: botLook(id: id, look: lookOf(id, in: model.agents) ?? bot?.look).1)
+        }
     }
 
     private func perform(_ action: ComposerAction) {
@@ -1999,6 +2022,7 @@ private struct ChatComposerBar: View {
     let voice: VoiceInput
     @Binding var attachments: [ComposerAttachment]
     @Binding var quote: String?
+    let quoteAuthor: QuoteAuthor?
     let placeholder: String
     /// Whether the Mac has named the chat (a new chat takes no message until it has, item 2025).
     let named: Bool
@@ -2027,7 +2051,7 @@ private struct ChatComposerBar: View {
                         }
                     })),
             attachments: $attachments,
-            quote: $quote,
+            quote: $quote, quoteAuthor: quoteAuthor,
             placeholder: placeholder,
             buttons: composerButtons(
                 hasContent: named && (!words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty),

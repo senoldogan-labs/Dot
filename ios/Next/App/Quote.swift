@@ -1,7 +1,7 @@
 import SwiftUI
 
-// Quoting a message (item 1972): a swipe on a message, or Quote in its menu, puts its words in the composer as a chip above
-// the text; the message sent starts with them as a "> quote", which the model reads and the chat shows as a quote.
+// Quoting a message (item 1972): a swipe on a message, or Quote in its menu, puts its words in a card over the writing row
+// (`QuoteCard`); the message sent starts with them as a "> quote", which the model reads and its bubble shows as a quote.
 
 /// The most characters of a message a quote keeps.
 let quoteLimit: Int = 280
@@ -15,12 +15,6 @@ func quoteOf(_ text: String) -> String? {
     let joined: String = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     guard !joined.isEmpty else { return nil }
     return joined.count > quoteLimit ? String(joined.prefix(quoteLimit - 1)) + "…" : joined
-}
-
-/// The quote's first line, for the chip (pure).
-func quoteChipText(_ quote: String) -> String {
-    let first: Substring = quote.split(separator: "\n", omittingEmptySubsequences: true).first ?? Substring(quote)
-    return first.split(whereSeparator: \.isWhitespace).joined(separator: " ")
 }
 
 /// The words to send: each line of the quote behind "> ", a blank line, then the owner's words (pure).
@@ -185,36 +179,7 @@ extension View {
     }
 }
 
-/// The quote chip above the composer's text: its first line, and a cross that drops it.
-struct QuoteChip: View {
-    let quote: String
-    let remove: () -> Void
-
-    var body: some View {
-        HStack(spacing: Space.xs) {
-            Text(quoteChipText(quote)).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("composer.quote")
-            Button(action: remove) {
-                Symbol(name: "xmark", context: .status).foregroundStyle(Tone.glyph)
-                    .frame(width: Metric.hit, height: Metric.hit)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "Remove the quote", comment: "VoiceOver: the cross on the composer's quote chip"))
-            .accessibilityIdentifier("composer.quote.remove")
-        }
-        .padding(.leading, Space.m)
-        .padding(.trailing, Space.xxs)
-        .frame(minHeight: Metric.hit)
-        .background(Tone.nested, in: Capsule())
-        .padding(.horizontal, Space.xs)
-        .padding(.top, Space.xs)
-        .accessibilityElement(children: .contain)
-    }
-}
-
-/// A quote in a sent message: a bar and the quoted words, small and quiet, above the message that quotes it.
+/// A quote outside a bubble: a bar and the quoted words, small and quiet. In a bubble it is `QuotePanel`.
 struct QuoteBlock: View {
     let quote: String
 

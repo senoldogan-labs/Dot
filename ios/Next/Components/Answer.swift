@@ -476,6 +476,7 @@ struct OwnerMessage: View {
     var thread: String? = nil
     @State private var unfolded: Bool = false
     @Environment(\.messageStamp) private var stamp: MessageStamp?
+    @Environment(\.quoteAuthor) private var quoteAuthor: QuoteAuthor?
     /// The lines shown while folded; a message more than twice as long folds.
     static let foldedLines: Int = 12
 
@@ -483,9 +484,11 @@ struct OwnerMessage: View {
         let (quote, words): (String?, String) = splitQuote(text)
         let long: Bool = words.split(whereSeparator: \.isNewline).count > Self.foldedLines * 2 || words.count > Self.foldedLines * 2 * 42
         VStack(alignment: .trailing, spacing: Space.xxs) {
-            if let quote { QuoteBlock(quote: quote) }
+            if let quote, words.isEmpty { QuoteBlock(quote: quote) }
             if !words.isEmpty {
-                UserBubble(text: words, thread: thread, lineLimit: long && !unfolded ? Self.foldedLines : nil)
+                UserBubble(
+                    text: words, quote: quote, quoteAuthor: quoteAuthor, thread: thread,
+                    lineLimit: long && !unfolded ? Self.foldedLines : nil)
             } else if let stamp {
                 // A message of files alone has no bubble to wear them.
                 BubbleStamp(stamp: stamp, quiet: Tone.tertiary, seen: Tone.live)
