@@ -26,6 +26,12 @@ public struct Engine: Sendable {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: nextAppGroup)?.appending(path: "v2", directoryHint: .isDirectory)
     }
 
+    /// Removes the copies of chats an earlier pairing left in `folder` (item 3738): a phone that lost its key and was not
+    /// forgotten still holds them, and the next Mac must not show them.
+    public static func eraseCopies(in folder: URL) {
+        SyncCache(folder: folder.appending(path: "cache", directoryHint: .isDirectory), beforeWrite: nil).clear()
+    }
+
     /// The runs "Load earlier activity" reads at a time: as many as the web's page (history.js `PAGE_RUNS`).
     public static let earlierPage: Int = 30
 

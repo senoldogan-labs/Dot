@@ -81,6 +81,11 @@ final class AppModel {
     @ObservationIgnored private var galleryReads: [String: (id: UUID, cursor: String?, task: Task<SettingsFailure?, Never>)] = [:]
     @ObservationIgnored private(set) var galleryEpoch = UUID()
     @ObservationIgnored private var sweptDrafts = false
+    /// Changes whenever what is held of a Mac is let go (`resetPairedState`): an answer to a read asked before then is
+    /// the other Mac's and is dropped (item 3738).
+    @ObservationIgnored private(set) var pairedEpoch = UUID()
+    /// The one read of the models and the defaults under way (`refreshModels`).
+    @ObservationIgnored private var modelsRead: Task<Void, Never>?
     /// Rewinds this phone is asking for now (item 3531): the note of one is this ask's, not recovery's, and a second
     /// surface cannot ask for the same rewind while the first is in flight.
     @ObservationIgnored var rewindsInFlight: Set<String> = []
@@ -284,7 +289,11 @@ final class AppModel {
         // A chat the Mac says went may have been a bot's home chat: the agents are read again for the one that follows it.
         let told: Set<String> = Set(next.list.deleted.keys)
         if let before = deletedTold, !told.subtracting(before).isEmpty, engine != nil { rereadAgents() }
-        for thread in told.subtracting(deletedTold ?? []) { draftShelf?.write(PhoneDraft(), to: thread); draftWords[thread] = nil }
+        for thread in told.subtracting(deletedTold ?? []) {
+            draftShelf?.write(PhoneDraft(), to: thread)
+            draftWords[thread] = nil
+            if stepsOverrides[thread] != nil { stepsOverrides[thread] = nil }
+        }
         deletedTold = told
         if next.outbox != outbox { outbox = next.outbox }
         if next.accepted != accepted { accepted = next.accepted }
@@ -507,9 +516,16 @@ final class AppModel {
         if let own = stepsOverrides[thread] { return own }
         return DotEngine.showsSteps(of: thread, overrides: stepsOverrides, parents: helperParents, everywhere: everywhere)
     }
-    /// The asks this phone answered, kept so the transcript can say "by you on this phone".
-    var answeredHere: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "answeredHere") ?? []) {
-        didSet { UserDefaults.standard.set(Array(answeredHere.suffix(300)), forKey: "answeredHere") }
+    /// The asks this phone answered, the newest last, no more than `answeredKept` of them.
+    private var answeredAsks: [String] = UserDefaults.standard.stringArray(forKey: "answeredHere") ?? [] {
+        didSet { UserDefaults.standard.set(answeredAsks, forKey: "answeredHere") }
+    }
+    static let answeredKept: Int = 300
+    /// The asks this phone answered, so the transcript can say "by you on this phone".
+    var answeredHere: Set<String> { Set(answeredAsks) }
+
+    func noteAnswered(_ ask: String) {
+        answeredAsks = Array((answeredAsks.filter { $0 != ask } + [ask]).suffix(Self.answeredKept))
     }
     /// Screenshots and pictures of messages, decoded, kept up to about 48 MB by their bytes (`imageCost`): a decoded
     /// screenshot of 1,600 px is up to 7.7 MB, and a browser run shows dozens; without a limit they were all kept until
@@ -776,8 +792,10 @@ final class AppModel {
         do {
             let key: String = try await DotEngine.pair(host: host, typedCode: code, session: DaemonAPI.makeSession(), keys: keys, hosts: hosts)
             pairingStartWaiting = nil
-            phase = .loading
-            await load { Self.prepare(host: host, key: key) }?.value
+            await installNewPairing {
+                if let folder: URL = Engine.groupFolder() { Engine.eraseCopies(in: folder) }
+                return Self.prepare(host: host, key: key)
+            }
             return nil
         } catch {
             guard case .unreachable = error else { return .pairing(error) }
@@ -787,6 +805,66 @@ final class AppModel {
                 status: .notRun, proof: .notRun)
             if let (_, problem) = diagnose(probe).firstFailure, problem != .other(0) { return .reach(problem) }
             return .pairing(error)
+        }
+    }
+
+    /// The engine of a new pairing is installed over nothing of an earlier one (item 3738).
+    func installNewPairing(read: @escaping @Sendable () -> LaunchResult) async {
+        resetPairedState()
+        phase = .loading
+        await load(read: read)?.value
+    }
+
+    /// Lets go of everything this phone holds of the Mac it was paired with (item 3738), so that nothing of one Mac is
+    /// shown for the next. The key, the address, the outbox and the cache are `forget()`'s.
+    func resetPairedState() {
+        pairedEpoch = UUID()
+        clearGallery()
+        galleryShow = nil
+        show(.empty)
+        // After `show`, which keeps the files of a message just sent and remembers the deletions it was told of.
+        sentFiles = [:]
+        deletedTold = nil
+        chatLimit = ChatListWindow.first
+        shownChats = []
+        videoPreviews.removeAllObjects()
+        agents = []
+        teams = []
+        botsMemo = nil
+        agentsProblem = nil
+        welcomeProblems = [:]
+        palette = nil
+        mentionChats = []
+        models = []
+        chatDefaults = nil
+        modelsProblem = nil
+        modelsRead = nil
+        askPhases = [:]
+        startingChats = [:]
+        routedSends = []
+        steeringQueued = []
+        madeLoops = [:]
+        helperParents = [:]
+        phoneLease = nil
+        phoneQuestion = nil
+        homeFilter = .all
+        pinnedBots = []
+        mutedBots = []
+        stepsOverrides = [:]
+        answeredAsks = []
+        developerMode = false
+        UserDefaults.standard.removeObject(forKey: PrefKey.firstStepsHidden)
+        UserDefaults.standard.removeObject(forKey: PrefKey.welcomeStreamed)
+        draftWords = [:]
+        fixtureDrafts = [:]
+        rewindLeftNotice = nil
+        // The last chat open was that Mac's (item 3444).
+        LastChatStore.clear()
+        if fixtureMac == nil {
+            phoneDrafts.erase()
+            RewindNoteShelf(defaults: .standard).erase()
+            // The standing new-chat choices hold a permission choice: they go with the drafts (item 3582).
+            StandingChoices.erase(.standard)
         }
     }
 
@@ -832,21 +910,10 @@ final class AppModel {
             // The next pairing writes over it (`PhoneKeyStore.save` updates in place), so the pairing screen still opens.
             logger.error("the phone's key could not be deleted error=\(error.description, privacy: .public)")
         }
-        draftWords = [:]
-        fixtureDrafts = [:]
-        rewindLeftNotice = nil
-        if fixtureMac == nil {
-            phoneDrafts.erase()
-            RewindNoteShelf(defaults: .standard).erase()
-            // The standing new-chat choices hold a permission choice: they go with the drafts (item 3582).
-            StandingChoices.erase(.standard)
-        }
         hosts.forget()
-        // The last chat open was that Mac's (item 3444): unpairing forgets it with the key.
-        LastChatStore.clear()
+        resetPairedState()
         fixtureMac = nil
         fixtureAPI = nil
-        show(.empty)
         phase = .unpaired
     }
 
@@ -876,7 +943,11 @@ final class AppModel {
             Task {
                 // Whatever answers at the address proves again that it holds the key before anything of the return
                 // sends it (item 2957): the name may lead elsewhere after a suspend.
-                if returning { await engine.api.connectionBroke() }
+                if returning {
+                    await engine.api.connectionBroke()
+                    // The Mac may offer other models and defaults by now (item 3738).
+                    Task { await refreshModels() }
+                }
                 push?.foreground()
                 push?.show(list)
                 Task { await tellAccess() }
@@ -928,7 +999,7 @@ final class AppModel {
     /// Reads the handover of this iPhone (item 2334): a question that waits opens its sheet. An older daemon, or one with
     /// `[phone]` off, leaves nothing to show.
     func lookAtPhoneLease() async {
-        guard case .loaded(let lease) = await read({ api throws(DaemonRequestError) in try await api.phoneLease() }) else { return }
+        guard case .loaded(let lease) = await readPaired({ api throws(DaemonRequestError) in try await api.phoneLease() }) else { return }
         phoneLease = lease
         phoneQuestion = lease.asked
     }
@@ -1121,7 +1192,7 @@ extension AppModel {
             approvePayment(ask)
             return
         }
-        answeredHere.insert(ask.id)
+        noteAnswered(ask.id)
         perform(.decision(approval: ask.id, run: ask.runId, thread: thread, approve: approve, note: note, remember: remember))
     }
 
@@ -1145,7 +1216,7 @@ extension AppModel {
             return
         }
         askPhases[ask.id] = .submitting
-        answeredHere.insert(ask.id)
+        noteAnswered(ask.id)
         Task {
             do throws(DaemonRequestError) {
                 _ = try await engine.api.approvePayment(
@@ -1155,7 +1226,7 @@ extension AppModel {
                     let phase: AskPhase = await phaseOfRefusedPayment(ask.id, engine: engine, refusal: error)
                     askPhases[ask.id] = phase
                     // A card that still takes an answer was not answered here.
-                    if phase.answerable { answeredHere.remove(ask.id) }
+                    if phase.answerable { answeredAsks.removeAll { $0 == ask.id } }
                 } else if error.statusCode == 404 {
                     askPhases[ask.id] = .answeredElsewhere
                 } else if let code = error.statusCode {
@@ -1203,7 +1274,7 @@ extension AppModel {
         Task {
             do throws(DaemonRequestError) {
                 _ = try await engine.giveSecret(approval: ask.id, value: value)
-                answeredHere.insert(ask.id)
+                noteAnswered(ask.id)
             } catch {
                 if error.statusCode == 409 || error.statusCode == 404 {
                     askPhases[ask.id] = .answeredElsewhere
@@ -1224,7 +1295,7 @@ extension AppModel {
         Task {
             do throws(DaemonRequestError) {
                 _ = try await engine.giveSecrets(approval: ask.id, answers: answers)
-                answeredHere.insert(ask.id)
+                noteAnswered(ask.id)
             } catch {
                 if error.statusCode == 409 || error.statusCode == 404 {
                     askPhases[ask.id] = .answeredElsewhere
@@ -1238,32 +1309,42 @@ extension AppModel {
         }
     }
 
-    /// The models the daemon offers and its defaults, read once per launch for the composer's chip and the chat's
-    /// settings (each again on the next ask while it could not be read).
-    /// A read that fails says why (`modelsProblem`), for the picker to show with its retry: the defaults' too, without
-    /// which no row is marked chosen or Default.
+    /// The models the daemon offers and its defaults, for the composer's chip and the chat's settings: read when one of
+    /// them is not held yet.
     func loadModels() async {
-        guard let api: DaemonAPI = settingsAPI else { return }
+        if models.isEmpty || chatDefaults == nil { await refreshModels() }
+    }
+
+    /// Reads both again, as the Mac's may have changed (item 3738); a read already under way is waited for instead.
+    func refreshModels() async {
+        if let modelsRead { return await modelsRead.value }
+        let reading: Task<Void, Never> = Task { await readModels() }
+        modelsRead = reading
+        await reading.value
+        if modelsRead == reading { modelsRead = nil }
+    }
+
+    /// A read that fails keeps what the same Mac gave before; where nothing is held it says why (`modelsProblem`), for
+    /// the picker to show with its retry: the defaults' too, without which no row is marked chosen or Default.
+    private func readModels() async {
+        guard settingsAPI != nil else { return }
         let place: String = String(localized: "Settings › AI services", comment: "Where on the Mac: the AI services page")
-        var problem: String?
-        if models.isEmpty {
-            do {
-                models = try await api.models()
-            } catch {
-                logger.warning("the models could not be read error=\(String(describing: error), privacy: .public)")
-                problem = failureWords(settingsFailure(error), macPlace: place)
-            }
+        let asked: UUID = pairedEpoch
+        let offered: Loadable<[ProviderModels]> = await read { api throws(DaemonRequestError) in try await api.models() }
+        let status: Loadable<StatusView> = await read { api throws(DaemonRequestError) in try await api.fullStatus() }
+        guard asked == pairedEpoch else { return }
+        var problem: SettingsFailure?
+        switch offered {
+        case .loaded(let read): models = read
+        case .failed(let failure): problem = failure
+        case .loading: break
         }
-        if chatDefaults == nil {
-            do {
-                let status: StatusView = try await api.fullStatus()
-                chatDefaults = ChatDefaults(model: status.models.main, approvals: status.approvals, goalMode: status.goalMode)
-            } catch {
-                logger.warning("the daemon's defaults could not be read error=\(String(describing: error), privacy: .public)")
-                problem = problem ?? failureWords(settingsFailure(error), macPlace: place)
-            }
+        switch status {
+        case .loaded(let read): chatDefaults = ChatDefaults(model: read.models.main, approvals: read.approvals, goalMode: read.goalMode)
+        case .failed(let failure): problem = problem ?? failure
+        case .loading: break
         }
-        modelsProblem = problem
+        modelsProblem = models.isEmpty || chatDefaults == nil ? problem.map { failureWords($0, macPlace: place) } : nil
     }
 
     /// A model's name as the daemon gives it, else the reference's last part ("claude_code:opus" → "opus").
@@ -1274,14 +1355,16 @@ extension AppModel {
     /// The pickers' lists, read again each time a composer opens, so that a skill of a plugin installed since shows (item
     /// 2431); a list that cannot be read keeps what was read before and says so in the log.
     func loadPalette() async {
-        guard let engine else { return }
-        do {
-            palette = try await engine.api.palette()
-            if agents.isEmpty { agents = try await engine.api.agents() }
-            teams = try await engine.api.teams()
-            mentionChats = try await engine.api.mentionChats(limit: AppModel.mentionChatsRead)
-        } catch {
-            logger.warning("the composer's lists could not be read error=\(String(describing: error), privacy: .public)")
+        guard engine != nil else { return }
+        if case .loaded(let read) = await readPaired({ api throws(DaemonRequestError) in try await api.palette() }) { palette = read }
+        if agents.isEmpty, case .loaded(let read) = await readPaired({ api throws(DaemonRequestError) in try await api.agents() }) {
+            agents = read
+        }
+        if case .loaded(let read) = await readPaired({ api throws(DaemonRequestError) in try await api.teams() }) { teams = read }
+        if case .loaded(let read) = await readPaired({ api throws(DaemonRequestError) in
+            try await api.mentionChats(limit: AppModel.mentionChatsRead)
+        }) {
+            mentionChats = read
         }
     }
 

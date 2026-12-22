@@ -1278,6 +1278,7 @@ struct BotNewChat: View {
                     model.keepNewChatChoices(picked, of: draftKey)
                     choosing = false
                 }, cancel: { choosing = false })
+                .task { await model.refreshModels() }
         }
     }
 
