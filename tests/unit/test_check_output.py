@@ -68,8 +68,10 @@ async def test_the_total_output_limit_stops_a_check_instead_of_accepting_its_ver
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(precheck, "_MAX_CHECK_BYTES", 128, raising=False)
-    with pytest.raises(PrecheckError, match="output limit"):
-        await _check([b"x" * 128, b'\n{"wake": true}\n'], monkeypatch, tmp_path)
+    with pytest.raises(PrecheckError, match="output limit") as stopped:
+        await _check([b"row 17\n" + b"x" * 121, b'\n{"wake": true}\n'], monkeypatch, tmp_path)
+    # What it was printing is said, as of any failed check.
+    assert precheck.failure_line(stopped.value).startswith("the check exceeded its output limit: row 17 xxx")
 
 
 async def test_two_hundred_mib_of_body_keeps_the_complete_last_verdict(

@@ -9,8 +9,8 @@ a run's commands get, for at most :data:`CHECK_TIMEOUT_S`. The contract of what 
 - Everything it printed before that line is its output: the run it wakes reads it, fenced as data written by others.
 
 Anything else is a failure, said with the reason and kept apart from "nothing to wake for": a file that is not there or
-not executable, a name that is not a plain file name, an exit code other than 0, a check past its time, a last line
-that is not the contract's. A failure is never taken as a quiet check.
+not executable, a name that is not a plain file name, an exit code other than 0, a check past its time, more printed
+than :data:`_MAX_CHECK_BYTES`, a last line that is not the contract's. A failure is never taken as a quiet check.
 """
 
 import asyncio
@@ -183,7 +183,11 @@ async def _collect(
     except TimeoutError:
         if not deadline.expired():
             raise
-    raise PrecheckError("the check exceeded its output limit", {"check": name, "limit_bytes": _MAX_CHECK_BYTES})
+    written: str = tail.decode("utf-8", errors="replace")
+    raise PrecheckError(
+        "the check exceeded its output limit",
+        {"check": name, "limit_bytes": _MAX_CHECK_BYTES, "stderr": _shown(written), "stdout": _shown(out.tail)},
+    )
 
 
 async def run_check(

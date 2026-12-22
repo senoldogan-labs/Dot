@@ -238,7 +238,9 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
   nothing of yours; with `[updates] auto` the daemon then downloads a newer Claude Code, OpenCode or Firecrawl Local
   with npm, Claude Code's installer or cargo and installs it as you (never with sudo), while no task works. Such an
   install runs the package's own install scripts, as installing it by hand does: an update is only as safe as the
-  release it takes, which is why Claude Code follows its `stable` channel, a week behind `latest`.
+  release it takes, which is why Claude Code follows its `stable` channel, a week behind `latest`. npm and cargo read
+  no settings of theirs that a task may have written: they start with an empty folder of their own (item 3898). The
+  two programs, and the toolchains and settings of rustup where `cargo` is its, stay in folders a task can write.
 - **To your Google and Microsoft accounts, once you sign one in: what the mail and calendar tools ask.** `mail_search`,
   `mail_read` and `calendar_events` ask Gmail and Google Calendar (`googleapis.com`) or Microsoft Graph
   (`graph.microsoft.com`) for your messages and events, with the words of a search (see
@@ -1281,13 +1283,15 @@ checks hold for such a run, and neither asks you:
   (item 467): the page's lines show `[hidden]` in its place, in the view of the page, in a search of it and in what
   changed after a step, and a screenshot covers the field in every frame, a payment provider's too. The fields are the
   ones Dot refuses to fill, by the page's marking (a `password` input, an `autocomplete` that names a secret); the
-  field's name and ref stay, so it can still be found and filled. A value you type during a takeover, or one a page
-  fills in, stays out of the model's conversation that way; typed from the screen that shows the page (item 470), it
-  goes to the page and nowhere else: the daemon keeps how many clicks and scrolls there were and whether anything was
-  typed, and a failure of the page is told without what you typed. A script of the run (`browser_eval`) could have
-  left a listener in the page, or in a tab it opened, that copies what you type there, so taking over a chat in which
-  one ran closes the chat's other tabs and opens the page again from its address first, a new document with no script
-  of the run in it (item 554); a form the page was the answer of is not sent again, and the run is told in its next view.
+  field's name and ref stay, so it can still be found and filled. On a page with thousands of filled fields, one that
+  was not asked within 10 seconds whether it is such a field has its value hidden too, in every mode in which fields are
+  asked. A value you type during a takeover, or one a page fills in, stays out of the model's conversation that way;
+  typed from the screen that shows the page (item 470), it goes to the page and nowhere else: the daemon keeps how many
+  clicks and scrolls there were and whether anything was typed, and a failure of the page is told without what you
+  typed. A script of the run (`browser_eval`) could have left a listener in the page, or in a tab it opened, that copies
+  what you type there, so taking over a chat in which one ran closes the chat's other tabs and opens the page again from
+  its address first, a new document with no script of the run in it (item 554); a form the page was the answer of is not
+  sent again, and the run is told in its next view.
   You act there, not Dot: nothing passes the policy,
   and in Dot's own Chrome the URL rules judge where your taps lead as they judge a run's; in your own Chrome (`attach`)
   they do not, as for a run's clicks. In `yolo` nothing is masked (item 443): the run reads all it is shown. A page
