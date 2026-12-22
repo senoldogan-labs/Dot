@@ -1443,7 +1443,7 @@ struct WritePickerSheet: View {
     let close: () -> Void
     @Environment(AppModel.self) private var model: AppModel
 
-    private var bots: [Bot] { model.bots.filter { listsAsRow($0) && !standsHidden($0) } }
+    private var bots: [Bot] { model.bots.filter { listsAsRow($0, pinned: model.pinnedBots) && !standsHidden($0) } }
 
     var body: some View {
         List {

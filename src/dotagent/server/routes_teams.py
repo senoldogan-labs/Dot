@@ -33,18 +33,13 @@ def members_of(team: TeamRecord, agents: Mapping[str, AgentRecord]) -> list[Agen
 def team_only_agents(
     agents: Sequence[AgentRecord], teams: Sequence[TeamRecord], with_own_chat: Collection[str]
 ) -> frozenset[str]:
-    """The ids of the agents that exist only as members of a team (item 2892), which the lists leave out as rows of
-    their own: an agent made with a team (``made_with_team``), that team still having it, and no chat of its own with
-    the owner (``with_own_chat``). One the owner made on its own and later added to a team, one with a chat of its own,
-    and one taken out of its team keep their rows."""
-    members: dict[str, frozenset[str]] = {team.id: frozenset(team.agents) for team in teams}
-    return frozenset(
-        agent.id
-        for agent in agents
-        if agent.made_with_team is not None
-        and agent.id in members.get(agent.made_with_team, frozenset())
-        and agent.id not in with_own_chat
-    )
+    """The ids of the agents that exist only as members of a team (items 2892 and 3808), which the lists leave out as
+    rows of their own: a team has it, and it has no chat of its own with the owner (``with_own_chat``). It is read from
+    what stands now, never from how the agent was made: the owner makes a team from the phone, on a page, by a ready
+    team or by asking Dot, and one that joined later is reached inside its team just the same. An agent with a chat of
+    its own keeps its row, and one taken out of its last team gets it back."""
+    members: frozenset[str] = frozenset(member for team in teams for member in team.agents)
+    return frozenset(agent.id for agent in agents if agent.id in members and agent.id not in with_own_chat)
 
 
 async def agents_by_id(store: Store) -> dict[str, AgentRecord]:
