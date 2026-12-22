@@ -35,7 +35,8 @@ from its prompt cache (the first word of an answer came after 30 to 50 seconds o
 `first_token_seconds` on each `model_call` event measures it from now on); a note an earlier message of the chat was
 handed is not repeated while its text stands, comes again when it changed (a correction on the Memory page, a run's
 update), and is named as forgotten when it was, since the old text stays in the chat; a note folded into a summary, in
-the run or since, is handed again after the summary, as it stands then.
+the run or since, is handed again after the summary, as it stands then, and a note named as forgotten is named again
+when the summary folded that line away (item 3795).
 
 The notes can be put in order, pinned and forgotten with your yes (item 584). **Sort by**, over the notes'
 card and outside the choices and the search, lists them by when they were changed, when a run was last handed them,
