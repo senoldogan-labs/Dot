@@ -30,6 +30,7 @@ from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.connector import StreamCodec, parse_event_object, post_json, retry_with_reset, stream_model_reply
 from dotagent.llm.http import SseEvent, build_client, request_context
+from dotagent.llm.kept_facts import FACTS_TTL_S
 from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import WireError, classify_generic, error_from_stream, wire_error_from_object
 from dotagent.llm.traits import ModelTraits, choose_effort, info_from_traits
@@ -615,6 +616,8 @@ class AntigravityProvider:
         self._listing_lock: asyncio.Lock = asyncio.Lock()
         self._listings: int = 0
         self._entries: dict[str, JsonObject] = {}
+        # When what :attr:`_entries` says is asked again, on the clock :func:`time.monotonic` reads.
+        self._entries_until: float = 0.0
         self._places: CallPlaces = CallPlaces(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
 
@@ -700,14 +703,19 @@ class AntigravityProvider:
                 for model, entry in models.items()
                 if isinstance(entry, dict) and is_chat_model(model, entry)
             }
+            self._entries_until = time.monotonic() + FACTS_TTL_S
             self._listings += 1
 
-    async def model_info(self, model: str) -> ModelInfo:
-        if model not in self._entries:
+    async def _traits(self, model: str) -> ModelTraits:
+        """What the account's listing says of ``model``, read again after a while (item 3759), or what its name says
+        when it is not in the listing."""
+        if model not in self._entries or time.monotonic() >= self._entries_until:
             await self._load_models()
         entry: JsonObject | None = self._entries.get(model)
-        traits: ModelTraits = traits_of(model, entry) if entry is not None else assumed_traits(model)
-        return info_from_traits(model, traits, True)
+        return traits_of(model, entry) if entry is not None else assumed_traits(model)
+
+    async def model_info(self, model: str) -> ModelInfo:
+        return info_from_traits(model, await self._traits(model), True)
 
     async def list_models(self) -> tuple[ModelInfo, ...]:
         await self._load_models()
@@ -739,10 +747,7 @@ class AntigravityProvider:
         )
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
-        if request.model not in self._entries:
-            await self._load_models()
-        entry: JsonObject | None = self._entries.get(request.model)
-        traits: ModelTraits = traits_of(request.model, entry) if entry is not None else assumed_traits(request.model)
+        traits: ModelTraits = await self._traits(request.model)
         sent: list[bool] = []
 
         async def send(project: str, token: str) -> ModelReply:

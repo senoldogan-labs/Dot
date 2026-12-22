@@ -3,17 +3,20 @@ configuration names that it lacks are said, and a pull the owner starts runs in 
 server on this Mac (a real HTTP server on 127.0.0.1, no network beyond it)."""
 
 import asyncio
-from collections.abc import Iterator
+import json
+from collections.abc import AsyncIterator, Iterator
 
 import httpx
 import pytest
 from ollama_stand_in import EMBEDDER, REFUSAL, REFUSED, OllamaState, ollama_stand_in
 
 from dotagent.config import AppConfig, OllamaConfig, load_default_config
+from dotagent.core.errors import ProviderHttpError
 from dotagent.llm.ollama import OllamaProvider, RetiredModels, is_cloud_model, num_ctx_for, parse_model_details
 from dotagent.llm.ollama_local import (
     PullState,
     apply_pull_line,
+    failed_pull,
     is_pull_name,
     missing_models,
     named_ollama_models,
@@ -74,6 +77,10 @@ def test_a_model_is_missing_unless_the_server_lists_it_and_a_name_without_a_tag_
     named: tuple[str, ...] = ("bonsai-2:9b", "bge-m3", "gemma4:cloud")
     assert missing_models(named, ("bge-m3:latest",)) == ("bonsai-2:9b", "gemma4:cloud")
     assert missing_models(named, ("bonsai-2:9b", "bge-m3:latest", "gemma4:cloud")) == ()
+    # The colon of a registry's port is no tag's (item 3759).
+    of_a_registry: tuple[str, ...] = ("localhost:5000/m", "hf.co/user/repo")
+    assert missing_models(of_a_registry, ("localhost:5000/m:latest", "hf.co/user/repo:latest")) == ()
+    assert missing_models(("localhost:5000/m:8b",), ("localhost:5000/m:latest",)) == ("localhost:5000/m:8b",)
 
 
 def test_only_a_name_ollama_takes_is_pulled() -> None:
@@ -97,6 +104,9 @@ def test_the_progress_lines_move_the_pull_and_its_last_line_ends_it() -> None:
     cut: PullState = unfinished_pull(state, 5.0)
     assert cut.done and cut.error is not None, "a stream that ended before success is a failure"
     assert unfinished_pull(done, 5.0) == done
+    # A pull that ended stays as it ended, whatever comes after (item 3759).
+    assert apply_pull_line(done, {"error": REFUSAL}, 5.0) == done == failed_pull(done, "the connection broke", 5.0)
+    assert apply_pull_line(failed, {"status": "success"}, 5.0) == failed
 
 
 # ------------------------------------------------------------------ a stand-in Ollama on this Mac
@@ -195,6 +205,64 @@ async def test_a_pull_the_registry_refuses_ends_on_its_words_and_nothing_is_adde
         await provider.aclose()
     assert failed.error == REFUSAL
     assert server.installed == [EMBEDDER]
+
+
+async def test_a_connection_that_breaks_after_success_neither_fails_nor_repeats_the_pull() -> None:
+    asked: list[str] = []
+
+    class _Breaks(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield b'{"status": "pulling manifest"}\n{"status": "success"}\n'
+            raise httpx.ReadError("the connection broke")
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return httpx.Response(200, stream=_Breaks())
+
+    provider: OllamaProvider = _provider("http://127.0.0.1:9")
+    provider._client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+
+    async def local() -> OllamaProvider:
+        return provider
+
+    pulls: OllamaPulls = OllamaPulls(local)
+    try:
+        pulls.start(_CHAT)
+        done: PullState = await _settled(pulls, _CHAT)
+    finally:
+        await provider.aclose()
+    assert (done.status, done.error, asked) == ("success", None, ["/api/pull"])
+
+
+async def test_one_model_that_cannot_be_described_leaves_the_others_listed_and_few_are_asked_at_once() -> None:
+    at_once: list[int] = []
+    asking: set[str] = set()
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": f"m{number}"} for number in range(12)]})
+        model: str = json.loads(request.content)["model"]
+        asking.add(model)
+        at_once.append(len(asking))
+        for _ in range(3):
+            await asyncio.sleep(0)
+        asking.discard(model)
+        if model == "m3":
+            return httpx.Response(400, json={"error": "a broken template"})
+        return httpx.Response(200, json={"capabilities": ["completion", "tools"]})
+
+    provider: OllamaProvider = _provider("http://127.0.0.1:9")
+    provider._client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    try:
+        view: ProviderModels = await _listed(provider, "ollama:m1")
+        assert len(view.models) == 11 and "ollama:m3" not in [option.ref for option in view.models]
+        assert view.error is not None and "m3" in view.error and "a broken template" in view.error
+        assert max(at_once) == 4
+        # Who takes a model the list lacks as one the server lacks (the doctor) is told that the list failed.
+        with pytest.raises(ProviderHttpError, match="a broken template"):
+            await provider.list_models()
+    finally:
+        await provider.aclose()
 
 
 async def test_a_server_that_does_not_answer_fails_the_pull_with_why() -> None:

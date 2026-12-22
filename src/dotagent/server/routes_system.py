@@ -245,6 +245,7 @@ async def _provider_models(
     named_ollama: tuple[str, ...] = named_ollama_models(models_config, review_config)
     missing: tuple[str, ...] = ()
     configured: tuple[ModelInfo, ...] = ()
+    undescribed: tuple[str, ...] = ()
     try:
         connector: ChatProvider = await router.provider(provider)
         if isinstance(connector, CustomProvider):
@@ -252,6 +253,7 @@ async def _provider_models(
         if isinstance(connector, OllamaProvider):
             chat: OllamaChatModels = await connector.chat_models()
             infos: tuple[ModelInfo, ...] = chat.models
+            undescribed = chat.failed
             if connector.on_this_mac():
                 missing = missing_models(named_ollama, chat.installed)
         else:
@@ -274,8 +276,8 @@ async def _provider_models(
     return ProviderModels(
         provider=provider,
         models=[_option(provider, info, default_effort, labels) for info in infos],
-        error=None,
-        problem=None,
+        error=f"Some models could not be read. {'; '.join(undescribed)}" if undescribed else None,
+        problem="failed" if undescribed else None,
         retired=retired,
         pull=local,
         missing=list(missing),

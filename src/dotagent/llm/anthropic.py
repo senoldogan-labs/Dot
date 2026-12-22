@@ -6,6 +6,8 @@ through :class:`MessagesOptions`. What a model can do is read from the Models AP
 here; fast mode is the exception, as the Models API does not say which models have it (``FAST_MODE_MODELS``).
 """
 
+import time
+from functools import partial
 from urllib.parse import quote, urlencode
 
 import httpx
@@ -19,6 +21,7 @@ from dotagent.core.types import JsonObject
 from dotagent.llm.codec_messages import MessagesOptions, MessagesState, build_messages_body, messages_codec
 from dotagent.llm.connector import StreamCodec, get_json, retry_with_reset, stream_model_reply
 from dotagent.llm.http import build_client, request_context
+from dotagent.llm.kept_facts import FACTS_TTL_S, KeptFacts
 from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import classify_anthropic
 from dotagent.llm.traits import ModelTraits, info_from_traits
@@ -37,6 +40,8 @@ _FAST_MODE_BETA: str = "fast-mode-2026-02-01"
 FAST_MODE_MODELS: frozenset[str] = frozenset({"claude-opus-5-5", "claude-opus-5", "claude-opus-4-8"})
 # The largest page of the model listing.
 _PAGE_SIZE: int = 1000
+# The pages after which a listing that still goes on is taken as one that never ends.
+_MOST_PAGES: int = 50
 _OPTIONS: MessagesOptions = MessagesOptions(
     adaptive_thinking=True,
     prompt_cache=True,
@@ -92,7 +97,7 @@ def claude_traits(entry: JsonObject) -> ModelTraits:
 
 
 class AnthropicProvider:
-    """Connector to the Anthropic API. A model's traits are read from the Models API once and kept."""
+    """Connector to the Anthropic API. A model's traits are read from the Models API and kept for a while."""
 
     def __init__(self, config: AnthropicConfig, api_key: str) -> None:
         self._config: AnthropicConfig = config
@@ -103,7 +108,7 @@ class AnthropicProvider:
             **self._headers,
             "anthropic-beta": f"{_THINKING_BINDING_BETA},{_FAST_MODE_BETA}",
         }
-        self._traits_cache: dict[str, ModelTraits] = {}
+        self._facts: KeptFacts[ModelTraits] = KeptFacts(FACTS_TTL_S, time.monotonic)
         self._places: CallPlaces = CallPlaces(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
 
@@ -118,13 +123,10 @@ class AnthropicProvider:
         return await get_json(self._client, self._url(path), self._headers, classify_anthropic, self._policy, label)
 
     async def _traits(self, model: str) -> ModelTraits:
-        cached: ModelTraits | None = self._traits_cache.get(model)
-        if cached is not None:
-            return cached
-        entry: JsonObject = await self._get_json(f"/models/{quote(model, safe='')}", "anthropic.model")
-        traits: ModelTraits = claude_traits(entry)
-        self._traits_cache[model] = traits
-        return traits
+        return await self._facts.get(model, partial(self._read_traits, model))
+
+    async def _read_traits(self, model: str) -> ModelTraits:
+        return claude_traits(await self._get_json(f"/models/{quote(model, safe='')}", "anthropic.model"))
 
     async def model_info(self, model: str) -> ModelInfo:
         return info_from_traits(model, await self._traits(model), False)
@@ -133,6 +135,7 @@ class AnthropicProvider:
         """Every model the key can use, read page by page; their traits are kept for the requests that follow."""
         entries: dict[str, JsonObject] = {}
         after: str = ""
+        asked: set[str] = set()
         while True:
             query: dict[str, str] = {"limit": str(_PAGE_SIZE), **({"after_id": after} if after else {})}
             page: JsonObject = await self._get_json(f"/models?{urlencode(query)}", "anthropic.models")
@@ -140,14 +143,16 @@ class AnthropicProvider:
             if page.get("has_more") is not True:
                 break
             last: str = get_str(page, "last_id")
-            if not last or last == after:
+            if not last or last in asked or len(asked) >= _MOST_PAGES:
                 raise ProviderProtocolError(
                     "the model listing has more pages but does not say where the next one starts",
-                    {"after_id": after, "last_id": last},
+                    {"after_id": after, "last_id": last, "pages": len(asked) + 1},
                 )
+            asked.add(last)
             after = last
-        self._traits_cache |= {model: claude_traits(entry) for model, entry in entries.items()}
-        return tuple(info_from_traits(model, self._traits_cache[model], False) for model in sorted(entries))
+        traits: dict[str, ModelTraits] = {model: claude_traits(entry) for model, entry in entries.items()}
+        self._facts.replace(traits)
+        return tuple(info_from_traits(model, traits[model], False) for model in sorted(traits))
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         traits: ModelTraits = await self._traits(request.model)

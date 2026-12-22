@@ -50,9 +50,18 @@ def _count(value: JsonValue) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
 
 
+def ends_pull(line: JsonObject) -> bool:
+    """Whether ``line`` is the last word of a pull: that it succeeded, or an error."""
+    error: JsonValue = line.get("error")
+    return line.get("status") == _SUCCESS or (isinstance(error, str) and error != "")
+
+
 def apply_pull_line(state: PullState, line: JsonObject, now: float) -> PullState:
     """The pull after one line of Ollama's progress: an ``error`` ends it with that error, ``status: success`` ends it
-    well, any other status is the step it is on, with the bytes of the part it downloads when the line gives them."""
+    well, any other status is the step it is on, with the bytes of the part it downloads when the line gives them. A
+    pull that ended stays as it ended."""
+    if state.done:
+        return state
     error: JsonValue = line.get("error")
     if isinstance(error, str) and error != "":
         return state.model_copy(update={"error": error, "done": True, "ended_at": now})
@@ -67,14 +76,15 @@ def apply_pull_line(state: PullState, line: JsonObject, now: float) -> PullState
 
 
 def failed_pull(state: PullState, error: str, now: float) -> PullState:
-    """The pull ended on ``error`` that came from no line of Ollama's (the connection broke, the server refused)."""
+    """The pull ended on ``error`` that came from no line of Ollama's (the connection broke, the server refused);
+    one that had ended stays as it ended."""
+    if state.done:
+        return state
     return state.model_copy(update={"error": error, "done": True, "ended_at": now})
 
 
 def unfinished_pull(state: PullState, now: float) -> PullState:
     """The pull whose stream ended without Ollama's last line: a failure, not a success."""
-    if state.done:
-        return state
     return failed_pull(state, "Ollama's progress ended before it said the model was pulled", now)
 
 
@@ -100,8 +110,9 @@ def named_ollama_models(models: ModelsConfig, review: CodeReviewConfig) -> tuple
 
 
 def _full_name(name: str) -> str:
-    """``name`` as Ollama lists it: a name without a tag is ``:latest``."""
-    return name if ":" in name else f"{name}:latest"
+    """``name`` as Ollama lists it: a name without a tag is ``:latest``. The colon of a registry's port
+    (``localhost:5000/model``) is no tag's."""
+    return name if ":" in name.rpartition("/")[2] else f"{name}:latest"
 
 
 def missing_models(named: tuple[str, ...], installed: tuple[str, ...]) -> tuple[str, ...]:

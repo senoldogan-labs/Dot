@@ -395,6 +395,9 @@ function buildComposer(ctx) {
  * lists it. */
 function mainProblem(providers, main) {
   const provider = providers.find((candidate) => candidate.provider === providerOf(main));
+  if (provider.models.some((model) => model.ref === main)) {
+    return null;
+  }
   const label = providerLabel(provider.provider);
   if (provider.problem === "no_key") {
     return t("views.runs.noLabelKeyIsSet", { label });
@@ -405,7 +408,7 @@ function mainProblem(providers, main) {
   if (provider.error !== null) {
     return provider.error;
   }
-  return provider.models.some((model) => model.ref === main) ? null : t("views.runs.labelDoesNotOfferIt", { label });
+  return t("views.runs.labelDoesNotOfferIt", { label });
 }
 
 /**
