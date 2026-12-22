@@ -168,6 +168,49 @@ async def test_the_wait_is_read_from_the_runs_and_ends_with_an_answer_or_a_week(
         await store.close()
 
 
+async def _noted_run(store: Store, thread: ThreadRecord) -> RunRecord:
+    """A firing that began under the note of an open wait, asked nothing (as the note tells it) and met the wall."""
+    run: RunRecord = await store.create_run(
+        thread.id, "Check Fiverr.", "task", "ollama:a", None, SCHEDULE_SOURCE, "medium", "standard", None, "ask", True,
+        None, None,
+    )  # fmt: skip
+    result: str = f"Still behind it.{GOAL_CHECK_MARK}{OWNER_WAIT_NOTE}the wall stands"
+    await store.end_run(run.id, "done", result, {"needs": "", "wait_noted": True})
+    return await store.get_run(run.id)
+
+
+async def test_a_firing_blocked_again_under_the_note_keeps_the_first_ask_and_its_week(tmp_path: Path) -> None:
+    """Item 3719: the firing under the note ended as a fresh wait with nothing asked, so the next note quoted an empty
+    ask and the seven days began again at every firing: the part was never tried again."""
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        schedule: ScheduleRecord = await store.add_schedule(
+            "Fiverr", "0 9 * * *", None, "Check Fiverr.", "task", 100.0, UNSET_OPTIONS, None, True
+        )
+        first: ThreadRecord = await store.create_thread("Fiverr", SCHEDULE_SOURCE)
+        blocked: RunRecord = await _blocked_run(store, schedule, first)
+        # Each firing has a chat of its own, as a schedule's do unless it goes on in one.
+        later: ThreadRecord = await store.create_thread("Fiverr", SCHEDULE_SOURCE)
+        await store.link_schedule_thread(later.id, schedule.id)
+        again: RunRecord = await _noted_run(store, later)
+        ended: float = blocked.finished_at or blocked.created_at
+        wait: OwnerWait | None = await owner_wait_of(store, schedule.id, ended + 60.0)
+        assert wait == OwnerWait(run_id=blocked.id, needs=NEEDS, since=ended)
+        assert NEEDS in owner_wait_block(wait, ZONE)
+        # A week from the first ask, not from the last firing that met the wall.
+        just_past: float = blocked.created_at + OWNER_WAIT_HOLDS_S + (again.created_at - blocked.created_at) / 2
+        assert await owner_wait_of(store, schedule.id, just_past) is None
+        # The owner may answer in the chat of the firing that told them it still waits.
+        answer: RunRecord = await store.create_run(
+            later.id, "I logged in.", "task", "ollama:a", None, "ui", "medium", "standard", None, "ask", True, None,
+            None,
+        )  # fmt: skip
+        await store.finish_run(answer.id, "done", "Noted.")
+        assert await owner_wait_of(store, schedule.id, ended + 180.0) is None
+    finally:
+        await store.close()
+
+
 async def test_the_wait_holds_for_seven_days_however_many_firings_come_after_it(tmp_path: Path) -> None:
     """The review of item 1952: looking at the newest ten runs forgot the wait after ten firings, so a schedule that
     fires every two hours met the wall again in a day. A resumption of a run is no answer of the owner's either."""
