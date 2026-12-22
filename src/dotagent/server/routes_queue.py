@@ -84,7 +84,11 @@ async def _named_files(ctx: ServerContext, message: QueuedMessage) -> list[Queue
 
 
 async def queue_view(ctx: ServerContext, thread_id: str) -> QueueView:
-    """A chat's queue as its page shows it (and a chat's view, item 1686)."""
+    """A chat's queue as its page shows it (and a chat's view, item 1686), of what is committed alone."""
+    return await ctx.runtime.store.read_committed(lambda: _queue_view(ctx, thread_id))
+
+
+async def _queue_view(ctx: ServerContext, thread_id: str) -> QueueView:
     store: Store = ctx.runtime.store
     thread: ThreadRecord = await store.get_thread(thread_id)
     chat: ThreadRecord = thread if thread.lane_of is None else await store.get_thread(thread.lane_of)

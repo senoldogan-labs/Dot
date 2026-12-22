@@ -2386,6 +2386,7 @@ async def _whole[R](store: "Store", write: Awaitable[R]) -> R:
     except BaseException:
         # A local vector write may have updated the snapshot before its transaction failed.
         store._memory_vector_cache = None
+        store._undone += 1
         await store._db.rollback()
         raise
 
@@ -2562,6 +2563,9 @@ class Store:
         self._image_dir: Path = image_dir
         # The one door for writes (``_writing``): the daemon's writers take turns on the one connection.
         self._write_lock: asyncio.Lock = asyncio.Lock()
+        # How many writes were taken back (``_whole``): what a read made beside one may hold rows that never were
+        # (:meth:`read_committed`).
+        self._undone: int = 0
         # What the events of each model's newest finished runs counted (item 1918), by model and run, with how many
         # events the run held: reading every run's events took a second and more at every run's start.
         self._run_counts: dict[str, dict[str, tuple[int, RunEventCounts]]] = {}
@@ -2629,29 +2633,59 @@ class Store:
         async with self._db.execute(sql, params) as cursor:
             return list(await cursor.fetchall())
 
+    async def _all_committed(self, sql: str, params: Sequence[object]) -> list[aiosqlite.Row]:
+        """:meth:`_all` once the write under way has ended: the connection shows its own half-done writes to a read."""
+        async with self._write_lock:
+            return await self._all(sql, params)
+
+    async def _stood(self, undone: int) -> bool:
+        """Whether no write was taken back since the count ``undone``, the write under way waited for."""
+        async with self._write_lock:
+            return self._undone == undone
+
+    async def read_committed[R](self, read: Callable[[], Awaitable[R]]) -> R:
+        """What ``read``, several reads of this store, returns, made again when a write beside it was taken back (item
+        3641): the connection shows a write's rows before they are committed, so the read may hold rows that never
+        were, or fail on one that is gone. A write that was committed needs no second read: it moves the revision past
+        the one the read gives. ``read`` is made without the write lock, which its own reads may take."""
+        while True:
+            undone: int = self._undone
+            try:
+                value: R = await read()
+            except StoreError:
+                if await self._stood(undone):
+                    raise
+                continue
+            if await self._stood(undone):
+                return value
+
     # ----- the chats' revisions (item 1686) -------------------------------------------------
+    # Read only as committed: a revision whose write is taken back is given again to the next change, which a client
+    # that has heard of it would take for one it knows (item 3641).
 
     async def thread_revision(self, thread_id: str) -> int:
         """The chat's revision (:mod:`dotagent.store.revisions`), the newest of its family's (item 2013): of the chat a
         thread is or is a lane of, and of that chat's lanes, since a chat's view and a lane's both show the chat's
         tasks; ``NotFoundError`` for no chat."""
-        row: aiosqlite.Row | None = await self._one(
+        rows: list[aiosqlite.Row] = await self._all_committed(
             f"SELECT MAX(t.revision) AS revision FROM threads AS me JOIN threads AS t ON {_FAMILY_SQL} WHERE me.id = ?",
             (thread_id,),
         )
-        if row is None or row["revision"] is None:
+        if not rows or rows[0]["revision"] is None:
             raise NotFoundError("thread not found", {"thread_id": thread_id})
-        return int(row["revision"])
+        return int(rows[0]["revision"])
 
     async def newest_thread_revision(self) -> int:
         """The revision the last change of any chat took, 0 before any."""
-        row: aiosqlite.Row | None = await self._one("SELECT value FROM kv WHERE key = ?", (REVISION_COUNTER_KEY,))
-        return 0 if row is None else int(row["value"])
+        rows: list[aiosqlite.Row] = await self._all_committed(
+            "SELECT value FROM kv WHERE key = ?", (REVISION_COUNTER_KEY,)
+        )
+        return int(rows[0]["value"]) if rows else 0
 
     async def thread_revisions_after(self, after: int) -> list[ThreadRevision]:
         """The chats whose revision is past ``after``, and the chats deleted since, in the order of their revisions.
         One statement reads both, so that a write of another process between two reads cannot skip a chat."""
-        rows: list[aiosqlite.Row] = await self._all(
+        rows: list[aiosqlite.Row] = await self._all_committed(
             "SELECT id AS name, revision AS revision, 0 AS deleted FROM threads WHERE revision > ? "
             # A thread's change is its family's too (item 2013): its chat's and every other lane's of that chat,
             # whose views show the chat's tasks.
@@ -2678,7 +2712,7 @@ class Store:
         if not named:
             return {}
         marks: str = ", ".join("?" for _ in named)
-        rows: list[aiosqlite.Row] = await self._all(
+        rows: list[aiosqlite.Row] = await self._all_committed(
             f"SELECT me.id AS chat, MAX(t.revision) AS revision FROM threads AS me JOIN threads AS t ON {_FAMILY_SQL}"
             f" WHERE me.id IN ({marks}) GROUP BY me.id",
             named,
