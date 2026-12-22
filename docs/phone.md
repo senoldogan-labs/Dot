@@ -859,7 +859,9 @@ header itself has no background colour of its own, scrolled or unscrolled, in li
 and dark alike; only the back button, the ⋯ menu and the name's capsule sit in their own glass over the chat,
 and the mascot stands on the chat itself. Dot's own chat draws no scroll-edge band over it either — no lighter bar and no hairline
 (item 3605) — so scrolled text passes under the mascot and its name; the room the transcript keeps under the
-header keeps the row of chat chips clear of the head. A chat without that head keeps the band: a task's chat opened
+header keeps the row of chat chips clear of the head. At the accessibility text sizes the large words would run
+through the name, so there the transcript fades out under the head instead (item 3904). A chat without that head
+keeps the band: a task's chat opened
 from another chat and a helper's, whose title is plain text (item 3867), the chats of other bots and of groups, and
 Dot's own with **Show Dot in chats** off. So do the pages of Settings. It is the system's hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band
 under the title instead of mixing with it, the band covering the whole header and the chips under it. In a truly empty chat with Dot —

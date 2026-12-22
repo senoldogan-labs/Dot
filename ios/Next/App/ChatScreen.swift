@@ -124,6 +124,29 @@ func chatHasStream(_ thread: String, starting: [String: String]) -> Bool {
     starting[thread] == nil
 }
 
+/// At the accessibility text sizes, words scrolled under Dot's head ran through its name and neither could be read
+/// (issue #2977). The head stands on the chat with no band (item 3605), so the transcript fades out under it instead
+/// (item 3904). `line` is where the head's room ends, from the top of the screen; 0 where there is no head.
+private struct EndsUnderHead: ViewModifier {
+    let line: CGFloat
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+
+    func body(content: Content) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            content.mask {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: max(0, line - Space.l))
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: min(line, Space.l))
+                    Color.black
+                }
+                .ignoresSafeArea()
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// One chat (wave N2, plan §4.1): the transcript with its work log, the ask dock in the composer's place, the
 /// composer with Send / Queue / Stop, the queue with its edit, the header's quick panels and the run inspector.
 struct ChatScreen: View {
@@ -205,6 +228,8 @@ struct ChatScreen: View {
     @State private var earlierLoad: EarlierLoad = .idle
     /// The blocks the transcript draws (item 2633): the newest, until the owner scrolls up past them.
     @State private var window: TranscriptWindow = .newest
+    /// Where the room kept for the header's head ends, from the top of the screen (item 3904).
+    @State private var headEnds: CGFloat = 0
     /// How many times the screen was drawn, for the debug render meter (item 1932).
     @State private var renders: RenderMeter = RenderMeter()
     @State private var toast: ToastMessage?
@@ -661,6 +686,8 @@ struct ChatScreen: View {
 
     private func transcriptView(_ drawn: ChatDrawn, work: ActiveWork?) -> some View {
         let items: [TranscriptItem] = drawn.items
+        // The transcript is drawn only when no placeholder stands in for it, so `placeholder` is false here.
+        let clearance: CGFloat = headerClearance(work, hero: mascotHero(items: items, placeholder: false))
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.m) {
                 if chat?.freshness == .deleted {
@@ -856,6 +883,8 @@ struct ChatScreen: View {
         // message sent from up there has none (item 3890).
         .modifier(EndInSight(
             pinned: $pinned, isCovered: isCovered, left: { model.leftSight(thread) }, cameBack: { model.cameInSight(thread) }))
+        // Before the bars, so that the fade reaches the transcript alone.
+        .modifier(EndsUnderHead(line: clearance > 0 ? headEnds : 0))
         .safeAreaInset(edge: .bottom) { bottom(items) }
         // A bar, not an inset (item 3570): the scroll-edge effect extends under a `safeAreaBar`, so the hard
         // edge's band covers the header's mascot head where it hangs below the navigation bar (`headerClearance`)
@@ -864,10 +893,9 @@ struct ChatScreen: View {
         // and the chips.
         .safeAreaBar(edge: .top) {
             VStack(spacing: 0) {
-                // The transcript is drawn only when no placeholder stands in for it, so `placeholder` is false here.
-                let clearance: CGFloat = headerClearance(work, hero: mascotHero(items: items, placeholder: false))
                 if clearance > 0 {
                     Color.clear.frame(height: clearance).accessibilityHidden(true)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { headEnds = $0 }
                 }
                 // Its own view (item 2241): only the strip reads the main chat of a helper's sheet, never this screen. A group
                 // chat draws none (item 2758): its team's bots are the capsule's Agents, its chats the Chats button's.
