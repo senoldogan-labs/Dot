@@ -32,12 +32,14 @@ from pydantic import TypeAdapter, ValidationError
 
 from dotagent.core.errors import (
     InvalidValueError,
+    JsonParseError,
     NotFoundError,
     PushSubscriptionHeld,
     RestartingError,
     RunConflict,
     SavedOutputConflict,
     StoreError,
+    UnreadableRowError,
 )
 from dotagent.core.ids import new_id
 from dotagent.core.jsonutil import dumps_compact, parse_json_object, parse_json_value
@@ -951,6 +953,24 @@ def _saved_revision(row: aiosqlite.Row) -> SavedRevision:
 
 
 def _run(row: aiosqlite.Row) -> RunRecord:
+    """The run of ``row``; one whose stored JSON or values are not a run's is an ``UnreadableRowError`` (item 3793)."""
+    try:
+        return _run_record(row)
+    except ValidationError as error:
+        raise UnreadableRowError(
+            "the row of a run does not decode", {"run_id": str(row["id"]), "error": _validation_words(error)}
+        ) from error
+
+
+def _validation_words(error: ValidationError) -> str:
+    """What did not validate and why, without the stored value, which may be the owner's words."""
+    return "; ".join(
+        ": ".join(part for part in (".".join(str(at) for at in found["loc"]), found["msg"]) if part)
+        for found in error.errors(include_input=False, include_url=False, include_context=False)
+    )
+
+
+def _run_record(row: aiosqlite.Row) -> RunRecord:
     return RunRecord(
         id=row["id"],
         thread_id=row["thread_id"],
@@ -2260,6 +2280,18 @@ def undecodable_row(error: sqlite3.OperationalError) -> bool:
     """Whether ``error`` is a row's text that does not decode as UTF-8 (item 3682), which the ``sqlite3`` module
     raises for that row alone, without an SQLite error code."""
     return str(error).startswith("Could not decode to UTF-8 column")
+
+
+def unreadable_reason(error: Exception) -> str | None:
+    """Why a stored row does not decode, when that is what ``error`` says: its text is not UTF-8 (item 3682), or its
+    JSON is broken or not what the store writes (item 3793). ``None`` for any other failure, which is the store's."""
+    if isinstance(error, UnreadableRowError):
+        return str(error.context["error"])
+    if isinstance(error, sqlite3.OperationalError):
+        return str(error) if undecodable_row(error) else None
+    if isinstance(error, JsonParseError):
+        return f"{error.context['label']}: {error.message}"
+    return _validation_words(error) if isinstance(error, ValidationError) else None
 
 
 def disk_full(error: sqlite3.Error | OSError) -> bool:

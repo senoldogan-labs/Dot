@@ -465,8 +465,8 @@ class NotFoundError(StoreError):
 
 
 class UnreadableRowError(StoreError):
-    """A row the store holds does not decode (text that is not UTF-8): the context names the record and SQLite's
-    error (item 3682)."""
+    """A row the store holds does not decode (text that is not UTF-8, or JSON that is broken): the context names the
+    record and the error (items 3682 and 3793)."""
 
 
 class InvalidValueError(StoreError):
