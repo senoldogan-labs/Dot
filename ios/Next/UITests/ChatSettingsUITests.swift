@@ -4,9 +4,13 @@ import XCTest
 /// Developer mode is on (item 3020), so every option shows, but where a test says otherwise.
 final class ChatSettingsUITests: XCTestCase {
     private func launch(_ scene: String) -> XCUIApplication {
+        launch(scene, defaults: [])
+    }
+
+    private func launch(_ scene: String, defaults: [String]) -> XCUIApplication {
         let app: XCUIApplication = XCUIApplication()
         app.launchArguments = ["-developerMode", "YES", "-DotNextScene", scene, "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-models.favourites", "()", "-models.hidden", "()"]
-        app.launchArguments.append("-DotFastUITests")
+        app.launchArguments.append(contentsOf: ["-DotFastUITests"] + defaults)
         app.launch()
         return app
     }
@@ -69,7 +73,7 @@ final class ChatSettingsUITests: XCTestCase {
     /// header's. The chip is the provider's mark and a chevron; it opens the chat's grouped picker, and a pick changes
     /// the chip (its VoiceOver label names the model; see ChatListLiveUITests).
     func testTheChipSitsInTheCapsuleOpensThePickerAndAPickChangesIt() {
-        let app: XCUIApplication = launch("n2-chat")
+        let app: XCUIApplication = launch("n2-chat", defaults: ["-DotNextBotChat", "YES"])
         let chip: XCUIElement = app.buttons["composer.model"]
         XCTAssertTrue(chip.waitForExistence(timeout: 10), "the chip is in the capsule at rest")
         XCTAssertTrue(chip.label.hasPrefix("Model: Opus 5.5"), chip.label)
