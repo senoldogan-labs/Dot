@@ -162,6 +162,10 @@ public enum ListReducer {
             if let row: ThreadRow = next.rows.first(where: { $0.summary.id == change.threadId }), row.revision == change.revision {
                 return (next, [])
             }
+            // The stream's first word already covers it, and the read on its way is held to that word (item 3843).
+            if next.marks.viewInFlight, next.isBehind, change.revision <= next.marks.synchronizedRevision ?? -1 {
+                return (next, [])
+            }
             return ask(next)
         case .resync, .defect:
             if next.freshness == .live { next.freshness = .syncing }
