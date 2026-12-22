@@ -193,6 +193,28 @@ async def test_a_retry_after_a_tls_error_goes_out_on_a_fresh_connection_with_the
     assert prompt.encode() in sent[1] and prompt.encode() in sent[2], "each try carried the whole prompt"
 
 
+async def test_more_calls_than_were_once_let_out_at_once_all_get_a_connection() -> None:
+    """Item 3760: a provider may take 64 calls at once and its client held 32 connections, so that the 33rd call failed
+    as a broken connection once the time to connect had passed."""
+    waiting: list[asyncio.StreamWriter] = []
+    all_here: asyncio.Event = asyncio.Event()
+
+    async def hold(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        waiting.append(writer)
+        if len(waiting) == 40:
+            all_here.set()
+        await all_here.wait()
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        writer.close()
+
+    server: asyncio.Server = await asyncio.start_server(hold, "127.0.0.1", 0)
+    url: str = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/"
+    async with server, http_module.build_client(2.0, 10.0) as client:
+        answers = await asyncio.gather(*(client.get(url) for _ in range(40)))
+    assert [answer.status_code for answer in answers] == [200] * 40
+
+
 def test_an_idle_connection_to_a_provider_is_kept_thirty_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[float | None] = []
     real = httpx.Limits
