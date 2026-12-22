@@ -44,9 +44,8 @@ final class ChatListTests: XCTestCase {
         XCTAssertEqual(needsOwnerChats(bots: built, groups: [], except: nil).map(\.id), ["asking"])
     }
 
-    /// Item 3127: one Unread list. The chip and the "N unread" pill open the same chats: the ones that need the
-    /// owner and the ordinarily unread together, each once. Before, the chip listed ordinary unread alone, so a
-    /// chat that only waited on the owner was in the pill's list and missing from the chip's, both titled Unread.
+    /// Item 3127: one Unread list. The chip opens the chats that need the owner and the ordinarily unread
+    /// together, each once.
     func testTheOneUnreadListHoldsNeedsYouAndUnreadTogether() throws {
         func unreadRow(_ id: String, asks: Int, unread: Bool) throws -> ThreadRow {
             let json: String = """
@@ -71,7 +70,7 @@ final class ChatListTests: XCTestCase {
     }
 
     /// Item 3519 slice 2: the home's filter words carry their counts. A narrower word counts the chats its list
-    /// holds (the same list a tap opens, so the Unread word and the "N unread" pill agree); All lists bots and
+    /// holds (the same list a tap opens); All lists bots and
     /// group chats, not chats, so it carries no count, and a count of none is not written.
     func testTheHomeFilterWordsCountTheChatsTheirListsHold() throws {
         func chat(_ id: String, status: String, asks: Int, unread: Bool) throws -> ThreadRow {

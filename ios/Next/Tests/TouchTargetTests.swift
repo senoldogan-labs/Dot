@@ -15,7 +15,6 @@ final class TouchTargetTests: XCTestCase {
         try assertTargets(of: ChatSwitcher(chips: [chip], select: { _ in }), count: 1)
         try assertTargets(of: SearchChips(scope: .constant(.all)), count: SearchScope.allCases.count)
         try assertTargets(of: LiveMiniPill(surface: .browser, live: true, expand: {}), count: 1)
-        try assertTargets(of: UnreadPill(count: 2, open: {}), count: 1)
         try assertTargets(of: Chip(title: "All", systemImage: nil, isSelected: true, action: {}), count: 1)
         try assertTargets(of: WordTarget(title: "Edit") { words in Button {} label: { words } }, count: 1)
     }

@@ -344,11 +344,11 @@ check from the simulator with no Google key. The same by hand:
    **New chat**, the empty chat above it that makes nothing until a message is sent there. At the picker's foot stand
    **New bot** and **New group chat** (item 3615 slice 2), where the top-right "+" menu stood; there is no "+" on
    Chats or Tasks, and no Tasks | Chats switch or Settings switch for Tasks — Tasks is the bar's middle root.
-   A row opens the chat it describes (item 2840): the chat of the bot, or of the group, that needs you (an ask waits in it; of
-   several, the one that moved last), else its unread chat, else its main chat (the chat that moved last on a Mac that names
-   none, and an empty chat after Start fresh). The row's last line, its time and its Done mark are that same chat's. A muted
-   row points at no unread chat; an ask still does. The **N unread** pill over the list narrows the home to the unread
-   chats (below) and no longer scrolls; it and the **Unread** chip open the one unread list, the chats that need
+   A row opens the chat it describes (item 2840): the unread chat of the bot, or of the group, else its main chat (the chat
+   that moved last on a Mac that names none, and an empty chat after Start fresh). The row's last line, its time and its Done
+   mark are that same chat's. A muted row points at no unread chat. A chat that waits on you has a row of its own in **All**
+   (below), so its bot's or group's row says nothing of the wait there; in the search and on the Hidden page, where no such
+   row stands, the row says **Needs you** and opens that chat (item 3907). The **Unread** chip opens the one unread list, the chats that need
    you or hold something unread (item 3127). No filter sticks: the home goes back to every chat when nothing is
    unread any more and whenever the app returns to the foreground, while opening a chat and coming back within
    one stay keeps the filter.
@@ -470,8 +470,8 @@ check from the simulator with no Google key. The same by hand:
 
 On the iPhone's Chats root the filters are capsule chips under the title, **All**, **Needs you**, **Working**
 and **Unread** (item 3616, replacing item 3519's underlined words): the chosen chip is filled, each narrower
-chip's count stands inside it when there is one (**All** lists bots and groups, so it carries none; **Unread**
-wears none, since the **N unread** pill already says it, item 3590), each chip is a 44 pt target, and the chips
+chip's count stands inside it when there is one (**All** lists bots and groups, so it carries none), and nowhere else on
+the page (item 3907: no pill floats over the list with the unread count), each chip is a 44 pt target, and the chips
 stand on one line that scrolls sideways when they do not all fit, never wrapping one chip onto a row of its own. The web sidebar keeps its own.
 **All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat, and stands
 as the home's own rows stand (item 3272): its owner's face — Dot's, the bot's in its colour, or the group chat's
@@ -489,8 +489,8 @@ and ask count. The rows come one per waiting chat, the one that moved last
 first, under Dot's row and above the bot and group rows; **Needs you** keeps its count and lists the same waiting rows, and the
 **Unread** filter puts them before ordinary unread chats. `homeRowsWaitingFirst` orders the rows with the waiting
 ones first (`ios/Next/App/Home.swift`, unit-tested); `waitingCount` (`Sync/Bots.swift`) counts the **Needs you** word,
-the Chats badge and Needs-you section (`ListProjection.needsYou`) by one `needsOwner` rule; the Unread filter and
-**N unread** pill count `unreadCount`. The rows read `ask` from the list response already read: no new route or launch request.
+the Chats badge and Needs-you section (`ListProjection.needsYou`) by one `needsOwner` rule; the **Unread**
+chip counts `unreadCount`. The rows read `ask` from the list response already read: no new route or launch request.
 
 Below Dot's row and the waiting rows, **All** shows the **First steps** card while Dot is fresh (item 3595, the web's item 811):
 titles only, a check on a done step, the count done, and **Hide** to put it away for good on this phone. A step

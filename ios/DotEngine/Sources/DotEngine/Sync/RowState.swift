@@ -48,15 +48,19 @@ public func rowState(_ row: ThreadRow) -> RowState {
 /// state of its chats, as a bot's.
 public func groupState(_ group: GroupChat) -> RowState {
     if group.asks > 0 { return .needsYou }
-    return group.chats.map(rowState).min { $0.rank < $1.rank } ?? .rest
+    return strongestState(group.chats)
+}
+
+/// The strongest state of `chats` (pure), the newest first on a tie; at rest when there are none.
+func strongestState(_ chats: [ThreadRow]) -> RowState {
+    chats.map(rowState).min { $0.rank < $1.rank } ?? .rest
 }
 
 /// Where a bot stands (pure): something waits on the owner in any of its chats, else the strongest state of its
 /// conversations (`isConversation`: Dot's own work does not make it look busy, item 1912), the newest first on a tie.
 public func botState(_ bot: Bot) -> RowState {
     if bot.asks > 0 { return .needsYou }
-    let states: [RowState] = bot.chats.filter { isConversation($0.summary) }.map(rowState)
-    return states.min { $0.rank < $1.rank } ?? .rest
+    return strongestState(bot.chats.filter { isConversation($0.summary) })
 }
 
 /// Whether a row with something unread says Done (item 2731, pure): the owner has not read it, nothing waits on them or
