@@ -22,9 +22,10 @@ function lastRun(record, now) {
   // A firing skipped before it was claimed (the emergency stop, a paused agent, a task still going, a late one) writes no
   // time of its own: `last_run_at` is the run before it, so a skip says no time (the chat-busy skip, the one that does
   // write it, says none either).
-  if (status.startsWith("skipped")) {
-    // How many in a row were skipped (item 1401), from two on: one is the plain word, as before.
-    const skipped = record.skipped_in_row ?? 0;
+  // How many in a row were skipped (item 1401), from two on: one is the plain word, as before. A run at work keeps the
+  // status "running" over the firings skipped beside it (item 3732).
+  const skipped = record.skipped_in_row ?? 0;
+  if (status.startsWith("skipped") || (status === "running" && skipped > 0)) {
     return skipped > 1 ? t("automations.lastSkippedRow", { count: skipped }) : t("automations.lastSkipped");
   }
   if (record.last_run_at === null || record.last_run_at === undefined) {

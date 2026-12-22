@@ -29,8 +29,10 @@ from dotagent.agent.judge import ClickFacts, ClickJudgment, PageCheck, PageFacts
 from dotagent.agent.pages import LIBRARY_HOSTS
 from dotagent.agent.parking import kept_digest
 from dotagent.browser.render import (
+    counted,
     describe_step,
     render_act_outcome,
+    render_cut_view,
     render_find,
     render_links,
     render_page_view,
@@ -391,7 +393,7 @@ def _find_tool() -> RegisteredTool:
         found: FindResult = await ctx.browser.find(
             ctx.thread_id, args.text, args.limit or _DEFAULT_FIND_LIMIT, hides_secrets(ctx.approvals)
         )
-        return ok(render_find(found.url, found.hits, _nonce()))
+        return ok(render_find(found, _nonce()))
 
     return make_tool(
         name="browser_find",
@@ -421,7 +423,7 @@ def _links_tool() -> RegisteredTool:
         found: FindResult = await ctx.browser.links(
             ctx.thread_id, args.text or "", args.limit or _DEFAULT_LINKS_LIMIT, hides_secrets(ctx.approvals)
         )
-        return ok(render_links(found.url, found.hits, _nonce()))
+        return ok(render_links(found, _nonce()))
 
     return make_tool(
         name="browser_links",
@@ -1446,18 +1448,19 @@ def _requests_tool() -> RegisteredTool:
         hide: bool = hides_secrets(ctx.approvals)
         if args.number is not None:
             answer: TextView = await ctx.browser.call_answer(ctx.thread_id, args.number, hide)
-            room: int = _body_budget(ctx)
-            cut: TextView = answer.model_copy(update={"text": answer.text[:room]})
-            return mark_untrusted(ok(render_text_view(cut, _nonce())))
+            instead: str = "read what you need with browser_extract"
+            return mark_untrusted(ok(render_cut_view(answer, _body_budget(ctx), instead, _nonce())))
         found: FindResult = await ctx.browser.background_calls(
             ctx.thread_id, args.text or "", args.limit or _DEFAULT_REQUESTS_LIMIT, hide
         )
+        if not found.hits and found.older_dropped:
+            return ok("None of the background calls the tab still keeps matches; older ones were not kept.")
         if not found.hits:
             return ok(
                 "The page made no background call that matches yet. Its data may be in the page itself "
                 "(browser_snapshot, browser_extract), or come once you scroll or search."
             )
-        heading: str = f"{len(found.hits)} background calls, newest first (#number method status type size address)"
+        heading: str = f"{counted(found, 'background calls')}, newest first (#number method status type size address)"
         listed: str = fence_untrusted(found.url, "\n".join(found.hits), _nonce())
         return mark_untrusted(ok(f"{heading}\n{listed}"))
 
@@ -1491,10 +1494,12 @@ def _console_tool() -> RegisteredTool:
         found: FindResult = await ctx.browser.console_messages(
             ctx.thread_id, args.level, args.limit or _DEFAULT_CONSOLE_LIMIT, hides_secrets(ctx.approvals)
         )
+        of: str = f" of level {args.level}" if args.level else ""
+        if not found.hits and found.older_dropped:
+            return ok(f"No console message{of} among the newest kept; older ones were not kept.")
         if not found.hits:
-            of: str = f" of level {args.level}" if args.level else ""
             return ok(f"The page wrote no console message{of} since it was loaded, and threw no uncaught error.")
-        heading: str = f"{len(found.hits)} console messages, newest first (level, text, where it was written)"
+        heading: str = f"{counted(found, 'console messages')}, newest first (level, text, where it was written)"
         listed: str = fence_untrusted(found.url, "\n".join(found.hits), _nonce())
         return mark_untrusted(ok(f"{heading}\n{listed}"))
 
@@ -1572,8 +1577,9 @@ def _extract_tool() -> RegisteredTool:
             args.limit or _DEFAULT_EXTRACT_LIMIT,
             hides_secrets(ctx.approvals),
         )
-        cut: TextView = found.model_copy(update={"text": found.text[: _body_budget(ctx)]})
-        return mark_untrusted(ok(render_text_view(cut, _nonce())))
+        return mark_untrusted(
+            ok(render_cut_view(found, _body_budget(ctx), "ask for fewer records or fields", _nonce()))
+        )
 
     return make_tool(
         name="browser_extract",

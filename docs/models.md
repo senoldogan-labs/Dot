@@ -93,13 +93,14 @@ same way.
 the smaller of that budget and the window it requests via `num_ctx`; a cloud model, Ollama's too, keeps the 400,000
 (`num_ctx_cloud` is only what Dot asks the server for). Dot shortens older tool output at 60% of that budget and
 summarises older messages at 85%. A summary must leave the prompt inside the window (item 3788): Dot keeps as many
-of the newest messages as the window leaves room for, shortens their largest tool results if the latest exchange alone is too big, and stops the
-run with an error that names `num_ctx` when even that does not fit, instead of summarising again. A summary that
+of the newest messages as the window leaves room for, shortens their largest tool results if the latest
+exchange alone is too big, summarises the last reply too when a long message of yours follows it, and stops the run with an error that names `num_ctx` when even
+that does not fit, instead of summarising again (item 3750). A summary that
 leaves the prompt above 85% but inside the window is kept, and the next one waits until the prompt has grown past that
 size by the room a compaction leaves (15% of the 85%), or past the window. If another provider
 rejects the prompt because it is too long, Dot shortens the history (trying a gentler target if halving would not leave
 room for the fixed prompt and tools), remembers a provider-stated smaller ceiling for that model for the rest of the
-run, and retries the same step once if it can make the prompt smaller. Dot does not discard the latest exchange to make
+run, and retries the same step once if it can make the prompt smaller. Dot never drops your latest message to make
 it fit. [Tools](runs.md#tools) explains what Dot keeps when it summarises.
 
 The web **Chat size** ring and the iPhone's **Chat space used** still show the usual 400,000-token budget. Older
@@ -319,7 +320,8 @@ A reader can let its caller handle an interrupted stream without another request
   (`antigravity/hub/<version> ...`). `dotx models antigravity` lists what the account is served: the Gemini 3.x Flash
   models (`gemini-3.8-flash-high|medium|low`, `gemini-3-flash`, `gemini-3.5-flash-lite`), Claude Sonnet and Opus 4.6 and
   GPT-OSS 120B. They read images and call tools. The login lives as long as the one Antigravity signed in with; when it
-  is revoked, sign in to Antigravity again on this Mac.
+  is revoked, sign in to Antigravity again on this Mac. Dot reads the file again when a login is refused, so it needs
+  no restart.
 - **OpenRouter** (item 349): one key and one balance for the models of many labs,
   `openrouter:anthropic/claude-sonnet-5.5` or `openrouter:openai/gpt-5.6-luna` for example. What each model can do comes
   from OpenRouter's own list of its models, read when a model is first asked about and kept for `[providers.openrouter]

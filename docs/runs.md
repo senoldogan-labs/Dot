@@ -231,16 +231,20 @@ is the answer (a small model that is offered both writes the call out as text).
   When a provider rejects a prompt for being too long, Dot uses a smaller budget (stepping back to a gentler cut when
   halving would squeeze below the fixed prompt floor), remembers that smaller ceiling for that model on later steps of
   the run (item 2925), and tries that same step once if
-  the prompt shrinks. It keeps the latest exchange; if that still does not fit, the rejection follows the usual
+  the prompt shrinks. It keeps your latest message; if that still does not fit, the rejection follows the usual
   error handling. A longer context means fewer summaries and more input tokens per step. The
-  summary may use a tenth of the context and never more than 1 500 words, so a long run's summary does not grow with
+  summary may use a tenth of the context, of the run's window as well as the writer's, and never more than 1 500 words,
+  so a long run's summary does not grow with
   each compaction until every step compacts, and does not cost the main model minutes of writing. A compaction keeps as
   many of the newest messages as fit next to the system prompt, the tool definitions and its note in 85 % of the size at
   which it starts (340 000 tokens), and
   never less than the model's last reply with its results, so the steps after it have room: when that reply's results
-  are too large for the window, Dot shortens the largest of them to fit, and when they still cannot, or a summary
-  would leave the prompt still over the window, the run ends with an error that names `num_ctx` rather than
-  summarising again (items 2823 and 3788); a summary that leaves the prompt above 85 % but inside the window is
+  are too large for the window, Dot shortens the largest of them to fit; when they still cannot and you wrote last, it
+  keeps what you wrote and summarises the reply before it too. A summary that would leave the prompt over the window
+  gives way to the newest part of the conversation as it was. When nothing fits, the run ends with an error that names
+  `num_ctx` rather than summarising again (items 2823, 3788 and 3750). A first message far over a window smaller than
+  the usual budget ends the run with the same error, before it is sent. The notes recalled for a message are handed
+  again after a summary only when they fit; a summary that leaves the prompt above 85 % but inside the window is
   kept, and the run summarises again only once its prompt has grown past that size by the 15 % of the starting size a
   compaction leaves free, or past the window, not at its next step. Its writer may write the words of a summary at its limit and slack and 4 000 tokens of thinking at most (7 000 tokens for 1 500 words, item
   1191: a writer that ran on wrote 35 060 tokens in 400 s while its run waited; a writer on the Claude plan,
@@ -1274,9 +1278,12 @@ where it landed, is not given back (the request for it may have been sent: a red
 send one, which a plain request would not), and the crawl's reading in the run's own tab holds the page it landed on to
 it likewise. A host that refused a plain request once is remembered for the run, and the next fetch of that host goes to
 the browser first. A long document comes in parts, the end of each saying where the next one starts; the run keeps
-the last eight documents it read, and a call with a `start` takes the next part from the text the run was shown, not
-from a new download, whose text may be shorter (a page read in the browser comes back as its JavaScript shell); the
-first line of such a result says so, and a call without `start` reads the document anew (item 956). The plain request
+the last eight documents it read, 6,000,000 characters in all, and a call with a `start` takes the next part from the
+text the run was shown, not from a new download, whose text may be shorter (a page read in the browser comes back as
+its JavaScript shell); the first line of such a result says so, and a call without `start` reads the document anew
+(item 956). A `start` for a document the run does not hold is refused, with nothing downloaded. A PDF's text is cut at
+`[web] fetch_max_bytes` characters (3,000,000) and the result says so. A title and the address above a page's text are
+cut at 200 characters, and the title and description count in the part's size (item 3714). The plain request
 itself sends the headers a browser's address bar sends (`Sec-Fetch-*`,
 `Upgrade-Insecure-Requests`) with the same user agent. A page that refuses the browser too says that, with both answers,
 and names the next rung in one line: another source, `web_search` with the address as the query for the hosted search's
@@ -1317,8 +1324,10 @@ the index says so (`rendered; the plain request got HTTP 403, read in the browse
 that refuses the browser too is left out with both answers. `robots.txt` is read once per host: with `robots = "report"`
 the addresses it disallows are named in the index but fetched, with `"obey"` they are left out. The crawl goes through
 the same client as `web_fetch`, so the address rules and the browser's host lists hold for every page. When the pages do
-not fit one result, each becomes a Markdown file under `<workspace>/crawl/<host>-<time>/` with an `index.md`, and the
-result says so: the run reads the ones it needs with `read_file` or hands them to `web_fetch` mode `fields`, and reading them back
+not fit one result, each becomes a Markdown file under `<workspace>/crawl/<host>-<time>-<letters>/` (a long or unusual
+host is cut and made safe) with an `index.md`. When the files cannot be written, the half-written folder is removed and
+the result gives the error, the index and as many pages as fit (item 3714). The result of a crawl that was written says
+where: the run reads the ones it needs with `read_file` or hands them to `web_fetch` mode `fields`, and reading them back
 counts as untrusted content as the crawl did (item 494).
 
 **Notes of a run.** `write_notes(content, append)` keeps the notes of a run in one Markdown file,
@@ -1776,11 +1785,15 @@ meanwhile. A chat lets at most eight helpers work in the background. Stop is not
 its helpers too, those it still waited for and those it stopped waiting for, and their ends are stored before its own;
 what a stop ended is told to nobody. A run that ends done leaves its helpers at work; one that fails or is stopped stops
 them. A helper the store cannot keep when its run lets it go is stopped, and the call that let it go fails with the
-store's error. The reports not yet told are kept in the store (the key `detached_helpers`): when the daemon stops or crashes, a helper
-ends with it as every run does (a run the daemon's stop cuts keeps the helpers it let go on, as it did not fail), and
-the next start resumes it (item 1668): a new helper run of the same parent in the helper's chat, with its goal and
-choices, whose first message is the resume note (how it was cut, the calls of its step and how each ended, its plan),
-and which is kept in the old one's place, so that the chat is told its report when it really ends. The parent's run
+store's error. A report is kept in the store (the key `detached_helpers`) until a run has read it: one handed to a run
+that ends without reading it (stopped, failed, or still waiting for a place to run) waits for the chat's next run, and a
+command schedule's run, which asks no model, is handed none, so it is told after that run. A note of another chat or a
+work order that reached a run too late to read stays in its chat as a message, and marks the run as reading it would
+have; a command's run takes none. When the daemon stops or crashes, a helper ends with it as every run does (a run the
+daemon's stop cuts keeps the helpers it let go on, as it did not fail), and the next start resumes it (item 1668): a new
+helper run of the same parent in the helper's chat, with its goal and choices, whose first message is the resume note
+(how it was cut, the calls of its step and how each ended, its plan), and which is kept in the old one's place, so that
+the chat is told its report when it really ends. The parent's run
 stores a `helper_resumed` event (`run_id`, `from_run_id`, `step`), which no page draws, and the report the chat reads
 says a restart cut the helper off and Dot resumed it. A helper is not resumed when `[agent] resume` is `off`, when it was
 cut longer ago than `resume_within_s`, when another run went on in its chat, when it was itself resumed after a restart (no loop of

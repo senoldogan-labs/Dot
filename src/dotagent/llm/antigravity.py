@@ -13,6 +13,7 @@ an update instead of a reply.
 import asyncio
 import json
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from glob import glob
 from pathlib import Path
@@ -24,6 +25,7 @@ from pydantic import JsonValue
 from dotagent.config import AntigravityConfig
 from dotagent.core.errors import ProviderAuthError, ProviderProtocolError, ProviderTransportError
 from dotagent.core.jsonutil import dumps_compact
+from dotagent.core.logs import get_logger
 from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.connector import StreamCodec, parse_event_object, post_json, retry_with_reset, stream_model_reply
@@ -43,8 +45,19 @@ from dotagent.llm.types import (
     Usage,
     invalid_arguments,
 )
-from dotagent.llm.wire import get_int, get_obj, get_objects, get_str
+from dotagent.llm.wire import (
+    GEMINI_SAFETY_FINISHES,
+    gemini_block_reason,
+    get_int,
+    get_obj,
+    get_objects,
+    get_str,
+)
 
+log = get_logger(__name__)
+
+# The raw finish the run loop knows a content filter's stop by.
+_FILTER_STOP: str = "content_filter"
 # The thinking levels a Gemini model of the plan takes as ``generationConfig.thinkingConfig.thinkingLevel``.
 _LEVELS: tuple[str, ...] = ("low", "medium", "high")
 # Ids of the listing that are not something the agent can talk to (tab completion, images, embeddings).
@@ -160,14 +173,21 @@ class TokenSource:
         self._lock: asyncio.Lock = asyncio.Lock()
 
     @property
+    def credentials(self) -> Credentials:
+        return self._credentials
+
+    @property
     def project(self) -> str:
         """The Cloud Code project the login belongs to."""
         return self._credentials.project
 
-    def forget(self) -> None:
-        """Drop the kept token, so that the next call exchanges the refresh token again."""
-        self._token = ""
-        self._expires_at = 0.0
+    async def forget(self, token: str) -> None:
+        """Drop ``token``, so that the next call exchanges the refresh token again. A newer token, which another call
+        got meanwhile, is kept."""
+        async with self._lock:
+            if self._token == token:
+                self._token = ""
+                self._expires_at = 0.0
 
     async def _exchange(self, form: dict[str, str]) -> httpx.Response:
         """The token endpoint's answer, asked again when the endpoint itself is having a bad moment — a 5xx or a 429
@@ -240,6 +260,16 @@ class TokenSource:
             self._token = token
             self._expires_at = time.monotonic() + max(float(get_int(body, "expires_in")), 60.0)
             return token
+
+
+async def _renewing_token[T](tokens: TokenSource, send: Callable[[str, str], Awaitable[T]]) -> T:
+    """``send`` with the login's project and access token, once more with a new token when the service refuses it."""
+    token: str = await tokens.token()
+    try:
+        return await send(tokens.project, token)
+    except ProviderAuthError:
+        await tokens.forget(token)
+    return await send(tokens.project, await tokens.token())
 
 
 def traits_of(model: str, entry: JsonObject) -> ModelTraits:
@@ -467,6 +497,7 @@ class StreamState:
     output_tokens: int = 0
     cached_tokens: int = 0
     finish: str = ""
+    blocked: str = ""
     raw: list[JsonObject] = field(default_factory=list)
 
 
@@ -511,6 +542,7 @@ def _fold(
         finish: str = get_str(candidate, "finishReason")
         if finish:
             state.finish = finish
+    state.blocked = gemini_block_reason(response) or state.blocked
     usage: JsonObject = get_obj(response, "usageMetadata")
     state.input_tokens = max(state.input_tokens, get_int(usage, "promptTokenCount"))
     state.output_tokens = max(state.output_tokens, get_int(usage, "candidatesTokenCount"))
@@ -520,22 +552,34 @@ def _fold(
 
 
 def _is_final(state: StreamState) -> bool:
-    return state.finish != ""
+    return state.finish != "" or state.blocked != ""
+
+
+def _filtered_by(state: StreamState) -> str:
+    """Google's word for why its filters stopped the prompt or the reply; empty when they did not."""
+    if state.blocked:
+        return state.blocked
+    return state.finish if state.finish in GEMINI_SAFETY_FINISHES else ""
 
 
 def _to_reply(state: StreamState, model: str) -> ModelReply:
+    filtered: str = _filtered_by(state)
+    if filtered:
+        # The reply says only that a filter stopped it; Google's own word is kept here.
+        log.warning("antigravity_reply_filtered", model=model, reason=filtered)
     return ModelReply(
         model=model,
         text="".join(state.text),
         thinking="".join(state.thinking),
-        tool_calls=tuple(state.calls),
+        # No call of a stopped reply is run.
+        tool_calls=() if filtered else tuple(state.calls),
         usage=Usage(
             input_tokens=state.input_tokens,
             output_tokens=state.output_tokens,
             cached_tokens=state.cached_tokens,
         ),
-        finish=_finish_reason(state, state.finish),
-        raw_finish=state.finish,
+        finish="other" if filtered else _finish_reason(state, state.finish),
+        raw_finish=_FILTER_STOP if filtered else state.finish,
         raw=(),
     )
 
@@ -566,6 +610,9 @@ class AntigravityProvider:
         self._config: AntigravityConfig = config
         self._client: httpx.AsyncClient = build_client(config.connect_timeout_s, config.read_timeout_s)
         self._tokens: TokenSource | None = None
+        self._login_lock: asyncio.Lock = asyncio.Lock()
+        self._listing_lock: asyncio.Lock = asyncio.Lock()
+        self._listings: int = 0
         self._entries: dict[str, JsonObject] = {}
         self._slots: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
@@ -577,18 +624,45 @@ class AntigravityProvider:
     def _url(self, path: str) -> str:
         return f"{self._config.base_url.rstrip('/')}{path}"
 
+    async def _read_login(self) -> TokenSource:
+        credentials: Credentials = await asyncio.to_thread(read_credentials, self._config.credentials_file)
+        project: str = self._config.project or credentials.project
+        if not project:
+            raise ProviderAuthError(
+                "the Antigravity login names no Cloud Code project",
+                0,
+                {"path": self._config.credentials_file, "hint": "set [providers.antigravity] project"},
+            )
+        return TokenSource(credentials.model_copy(update={"project": project}), self._client)
+
     async def _tokens_source(self) -> TokenSource:
-        if self._tokens is None:
-            credentials: Credentials = await asyncio.to_thread(read_credentials, self._config.credentials_file)
-            project: str = self._config.project or credentials.project
-            if not project:
-                raise ProviderAuthError(
-                    "the Antigravity login names no Cloud Code project",
-                    0,
-                    {"path": self._config.credentials_file, "hint": "set [providers.antigravity] project"},
-                )
-            self._tokens = TokenSource(credentials.model_copy(update={"project": project}), self._client)
-        return self._tokens
+        async with self._login_lock:
+            if self._tokens is None:
+                self._tokens = await self._read_login()
+            return self._tokens
+
+    async def _newer_login(self, refused: TokenSource) -> TokenSource | None:
+        """The login to try after ``refused`` was: the file is read again, and ``None`` says it still holds the same
+        login. Calls refused together share the one the first of them read."""
+        async with self._login_lock:
+            if self._tokens is refused:
+                read: TokenSource = await self._read_login()
+                if read.credentials == refused.credentials:
+                    return None
+                self._tokens = read
+            return self._tokens
+
+    async def _signed_in[T](self, send: Callable[[str, str], Awaitable[T]]) -> T:
+        """``send`` with the login's project and an access token. When a new token is refused too, or the exchange
+        itself is, a login written since (the owner signed in again) is tried once."""
+        tokens: TokenSource = await self._tokens_source()
+        try:
+            return await _renewing_token(tokens, send)
+        except ProviderAuthError:
+            newer: TokenSource | None = await self._newer_login(tokens)
+            if newer is None:
+                raise
+        return await send(newer.project, await newer.token())
 
     def _headers(self, token: str) -> dict[str, str]:
         return {
@@ -598,21 +672,34 @@ class AntigravityProvider:
             "Accept": "text/event-stream",
         }
 
-    async def _project(self) -> str:
-        return (await self._tokens_source()).project
-
     async def _load_models(self) -> None:
-        tokens: TokenSource = await self._tokens_source()
-        url: str = self._url("/v1internal:fetchAvailableModels")
-        payload: JsonObject = {"project": await self._project()}
-        headers: dict[str, str] = self._headers(await tokens.token())
-        listed: JsonObject = await post_json(
-            self._client, url, headers, payload, classify_generic, self._policy, "antigravity.models"
-        )
-        models: JsonObject = get_obj(listed, "models")
-        self._entries = {
-            model: entry for model, entry in models.items() if isinstance(entry, dict) and is_chat_model(model, entry)
-        }
+        """List the account's models, once for all the calls that ask while a listing is under way."""
+        seen: int = self._listings
+        async with self._listing_lock:
+            if self._listings != seen:
+                return
+            url: str = self._url("/v1internal:fetchAvailableModels")
+
+            async def send(project: str, token: str) -> JsonObject:
+                payload: JsonObject = {"project": project}
+                return await post_json(
+                    self._client,
+                    url,
+                    self._headers(token),
+                    payload,
+                    classify_generic,
+                    self._policy,
+                    "antigravity.models",
+                )
+
+            listed: JsonObject = await self._signed_in(send)
+            models: JsonObject = get_obj(listed, "models")
+            self._entries = {
+                model: entry
+                for model, entry in models.items()
+                if isinstance(entry, dict) and is_chat_model(model, entry)
+            }
+            self._listings += 1
 
     async def model_info(self, model: str) -> ModelInfo:
         if model not in self._entries:
@@ -627,12 +714,11 @@ class AntigravityProvider:
             info_from_traits(model, traits_of(model, entry), True) for model, entry in sorted(self._entries.items())
         )
 
-    async def _run(self, body: JsonObject, model: str, sink: DeltaSink, renew_login: bool) -> ModelReply:
-        tokens: TokenSource = await self._tokens_source()
+    async def _stream(self, body: JsonObject, token: str, model: str, sink: DeltaSink) -> ModelReply:
         url: str = self._url("/v1internal:streamGenerateContent?alt=sse")
         payload: str = dumps_compact(body)
         context: JsonObject = request_context(url, body)
-        headers: dict[str, str] = self._headers(await tokens.token())
+        headers: dict[str, str] = self._headers(token)
 
         async def attempt() -> ModelReply:
             return await stream_model_reply(
@@ -647,23 +733,25 @@ class AntigravityProvider:
                 sink,
             )
 
-        try:
-            async with self._slots:
-                return await retry_with_reset(attempt, sink, self._policy, "antigravity.chat")
-        except ProviderAuthError:
-            if not renew_login:
-                raise
-            tokens.forget()
-        await sink(StreamDelta(kind="reset", text=""))
-        return await self._run(body, model, sink, False)
+        async with self._slots:
+            return await retry_with_reset(attempt, sink, self._policy, "antigravity.chat")
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         if request.model not in self._entries:
             await self._load_models()
         entry: JsonObject | None = self._entries.get(request.model)
         traits: ModelTraits = traits_of(request.model, entry) if entry is not None else assumed_traits(request.model)
-        body: JsonObject = build_request_body(request, traits, await self._project())
-        return await self._run(body, request.model, sink, True)
+        sent: list[bool] = []
+
+        async def send(project: str, token: str) -> ModelReply:
+            if sent:
+                # What the refused try streamed is dropped before the next one streams.
+                await sink(StreamDelta(kind="reset", text=""))
+            sent.append(True)
+            body: JsonObject = build_request_body(request, traits, project)
+            return await self._stream(body, token, request.model, sink)
+
+        return await self._signed_in(send)
 
     async def aclose(self) -> None:
         await self._client.aclose()

@@ -74,12 +74,13 @@ _FINISHED_TITLE: dict[str, str] = {
     "done": "A task is done",
     "failed": "A task failed",
     "cancelled": "A task was stopped",
+    "partial": "A task is partly done",
 }
 _DRAFT_TITLE: dict[str, str] = {"mail": "Dot drafted an email", "message": "Dot drafted a message"}
 type PushState = Literal["idle", "waiting", "done", "failed"]
 # What sending one message to one subscription came to: taken, refused or unreachable (kept), or deleted.
 type PushOutcome = Literal["sent", "failed", "removed"]
-_FINISHED_STATE: dict[str, PushState] = {"done": "done", "failed": "failed"}
+_FINISHED_STATE: dict[str, PushState] = {"done": "done", "failed": "failed", "partial": "failed"}
 type PushGroup = Literal["needs_you", "ready", "done"]
 # The three kinds of push the owner switches, each phone for itself (item 1421), and which kind each event of the pushes
 # below is told as. A new kind of push names its group here, which is how it joins ``PUSH_KINDS``.
@@ -236,7 +237,7 @@ def _finished_notice(event: EventRecord, run: RunRecord) -> PushMessage | None:
         return task_notice(_FINISHED_TITLE["done"], run.id, "done")
     if status == "failed" and event.data.get("end_reason") == PARTIAL:
         # Its work stands, and an outcome the owner asked for (a plan's page) was not delivered (item 2581).
-        return task_notice("A task is partly done", run.id, "failed")
+        return task_notice(_FINISHED_TITLE["partial"], run.id, "failed")
     if status == "failed" and event.data.get("end_reason") in NOT_CONFIRMED:
         # Not done and not a failure of its work (item 2096): an act of it no call was seen to hold, or its end the
         # goal check did not accept (item 2249), as the pages say it.

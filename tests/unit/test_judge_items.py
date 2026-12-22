@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from dotagent.agent.judge import request_error
 from dotagent.core.errors import ProviderAuthError, ProviderHttpError, ProviderProtocolError
 from dotagent.core.types import JsonObject
-from dotagent.llm.decisions import ScoreAnswer, ScoreQuestion, _scores
+from dotagent.llm.decisions import ChoiceQuestion, ScoreAnswer, ScoreQuestion, _by_id, _choices, _scores
 from dotagent.llm.provider_errors import classify_google
 from dotagent.tools.judge_items import (
     Item,
@@ -127,6 +127,38 @@ def test_a_score_answer_is_read_as_the_reference_documents_it_and_anything_else_
         _scores(short, (question,), "u")
     with pytest.raises(ProviderProtocolError, match="no score"):
         _scores({"answers": {"q": {"type": "score", "score": 1.5}}}, (question,), "u")
+
+
+@pytest.mark.parametrize(
+    ("score", "probabilities"),
+    [(1.0, {"0": 0.9, "1": 0.1}), (0.5, {"0": 0.9, "1": 0.9}), (0.0, {"0": 0.0, "1": 0.0})],
+)
+def test_a_score_its_own_probabilities_contradict_is_refused(score: float, probabilities: dict[str, float]) -> None:
+    question: ScoreQuestion = ScoreQuestion(id="q", instructions="How formal?", levels=("casual", "formal"))
+    answer: JsonObject = {"score": score, "confidence": 0.2, "probabilities": dict(probabilities)}
+    with pytest.raises(ProviderProtocolError, match="contradicts its own probabilities"):
+        _scores({"answers": {"q": answer}}, (question,), "u")
+
+
+def test_a_choice_another_option_beats_is_refused_and_a_rounded_tie_is_not() -> None:
+    question: ChoiceQuestion = ChoiceQuestion(id="q", instructions="Which?", options={"a": "A", "b": "B"})
+
+    def reply(a: float, b: float) -> JsonObject:
+        return {"answers": {"q": {"choice": "a", "confidence": 0.5, "probabilities": {"a": a, "b": b}}}}
+
+    assert _choices(reply(0.495, 0.5), (question,), "u")["q"].choice == "a"
+    for a, b in ((0.2, 0.8), (0.9, 0.9)):
+        with pytest.raises(ProviderProtocolError, match="contradicts its own probabilities"):
+            _choices(reply(a, b), (question,), "u")
+
+
+def test_two_questions_with_one_id_are_not_sent_as_one() -> None:
+    asked: list[tuple[str, JsonObject]] = [("a", {"type": "noul"}), ("b", {"type": "noul"})]
+    assert _by_id(asked) == dict(asked)
+    nameless: list[tuple[str, JsonObject]] = [("", {"type": "noul"})]
+    for wrong in ([*asked, asked[0]], nameless):
+        with pytest.raises(ValueError, match="an id of its own"):
+            _by_id(wrong)
 
 
 def test_a_rejected_request_and_a_malformed_answer_are_request_errors_and_an_outage_is_not() -> None:

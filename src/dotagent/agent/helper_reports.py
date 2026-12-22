@@ -9,8 +9,8 @@ run at work gets a run started to read it (:meth:`RunManager.wake_for_helpers`).
 
 What is kept here is only which helper to tell which chat of. The report itself is the helper's own record in the store,
 so a report told after the daemon restarted is the one that was told before it, from the same record. The list lives in
-the store's key/value table (:data:`HELPERS_KEY`) until the report has been handed to a run, so that a restart between a
-helper's end and its telling loses nothing.
+the store's key/value table (:data:`HELPERS_KEY`) until a run the report was handed to has read it, so that a restart
+between a helper's end and its reading loses nothing.
 """
 
 import secrets
@@ -20,6 +20,7 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
+from dotagent.llm.types import Message
 from dotagent.store.db import Store
 from dotagent.store.models import AgentRecord, EventRecord, RunRecord, TeamRecord
 from dotagent.tools.context import DelegateOutcome
@@ -38,11 +39,13 @@ HELPER_SOURCE: str = "helper_report"
 # the next start resumed it (:meth:`RunManager.tell_helper_reports`): it names the run that goes on. No page draws it
 # (item 2717): the chat is told in the report's note that a restart cut the helper and Dot resumed it.
 HELPER_RESUMED_EVENT: str = "helper_resumed"
-# The key of the store that names the helpers whose report no run has been handed yet.
+# The key of the store that names the helpers whose report no run has read yet.
 HELPERS_KEY: str = "detached_helpers"
 # The most helpers one chat lets go on at once: a run that asks for no wait in a loop does not fill the Mac with them.
 MOST_DETACHED_PER_CHAT: int = 8
 _NONCE_BYTES: int = 8
+# How every note of Dot's that reports a helper begins.
+_NOTE_START: str = "[system note]"
 
 
 class DetachedHelper(FrozenModel):
@@ -84,17 +87,17 @@ def _without(raw: str | None, helper_ids: Collection[str]) -> str:
 
 
 async def keep_detached(store: Store, entry: DetachedHelper) -> None:
-    """Keep ``entry`` until its report is handed to a run."""
+    """Keep ``entry`` until a run has read its report."""
     await store.kv_update(HELPERS_KEY, lambda raw: _with(raw, entry))
 
 
 async def forget_detached(store: Store, helper_ids: Collection[str]) -> None:
-    """Forget the helpers ``helper_ids``: their report was handed to a run, or their parent's end stopped them."""
+    """Forget the helpers ``helper_ids``: a run read their report, or their parent's end stopped them."""
     await store.kv_update(HELPERS_KEY, lambda raw: _without(raw, helper_ids))
 
 
 async def kept_detached(store: Store) -> list[DetachedHelper]:
-    """Every helper whose report no run has been handed, as the store has them."""
+    """Every helper whose report no run has read, as the store has them."""
     return kept_from(await store.kv_get(HELPERS_KEY))
 
 
@@ -103,6 +106,34 @@ async def in_group_chat(store: Store, thread_id: str, agent_id: str) -> bool:
     (item 2912): its late reply is then the member's own message in the chat, not a helper's folded report."""
     team: TeamRecord | None = await store.find_team((await store.get_thread(thread_id)).team_id)
     return team is not None and agent_id in team.agents
+
+
+def report_in(messages: Sequence[Message], helper_run_id: str) -> bool:
+    """Whether a note of Dot's that reports the helper ``helper_run_id`` stands in ``messages``, a chat's history: a
+    run stores such a note there as it reads it."""
+    marks: tuple[str, str] = (f"Delegated run {helper_run_id} ", f"(run {helper_run_id}) ended")
+    return any(
+        message.role == "user"
+        and message.content.startswith(_NOTE_START)
+        and any(mark in message.content for mark in marks)
+        for message in messages
+    )
+
+
+def unread_reports(
+    handed: Sequence[DetachedHelper],
+    in_inbox: Collection[str | None],
+    messages: Sequence[Message],
+    ended_done: bool,
+) -> list[DetachedHelper]:
+    """Those of ``handed`` that the run they were handed to never read, ``in_inbox`` naming the helpers whose note it
+    left in its inbox and ``messages`` being its chat's history. A run that did not end done may also have ended before
+    it stored its first message, or left a note its program never took: such a report is in no message."""
+    return [
+        entry
+        for entry in handed
+        if entry.helper_run_id in in_inbox or (not ended_done and not report_in(messages, entry.helper_run_id))
+    ]
 
 
 def reports_as_agent(run: RunRecord) -> bool:

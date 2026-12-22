@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from dotagent.core.errors import ProviderFilterError, ProviderProtocolError, ToolInputError
 from dotagent.core.types import JsonObject
 from dotagent.llm.google_image import ImageRequest, image_body, image_from_answer
+from dotagent.llm.router import CallOrigin, ModelRef, _image_call
 from dotagent.tools.images import GenerateImageArgs, drawn_page
 
 ANSWER: JsonObject = json.loads((Path(__file__).parents[1] / "fixtures" / "gemini_image_answer.json").read_text())
@@ -53,6 +54,35 @@ def test_a_blocked_prompt_and_a_stopped_reply_are_the_content_filter_not_a_broke
     stopped: JsonObject = {"candidates": [{"finishReason": "IMAGE_SAFETY"}]}
     with pytest.raises(ProviderFilterError):
         image_from_answer(stopped, CONTEXT)
+
+
+def _inline(data: bytes) -> JsonObject:
+    return {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(data).decode()}}
+
+
+def test_a_picture_a_safety_finish_ended_is_refused_and_not_saved() -> None:
+    for finish in ("SAFETY", "IMAGE_RECITATION"):
+        answer: JsonObject = {"candidates": [{"content": {"parts": [_inline(b"x")]}, "finishReason": finish}]}
+        with pytest.raises(ProviderFilterError) as refused:
+            image_from_answer(answer, CONTEXT)
+        assert refused.value.context["finish_reason"] == finish
+
+
+def test_the_first_of_several_pictures_is_kept_and_the_others_are_counted() -> None:
+    first: JsonObject = {"content": {"parts": [_inline(b"one"), _inline(b"two")]}, "finishReason": "STOP"}
+    second: JsonObject = {"content": {"parts": [_inline(b"three")]}, "finishReason": "STOP"}
+    made = image_from_answer({"candidates": [first, second]}, CONTEXT)
+    assert (made.data, made.dropped, made.note) == (b"one", 2, "")
+    assert image_from_answer(ANSWER, CONTEXT).dropped == 0
+
+
+def test_the_cached_tokens_are_read_and_recorded_for_the_call() -> None:
+    meta: JsonObject = {"promptTokenCount": 9, "cachedContentTokenCount": 4}
+    made = image_from_answer({**ANSWER, "usageMetadata": meta}, CONTEXT)
+    recorded = _image_call(
+        ModelRef(provider="google", model="m"), CallOrigin(run_id=None, purpose="image"), 0.1, made, None
+    )
+    assert (made.usage.cached_tokens, recorded.cached_tokens) == (4, 4)
 
 
 def test_an_answer_with_words_and_no_picture_says_what_the_model_wrote() -> None:

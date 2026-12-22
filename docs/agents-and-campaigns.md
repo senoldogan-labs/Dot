@@ -456,16 +456,15 @@ the run it came from. Chains measured on this Mac went one deep; [Limits](limits
 A run can also tell another chat something (item 957): `send_to_chat` hands a note to the run at work in a chat `chats`
 lists, which reads it before its next step, fenced under the chat it came from, as Dot's words, not yours; the chat
 shows it as a line, "Note from another chat", that leads to the chat that sent it. A note starts nothing: a chat where
-no run is at work is refused, and new work for a bot goes with `message_agent`, never into a chat of yours. A run
-sends at most six, so two runs that answer each other's notes stop; a run that may only read (research) sends none, nor
-does a helper, whose run tells it. A note always marks the run that reads it as outside content does, so that what it
-does after is judged as after a page until you write in its chat; none goes to a run whose approval mode asks you less
-than its sender's (a run in Ask mode sends none to one in `yolo`), and a run of Dot's own initiative sends none to a run
-that does not ask what it asks (a message, a post or a release outside `yolo`, item 850; a payment every run asks, item
-2140), but
-for one of a chat of yours (item 963), and a
-run a note or a page marked untrusted sends none on, so that a note is never passed along ([Safety](safety.md)). The secrets Dot holds are
-masked in it.
+no run is at work, or only a command schedule's, which reads nothing, is refused, and new work for a bot goes with
+`message_agent`, never into a chat of yours. A run sends at most six, so two runs that answer each other's notes stop; a
+run that may only read (research) sends none, nor does a helper, whose run tells it. A note always marks the run that
+reads it as outside content does, so that what it does after is judged as after a page until you write in its chat; none
+goes to a run whose approval mode asks you less than its sender's (a run in Ask mode sends none to one in `yolo`), and a
+run of Dot's own initiative sends none to a run that does not ask what it asks (a message, a post or a release outside
+`yolo`, item 850; a payment every run asks, item 2140), but for one of a chat of yours (item 963), and a run a note or a
+page marked untrusted sends none on, so that a note is never passed along ([Safety](safety.md)). The secrets Dot holds
+are masked in it.
 
 A run can make a teammate itself (item 99). The `create_agent` tool (a name, a role, instructions, the tools it may
 use) makes a bot as the Bots page does, under your approvals (the `persistence` flag,

@@ -54,6 +54,7 @@ from dotagent.payments.proof import PaymentProof
 from dotagent.policy.types import ApprovalMode
 from dotagent.repair.problems import ProblemKind
 from dotagent.scheduler import NightWork
+from dotagent.scheduler.notes import ScheduleNote
 from dotagent.secrets import SecretSource
 from dotagent.store.models import (
     AGENT_SOURCE_PATTERN,
@@ -1904,6 +1905,9 @@ class ScheduleView(FrozenModel):
     # The answer of a command schedule's newest ended firing (item 2323): its exit line and the end of its output. None
     # for a schedule of a model's runs and before its first firing ended.
     last_result: str | None = None
+    # What its History holds beside its runs (item 3732): the firings it skipped, its switch-off and the tasks not tried
+    # again, the newest first.
+    notes: tuple[ScheduleNote, ...] = ()
 
 
 class ThreadAutomation(FrozenModel):

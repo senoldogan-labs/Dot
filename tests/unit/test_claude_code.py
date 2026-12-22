@@ -772,6 +772,17 @@ def test_a_question_the_models_safeguards_flagged_is_a_refusal_not_a_failure_to_
         reply_of(broke, Question("Be brief.", "Review this.", None), "claude_code:opus", 0.0)
 
 
+def test_a_question_that_failed_with_its_reasons_in_errors_says_them() -> None:
+    """Item 3763: only ``result`` was read, so the failure had no words and an ended sign-in was asked again."""
+    broke: Answer = Answer((), (), (), (), (), None, {"type": "result", "is_error": True, "errors": ["Stream closed"]})
+    with pytest.raises(ProviderTransportError, match="session failed: Stream closed"):
+        reply_of(broke, Question("Be brief.", "Review this.", None), "claude_code:opus", 0.0)
+    said: str = "Not logged in · Please run /login"
+    ended: Answer = Answer((), (), (), (), (), None, {"type": "result", "is_error": True, "errors": [said]})
+    with pytest.raises(ProviderAuthError, match="run 'claude' once in Terminal"):
+        reply_of(ended, Question("Be brief.", "Review this.", None), "claude_code:opus", 0.0)
+
+
 @pytest.mark.parametrize(
     "said",
     [

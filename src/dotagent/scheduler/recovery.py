@@ -36,7 +36,7 @@ from dotagent.scheduler.records import read_record
 from dotagent.scheduler.timing import format_local
 from dotagent.store.db import Store
 from dotagent.store.endings import Ending, classify_ending
-from dotagent.store.models import COMMAND_MODEL, EventRecord, ResultStep, RunRecord, ScheduleRecord
+from dotagent.store.models import COMMAND_MODEL, EventRecord, NotifyLevel, ResultStep, RunRecord, ScheduleRecord
 from dotagent.tools.delegate import DELEGATE_TOOL
 
 # The event of a try's run, which says what it tries again and why: its run page shows it, and a try is never tried.
@@ -71,13 +71,15 @@ _HAPPENED: dict[RetryWhy, str] = {
 
 class FiredAs(FrozenModel):
     """What a firing ran of its schedule: the schedule's name, the fingerprint of what it runs (:func:`what_runs`),
-    whether that firing left it switched on (a one-time schedule that fired at its time is switched off by it) and
-    whether the owner started it by hand, whose end is told whatever the schedule's level of notices."""
+    whether that firing left it switched on (a one-time schedule that fired at its time is switched off by it), whether
+    the owner started it by hand, whose end is told whatever the schedule's level of notices, and the schedule's own
+    level of notices (``None``: the configured one), by which a try of a removed schedule's task is told or not."""
 
     name: str
     what: str
     stays_on: bool
     by_hand: bool = False
+    notify: NotifyLevel | None = None
 
 
 class PendingRetry(FrozenModel):
@@ -260,7 +262,9 @@ def what_runs(record: ScheduleRecord) -> str:
 def fired_as(record: ScheduleRecord, stays_on: bool, by_hand: bool) -> FiredAs:
     """What a firing of ``record`` runs, which leaves it switched on or not (``stays_on``) and was started by the
     owner's hand or not (``by_hand``)."""
-    return FiredAs(name=record.name, what=what_runs(record), stays_on=stays_on, by_hand=by_hand)
+    return FiredAs(
+        name=record.name, what=what_runs(record), stays_on=stays_on, by_hand=by_hand, notify=record.options.notify
+    )
 
 
 def edited_since(fired: FiredAs | None, record: ScheduleRecord) -> str | None:

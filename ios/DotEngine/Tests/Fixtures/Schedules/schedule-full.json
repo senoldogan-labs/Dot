@@ -58,5 +58,11 @@
   },
   "brief": false,
   "ran_once": true,
-  "last_result": "done"
+  "last_result": "done",
+  "notes": [
+    {
+      "at": 1700000005.0,
+      "status": "skipped: the previous task was still going"
+    }
+  ]
 }

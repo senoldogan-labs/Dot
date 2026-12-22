@@ -71,6 +71,44 @@ func historyFailureWords(_ lastStatus: String) -> String? {
     return nil
 }
 
+/// What a schedule's row says of its switch-off or of a task not tried again, from its last status, whatever its
+/// notices (item 3732, pure); `nil` for any other status.
+func scheduleStoppedWords(_ lastStatus: String) -> String? {
+    let switchedOff: String = "switched off: "
+    if let row = lastStatus.wholeMatch(of: /switched off: its last (\d+) tasks failed/), let count: Int = Int(row.1) {
+        return String(localized: "Switched off after \(count) failed tasks in a row", comment: "Schedule: Dot switched it off for its failures")
+    }
+    if lastStatus.hasPrefix(switchedOff) {
+        let reason: String = String(lastStatus.dropFirst(switchedOff.count))
+        return String(localized: "Switched off: \(reason)", comment: "Schedule: Dot switched it off; the argument is why, in the Mac's words")
+    }
+    let notTried: String = "not tried again: "
+    if lastStatus.hasPrefix(notTried) {
+        let reason: String = String(lastStatus.dropFirst(notTried.count))
+        return String(localized: "Not tried again: \(reason)", comment: "Schedule: its last task was not tried again; the argument is why, in the Mac's words")
+    }
+    return nil
+}
+
+/// What a schedule's History says of a time that ran nothing, from the status the Mac kept (item 3732, pure).
+func scheduleNoteWords(_ status: String) -> String {
+    switch status {
+    case "skipped: the previous task was still going":
+        return String(localized: "Skipped: its previous task was still going", comment: "Schedule history: why a time started no task")
+    case "skipped: the emergency stop is engaged":
+        return String(localized: "Skipped: the emergency stop was on", comment: "Schedule history: why a time started no task")
+    default: break
+    }
+    if let paused = status.wholeMatch(of: /skipped: (.+) is paused/) {
+        return String(localized: "Skipped: \(String(paused.1)) was paused", comment: "Schedule history: why a time started no task; the argument is a bot's name")
+    }
+    let skipped: String = "skipped: "
+    if status.hasPrefix(skipped) {
+        return String(localized: "Skipped: \(String(status.dropFirst(skipped.count)))", comment: "Schedule history: a time started no task; the argument is why, in the Mac's words")
+    }
+    return scheduleStoppedWords(status) ?? status
+}
+
 /// The second line of a schedule (PLAN §13 N2 nit: next/last run, paused, failed).
 func scheduleLine(_ schedule: ScheduleView, now: Date, locale: Locale) -> String {
     let relative: RelativeDateTimeFormatter = RelativeDateTimeFormatter()
@@ -79,14 +117,16 @@ func scheduleLine(_ schedule: ScheduleView, now: Date, locale: Locale) -> String
     func ago(_ seconds: Double) -> String { relative.localizedString(for: Date(timeIntervalSince1970: seconds), relativeTo: now) }
     let record: ScheduleRecord = schedule.record
     var parts: [String] = [rhythmWords(cron: record.cron, runAt: record.cron == nil ? record.runAt : nil, locale: locale) ?? schedule.when]
+    let stopped: String? = scheduleStoppedWords(record.lastStatus)
     if !record.enabled {
-        parts.append(String(localized: "Paused", comment: "Schedule: switched off"))
+        parts.append(stopped ?? String(localized: "Paused", comment: "Schedule: switched off"))
     } else if schedule.agent?.pausedAt != nil {
         parts.append(String(localized: "Its agent is paused", comment: "Schedule: the agent it runs as is paused"))
     } else if let next = record.nextRunAt {
         parts.append(
             String(localized: "Next start: \(ago(next))", comment: "Schedule: when it runs next (relative)"))
     }
+    if record.enabled, let stopped { parts.append(stopped) }
     if scheduleFailed(record.lastStatus) {
         // The count is of tasks that ran: a time that started none does not add to it, and is told alone.
         parts.append(

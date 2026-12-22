@@ -241,10 +241,11 @@ async def test_fetch_gives_clean_text_inside_a_fence(runtime: Runtime, site: str
 
 
 async def test_long_documents_come_in_parts_that_fit(runtime: Runtime, site: str) -> None:
+    ctx: ToolContext = _context(runtime)
     parts: list[str] = []
     start: int = 0
     for _ in range(20):
-        result, _ = await _call(runtime, "web_fetch", {"url": f"{site}/long", "start": start})
+        result, _ = await _call_in(ctx, "web_fetch", {"url": f"{site}/long", "start": start})
         assert not result.is_error
         assert len(result.text) <= runtime.config.agent.tool_output_chars
         # A part shows at most [web] fetch_chars (item 2614), under the run's tool output budget.
@@ -260,7 +261,8 @@ async def test_long_documents_come_in_parts_that_fit(runtime: Runtime, site: str
     assert len(parts) >= 3
     assert "Paragraph 0:" in parts[0]
     assert f"The download was cut at {_CUT_BYTES} bytes" in parts[-1]
-    past_the_end, _ = await _call(runtime, "web_fetch", {"url": f"{site}/article", "start": 100000})
+    await _call_in(ctx, "web_fetch", {"url": f"{site}/article"})
+    past_the_end, _ = await _call_in(ctx, "web_fetch", {"url": f"{site}/article", "start": 100000})
     assert past_the_end.is_error
     assert "past the end" in past_the_end.text
 
@@ -284,7 +286,8 @@ async def test_the_next_part_of_a_document_is_cut_from_the_text_the_run_read(run
     anew, _ = await _call_in(ctx, "web_fetch", {"url": f"{site}/shrinking"})
     assert "Loading." in anew.text and _SHRINKING_ASKED[0] == asked + 1
     elsewhere, _ = await _call(runtime, "web_fetch", {"url": f"{site}/shrinking", "start": 20})
-    assert elsewhere.is_error and "which has 8 characters" in elsewhere.text
+    assert elsewhere.is_error and "This run does not hold" in elsewhere.text
+    assert _SHRINKING_ASKED[0] == asked + 1
 
 
 async def test_pdf_text_is_read(runtime: Runtime, site: str) -> None:

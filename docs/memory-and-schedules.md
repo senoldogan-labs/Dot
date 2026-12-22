@@ -187,7 +187,9 @@ dotx memory reindex      # embed every note again, for example after changing [m
   wrote each note and how often runs used it.
 - Search combines SQLite full-text search (BM25) with cosine similarity of embeddings and fuses both rankings, each
   cut to the best `candidate_pool` (30) notes among the ones that may be found: resting and expired notes, and the
-  notes of a bot in the search of another run, take none of those places (item 557).
+  notes of a bot in the search of another run, take none of those places (item 557). A `memory_search` that may have
+  left notes out, at its `limit` or at the cut of a ranking, says "More may match", and one the embedding service failed
+  says "Meaning search is down; words only", also when nothing matched (item 3718).
   `embed_enabled = false` searches by words only. An answer of Ollama that says its model runner broke off is asked
   again, as a broken connection is; when the embedding service still fails at the start of a run, the run recalls its
   notes and lists its skills by their words alone and goes on, and the terminal and the side panel, under Set
@@ -663,9 +665,11 @@ earlier runs.
   came from outside, such as a precheck's output, is also left alone, since a new firing would lose that
   input. So is a schedule's command that had started: Dot sees one step and not what the program had sent or paid by
   then (item 3721); run the schedule by hand when it is needed again. Each of those is told to you (a
-  notification whose tap opens the task, whatever the schedule's level of notices), and the schedule says
-  `not tried again: …`; so is a try that could not start, one that Dot was off for longer than `catch_up_s` past its
-  time, and one due while the emergency stop is engaged. So is a try whose schedule was switched off, deleted or
+  notification whose tap opens the task, but none at the level "never"), and the schedule says `not tried again: …`,
+  which its **History** keeps; when it is known as the task ends, it is the one notice of that end, and a schedule
+  switched off then is told of the switch-off instead (item 3732). So is a try that could not start, one that Dot was
+  off for longer than `catch_up_s` past its time, and one due while the emergency stop is engaged. So is a try whose
+  schedule was switched off, deleted or
   changed in what it runs (its goal, mode, command, skills or bot) since its task ran, while it worked too; a changed
   name, time, model or approval setting is no such change, and the try takes the schedule as it is then (item 3685). A
   firing of the schedule (on time, late, by hand or by the market) replaces a try still waiting, and a try waiting
@@ -683,13 +687,16 @@ earlier runs.
   parts are logged at every tick they fail, by name, and never end it: a record of them that cannot be read does not
   restart the daemon and mark every long run
   interrupted (item 688).
-- The record of firings that failed and the record of tries each hold every schedule's entry. One that cannot be read
-  is kept as it was in the store's key/value table (`schedule_failures.unreadable`, `schedule_retries.unreadable`; the
-  next one replaces it), begun again empty and logged as `schedule_record_unreadable`, so the schedules go on; the
-  counts and the waiting tries it held are gone. A deleted schedule's entries go with it (item 3660), but for a try
+- The record of firings that failed, the record of tries and the record of what **History** holds beside its tasks each
+  hold every schedule's entry. One that cannot be read is kept as it was in the store's key/value table
+  (`schedule_failures.unreadable`, `schedule_retries.unreadable`, `schedule_notes.unreadable`; the next one replaces
+  it), begun again empty and logged as `schedule_record_unreadable`, so the schedules go on; the counts, the waiting
+  tries or the entries it held are gone. A deleted schedule's entries go with it (item 3660), but for a try
   still waiting, which goes at its time, once you are told of it (item 3685).
 - A repeating schedule whose runs end failed so many times in a row is switched off, says so as its status ("switched
-  off: its last 3 tasks failed") and tells you once, naming it and how to switch it back on (items 458 and 3522):
+  off: its last 3 tasks failed") and tells you once, naming it and how to switch it back on (items 458 and 3522), in
+  place of the notice of the task that made the row, and not at the level "never"; its **History** keeps it (item
+  3732):
   **Switch off after** in its form (3, 5, 10, 20, never), else `[scheduler] stop_after_failures` (5 by default; 0 is
   never, in the configuration or as the schedule's own choice). Its row says how many failed in a row. A run done sets
   the row to 0, a run cancelled (stopped by you or the emergency stop) counts neither way, a run that was under way
@@ -728,18 +735,23 @@ earlier runs.
   with Run now) or firing that fails to start ends the count, and switching the schedule on again or changing it starts
   it afresh. From two on, and while the last status is a skip, its row on the Routines page and its line in a chat's
   Automations say "Skipped 5 in a row" beside the last status, and `dotx schedule list` and the model's `schedule_list`
-  add "(5 skipped in a row)" to its last result; one skip is the last status's to say.
+  add "(5 skipped in a row)" to its last result; one skip is the last status's to say. Each skip is kept in the
+  schedule's **History** (the newest 20 of its skips, switch-offs and tasks not tried again), and you are told of it as
+  of a missed firing, once while it goes on skipping for the same reason, but not at the level "never". While a run of
+  the schedule works, its status stays `running`, by which a start of Dot finds a run it cut off; the count shows
+  beside that too (item 3732).
 - How the end of a schedule's run is told on your phone and desktop (item 461): **Notifications** in its form, else
   `[scheduler] notify` (`always`, every end, by default, but one that found nothing new: a run told it is a schedule's
   says so when nothing changed for you since its last run, with `nothing_new` in its finish, and that end, done and
   needing nothing of you, is not pushed; item 880, after a client mail check every two hours told its owner seven
   times in a day that nobody had answered; not a run that read a mail, a page or other content others can write, which
   is told whatever it says, since that content may have told it to say nothing new: item 895). **Only when it fails
-  or needs me** (`problems`) tells a run that ends with something it needs from you, failed or not, and of the other
-  failed runs the first of a row, not the ones after it: the level for a check of your mail that should tell you only
-  what needs you; **Never** (`never`) tells no end of its runs and no missed firing, which its row, its **History** and
-  the run's page still show. A run started with **Run now** is told at every level, whatever it found, as are a question, an approval, a
-  draft and the schedule's switch-off; a schedule deleted while its run works tells that run's end at the level it had.
+  or needs me** (`problems`) tells a run that ends with something it needs from you, failed or not, one that ends
+  partly done, and of the other failed runs the first of a row, not the ones after it: the level for a check of your
+  mail that should tell you only what needs you; **Never** (`never`) sends nothing about the schedule: no end of its
+  runs, no missed or skipped firing, no switch-off and no task not tried again, which its row, its **History** and the
+  run's page still show (item 3732). A run started with **Run now** is told at every level, whatever it found, as are a
+  question, an approval and a draft; a schedule deleted while its run works tells that run's end at the level it had.
 - A schedule runs as Dot or as one of your bots (item 462): **Bot** in its form, Dot by default. Its runs carry the
   bot, as a chat with it does (see [Bots](agents-and-campaigns.md)): its instructions, its tools only,
   its face on the row and an "As <name>" chip under its Details. Its model is the schedule's own, else the configured one (a bot has no model of its own, item 2734); its reasoning level and approvals are the schedule's own where it
@@ -750,5 +762,6 @@ earlier runs.
   schedules off, as Dot's ("switched off: its agent was deleted"). While you have paused the bot (item 465), its
   schedules fire nothing by themselves: a repeating one is skipped to its next time ("skipped: <name> is paused") and a
   one-time one waits, still due ("waiting: <name> is paused"), and fires once you resume it; a pause counts no failed
-  run and tells nothing, and **Run now** still starts a run. A bot that cannot be read fires nothing.
+  run, a skip it makes is told as other skips are, and **Run now** still starts a run. A bot that cannot be read fires
+  nothing.
 - A cron expression may not fire more often than every `min_interval_s`; at most `max_schedules` schedules can be on.

@@ -65,6 +65,7 @@ from dotagent.agent.goal_faults import goal_check_fault_note
 from dotagent.agent.goal_read import read_written
 from dotagent.agent.goal_stand_down import goal_check_stands_down
 from dotagent.agent.held_secrets import all_held_values
+from dotagent.agent.helper_reports import DetachedHelper
 from dotagent.agent.helpers import (
     MODEL_SWITCHED_EVENT,
     Roster,
@@ -526,6 +527,11 @@ _SUMMARY_SHARE: float = 0.1
 # newest messages in what is left, and the room is for the steps that follow, so that a run does not compact again at
 # its next step.
 _COMPACTION_ROOM: float = 0.15
+# A prompt with nothing to summarise is refused past this many times the window: the estimate counts CHARS_PER_TOKEN
+# characters a token and plain English takes about four, so a prompt a little over by the estimate may still fit.
+_SURELY_OVER: float = 4.0 / CHARS_PER_TOKEN
+# The characters a continuity note takes besides its pinned facts and its summary: its header and headings.
+_NOTE_FRAME_CHARS: int = 1_000
 _WORDS_PER_TOKEN: float = 0.75
 # A summary longer than its limit by more than this factor is asked for again.
 _SUMMARY_SLACK: float = 1.5
@@ -649,6 +655,8 @@ class RunOpening(FrozenModel):
     # posts, releases and deletions waiting for the owner's tap. False for every other start, which reads it from its
     # chain (``RunManager._spoken``).
     spoken: bool = False
+    # The kept helpers whose report ``text`` holds (item 3728): the run that wakes a chat to read them.
+    helper_reports: tuple[DetachedHelper, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -816,9 +824,12 @@ def summary_output_cap(max_words: int) -> int:
     return round(max_words * _SUMMARY_SLACK / _WORDS_PER_TOKEN) + _SUMMARY_THINKING_TOKENS
 
 
-async def _model_summary(agent: AgentRun, ref: ModelRef, transcript: str) -> tuple[str | None, int, str | None]:
-    """Ask a model for a summary that fits :data:`~dotagent.config.CONTEXT_TOKENS`: ``(text or None, attempts made,
-    last problem)``.
+async def _model_summary(
+    agent: AgentRun, ref: ModelRef, transcript: str, part_chars: int
+) -> tuple[str | None, int, str | None]:
+    """Ask a model for a summary that fits the window of the run as well as the writer's own: ``(text or None, attempts
+    made, last problem)``. ``part_chars`` is the part of the run's window the summary may take, so that a writer with a
+    large window does not write more than a run with a small one can hold (item 3750).
 
     An empty reply is asked again (the first try without reasoning, later ones with a little, since some models spend
     their whole answer on thinking). The writer may write :func:`summary_output_cap` tokens at most: a reply cut there
@@ -829,7 +840,8 @@ async def _model_summary(agent: AgentRun, ref: ModelRef, transcript: str) -> tup
     once, as the provider already retried what can be retried.
     """
     window: int = _context_tokens(agent.runtime.config, ref)
-    max_words: int = min(_SUMMARY_MAX_WORDS, max(1, round(window * _SUMMARY_SHARE * _WORDS_PER_TOKEN)))
+    share: float = min(window * _SUMMARY_SHARE, part_chars / CHARS_PER_TOKEN)
+    max_words: int = min(_SUMMARY_MAX_WORDS, max(1, round(share * _WORDS_PER_TOKEN)))
     cap: int = min(summary_output_cap(max_words), max(1, window // 4))
     if window < CONTEXT_TOKENS:
         # A writer with a smaller window needs room for its instructions, corrections and output.
@@ -920,7 +932,9 @@ async def _model_summary(agent: AgentRun, ref: ModelRef, transcript: str) -> tup
     return None, _SUMMARY_ATTEMPTS, problem
 
 
-async def _compact(agent: AgentRun, head: Sequence[Message], ledger: RunLedger, part_chars: int) -> Compaction:
+async def _compact(
+    agent: AgentRun, head: Sequence[Message], ledger: RunLedger, part_chars: int, room_tokens: int
+) -> Compaction:
     """Fold ``head`` into a continuity note written by the main model; the run's own model writes it when the main one
     gives no usable summary (a provider error, a timeout, no text, a summary far too long or cut off at its cap at every
     try) and, without asking the main one, while the router has paused it (item 240). The compaction event names the
@@ -928,8 +942,9 @@ async def _compact(agent: AgentRun, head: Sequence[Message], ledger: RunLedger, 
 
     The ledger and the plan are pinned into the note in about ``part_chars`` characters; the model's summary is checked
     against ``head``, and a section it still lacks after it was asked for again goes into the note as an empty heading,
-    which the check names (review O9). When neither model writes one, the note carries the newest ``part_chars``
-    characters of the transcript instead and says so.
+    which the check names (review O9). When neither model writes one, or the note with it is estimated at more than the
+    ``room_tokens`` the window has left beside the kept messages (item 3750), the note carries the newest
+    characters of the transcript instead, ``part_chars`` at most, and says so.
     """
     own: ModelRef = parse_model_ref(agent.run.model)
     main: ModelRef = parse_model_ref(agent.runtime.main_model.current())
@@ -946,22 +961,24 @@ async def _compact(agent: AgentRun, head: Sequence[Message], ledger: RunLedger, 
     main_problem: str | None = None if paused is None else f"{unavailable_text(paused, now)} cannot answer now"
     if paused is not None:
         log.info("summary_main_paused", run_id=agent.run.id, main=main.label, own=own.label, until=paused.until)
-    text, attempts, problem = await _model_summary(agent, writer, transcript)
+    text, attempts, problem = await _model_summary(agent, writer, transcript, part_chars)
     if text is None and writer.label != own.label:
         main_problem = problem if problem is not None else "no reply"
         log.warning("summary_main_failed", run_id=agent.run.id, main=main.label, own=own.label, problem=main_problem)
         writer = own
-        text, own_attempts, problem = await _model_summary(agent, own, transcript)
+        text, own_attempts, problem = await _model_summary(agent, own, transcript, part_chars)
         attempts += own_attempts
     # The summary stays in the run's context and its record: the secrets Dot holds, and any of a known form, are
     # masked in it (review Y3).
     secrets: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
-    if text is None:
-        reason: str = problem if problem is not None else "no reply"
-        mechanical: str = redact_known(mechanical_summary(transcript, reason, part_chars), secrets)
-        note: str = continuity_note(ledger, plan, part_chars, mechanical, "mechanical, no model", None)
+
+    def without_a_model(reason: str) -> Compaction:
+        left: int = round(room_tokens * CHARS_PER_TOKEN) - part_chars - _NOTE_FRAME_CHARS
+        newest: str = mechanical_summary(transcript, reason, min(part_chars, max(0, left)))
+        mechanical: str = redact_known(newest, secrets)
+        said: str = continuity_note(ledger, plan, part_chars, mechanical, "mechanical, no model", None)
         return Compaction(
-            note=user_message(note, ()),
+            note=user_message(said, ()),
             method="mechanical",
             model=writer.label,
             attempts=attempts,
@@ -969,6 +986,9 @@ async def _compact(agent: AgentRun, head: Sequence[Message], ledger: RunLedger, 
             main_problem=main_problem,
             check=None,
         )
+
+    if text is None:
+        return without_a_model(problem if problem is not None else "no reply")
     summary: str = redact_known(text, secrets)
     check: ContinuityCheck = check_continuity(summary, history_text(head), ledger, str(Path.home()))
     if check.missing_sections:
@@ -982,8 +1002,13 @@ async def _compact(agent: AgentRun, head: Sequence[Message], ledger: RunLedger, 
     author: str = (
         f"written by you, {writer.label}" if writer.label == own.label else f"written by the main model {writer.label}"
     )
+    note: Message = user_message(continuity_note(ledger, plan, part_chars, summary, author, check), ())
+    note_tokens: int = estimate_tokens([note], ())
+    if note_tokens > room_tokens:
+        log.warning("summary_over_the_window", run_id=agent.run.id, model=writer.label, tokens=note_tokens)
+        return without_a_model("the summary did not fit beside the newest messages")
     return Compaction(
-        note=user_message(continuity_note(ledger, plan, part_chars, summary, author, check), ()),
+        note=note,
         method="model",
         model=writer.label,
         attempts=attempts,
@@ -1128,16 +1153,16 @@ _TAIL_RESULT_FLOOR: int = 2_000
 
 def _too_small(window: int, needed: int) -> ContextTooSmallError:
     return ContextTooSmallError(
-        f"this chat does not fit the model's context window of {window:,} tokens: the latest messages alone need about "
-        f"{needed:,} even after Dot summarised the rest. Raise [providers.ollama] num_ctx, choose a model with a "
-        "larger window, or start a new chat.",
+        f"this chat does not fit the model's context window of {window:,} tokens: the latest messages, the "
+        f"instructions, the tools and the summary of anything older need about {needed:,}. Raise [providers.ollama] "
+        "num_ctx, choose a model with a larger window, send a shorter message, or start a new chat.",
         {"window": window, "needed": needed},
     )
 
 
-def _shrink_tail(tail: Sequence[Message], max_tokens: int) -> list[Message] | None:
+def _shrink_tail(tail: Sequence[Message], max_tokens: int) -> list[Message]:
     """``tail`` cut down to ``max_tokens`` estimated tokens by shortening its largest tool results (each at most by
-    half at a time, none below :data:`_TAIL_RESULT_FLOOR` characters), or None when that is not enough."""
+    half at a time, none below :data:`_TAIL_RESULT_FLOOR` characters), or as near to it as that brings it."""
     current: list[Message] = list(tail)
     while estimate_tokens(current, ()) > max_tokens:
         index: int | None = max(
@@ -1150,12 +1175,30 @@ def _shrink_tail(tail: Sequence[Message], max_tokens: int) -> list[Message] | No
             default=None,
         )
         if index is None:
-            return None
+            break
         content: str = current[index].content
         current[index] = current[index].model_copy(
             update={"content": truncate_middle(content, max(_TAIL_RESULT_FLOOR, len(content) // 2))}
         )
     return current
+
+
+def _kept_beside_a_note(
+    head: Sequence[Message], tail: Sequence[Message], wanted: int, most: int
+) -> tuple[list[Message], list[Message], int]:
+    """The messages to summarise, the ones to keep and the estimated tokens of those kept: ``tail`` shortened towards
+    the ``wanted`` tokens an ordinary compaction leaves it. One that stays over ``most``, what the window holds beside
+    the instructions and a note, keeps only what the user said last, and the answer before it is summarised with the
+    rest: a long message after a long answer still goes on (item 3750). The caller compares the size with ``most``."""
+    kept: list[Message] = _shrink_tail(tail, wanted)
+    size: int = estimate_tokens(kept, ())
+    if size <= most:
+        return list(head), kept, size
+    said_from: int = max((index + 1 for index, message in enumerate(tail) if message.role != "user"), default=0)
+    if said_from in (0, len(tail)):
+        return list(head), kept, size
+    said: list[Message] = list(tail[said_from:])
+    return [*head, *tail[:said_from]], said, estimate_tokens(said, ())
 
 
 _QUOTA_OR_RATE_WORDS: re.Pattern[str] = re.compile(
@@ -1287,16 +1330,22 @@ async def _fit_context(
     if estimated > summary_point(summarise_at, ledger.compacted_at, context_tokens):
         tail_tokens: int = kept_tail_tokens(summarise_at, ratio, estimate_tokens([system], specs), context_tokens)
         head, tail = split_for_summary(current, tail_tokens)
+        if not head and context_tokens < CONTEXT_TOKENS and estimated > context_tokens * _SURELY_OVER:
+            # Nothing older to summarise, and a small window's server may cut the prompt without a word: the run says
+            # so instead of answering a message it was not given whole (item 3750).
+            raise _too_small(context_tokens, estimated)
         if head:
-            # The kept messages are cut to what a compaction can leave standing before anything is summarised: a
-            # summary that leaves the prompt as large as it was would be asked for again at the next step.
-            fitted: list[Message] | None = _shrink_tail(tail, tail_tokens) if tail_tokens > 0 else None
-            if fitted is None:
-                raise _too_small(context_tokens, estimated)
-            tail = fitted
+            # The kept messages are cut to what a compaction can leave standing before anything is summarised, so
+            # that a summary no window could hold is not paid for.
+            fixed: int = estimate_tokens([system], specs)
+            most: int = round(context_tokens / ratio * (1 - 2 * _SUMMARY_SHARE)) - fixed
+            head, tail, kept_tokens = _kept_beside_a_note(head, tail, tail_tokens, most)
+            if kept_tokens > most:
+                raise _too_small(context_tokens, round(context_tokens + (kept_tokens - most) * ratio))
+            room_tokens: int = int(context_tokens / ratio) - fixed - kept_tokens
             ledger = with_compaction(ledger)
             part_chars: int = round(context_tokens / ratio * _SUMMARY_SHARE * CHARS_PER_TOKEN)
-            compaction: Compaction = await _compact(agent, head, ledger, part_chars)
+            compaction: Compaction = await _compact(agent, head, ledger, part_chars, room_tokens)
             # The note is written by a model out of what tools returned: from here on a yolo run puts the steps that
             # reach outside the Mac, read a secret, install, change Dot's own files or fill a login to the main model
             # first, as it does after a page read (item 1219).
@@ -2084,6 +2133,18 @@ async def _stored_note(agent: AgentRun, text: str) -> Message:
     note: Message = user_message(text, ())
     await agent.runtime.store.append_messages(agent.run.thread_id, [note])
     return note
+
+
+async def _note_within_the_window(agent: AgentRun, text: str, tokens: int, window: int) -> Message | None:
+    """The stored note of ``text`` (:func:`_stored_note`), or None when there is nothing to say or the prompt with it,
+    estimated at ``tokens``, is over the ``window``: the notes can be looked up, while a prompt past the window is not
+    answered (item 3750)."""
+    if text == "":
+        return None
+    if tokens > window:
+        log.warning("notes_not_handed_again", run_id=agent.run.id, tokens=tokens, window=window)
+        return None
+    return await _stored_note(agent, text)
 
 
 def _since_goal(history: Sequence[Message], goal: Message) -> Sequence[Message]:
@@ -4714,9 +4775,12 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         if ledger.compactions > compactions_before:
             await _keep_loop()
             again: str = await _notes_after_compaction(history, goal, started_text, listed_since, recalled_now)
-            if again != "":
-                history.append(await _stored_note(agent, again))
-                estimated = round(estimate_tokens([system, *history], offered) * ratio)
+            noted: int = estimated + round(estimate_tokens([user_message(again, ())], ()) * ratio)
+            note: Message | None = await _note_within_the_window(agent, again, noted, window)
+            if note is not None:
+                history.append(note)
+                estimated = noted
+                ledger = with_compacted_size(ledger, estimated)
         # A skill this run needs counts as read only for the ranges standing whole after the fitting shortened
         # old output: its missing ranges are read again before the step that needs them (item 3649).
         return await _estimated_after_skill_reads(

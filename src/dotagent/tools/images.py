@@ -280,6 +280,8 @@ async def _photo(args: GenerateImageArgs, ctx: ToolContext) -> tuple[bytes, str]
         ) from error
     png, width, height = await asyncio.to_thread(png_of, made.data)
     said: str = f" The model also wrote: {made.note[:300]}" if made.note else ""
+    if made.dropped:
+        said += f" Google sent {made.dropped} more picture(s), which were not kept."
     kind: str = "a photo" if attached is None else f"an edit of {attached.name}"
     return (
         png,

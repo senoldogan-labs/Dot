@@ -59,6 +59,7 @@ from dotagent.agent.attachments import (
     UserInput,
     attachment_summary,
     message_with_attachments,
+    return_unread,
     steer_event,
 )
 from dotagent.agent.continuity import RunLedger, new_ledger, with_actions
@@ -2208,18 +2209,6 @@ def kept_session(
         tokens=session_size(follow.last_input, follow.steps, resumed),
         summary=summary,
     )
-
-
-def return_unread(queue: asyncio.Queue[_Item], inbox: asyncio.Queue[UserInput]) -> None:
-    """Put any :class:`UserInput` left in ``queue`` back into ``inbox`` ahead of what reached ``inbox`` meanwhile, so
-    messages the program never took in stay in the order they were sent (item 1076)."""
-    later: list[UserInput] = [inbox.get_nowait() for _ in range(inbox.qsize())]
-    while not queue.empty():
-        unread: _Item = queue.get_nowait()
-        if isinstance(unread, UserInput):
-            inbox.put_nowait(unread)
-    for sent_later in later:
-        inbox.put_nowait(sent_later)
 
 
 async def _emit_opening(agent: AgentRun) -> None:

@@ -64,6 +64,7 @@ from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.scheduler.command import command_goal
 from dotagent.scheduler.idle import IdleSuggestion, dismiss, idle_suggestion, idle_suggestions, taken
 from dotagent.scheduler.loops import is_loop
+from dotagent.scheduler.notes import ScheduleNote, ScheduleNotes, notes_stored
 from dotagent.scheduler.plans import (
     ScheduleRequest,
     create_schedule,
@@ -189,10 +190,11 @@ def _schedule_view(
     agents: dict[str, AgentRecord],
     brief_id: str | None,
     last_result: str | None,
+    notes: tuple[ScheduleNote, ...],
 ) -> ScheduleView:
     """``record`` as the UI shows it, with the agent of ``agents`` its runs run as (item 462); ``brief_id`` is the
     schedule that is the morning brief (item 570); ``last_result`` the answer of a command schedule's newest firing
-    (:func:`last_command_result`)."""
+    (:func:`last_command_result`); ``notes`` what its History holds beside its runs (item 3732)."""
     agent: AgentRecord | None = None if record.options.agent_id is None else agents.get(record.options.agent_id)
     return ScheduleView(
         record=record,
@@ -211,6 +213,7 @@ def _schedule_view(
         brief=record.id == brief_id,
         ran_once=ran_once(record),
         last_result=last_result,
+        notes=notes,
     )
 
 
@@ -643,6 +646,7 @@ async def thread_automations(ctx: ServerContext, thread_id: str) -> list[ThreadA
     agents: dict[str, AgentRecord] = {agent.id: agent for agent in await store.list_agents()}
     brief_id: str | None = (await read_state(store)).schedule_id
     records: list[ScheduleRecord] = [record for record in await store.list_schedules() if record.thread_id == thread_id]
+    notes: ScheduleNotes = await notes_stored(store)
     return [
         ThreadAutomation(
             schedule=_schedule_view(
@@ -651,6 +655,7 @@ async def thread_automations(ctx: ServerContext, thread_id: str) -> list[ThreadA
                 agents,
                 brief_id,
                 await last_command_result(store, record),
+                notes.schedules.get(record.id, ()),
             ),
             loop=is_loop(record),
         )
@@ -671,6 +676,7 @@ async def _view_of(store: Store, zone: ZoneInfo, record: ScheduleRecord) -> Sche
         await _agents_by_id(store),
         (await read_state(store)).schedule_id,
         await last_command_result(store, record),
+        (await notes_stored(store)).schedules.get(record.id, ()),
     )
 
 
@@ -678,6 +684,7 @@ async def _list_schedules(store: Store, zone: ZoneInfo) -> list[ScheduleView]:
     """Every schedule as the panel shows it, switched-on ones first and soonest first."""
     agents: dict[str, AgentRecord] = await _agents_by_id(store)
     brief_id: str | None = (await read_state(store)).schedule_id
+    notes: ScheduleNotes = await notes_stored(store)
     return [
         _schedule_view(
             record,
@@ -685,6 +692,7 @@ async def _list_schedules(store: Store, zone: ZoneInfo) -> list[ScheduleView]:
             agents,
             brief_id,
             await last_command_result(store, record),
+            notes.schedules.get(record.id, ()),
         )
         for record in sorted(await store.list_schedules(), key=schedule_order)
     ]

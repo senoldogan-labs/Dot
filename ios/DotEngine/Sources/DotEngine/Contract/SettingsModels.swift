@@ -376,6 +376,18 @@ public struct UnscheduledItem: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// One thing a schedule's History holds beside its runs (item 3732): a firing it skipped, its switch-off or a task not
+/// tried again, with when and the Mac's words for it.
+public struct ScheduleNote: Codable, Sendable, Hashable {
+    public let at: Double
+    public let status: String
+
+    public init(at: Double, status: String) {
+        self.at = at
+        self.status = status
+    }
+}
+
 /// `GET /api/schedules`: a schedule and its times in the Mac's zone.
 public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
     public let record: ScheduleRecord
@@ -388,6 +400,8 @@ public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
     /// A command schedule's newest ended firing (item 2323): its exit line and the end of its output; `nil` for a
     /// schedule of a model's runs, before its first firing ended, and from a Mac before it.
     public let lastResult: String?
+    /// What its History holds beside its runs, newest first; `nil` from a Mac before it.
+    public let notes: [ScheduleNote]?
 
     public var id: String { record.id }
     /// The stored owner still exists as an ID when its entry is missing from the Mac's agent list.
@@ -395,7 +409,7 @@ public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
 
     public init(
         record: ScheduleRecord, when: String, nextLocal: String?, lastLocal: String?, runAtInput: String?, zone: String, agent: ScheduleAgent?,
-        lastResult: String?
+        lastResult: String?, notes: [ScheduleNote]?
     ) {
         self.record = record
         self.when = when
@@ -405,10 +419,11 @@ public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
         self.zone = zone
         self.agent = agent
         self.lastResult = lastResult
+        self.notes = notes
     }
 
     enum CodingKeys: String, CodingKey {
-        case record, when, zone, agent
+        case record, when, zone, agent, notes
         case nextLocal = "next_local"
         case lastLocal = "last_local"
         case runAtInput = "run_at_input"

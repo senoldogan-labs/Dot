@@ -29,6 +29,7 @@ import { attempt, confirmDialog, toast } from "../ui.js";
 import { explain } from "../errors.js";
 import { stateOfControls } from "../formflow.js";
 import { t, tCount } from "../i18n.js";
+import { isPartial } from "../runoutcome.js";
 import { statusWord } from "../statuswords.js";
 import { resultsLine } from "../usagewords.js";
 
@@ -66,7 +67,7 @@ function lastStatusBadge(status) {
     tone = "b-bad";
   } else if (status === "starting" || status === "running") {
     tone = "b-info";
-  } else if (status.startsWith("skipped")) {
+  } else if (status === "partial" || status.startsWith("skipped")) {
     tone = "b-warn";
   } else if (status.startsWith("failed to start")) {
     // A firing that started nothing is a failure (item 723): it read grey, as a status of no weight.
@@ -129,7 +130,8 @@ function failedInRow(record) {
  * first firing that does. */
 function skippedInRow(record) {
   const count = record.skipped_in_row ?? 0;
-  if (count < 2 || !record.last_status.startsWith("skipped")) {
+  // A run at work keeps the status "running" over the firings skipped beside it (item 3732).
+  if (count < 2 || !(record.last_status.startsWith("skipped") || record.last_status === "running")) {
     return null;
   }
   return el("span", { class: "badge b-warn", title: t("views.schedules.itsLastFiringsWereSkipped") }, t("views.schedules.skippedCountInARow", { count }));
@@ -276,7 +278,7 @@ function firingsList(firings) {
         el(
           "div",
           { class: "row-meta" },
-          lastStatusBadge(run.status),
+          lastStatusBadge(isPartial(run.status, run.end_reason) ? "partial" : run.status),
           el("a", { class: "firing-title", href: `#/runs/${run.id}` }, chat_title),
           el("span", { class: "faint" }, ago(run.created_at)),
         ),

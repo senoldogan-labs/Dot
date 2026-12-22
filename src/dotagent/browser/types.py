@@ -1,6 +1,6 @@
 """Value types shared by the browser connector and the browser tools."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Self
 
@@ -374,10 +374,18 @@ class TextView(FrozenModel):
 
 
 class FindResult(FrozenModel):
-    """Elements of the current page that match a search; ``hits`` come from the page."""
+    """Elements of the current page that match a search; ``hits`` come from the page. ``total`` counts every match,
+    listed or not; ``older_dropped`` says the tab kept only its newest entries, so that there may be more still."""
 
     url: str
     hits: tuple[str, ...]
+    total: int
+    older_dropped: bool
+
+
+def first_matches(url: str, matches: Sequence[str], limit: int, older_dropped: bool) -> FindResult:
+    """The result that lists the first ``limit`` of ``matches`` and counts them all."""
+    return FindResult(url=url, hits=tuple(matches[:limit]), total=len(matches), older_dropped=older_dropped)
 
 
 # The secret a field takes, as the page marks it: a password input, or one of these autocomplete tokens.

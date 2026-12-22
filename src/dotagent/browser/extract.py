@@ -13,6 +13,7 @@ from pydantic import JsonValue
 from dotagent.browser.network import HIDDEN, SECRET_NAME
 from dotagent.browser.safety import secret_selector
 from dotagent.core.errors import BrowserError
+from dotagent.core.types import FrozenModel
 
 # The most characters of one field's value: a field is a name, a price, a date or a line, not a page.
 FIELD_CHARS: int = 2000
@@ -20,7 +21,7 @@ _EXTRACT_S: float = 10.0
 # Each record is the element `from` picks, or the whole document; each field is `css` or `css@attribute` in it, where an
 # empty `css` is the record itself. A field that takes a secret gives HIDDEN, one that is not there null.
 _SCRIPT: str = """(spec) => {
-  const roots = spec.from === "" ? [document] : [...document.querySelectorAll(spec.from)].slice(0, spec.limit);
+  const all = spec.from === "" ? [document] : [...document.querySelectorAll(spec.from)];
   const read = (root, field) => {
     const at = field.lastIndexOf("@");
     const css = at === -1 ? field : field.slice(0, at);
@@ -42,13 +43,21 @@ _SCRIPT: str = """(spec) => {
     return value === null ? null : value.trim().slice(0, spec.chars);
   };
   const record = (root) => Object.entries(spec.fields).map(([name, field]) => [name, read(root, field)]);
-  return roots.map((root) => Object.fromEntries(record(root)));
+  const records = all.slice(0, spec.limit).map((root) => Object.fromEntries(record(root)));
+  return {total: all.length, records};
 }"""
+
+
+class ExtractedRecords(FrozenModel):
+    """The records read from a page, and how many elements it holds that the spec picks, read or not."""
+
+    total: int
+    records: list[JsonValue]
 
 
 async def extract_records(
     page: Page, records: str, fields: dict[str, str], limit: int, hide_secrets: bool
-) -> list[JsonValue]:
+) -> ExtractedRecords:
     """The records of ``page``: one for each element ``records`` picks (``limit`` at most), or one for the page when it
     is empty, each mapping the names of ``fields`` to what their selectors find. A selector the page cannot read fails
     the call with the browser's words."""
@@ -72,11 +81,13 @@ async def extract_records(
             "a selector could not be read: use CSS selectors such as 'li.result', 'a@href' or '.price'",
             {"error": str(error).splitlines()[0]},
         ) from error
-    return list(value) if isinstance(value, list) else []
+    return ExtractedRecords.model_validate(value)
 
 
-def render_records(url: str, found: list[JsonValue]) -> str:
+def render_records(url: str, found: ExtractedRecords) -> str:
     """The records as one JSON line each, under the page's address."""
-    lines: list[str] = [f"{len(found)} record(s) from {url}"]
-    lines.extend(json.dumps(record, ensure_ascii=False, separators=(",", ":")) for record in found)
+    read: int = len(found.records)
+    count: str = str(read) if read == found.total else f"{read} of {found.total}"
+    lines: list[str] = [f"{count} record(s) from {url}"]
+    lines.extend(json.dumps(record, ensure_ascii=False, separators=(",", ":")) for record in found.records)
     return "\n".join(lines)

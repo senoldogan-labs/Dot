@@ -2,29 +2,42 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import re
+from collections.abc import Callable, Sequence
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
 from dotagent.agent import loop
-from dotagent.agent.continuity import RunLedger, new_ledger
+from dotagent.agent.continuity import SUMMARY_SECTIONS, RunLedger, new_ledger
 from dotagent.agent.loop import (
     Compaction,
     ContextTooSmallError,
     _context_overflow,
     _effective_context_tokens,
     _fit_context,
+    _note_within_the_window,
     _overflow_targets,
     _reported_context_limit,
     _shrunk_for_overflow,
 )
+from dotagent.agent.plan import EMPTY_PLAN, PlanPayload
 from dotagent.config import CONTEXT_TOKENS, load_default_config
 from dotagent.core.errors import ProviderHttpError
 from dotagent.core.text import CHARS_PER_TOKEN
+from dotagent.core.types import JsonObject
+from dotagent.llm.calls import CallOrigin
 from dotagent.llm.router import ModelRef
-from dotagent.llm.types import Message, ToolSpec, assistant_message, system_message, user_message
+from dotagent.llm.types import (
+    ChatRequest,
+    Message,
+    ModelReply,
+    ToolSpec,
+    assistant_message,
+    system_message,
+    user_message,
+)
 
 
 @pytest.mark.parametrize(
@@ -157,7 +170,9 @@ def _fit_agent(note_tokens: int, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, 
     async def rewrite(_thread_id: str, _before: Sequence[Message], after: Sequence[Message]) -> None:
         written.append(list(after))
 
-    async def compact(_agent: object, _head: Sequence[Message], _ledger: RunLedger, _part_chars: int) -> Compaction:
+    async def compact(
+        _agent: object, _head: Sequence[Message], _ledger: RunLedger, _part_chars: int, _room_tokens: int
+    ) -> Compaction:
         return Compaction(
             note=user_message("n" * round(note_tokens * CHARS_PER_TOKEN), ()),
             method="model",
@@ -251,3 +266,138 @@ async def test_a_compaction_kept_above_the_summary_point_is_not_followed_by_anot
     assert ledger.compactions == 2
     assert ledger.compacted_at == smaller
     assert events == ["compacted"]
+
+
+# A cloud model with the usual budget writes the summary of a run whose own window is 16,000 tokens.
+_SMALL_WINDOW: int = 16_000
+
+
+def _summary(words: int) -> str:
+    """A summary of ``words`` words and its headings."""
+    return "\n".join(f"## {heading}\n{'word ' * (words // len(SUMMARY_SECTIONS))}" for heading in SUMMARY_SECTIONS)
+
+
+def _compacting_agent(
+    monkeypatch: pytest.MonkeyPatch, writes: Callable[[int], str]
+) -> tuple[Any, list[JsonObject], list[int]]:
+    """A run on a small local window whose summaries a large-window main model writes: ``writes`` gives the reply for
+    the words it is allowed. With the events emitted and the limits asked for."""
+    events: list[JsonObject] = []
+    limits: list[int] = []
+
+    async def complete(_ref: ModelRef, request: ChatRequest, _on_delta: object, _origin: CallOrigin, /) -> ModelReply:
+        asked = re.search(r"under ([\d,]+) words", request.messages[0].content)
+        assert asked is not None
+        limits.append(int(asked.group(1).replace(",", "")))
+        return ModelReply.model_construct(text=writes(limits[-1]), thinking="", finish="stop", raw_finish="stop")
+
+    async def emit(_run_id: str, _kind: str, data: JsonObject, _durable: bool) -> None:
+        events.append(data)
+
+    async def rewrite(_thread_id: str, _before: Sequence[Message], _after: Sequence[Message]) -> None:
+        return None
+
+    async def plan(_agent: object) -> PlanPayload:
+        return EMPTY_PLAN
+
+    monkeypatch.setattr(loop, "current_plan", plan)
+    monkeypatch.setattr(loop, "paused_model", lambda _router, _label, _now: None)
+    monkeypatch.setattr(loop, "known_secrets", lambda **_kwargs: ())
+    agent = SimpleNamespace(
+        runtime=SimpleNamespace(
+            config=load_default_config(),
+            bus=SimpleNamespace(emit=emit),
+            store=SimpleNamespace(rewrite_messages=rewrite),
+            router=SimpleNamespace(complete=complete),
+            main_model=SimpleNamespace(current=lambda: "anthropic:claude-sonnet-4-5"),
+        ),
+        run=SimpleNamespace(id="run-1", thread_id="thread-1", model="anthropic:claude-sonnet-4-5"),
+        gate=SimpleNamespace(rewrite_from_outside=lambda: None),
+    )
+    return cast(Any, agent), events, limits
+
+
+def _long_run() -> list[Message]:
+    return [
+        user_message("o" * round(13_000 * CHARS_PER_TOKEN), ()),
+        assistant_message("a" * round(1_000 * CHARS_PER_TOKEN), None, ()),
+        user_message("Go on.", ()),
+    ]
+
+
+async def test_a_large_window_writer_is_asked_for_a_summary_the_small_run_can_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Item 3750: the limit came from the writer's window alone (1,500 words), nearly a sixth of this run's.
+    agent, events, limits = _compacting_agent(monkeypatch, _summary)
+    _, estimated, _ = await _fit_context(
+        agent, _long_run(), system_message("System."), (), 1.0, new_ledger("Go on."), _SMALL_WINDOW
+    )
+    assert limits == [1_200]
+    assert events[0]["method"] == "model"
+    assert estimated < _SMALL_WINDOW
+
+
+async def test_a_summary_too_large_for_the_window_gives_way_to_the_newest_messages_as_they_were(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Words within the limit, but long ones: the note with them does not fit, and the run went down with it.
+    agent, events, _ = _compacting_agent(monkeypatch, lambda words: _summary(words // 2).replace("word", "w" * 100))
+    current, estimated, ledger = await _fit_context(
+        agent, _long_run(), system_message("System."), (), 1.0, new_ledger("Go on."), _SMALL_WINDOW
+    )
+    assert events[0]["method"] == "mechanical"
+    assert "did not fit beside the newest messages" in str(events[0]["problem"])
+    assert "No model summary could be written" in current[0].content
+    assert estimated <= _SMALL_WINDOW
+    assert ledger.compacted_at == estimated
+
+
+async def test_a_long_message_after_a_long_answer_is_kept_and_the_answer_summarised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent, events, _ = _fit_agent(1_000, monkeypatch)
+    said: Message = user_message("u" * round(5_000 * CHARS_PER_TOKEN), ())
+    history: list[Message] = [
+        user_message("Start.", ()),
+        assistant_message("a" * round(5_000 * CHARS_PER_TOKEN), None, ()),
+        said,
+    ]
+    current, estimated, _ = await _fit_context(
+        agent, history, system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW
+    )
+    assert current[1:] == [said]
+    assert estimated < _FIT_WINDOW
+    assert events == ["compacted"]
+
+
+@pytest.mark.parametrize(("tokens", "window", "refused"), [(14_000, 10_000, True), (11_000, 10_000, False)])
+async def test_a_first_message_far_over_a_small_window_is_refused_before_it_is_sent(
+    monkeypatch: pytest.MonkeyPatch, tokens: int, window: int, refused: bool
+) -> None:
+    # Nothing older stands to be summarised. The estimate runs high, so a message only a little over is still sent.
+    agent, events, _ = _fit_agent(1_000, monkeypatch)
+    history: list[Message] = [user_message("u" * round(tokens * CHARS_PER_TOKEN), ())]
+    fitting = _fit_context(agent, history, system_message("System."), (), 1.0, new_ledger("Go on."), window)
+    if refused:
+        with pytest.raises(ContextTooSmallError, match="send a shorter message"):
+            await fitting
+    else:
+        assert (await fitting)[0] == history
+    assert events == []
+
+
+@pytest.mark.parametrize(("tokens", "kept"), [(9_000, True), (11_000, False)])
+async def test_recalled_notes_are_handed_again_only_inside_the_window(tokens: int, kept: bool) -> None:
+    stored: list[Message] = []
+
+    async def append(_thread_id: str, messages: Sequence[Message]) -> None:
+        stored.extend(messages)
+
+    agent = SimpleNamespace(
+        runtime=SimpleNamespace(store=SimpleNamespace(append_messages=append)),
+        run=SimpleNamespace(id="run-1", thread_id="thread-1"),
+    )
+    note = await _note_within_the_window(cast(Any, agent), "Notes.", tokens, _FIT_WINDOW)
+    assert (note is not None) is kept
+    assert len(stored) == int(kept)

@@ -7520,17 +7520,6 @@
         }
       }
     },
-    "Dot could not read the Mac service.": {
-      "comment": "System: the Mac could not read launchd",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot, Mac servisinin durumunu okuyamadı."
-          }
-        }
-      }
-    },
     "Dot could not make the key for private previews, so your Mac was not told of them. Turn this off for plain notifications.": {
       "comment": "Notifications: the keychain kept no private preview key",
       "localizations": {
@@ -7538,6 +7527,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot özel önizlemelerin anahtarını oluşturamadı, Mac’ine de bildirmedi. Sade bildirimler için bunu kapat."
+          }
+        }
+      }
+    },
+    "Dot could not read the Mac service.": {
+      "comment": "System: the Mac could not read launchd",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, Mac servisinin durumunu okuyamadı."
           }
         }
       }
@@ -15311,6 +15311,17 @@
         }
       }
     },
+    "Not tried again: %@": {
+      "comment": "Schedule: its last task was not tried again; the argument is why, in the Mac's words",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden denenmedi: %@"
+          }
+        }
+      }
+    },
     "Not verified": {
       "comment": "Status word: the run ended, but Dot never checked part of what it did",
       "localizations": {
@@ -22022,6 +22033,50 @@
         }
       }
     },
+    "Skipped: %@": {
+      "comment": "Schedule history: a time started no task; the argument is why, in the Mac's words",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atlandı: %@"
+          }
+        }
+      }
+    },
+    "Skipped: %@ was paused": {
+      "comment": "Schedule history: why a time started no task; the argument is a bot's name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atlandı: %@ duraklatılmıştı"
+          }
+        }
+      }
+    },
+    "Skipped: its previous task was still going": {
+      "comment": "Schedule history: why a time started no task",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atlandı: önceki görevi sürüyordu"
+          }
+        }
+      }
+    },
+    "Skipped: the emergency stop was on": {
+      "comment": "Schedule history: why a time started no task",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atlandı: acil durdurma açıktı"
+          }
+        }
+      }
+    },
     "Skipped: the scout will not propose it again.": {
       "comment": "Plugin proposal: it was skipped",
       "localizations": {
@@ -22486,17 +22541,6 @@
         }
       }
     },
-    "Still in the queue: %@": {
-      "comment": "Toast: the Mac did not take a queued message out; the argument is why",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mesaj hâlâ sırada: %@"
-          }
-        }
-      }
-    },
     "Still being sent to your Mac.": {
       "comment": "Notifications: the Mac has not confirmed Private task previews yet",
       "localizations": {
@@ -22504,6 +22548,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac’ine hâlâ gönderiliyor."
+          }
+        }
+      }
+    },
+    "Still in the queue: %@": {
+      "comment": "Toast: the Mac did not take a queued message out; the argument is why",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesaj hâlâ sırada: %@"
           }
         }
       }
@@ -22878,6 +22933,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Güvenli kutuyu buradan açabilirsin; kapatmak Mac'inde yapılır, böylece kaybolan bir telefon onu gevşetemez. Ek denetçi buradan açılıp kapatılır."
+          }
+        }
+      }
+    },
+    "Switched off after %lld failed tasks in a row": {
+      "comment": "Schedule: Dot switched it off for its failures",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Üst üste %lld görevi başarısız olunca kapatıldı"
+          }
+        }
+      }
+    },
+    "Switched off: %@": {
+      "comment": "Schedule: Dot switched it off; the argument is why, in the Mac's words",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapatıldı: %@"
           }
         }
       }
@@ -27369,6 +27446,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bağlı hizmetlerin sundukları"
+          }
+        }
+      }
+    },
+    "What did not run": {
+      "comment": "Schedule history: times it skipped, its switch-off and tasks not tried again",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışmayanlar"
           }
         }
       }
