@@ -238,10 +238,19 @@ struct RootView: View {
                     // The settings root scene stands as the owner sees it, under the floating bar (item 3615), and
                     // the agents scene with it, so a chat pushed from Agents is seen over the bar it hides
                     // (item 3669); a page scene stands alone, as before.
-                    paired(fixture == .root || fixture == .agents
-                        ? HomeShell(opensFirstChat: false, restoresLastChat: false, settings: nil, initialTab: .settings, initialSettings: fixture.start)
-                        : HomeShell(opensFirstChat: false, restoresLastChat: false, settings: fixture.start, initialTab: .chats, initialSettings: nil))
-                        .onAppear { model.showSettingsFixture(fixture) }
+                    if fixture == .activityPartial {
+                        paired(ActivityTab()).onAppear { model.showSettingsFixture(fixture) }
+                    } else {
+                        paired(fixture == .root || fixture == .agents
+                            ? HomeShell(opensFirstChat: false, restoresLastChat: false, settings: nil, initialTab: .settings, initialSettings: fixture.start)
+                            : HomeShell(opensFirstChat: false, restoresLastChat: false, settings: fixture.start, initialTab: .chats, initialSettings: nil))
+                            .onAppear { model.showSettingsFixture(fixture) }
+                            .safeAreaInset(edge: .bottom) {
+                                if fixture == .memory && UserDefaults.standard.bool(forKey: "DotNextOwnerLineWriteProbe") {
+                                    OwnerLineWriteProbe()
+                                }
+                            }
+                    }
                 case .reportSent:
                     // The sent card as the sheet shows it, on the sheet's ground with its gutters (item 3560).
                     ScrollView {
@@ -289,6 +298,18 @@ struct RootView: View {
 }
 
 #if DEBUG
+    /// Reads the synthetic daemon's actual PUT count on demand; no timer or app data is involved.
+    private struct OwnerLineWriteProbe: View {
+        @State private var writes: Int?
+
+        var body: some View {
+            Button { writes = FixtureDaemonProtocol.ownerLines.withLock { $0.writes } } label: {
+                Text(verbatim: writes.map { String($0) } ?? "–").frame(minWidth: Metric.hit, minHeight: Metric.hit)
+            }
+            .accessibilityIdentifier("fixture.ownerLineWrites")
+        }
+    }
+
     /// The `n2-file` scene's file preview, open at launch on the file `-DotNextFile` names.
     struct FixtureFileSheet: ViewModifier {
         let shows: Bool
