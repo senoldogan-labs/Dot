@@ -6,6 +6,7 @@ import collections
 import json
 import pprint
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -430,7 +431,30 @@ async def test_an_answer_with_no_secret_is_shown_as_the_server_wrote_it(
         ("{'signing_key': <Key object at 0x10f3a>}", "{'signing_key': <Key object at 0x10f3a>}"),
         ("{'password': 'ab\\\\', 'count': 2}", "{'password': '***', 'count': 2}"),
         ("{'signing_key': 'first'\n 'second', 'names': 'a'\n 'b'}", "{'signing_key': '***', 'names': 'a'\n 'b'}"),
+        ("{'log': \"'password': 'first'\", 'count': 2}", "{'log': \"'password': '***'\", 'count': 2}"),
     ],
 )
 def test_a_record_in_pythons_spelling_stays_readable_around_what_is_hidden(text: str, masked: str) -> None:
     assert mcp_structured.masked_text(text, ()) == masked
+
+
+@pytest.mark.parametrize("after", ["}", ",", "]", ")", " ", "\\", '"', "'", "\n", ", ", "', '", "],"])
+@pytest.mark.parametrize(
+    "record",
+    [
+        lambda secret: {"password": secret},
+        lambda secret: {"password": secret, "count": 2},
+        lambda secret: {"recovery_codes": [secret, "x"], "count": 2},
+        lambda secret: {"recovery_codes": (secret, 7)},
+        lambda secret: {"signing_key": bytearray(secret.encode())},
+        lambda secret: {"password": f"{'long line ' * 12}{secret}"},
+    ],
+)
+@pytest.mark.parametrize("cut", [0, 1, 3])
+def test_an_apostrophe_in_a_secret_does_not_end_it_in_a_json_string(
+    after: str, record: Callable[[str], dict[str, str | int | list[str] | tuple[str, int] | bytearray]], cut: int
+) -> None:
+    for form in (repr, pprint.pformat):
+        text: str = json.dumps(form(record(f"Xy9'{after}Qm\"7{FIELD}")))
+        shown: str = mcp_structured.masked_text(text[: len(text) - cut], ())
+        assert FIELD not in shown and "Qm" not in shown

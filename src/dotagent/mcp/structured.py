@@ -143,12 +143,18 @@ _IN_ANGLES: re.Pattern[str] = re.compile(rf"[\[\]{{}}()<>]|(?<!\\){_QUOTE}")
 # cut off ends with its line. In a string of JSON the breaks between them are escaped, and so are some of their quotes.
 _CUT: str = r"\\?(?=\n|\Z)"
 _GOES_ON_AS: re.Pattern[str] = re.compile(
-    rf"(?:\s|\\++[nrt])*+{_PREFIX}(?:\"(?:[^\"\\\n]++|\\[^\n])*+(?:\"|{_CUT})|'(?:[^'\\\n]++|\\[^\n])*+(?:'|{_CUT})"
+    rf"(?:\s|\\++[nrt])++{_PREFIX}(?:\"(?:[^\"\\\n]++|\\[^\n])*+(?:\"|{_CUT})|'(?:[^'\\\n]++|\\[^\n])*+(?:'|{_CUT})"
     rf"|(?P<escaped>\\++\")(?:(?!(?P=escaped))[^\n])*+(?:(?P=escaped)|{_CUT}))(?!\s*+:)"
 )
 _WHOLE_ENDS: dict[str, re.Pattern[str]] = {
     quote: re.compile(rf"(?:[^\\{quote}\n]++|\\[^\n])*+(?P<end>{quote}|\n|\Z|\\)") for quote in ('"', "'")
 }
+# What follows a quote after an escaped backslash when it ends its string (``'a\\', 'b'``). In a string of JSON the same
+# characters are an apostrophe of the value, and there no quote stands bare inside a value: a bare one that opens the
+# next name or string, one that ends the JSON string, or a line's end says that the value had ended.
+_SURELY_ENDS: re.Pattern[str] = re.compile(
+    rf"[ \t\r)\]}}>,]*+\n|(?:[ \t\r)\]}}>,]|\\++[nrt])*+(?:\Z|\"|{_PREFIX}'(?=\w))"
+)
 # A number that is a value: not the address of ``<Key object at 0x10f>``.
 _NUMBER_HELD: re.Pattern[str] = re.compile(r"[(\[{,=:]\s*+[+-]?\d")
 # How much of a value says whether its field hides it: a short code is shorter, and a path is known by its start. The
@@ -236,16 +242,24 @@ def _string_ends(quote: str) -> re.Pattern[str]:
 
 def _string_end(text: str, quote: str, start: int, until: int) -> tuple[int, int] | None:
     """Where the quote that ends the string from ``start`` stands, or the end of the line it was cut off with, up to
-    ``until``. A quote after a backslash ends the string when that backslash is itself escaped (``'…\\\\'``)."""
+    ``until``. A quote after a backslash ends the string when that backslash is itself escaped (``'…\\\\'``) and what
+    follows says so too (:data:`_SURELY_ENDS`)."""
     whole: re.Pattern[str] | None = _WHOLE_ENDS.get(quote)
-    if whole is None:
-        ends: re.Match[str] | None = _string_ends(quote).search(text, start, until)
-        return None if ends is None else ends.span()
-    closed: re.Match[str] | None = whole.match(text, start, until)
-    if closed is None or (closed.end() == until and closed["end"] in {"", "\\"}):
-        return None
-    at: int = closed.start("end") + (closed["end"] == "\\")
-    return at, at + 1
+    if whole is not None:
+        closed: re.Match[str] | None = whole.match(text, start, until)
+        if closed is None or (closed.end() == until and closed["end"] in {"", "\\"}):
+            return None
+        at: int = closed.start("end") + (closed["end"] == "\\")
+        if _ends_there(text, at):
+            return at, at + 1
+        start = at + 1
+    ends: re.Match[str] | None = _string_ends(quote).search(text, start, until)
+    return None if ends is None else ends.span()
+
+
+def _ends_there(text: str, at: int) -> bool:
+    """Whether the quote at ``at`` ends its string, and is not an apostrophe in it that a string of JSON escaped."""
+    return text[at] == "\n" or text[at - 1] != "\\" or _SURELY_ENDS.match(text, at + 1) is not None
 
 
 def _list_ends(text: str, opened: int) -> int:
@@ -263,11 +277,10 @@ def _list_ends(text: str, opened: int) -> int:
             if depth == 0:
                 return end
         else:
-            whole: re.Pattern[str] | None = _WHOLE_ENDS.get(at.group())
-            closed = _string_ends(at.group()).search(text, end) if whole is None else whole.match(text, end)
+            closed: tuple[int, int] | None = _string_end(text, at.group(), end, len(text))
             if closed is None:
                 return len(text)
-            end = closed.end()
+            end = closed[1]
         at = bracket_or_quote.search(text, end)
     return len(text)
 
@@ -285,6 +298,9 @@ def _strings_end(text: str, end: int) -> int:
     after: re.Match[str] | None = _GOES_ON_AS.match(text, end)
     while after is not None:
         end = after.end()
+        if text[end - 1] in "\"'" and not _ends_there(text, end - 1):
+            ends: re.Match[str] | None = _string_ends(text[end - 1]).search(text, end)
+            return len(text) if ends is None else ends.start()
         after = _GOES_ON_AS.match(text, end)
     return end
 
