@@ -96,8 +96,8 @@ async def test_the_view_reads_the_channels_of_its_rows_in_one_query_whatever_the
     for 3, and none reads a whole event."""
     few, few_view = await _statements_of_the_view(tmp_path, 3)
     many, many_view = await _statements_of_the_view(tmp_path, _ENDED_TODAY)
-    # The 60 newest runs are read, the one at work among them: 59 ended rows, each with its newest result's channel.
-    assert len(many_view.recent) == _ENDED_TODAY - 1
+    # The run at work takes no place among the sixty that ended, each with its newest result's channel.
+    assert len(many_view.recent) == _ENDED_TODAY
     assert all(row.channel == f"c{row.title.removeprefix('Ended ')}" for row in many_view.recent)
     assert [row.channel for row in many_view.working] == ["live"]
     assert [row.channel for row in few_view.working] == ["live"]

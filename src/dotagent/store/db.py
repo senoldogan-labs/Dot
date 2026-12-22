@@ -1939,6 +1939,8 @@ async def _add_missing_columns(connection: aiosqlite.Connection) -> None:
     await connection.execute("CREATE INDEX IF NOT EXISTS runs_thread ON runs(thread_id, created_at)")
     await connection.execute("CREATE INDEX IF NOT EXISTS runs_parent ON runs(parent_run_id, created_at)")
     await connection.execute("CREATE INDEX IF NOT EXISTS runs_agent ON runs(agent_id, created_at)")
+    # The runs that ended in a day, which every read of Activity asks for (item 3636).
+    await connection.execute("CREATE INDEX IF NOT EXISTS runs_finished ON runs(finished_at)")
     # The chats of a schedule, whose runs its next firing reads (item 257).
     await connection.execute("CREATE INDEX IF NOT EXISTS threads_schedule ON threads(schedule_id)")
     # The chats of a team (item 610), which its page and its card list.
@@ -4785,6 +4787,21 @@ class Store:
         rows = await self._all(
             f"SELECT * FROM runs WHERE {' AND '.join(clauses)} ORDER BY created_at DESC, rowid DESC LIMIT ?",
             (*params, limit),
+        )
+        return [_run(row) for row in rows]
+
+    async def runs_ended_between(
+        self, since: float, until: float, but: Collection[str], but_source: str, limit: int
+    ) -> list[RunRecord]:
+        """The ``limit`` runs that ended from ``since`` until before ``until``, the last to end first and the later
+        made of an instant first (item 3636), without the runs ``but`` names, those of ``but_source`` and those a
+        rewind took out of their chat (item 282)."""
+        rows = await self._all(
+            "SELECT * FROM runs WHERE finished_at >= ? AND finished_at < ? AND rewound_at IS NULL"
+            " AND status IN ('done', 'failed', 'cancelled')"
+            f" AND source != ? AND id NOT IN ({', '.join('?' * len(but))})"
+            " ORDER BY finished_at DESC, rowid DESC LIMIT ?",
+            (since, until, but_source, *but, limit),
         )
         return [_run(row) for row in rows]
 
