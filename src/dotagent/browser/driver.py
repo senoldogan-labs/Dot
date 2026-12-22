@@ -432,7 +432,7 @@ def cut_masked(text: str, mask: Callable[[str], str], longest: int, most: int) -
 
 def told_cut(text: str) -> str:
     """``text``, what is kept of a page's or an element's text, with a last line that says it was cut."""
-    return f"{text}\n[Dot cut the text here: it reads no more than {PAGE_TEXT_CHARS} characters of one]"
+    return f"{text}\n[Dot cut the text here: it reads about {PAGE_TEXT_CHARS} characters of one at most]"
 
 
 _VIEWPORT_SCRIPT: str = "() => [window.innerWidth, window.innerHeight]"

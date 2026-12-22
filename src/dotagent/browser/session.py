@@ -231,7 +231,7 @@ from dotagent.policy.elements import Element
 from dotagent.secrets import FILLED_KEPT_S
 from dotagent.store.models import BrowserMode
 from dotagent.vault.hosts import SameOrigin
-from dotagent.vault.masking import in_address, longest_form, mask_error, masked
+from dotagent.vault.masking import MASK, Held, in_address, longest_form, mask_error, masked, masked_each
 from dotagent.web.addresses import is_private_text, non_public_address, unread_or_non_public
 
 _log = get_logger("dotagent.browser.session")
@@ -2918,20 +2918,18 @@ class BrowserSession:
         return self._words_of(url, live, cookies)
 
     def _words_of(self, url: str, live: tuple[str, ...], cookies: tuple[str, ...]) -> str:
-        """``url`` as :meth:`_named` names it when it carries one of ``live``, with ``cookies`` taken out: a script may
-        have put one in the address it sends the tab to."""
-        return masked(self._named(url, live, bool(live) and in_address(url, live)), cookies, HIDDEN_VALUE)
+        """``url`` as :meth:`_named` names it when it carries one of ``live``, else with the forms of them that masking
+        knows masked; and with ``cookies`` taken out: a script may have put one in the address it sends the tab to."""
+        if live and in_address(url, live):
+            return masked(self._named(url, live), cookies, HIDDEN_VALUE)
+        return masked_each(url, ((live, MASK), (cookies, HIDDEN_VALUE)))
 
     @staticmethod
-    def _named(url: str, live: tuple[str, ...], carries: bool) -> str:
-        """``url`` named for a refusal or a log line. One that ``carries`` one of ``live``, however its escapes write it
-        (:func:`in_address`), is named by its host alone, or by its scheme when the value is in the host: a form of the
-        value masking does not know may be anywhere in it. Any other has the forms masking knows masked. Naming never
-        fails: the request it is for is answered either way."""
-        if not live:
-            return url
-        if not carries:
-            return masked(url, live)
+    def _named(url: str, live: tuple[str, ...]) -> str:
+        """``url``, which carries one of ``live`` however its escapes write it (:func:`in_address`), named for a
+        refusal or a log line: by its host alone, or by its scheme when the value is in the host, since a form of the
+        value masking does not know may be anywhere in it. Naming never fails: the request it is for is answered either
+        way."""
         try:
             parts = urlsplit(url)
         except ValueError as error:
@@ -4960,15 +4958,19 @@ class BrowserSession:
         the password manager (item 493), and the cookies of the sites its scripts ran in, long enough to be a session
         (item 533): a script that read them, or wrote one into a page or an address, may not hand them to the model.
         Everything the tools hand to a model, or to a judge, goes through here."""
-        return masked(
-            masked(text, self._vault_values.get(thread_id, ())), self._cookie_values.get(thread_id, ()), HIDDEN_VALUE
+        return masked_each(text, self._held(thread_id))
+
+    def _held(self, thread_id: str) -> Held:
+        return (
+            (self._vault_values.get(thread_id, ()), MASK),
+            (self._cookie_values.get(thread_id, ()), HIDDEN_VALUE),
         )
 
     def _held_back_cut(self, thread_id: str, text: str, most: int) -> str:
         """:meth:`held_back` of a ``text`` that was cut short in the page, at most ``most`` characters of it, with no
         part of a value left where it was cut (:func:`cut_masked`)."""
-        held: set[str] = {*self._vault_values.get(thread_id, ()), *self._cookie_values.get(thread_id, ())}
-        return cut_masked(text, lambda part: self.held_back(thread_id, part), longest_form(held), most)
+        longest: int = max(longest_form(values) for values, _ in self._held(thread_id))
+        return cut_masked(text, lambda part: self.held_back(thread_id, part), longest, most)
 
     def holds_back(self, thread_id: str) -> bool:
         """Whether anything is held back from the thread's results (:meth:`held_back`)."""
@@ -4976,8 +4978,7 @@ class BrowserSession:
 
     def mask_held(self, thread_id: str, error: DotError) -> None:
         """Take what :meth:`held_back` holds back out of ``error``'s words and context, which the model reads."""
-        mask_error(error, self._vault_values.get(thread_id, ()))
-        mask_error(error, self._cookie_values.get(thread_id, ()), HIDDEN_VALUE)
+        mask_error(error, self._held(thread_id))
 
     async def _guard_payments(self, thread: ThreadTabs) -> None:
         """Put the payment guard (:mod:`dotagent.browser.payment_guard`, item 2976) into every document of the chat's
