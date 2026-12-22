@@ -1,0 +1,131 @@
+"""A run on OpenCode that fails after its session took the goal in (item 3752): the session goes, so that the chat's
+next run is not told the same goal a second time in a session that holds it already. The run is Dot's own from the
+manager down to the bridge; only OpenCode's server is a stand-in, whose event stream breaks off."""
+
+import asyncio
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+from pydantic import JsonValue
+
+from dotagent.agent.handover import ChatSession, read_chat, write_chat
+from dotagent.agent.manager import RunManager
+from dotagent.config import AppConfig, load_default_config
+from dotagent.core.types import JsonObject
+from dotagent.evals.runner import eval_config, eval_environment, scratch_home
+from dotagent.evals.scripted import ScriptedProvider
+from dotagent.llm.types import ModelInfo
+from dotagent.opencode import run as opencode_run
+from dotagent.opencode.bridge import ToolBridge
+from dotagent.opencode.run import _chat_path
+from dotagent.opencode.server import PromptFile
+from dotagent.runtime import Runtime, close_runtime, open_runtime
+from dotagent.store.models import RunRecord
+from dotagent.tools.shell import read_login_env
+
+pytestmark = pytest.mark.asyncio
+
+MODEL: str = "opencode:big-pickle"
+
+
+@dataclass
+class _Server:
+    """OpenCode's server as a run uses it: it takes the message in, then its events end before any answer."""
+
+    prompts: list[tuple[str, str]] = field(default_factory=list)
+    taken: asyncio.Queue[str] = field(default_factory=asyncio.Queue)
+    created: int = 0
+
+    def confined(self, sandbox: tuple[str, ...]) -> "_Server":
+        return self
+
+    @asynccontextmanager
+    async def hold(self) -> AsyncIterator[None]:
+        yield
+
+    @asynccontextmanager
+    async def events(self) -> AsyncIterator[AsyncIterator[JsonObject]]:
+        async def none() -> AsyncIterator[JsonObject]:
+            await self.taken.get()
+            return
+            yield {}
+
+        yield none()
+
+    async def await_model(self, directory: Path, model: str) -> None: ...
+
+    async def use_model(self, session_id: str, model: str, variant: str | None) -> None: ...
+
+    async def keep_to(self, session_id: str, rules: list[JsonValue]) -> None: ...
+
+    async def instruct(self, session_id: str, entries: Mapping[str, str]) -> None: ...
+
+    async def interrupt(self, session_id: str) -> None: ...
+
+    async def add_mcp(self, directory: Path, name: str, config: JsonObject) -> None: ...
+
+    async def drop_mcp(self, directory: Path, name: str) -> None: ...
+
+    async def has_session(self, session_id: str, directory: Path) -> bool:
+        return True
+
+    async def create_session(self, directory: Path, title: str) -> str:
+        self.created += 1
+        return f"ses-new-{self.created}"
+
+    async def prompt(self, session_id: str, text: str, files: tuple[PromptFile, ...]) -> str:
+        self.prompts.append((session_id, text))
+        self.taken.put_nowait(session_id)
+        return f"msg-{len(self.prompts)}"
+
+
+@dataclass
+class _Provider:
+    server: _Server
+    bridge: ToolBridge
+
+    async def model_info(self, model: str) -> ModelInfo:
+        return ModelInfo(id=model, vision=False, tools=True, thinking=False, efforts=(), free=True)
+
+
+async def _run(manager: RunManager, goal: str, thread_id: str | None) -> RunRecord:
+    started: RunRecord = await manager.start(
+        goal, "task", MODEL, thread_id, "ui", None, None, "standard", None, "auto", False, ()
+    )
+    async with asyncio.timeout(60.0):
+        return await manager.wait(started.id)
+
+
+async def test_a_run_that_failed_in_the_chats_session_lets_it_go_and_the_next_is_told_the_goal_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config: AppConfig = eval_config(load_default_config())
+    login_env: dict[str, str] = await read_login_env(config.shell.login_env_timeout_s, ())
+    with scratch_home() as home, eval_environment(home, {}):
+        runtime: Runtime = await open_runtime(config, login_env)
+        manager: RunManager = RunManager(runtime)
+        await runtime.router.register("opencode", ScriptedProvider("opencode", []))
+        provider: _Provider = _Provider(server=_Server(), bridge=ToolBridge())
+
+        async def stand_in(*_: object) -> _Provider:
+            return provider
+
+        monkeypatch.setattr(opencode_run, "_server_of", stand_in)
+        try:
+            thread_id: str = (await runtime.store.create_thread("Files", "ui")).id
+            kept: ChatSession = ChatSession(session_id="ses-kept", seen=0, stopped=False, tainted=False)
+            await asyncio.to_thread(_chat_path(thread_id).parent.mkdir, parents=True, exist_ok=True)
+            await asyncio.to_thread(write_chat, _chat_path(thread_id), kept)
+            failed: RunRecord = await _run(manager, "Sort the files by date.", thread_id)
+            assert failed.status == "failed", failed.result
+            assert provider.server.prompts[0][0] == "ses-kept"
+            assert await asyncio.to_thread(read_chat, _chat_path(thread_id)) is None
+            await _run(manager, "Go on.", thread_id)
+            session, told = provider.server.prompts[1]
+            assert session == "ses-new-1" and told.count("Sort the files by date.") == 1
+        finally:
+            await manager.shutdown()
+            await close_runtime(runtime)

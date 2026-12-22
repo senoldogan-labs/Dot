@@ -268,8 +268,9 @@ def _chat_path(thread_id: str) -> Path:
 
 
 def forget_chat(thread_id: str) -> None:
-    """Let the chat's OpenCode session go (item 282): a rewind took out of the chat what the session saw, so the chat's
-    next run on OpenCode starts a new session, which reads the chat's history. Blocking."""
+    """Let the chat's OpenCode session go: a rewind took out of the chat what the session saw (item 282), or a run
+    failed in it (item 3752), so the chat's next run on OpenCode starts a new session, which reads the chat's history.
+    Blocking."""
     _chat_path(thread_id).unlink(missing_ok=True)
 
 
@@ -1133,6 +1134,14 @@ async def _keep_session(run: RunRecord, session: ChatSession) -> None:
         await asyncio.to_thread(write_chat, _chat_path(run.thread_id), session)
 
 
+async def _let_session_go(run: RunRecord) -> None:
+    """Forget the chat's session after a run of the chat failed in it (item 3752), as a run on the Claude plan does: it
+    took the run's goal in, and what the agent did for it, and may be what broke. The next run starts a new session,
+    told the chat once. A run another run handed its work to had a session of its own (:func:`_keep_session`)."""
+    if run.parent_run_id is None:
+        await asyncio.to_thread(forget_chat, run.thread_id)
+
+
 async def _drop_door(server: OpenCodeServer, directory: Path, name: str) -> None:
     """Take Dot's tools of a run that ends away from OpenCode; a failure is logged, the run's own ending is what counts
     (a server started later has none of them in any case)."""
@@ -1304,6 +1313,10 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
                             tainted=agent.gate.tainted,
                         ),
                     )
+                raise
+            except Exception:
+                if opened:
+                    await _let_session_go(run)
                 raise
             finally:
                 follow.closing = True
