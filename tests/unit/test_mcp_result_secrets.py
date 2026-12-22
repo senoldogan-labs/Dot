@@ -3,6 +3,7 @@ not in a JSON text of a block or a resource, not as a number or a flag under a s
 
 import asyncio
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -150,6 +151,134 @@ async def test_json_among_other_words_or_in_a_string_is_masked_by_its_fields(
     blocks: list[ContentBlock] = [TextContent(text=text), ResourceLink(name=text, uri=f"memo://{text}")]
     body: str = await _shown(CallToolResult(content=blocks), tmp_path)
     assert "first-private-sample" not in body and "***" in body
+
+
+def _nested(text: str, levels: int) -> str:
+    """``text`` in a field of a record in the words of a field, and so on."""
+    for _ in range(levels):
+        text = f"note: {json.dumps({'a': text})} end"
+    return text
+
+
+FIELD: str = "first-private-sample"
+ESCAPED: str = json.dumps(json.dumps({"password": FIELD, "count": 2}))
+PYTHON: str = f"{{'signing_key': '{FIELD}', 'name': 'a'}}"
+PRETTY: str = json.dumps(json.dumps({"password": FIELD, "count": 2}, indent=2))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        ESCAPED,
+        f"note: {ESCAPED} (cached)",
+        json.dumps(json.dumps({"credentials": [FIELD]})),
+        json.dumps(json.dumps(ESCAPED)),
+        json.dumps({"payload": ESCAPED}),
+        PRETTY,
+        f"note: {PRETTY} (cached)",
+        json.dumps({"payload": PRETTY}),
+        PRETTY.replace('\\"', "\\u0022"),
+        json.dumps(json.dumps({"credentials": [FIELD]}, indent=2)),
+        PRETTY[: PRETTY.index(FIELD) + len(FIELD)].replace('\\"', "\\u0022"),
+        f'note: {{\\"password\\": \\"{FIELD}\\"}}',
+        f'{{"password": "{FIELD}',
+        f'{{"password": "{FIELD}}}',
+        f'{{"signing_key": "{FIELD}", "count": 2',
+        f'{{"\\u0070assword": "{FIELD}"',
+        f'{{"pass\\"word": "{FIELD}"}}',
+        # Cut off inside a string that holds a record of its own.
+        f'{{"payload": "{{\\"password\\": \\"{FIELD}',
+        f'{{"payload": "{{\\"password\\": \\"{FIELD}\\"',
+        f'{{"payload": "{{\\"inner\\": \\"{{\\\\\\"password\\\\\\": \\\\\\"{FIELD}',
+        PYTHON,
+        json.dumps({"payload": PYTHON}),
+        json.dumps({"payload": f'"signing_key": "{FIELD}"'}),
+        # A list or an object under the name, in a record that was cut off.
+        f'{{"recovery_codes": ["{FIELD}", "ijkl"], "count": 2',
+        f'{{"recovery_codes": ["a]", "{FIELD}',
+        f'{{"passwords": {{"main": "{FIELD}"}}, "count": 2',
+        f'{{"passwords": [{{"a": "b\\"]"}}, {{"main": "{FIELD}"}}], "count": 2',
+        f"{{'passwords': {{'main': '{FIELD}'}}, 'count': 2}}",
+        json.dumps(json.dumps({"passwords": {"main": FIELD}, "count": 2}))[:-6],
+        # A record written in the string of a secret field.
+        f"{{'password': 'aa{{\"x\": 1}}{FIELD}'}}",
+        f'{{\'signing_key\': \'{{"kty": "oct", "k": "{FIELD}"}}\'}}',
+        " " * 9000 + f"{{'password': 'aa{{\"x\": {FIELD}'}}",
+        # A record in a string, after more text than is kept before a beginning, whole and cut off.
+        "x" * 9000 + " " + json.dumps(json.dumps({"credentials": repr({"user": "bob", "key": FIELD})})),
+        "x" * 9000 + " " + json.dumps(json.dumps({"credentials": repr({"user": "bob", "key": FIELD})}))[:-3],
+        "x" * 9000
+        + " "
+        + json.dumps(json.dumps({"msg": "'a': 'b'", "password": 7001230984}))
+        + f' "password": "{FIELD}"',
+        json.dumps(json.dumps({"credentials": repr({"password": "b", "key": FIELD})}))[:-3],
+        # A part cut out of the middle: the quote that ends one string opens or closes the next field's name.
+        f'{{"body": "{{\\"id\\": 1, … "signing_key": "{FIELD}"}}',
+        f'{{"body": "{{\\"id\\": 1, … "recovery_codes": ["{FIELD}"]}}',
+        f'{{"body": "{{\\"password\\": \\"b\\", … "signing_key": "{FIELD}"}}',
+        f'{{"body": "{{\\"signing_key": "{FIELD}"}}',
+        f'{{"body": "{{\\"id\\": …signing_key\\": \\"{FIELD}\\"}}"}}',
+        f'{{"recovery_codes": ["ab…, "c]d", "{FIELD}"], "count": 2',
+        f'{{"signing_key": "ab…, "k": "{FIELD}"}}',
+        # Python writes a string that holds an apostrophe in the other quotes.
+        f"{{'signing_key': \"it's {FIELD}\"}}",
+        f"{{'passwords': [\"it's a ]\", '{FIELD}'], 'count': 2}}",
+    ],
+)
+async def test_a_record_in_an_escaped_or_a_broken_json_text_is_masked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    _hold(monkeypatch, ())
+    body: str = await _shown(CallToolResult(content=[TextContent(text=text)]), tmp_path)
+    assert FIELD not in body and "***" in body
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{\\"' + '\\"a\\", ' * 120_000,
+        '{\\"' + "".join('{0}"pin{0}":{0}"'.format("\\" * depth) for depth in range(1, 560)),
+        _nested("just some words here " * 4_000, 10),
+        "'pin':'" * 60_000,
+        '"passwords":[' * 40_000,
+        '"names":[' * 60_000,
+        '"names":["passwords' * 30_000,
+        '{"passwords":[],' * 30_000,
+        '"passwords":[\'\\' * 30_000,
+    ],
+)
+def test_a_text_made_to_be_read_again_is_read_once(text: str) -> None:
+    """Each takes about a second or less; read again from each quote or field, or twice at each level of strings in
+    strings, from ten seconds to minutes."""
+    began: float = time.process_time()
+    mcp_structured.masked_text(text, ())
+    assert time.process_time() - began < 5
+
+
+@pytest.mark.parametrize("held", [ESCAPED, PYTHON, f'"signing_key": "{FIELD}"', f'{{"passwords": ["{FIELD}"'])
+async def test_a_record_in_a_string_of_structured_data_is_masked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: str
+) -> None:
+    _hold(monkeypatch, ())
+    body: str = await _shown(CallToolResult(content=[], structured_content={"payload": held}), tmp_path)
+    assert FIELD not in body and "***" in body
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'He said "open" and wrote {"name": "a", "size": ',
+        json.dumps(json.dumps({"name": "a", "tokens": 12})),
+        '"password": "" and "pin": "top"',
+        '{"passwords": [], "names": ["a", {"b": "c"}], "size": ',
+        'const labels = { \\"title\\": \\"Password\\" };',
+    ],
+)
+async def test_an_escaped_or_a_broken_text_with_no_secret_is_shown_as_it_was(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    _hold(monkeypatch, ())
+    assert await _shown(CallToolResult(content=[TextContent(text=text)]), tmp_path) == text
 
 
 async def test_a_held_number_in_more_digits_than_a_number_keeps_is_hidden(

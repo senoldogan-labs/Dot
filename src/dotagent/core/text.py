@@ -8,6 +8,7 @@ from datetime import datetime
 
 from pydantic import JsonValue
 
+from dotagent.core.secret_fields import FOLDER_NAME, SECRET_NAME, SHORT_NAMES, secret_field
 from dotagent.core.secret_forms import mask_values, mask_words
 
 # What a pattern matches is masked; one with two groups keeps them (a URL up to the colon before its password, the
@@ -40,20 +41,8 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"(?i)\b((?:set-)?cookie)([\"']?\s*:\s*[\"']?)[^\s=;\"']+=[^\s;\"']*(?:;\s*[^\s=;\"']+(?:=[^\s;\"']*)?)*"
     ),
 )
-# The short names of a password (item 726), which prose uses too (``All tests pass: …``): one names a password given
-# with ``=`` or in quotes alone (:func:`_mask_field`).
-_SHORT_NAMES: str = r"(?:pass|pwd?)"
-# A key that names a secret (review Y3): one of these words after any prefix (``DB_PASSWORD``, ``apiKey``,
-# ``x-auth-token``, ``client_secret``), then at most two words that say what of the secret the value is
-# (``SECRET_KEY``, ``token_value``, ``private_key_id``, ``secret_key_base``); ``max_tokens``, ``token_count`` and
-# ``token_type`` name none.
-_SECRET_NAME: str = (
-    r"[\w.\-]{0,40}?(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|account[_-]?key|private[_-]?key"
-    rf"|credentials?|authorization|bearer|cookie|passphrase|session[_\-.]?id|(?<![a-z]){_SHORT_NAMES})"
-    r"(?:[_\-.]?(?:key|value|id|hash|base|string|str|data|hex|b64|header|plain|raw|enc)){0,2}"
-)
-# The value given to such a key: quoted (spaces and all), or a run of characters, after an authentication scheme that
-# is kept (``Authorization: Token x``).
+# The value given to a key that names a secret (``SECRET_NAME``): quoted (spaces and all), or a run of characters, after
+# an authentication scheme that is kept (``Authorization: Token x``).
 _SECRET_VALUE: str = (
     r"(?P<value>\"(?:[^\"\\\n]|\\.)*\"|'[^'\n]*'"
     r"|(?P<scheme>(?:basic|bearer|token|digest|apikey|api-key|negotiate|ntlm|oauth|key|sso-key|dpop)\s+)?"
@@ -62,12 +51,9 @@ _SECRET_VALUE: str = (
 # A secret given by its key's name: ``key=value``, ``KEY='value'``, ``key: value``, ``"key": "value"`` and
 # ``--key=value``; and ``--key value``, an option and its value (one that is not another option).
 _SECRET_FIELDS: tuple[re.Pattern[str], ...] = (
-    re.compile(rf"(?i)(?<![\w.\-])(?P<name>{_SECRET_NAME})(?P<between>[\"']?\s*[:=]\s*){_SECRET_VALUE}"),
-    re.compile(rf"(?i)(?<![\w.\-])(?P<name>--?{_SECRET_NAME})(?P<between>\s+)(?!-){_SECRET_VALUE}"),
+    re.compile(rf"(?i)(?<![\w.\-])(?P<name>{SECRET_NAME})(?P<between>[\"']?\s*[:=]\s*){_SECRET_VALUE}"),
+    re.compile(rf"(?i)(?<![\w.\-])(?P<name>--?{SECRET_NAME})(?P<between>\s+)(?!-){_SECRET_VALUE}"),
 )
-# The name of a field whose value is a secret whatever it looks like (a JSON object's key): the whole name, or its last
-# words (``API token``), as a line's name is read.
-_SECRET_FIELD: re.Pattern[str] = re.compile(rf"(?i)(?<![\w.\-])-*{_SECRET_NAME}\Z")
 # Shell-shaped words for display redaction. Quoted and escaped pieces can be adjacent in the same word.
 _WORD: str = r"""(?:'[^'\n]*+'|"(?:[^"\\\n]++|\\[^\n])*+"|\\[^\n]|[^\s'"\\|;&]++)++"""
 _COMMAND_PART: re.Pattern[str] = re.compile(rf"""(?:{_WORD}|[^\S\n]++|['"\\])++""")
@@ -212,12 +198,9 @@ _PLACEHOLDER: re.Pattern[str] = re.compile(
     r"|(?i:none|null|nil|true|false|undefined|redacted|hidden|x+)"
 )
 _PASSWORD_NAME: re.Pattern[str] = re.compile(r"(?i)passw(?:or)?d")
-# The name of the working folder (``PWD=/Users/x``, ``pwd=~/project``) is a password's short name too: a path given to
-# it is the folder (item 726).
-_FOLDER_NAME: re.Pattern[str] = re.compile(r"(?i)^-*(?:old)?pwd$")
 # A name that is a short name alone: one with a prefix (``DB_PASS``, ``SMTP_PASS``) names a password after ``: `` too,
 # as YAML writes it (the review of the fifth push).
-_SHORT_NAME: re.Pattern[str] = re.compile(rf"(?i)^-*{_SHORT_NAMES}$")
+_SHORT_NAME: re.Pattern[str] = re.compile(rf"(?i)^-*{SHORT_NAMES}$")
 # A value after ``key: `` stands where prose stands too (``Authorization: required for every request``): it is a secret
 # when it is long, or has a digit, a capital beside small letters or a sign in it.
 _LONG_VALUE_CHARS: int = 12
@@ -369,7 +352,7 @@ def secret_value(name: str, value: str, prose: bool) -> bool:
     long or has a digit, a capital beside small letters or a sign in it."""
     if "***" in value or _PLACEHOLDER.fullmatch(value) is not None:
         return False
-    if _FOLDER_NAME.search(name) is not None and value.startswith(("/", "~")):
+    if FOLDER_NAME.search(name) is not None and value.startswith(("/", "~")):
         return False
     if _PASSWORD_NAME.search(name) is not None:
         return True
@@ -473,18 +456,10 @@ def redact_json_by(value: JsonValue, mask: Callable[[str], str]) -> JsonValue:
         return [redact_json_by(item, mask) for item in value]
     if isinstance(value, dict):
         return {
-            key: _mask_whole(item) if _secret_field(key, item) else redact_json_by(item, mask)
+            key: _mask_whole(item) if secret_field(key, item) else redact_json_by(item, mask)
             for key, item in value.items()
         }
     return value
-
-
-def _secret_field(key: str, item: JsonValue) -> bool:
-    """Whether the field ``key`` holds a secret whatever it looks like: its name names one, but for the working
-    folder's (``PWD``) given a path, as in a line (:func:`secret_value`)."""
-    if _SECRET_FIELD.search(key) is None:
-        return False
-    return not (isinstance(item, str) and _FOLDER_NAME.search(key) is not None and item.startswith(("/", "~")))
 
 
 def _mask_whole(value: JsonValue) -> JsonValue:
