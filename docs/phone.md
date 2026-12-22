@@ -1299,14 +1299,15 @@ builds `Dot Pair.app` and puts it in /Applications). It shows the engine's state
 it says why: not running, offered **Start Dot** (`launchctl kickstart` without `-k`, which never stops a running
 engine), or answering badly, with the error and **Restart Dot**. It then shows the one step missing before a phone can
 reach the Mac (install or open Tailscale, **Set up** with `POST /api/phone/tailnet`, or a restart so that the engine
-takes up its new name). Once the phone can reach the Mac, it shows a QR code of the same
-`dotnext://pair?host=…&code=…` link as `GET /api/phone/pair-qr`, drawn on the Mac from `POST /api/phone/pairing` and
-the address of `GET /api/phone`. Scan it in Dot Next to fill in both the address and the code.
-Beside the QR code are the code, its countdown, **New code** and **Copy link**. A code
-that the engine no longer holds (used, out of tries, or replaced) is replaced at once. **Paired**, with the phone's
-name, shows for a few seconds after a phone pairs. The grants only the Mac can give (Accessibility, Screen Recording;
-`GET` and `POST /api/desktop/permissions`) are shown with **Allow** while one is missing. The paired phones are listed
-with **Remove** (`DELETE /api/phone/phones/<id>`).
+takes up its new name). What a step could not do stays under it until the next press; when Tailscale first needs HTTPS
+turned on for the tailnet, the window says so and **Turn on HTTPS** opens Tailscale's own page for it (item 3900).
+Once the phone can reach the Mac, it shows a QR code of the same `dotnext://pair?host=…&code=…` link as `GET
+/api/phone/pair-qr`, drawn on the Mac from `POST /api/phone/pairing` and the address of `GET /api/phone`. Scan it in
+Dot Next to fill in both the address and the code. Beside the QR code are the code, its countdown, **New code** and
+**Copy link**. A code that the engine no longer holds (used, out of tries, or replaced) is replaced at once.
+**Paired**, with the phone's name, shows for a few seconds after a phone pairs. The grants only the Mac can give
+(Accessibility, Screen Recording; `GET` and `POST /api/desktop/permissions`) are shown with **Allow** while one is
+missing. The paired phones are listed with **Remove** (`DELETE /api/phone/phones/<id>`).
 
 Under the pairing part, **Set up on this Mac** (item 3859) opens what only the Mac can set up, each on a view of its own
 with its state (**Signed in**, **Needs you**, **Off**):
