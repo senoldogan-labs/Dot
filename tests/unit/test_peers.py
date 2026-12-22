@@ -232,9 +232,13 @@ def test_a_command_line_names_the_files_it_changes_or_removes(tmp_path: Path) ->
 
 @pytest.mark.macos
 def test_the_files_a_command_names_take_part_in_no_judgement(tmp_path: Path) -> None:
-    """The guard judges a line as it did before it named the files: a write into the workspace stays as mild."""
+    """Naming the files of a line adds nothing to its verdict: a write into the workspace is as mild as any."""
     assessment: ShellAssessment = assess_shell("echo hi > notes.md", tmp_path, tmp_path, (), ())
-    assert (assessment.risk, assessment.flags, assessment.reasons) == ("safe", (), ("read-only command",))
+    assert (assessment.risk, assessment.flags, assessment.reasons) == (
+        "low",
+        (),
+        ("redirects output inside the workspace or temp",),
+    )
     removal: ShellAssessment = assess_shell("rm -rf build", tmp_path, tmp_path, (), ())
     assert (removal.risk, removal.reasons) == ("low", ("removes files inside the workspace or temp",))
 

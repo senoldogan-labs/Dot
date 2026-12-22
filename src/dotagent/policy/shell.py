@@ -2699,6 +2699,9 @@ def _assess_redirects(targets: list[str], scope: ShellScope) -> list[Finding]:
             findings.append(_finding("high", ("system_settings", "outside_workspace"), "redirects output into system"))
         elif path_class == "home":
             findings.append(_finding("medium", ("outside_workspace",), "redirects output outside the workspace"))
+        else:
+            # A write like ``touch`` or the file tools': Supervised and the cautious preset ask before it.
+            findings.append(_finding("low", (), "redirects output inside the workspace or temp"))
     return findings
 
 
