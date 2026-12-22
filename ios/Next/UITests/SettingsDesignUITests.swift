@@ -92,6 +92,7 @@ final class SettingsDesignUITests: XCTestCase {
             scout.tap()
             let actions: XCUIElement = app.buttons["agents.actions"]
             XCTAssertTrue(actions.waitForExistence(timeout: 10), "the Actions row")
+            for _ in 0..<6 where !actions.isHittable { app.swipeUp() }
             actions.tap()
             let legacy: XCUIElement = app.switches["agents.actions.old_action"]
             XCTAssertTrue(legacy.waitForExistence(timeout: 10), "the legacy row")
@@ -116,6 +117,31 @@ final class SettingsDesignUITests: XCTestCase {
             waitForLabel(actions, containing: "All actions")
             app.terminate()
         }
+    }
+
+    /// Item 3647 slice 2: a bot's row in Settings › Agents opens the bot's one profile, the chat's header's, with the
+    /// approvals, reasoning effort and actions under Advanced; Dot's row opens Dot's, which has none of the three.
+    func testAnAgentsRowOpensTheBotsOneProfile() {
+        let app: XCUIApplication = launchAgents("settings-agents")
+        let scout: XCUIElement = app.buttons["Scout, Finds leads and checks them"]
+        XCTAssertTrue(scout.waitForExistence(timeout: 10))
+        scout.tap()
+        let settings: [String] = ["agents.approvals", "agents.reasoning", "agents.actions"]
+        let shared: [String] = ["profile.openChat", "profile.chatsStart", "profile.routines", "profile.activity", "profile.notifications"]
+        XCTAssertTrue(app.buttons["agents.approvals"].waitForExistence(timeout: 10), "the agent's saved record is read")
+        for identifier in shared + settings + ["profile.edit", "profile.menu"] {
+            XCTAssertTrue(app.descendants(matching: .any)[identifier].firstMatch.exists, identifier)
+        }
+        shot(app, "agents-scout-profile")
+        app.navigationBars.buttons.firstMatch.tap()
+        let dot: XCUIElement = app.buttons["Dot, Leads every task"]
+        XCTAssertTrue(dot.waitForExistence(timeout: 10))
+        dot.tap()
+        XCTAssertTrue(app.buttons["profile.routines"].waitForExistence(timeout: 10), "Dot's row opens Dot's profile")
+        for identifier in settings + ["profile.edit", "profile.menu"] {
+            XCTAssertFalse(app.descendants(matching: .any)[identifier].firstMatch.exists, identifier)
+        }
+        shot(app, "agents-dot-profile")
     }
 
     /// Item 2289: a group chat's profile has a bot's sections, in a bot's order, each from the Mac's data: its faces, name
@@ -154,8 +180,8 @@ final class SettingsDesignUITests: XCTestCase {
         }
     }
 
-    /// Item 3647: a chat opened from an agent's page in Settings › Agents stands under the bot's own header, its pill
-    /// and its menu, not the plain chat header; the pill opens the profile, and back is the agent's page.
+    /// Item 3647: a chat opened from an agent's profile in Settings › Agents stands under the bot's own header, its pill
+    /// and its menu, not the plain chat header; the pill opens the profile, and back is the profile it came from.
     func testAChatOpenedFromAnAgentsPageShowsItsBotHeader() {
         let app: XCUIApplication = launchAgents("settings-agents")
         let scout: XCUIElement = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Scout, ")).firstMatch

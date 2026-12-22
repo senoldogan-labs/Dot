@@ -1964,7 +1964,6 @@ TR.update(
         "Leads every task": "Her görevi yönetir",
         "No role yet": "Henüz rolü yok",
         "Agent": "Ajan",
-        "Paused: its schedules start nothing by themselves.": "Duraklatıldı: zamanlamaları kendiliğinden hiçbir şey başlatmaz.",
         "Chat with %@": "%@ ile sohbet et",
         "Model": "Model",
         "Default model": "Varsayılan model",

@@ -315,10 +315,3 @@ public struct AgentDetailView: Codable, Sendable, Hashable {
         self.learned = learned
     }
 }
-
-/// The body of `POST /api/agents/{id}/welcome`: the language the agent's first chat greets the owner in.
-public struct AgentWelcome: Codable, Sendable, Hashable {
-    public let language: String
-
-    public init(language: String) { self.language = language }
-}
