@@ -97,11 +97,17 @@ def test_the_plain_fetch_helpers_describe_refusals_binaries_and_javascript_shell
     assert handshake.startswith("web_fetch: the request failed in transit")
     assert "Dot's browser could not read it either: closed." in handshake
     assert "The site refuses this machine." in handshake
-    assert render_binary_failure("https://acme.example/a.bin", "application/octet-stream", 12) == (
+    binary: FetchedDocument = _document(200).model_copy(
+        update={"media_type": "application/octet-stream", "body": b"x" * 12}
+    )
+    assert render_binary_failure("https://acme.example/a.bin", binary) == (
         "web_fetch cannot show https://acme.example/a.bin: it is application/octet-stream (12 bytes), "
         "not a page, a PDF or a text file."
     )
-    assert "of an unknown type (4 bytes)" in render_binary_failure("https://acme.example/a", "", 4)
+    unknown: FetchedDocument = _document(200).model_copy(update={"media_type": "", "body": b"x" * 4})
+    assert "of an unknown type (4 bytes)" in render_binary_failure("https://acme.example/a", unknown)
+    cut: FetchedDocument = binary.model_copy(update={"truncated": True})
+    assert "(over 12 bytes)" in render_binary_failure("https://acme.example/a.bin", cut)
     shell_body: bytes = b"<!doctype html>" + b"<script>var x = 1;</script>" * 12 + b'<div id="app"></div>'
     shell: FetchedDocument = _document(200).model_copy(update={"body": shell_body})
     empty: ReadableText = ReadableText(title="", description="", text="")

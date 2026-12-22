@@ -155,7 +155,7 @@ from dotagent.tools.schedule import build_schedule_tools
 from dotagent.tools.scope import build_scope_add_tool, build_scope_list_tool
 from dotagent.tools.search_chats import build_search_chats_tools
 from dotagent.tools.security import build_security_tool
-from dotagent.tools.shell import build_shell_tool, child_env, read_login_env
+from dotagent.tools.shell import build_shell_tool, child_env, program_env, read_login_env
 from dotagent.tools.shell_journal import RestartProof, Retirement, capture_restart, observe_restart
 from dotagent.tools.skill import build_skill_tool
 from dotagent.tools.skill_save import build_skill_save_tool
@@ -274,7 +274,9 @@ class Runtime:
     # sandbox said at start or as the owner switched it since (item 262); a run's nobody started in every mode while
     # [shell] sandbox_unattended holds (item 2016).
     sandbox: SwitchedSandbox
+    # What a run's commands get, and what the programs Dot starts for itself get (Claude Code, an update's installs).
     shell_env: dict[str, str]
+    program_env: dict[str, str]
     # The web push key pair the daemon signs with (item 52).
     push_keys: PushKeys
     workspace: Path
@@ -807,6 +809,12 @@ async def reconcile_shell_startup(hold: RemoteHold) -> None:
     await asyncio.shield(ready)
 
 
+def _tell_skipped(plugins: PluginCatalog) -> None:
+    """Log each plugin that was not loaded, and why."""
+    for problem in plugins.problems:
+        log.warning("plugin_skipped", path=str(problem.path), reason=problem.reason)
+
+
 def _start_hub(
     servers: tuple[McpServerConfig, ...], login_env: dict[str, str], sandbox: SwitchedSandbox
 ) -> asyncio.Task[McpHub]:
@@ -832,8 +840,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
     await await_together((keys_read, plugins_read, push_read))
     ollama_key, anthropic_key, judge_key = keys_read.result()
     plugins: PluginCatalog = plugins_read.result()
-    for problem in plugins.problems:
-        log.warning("plugin_skipped", path=str(problem.path), reason=problem.reason)
+    _tell_skipped(plugins)
     async with AsyncExitStack() as cleanup:
         store: Store = await Store.open(db_path(), screenshots_dir())
         cleanup.push_async_callback(store.close)
@@ -944,6 +951,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
             sandbox=sandbox,
             push_keys=push_read.result(),
             shell_env=shell_env,
+            program_env=program_env(login_env),
             workspace=workspace_dir(),
             schedule_zone=schedule_zone,
             undo_dir=undo_dir(),

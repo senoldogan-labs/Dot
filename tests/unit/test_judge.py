@@ -2,6 +2,7 @@
 answers to the same question are read together, and that it asks with the google key (item 3191)."""
 
 import asyncio
+import time
 from pathlib import Path
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
@@ -26,6 +27,7 @@ from dotagent.browser.safety import unexplained_clicks
 from dotagent.browser.types import Step
 from dotagent.config import AppConfig, JudgeConfig, load_default_config, providers_by_key
 from dotagent.core.errors import ConfigError
+from dotagent.llm.provider_errors import classify_generic
 from dotagent.policy.elements import Element
 
 BOOST: Element = Element(role="button", name="Boost")
@@ -170,3 +172,13 @@ def test_changing_the_google_key_retires_the_connector_and_the_judge(
     assert saved.json()["provider"] == "google"
     runtime.router.retire.assert_awaited_once_with("google")
     runtime.judge.retire.assert_awaited_once_with()
+
+
+async def test_the_judge_pauses_for_the_wait_the_provider_named() -> None:
+    bus: MagicMock = MagicMock()
+    bus.emit = AsyncMock()
+    service: JudgeService = JudgeService(load_default_config().judge, 600.0, bus)
+    before: float = time.time()
+    await service._failed(classify_generic(429, None, 20.0, {}), "run", "state", 1)
+    until: float = bus.emit.await_args.args[2]["until"]
+    assert before + 20.0 <= until < before + 60.0 and service.unavailable()

@@ -144,7 +144,7 @@ def updates_router(ctx: ServerContext) -> APIRouter:
         config: UpdatesConfig = ctx.runtime.config.updates
         try:
             async with registry_client() as client:
-                state: UpdatesState = await check_now(ctx.runtime.config, ctx.runtime.shell_env, client)
+                state: UpdatesState = await check_now(ctx.runtime.config, ctx.runtime.program_env, client)
         except UpdateError as error:
             return updates_view(None, config, ctx.runtime.schedule_zone, error.message)
         return updates_view(state, config, ctx.runtime.schedule_zone, None)

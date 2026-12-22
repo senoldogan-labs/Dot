@@ -38,6 +38,9 @@ _TEXT_SECRET: re.Pattern[str] = re.compile(
     re.IGNORECASE,
 )
 _KB: float = 1024.0
+# The most bytes of an answer that are read, parsed and written again (item 3704): a longer one is not shown at all, as
+# JSON cut short cannot have its secret keys hidden.
+ANSWER_BYTES: int = 4_000_000
 
 
 @dataclass(slots=True)
@@ -131,10 +134,21 @@ def call_lines(calls: list[Fetched], needle: str, limit: int, shown_as: Callable
     return shown
 
 
+def _require_small(call: Fetched, size: int) -> None:
+    if size > ANSWER_BYTES:
+        raise BrowserError(
+            f"the answer is over {ANSWER_BYTES} bytes, more than Dot reads, so none of it is shown: ask the page for "
+            "less (a smaller page or a filter), or read what the page draws with browser_extract",
+            {"url": hidden_address(call.url), "bytes": size},
+        )
+
+
 async def answer_text(call: Fetched, hide_secrets: bool) -> str:
     """What the server answered to ``call``: JSON read and written again compactly (its secret keys hidden with
     ``hide_secrets``), any other text as it came. A page that let go of the answer (it went on to another document) or
     an answer that is no text fails the call."""
+    # The length the server said, when it said one, keeps the body from being fetched at all.
+    _require_small(call, call.size or 0)
     try:
         body: bytes = await call.response.body()
     except PlaywrightError as error:
@@ -143,6 +157,7 @@ async def answer_text(call: Fetched, hide_secrets: bool) -> str:
             "newest call",
             {"url": hidden_address(call.url)},
         ) from error
+    _require_small(call, len(body))
     try:
         text: str = body.decode("utf-8")
     except UnicodeDecodeError as error:

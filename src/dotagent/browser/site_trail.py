@@ -28,7 +28,7 @@ class PeekedLines:
 class Resume:
     """Where a replay that missed a step goes on: the action and its version, the batch and step (from 0) it stopped
     before, the tab's address then, and the values it was given. ``token`` is what the model hands back with its fix;
-    a resume is taken once."""
+    a resume is claimed once."""
 
     token: str
     site: str
@@ -71,17 +71,21 @@ class SiteTrail:
         """Keep ``resume`` as the chat's one resume, in place of any before it."""
         self._resumes[thread_id] = resume
 
-    def take_resume(self, thread_id: str, token: str) -> Resume | None:
-        """The chat's resume when ``token`` is its own, taken so that it is never used twice; ``None`` otherwise."""
+    def held_resume(self, thread_id: str, token: str) -> Resume | None:
+        """The chat's resume when ``token`` is its own, left where it is; ``None`` otherwise."""
         held: Resume | None = self._resumes.get(thread_id)
-        if held is None or held.token != token.strip():
-            return None
+        return None if held is None or held.token != token.strip() else held
+
+    def claim_resume(self, thread_id: str, resume: Resume) -> bool:
+        """Take ``resume`` so that it is never used twice: whether it was still the chat's."""
+        if self._resumes.get(thread_id) != resume:
+            return False
         del self._resumes[thread_id]
-        return held
+        return True
 
 
 def resume_token(name: str, version: int, batch: int, step: int) -> str:
     """The name of a resume, as the model hands it back: the action, its version, the batch and the step it stopped
-    before (from 1). It is no secret: what binds a resume is that it is the chat's one resume, taken once, with the tab
-    still where the replay stopped (:meth:`SiteTrail.take_resume` and the replay's own check)."""
+    before (from 1). It is no secret: what binds a resume is that it is the chat's one resume, claimed once, with the
+    tab still where the replay stopped (:meth:`SiteTrail.claim_resume` and the replay's own check)."""
     return f"{name}@v{version}:{batch + 1}.{step + 1}"

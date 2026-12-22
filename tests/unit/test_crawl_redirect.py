@@ -28,6 +28,9 @@ class _Web:
         self.redirects: dict[str, str] = redirects or {}
         self.asked: list[str] = []
 
+    async def get_page(self, url: str) -> FetchedDocument:
+        return await self.get(url, 0)
+
     async def get(self, url: str, max_bytes: int) -> FetchedDocument:
         self.asked.append(url)
         final: str = self.redirects.get(url, url)

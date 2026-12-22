@@ -1,6 +1,6 @@
 """The updates of the programs Dot runs (item 2488), against stand-ins: ``claude`` and ``opencode`` installed by a
 stand-in ``npm`` under prefixes of their own, ``firecrawl-local`` by a stand-in ``cargo``, and registries answered by
-the test. A version listed in ``BROKEN`` is a program that crashes; one in ``NPM_FAILS`` is a version npm cannot
+the test. A version listed in ``BROKEN_VERSION`` is a program that crashes; one in ``NPM_FAILS`` is a version npm cannot
 install. Nothing reaches the network and nothing of this Mac's own programs is started."""
 
 import json
@@ -42,7 +42,7 @@ _CARGO: str = """#!/bin/sh
 echo "$@" >> "$TOOLS_LOG"
 root="$7"
 version="$9"
-case " $BROKEN " in
+case " $BROKEN_VERSION " in
   *" $version "*) body='echo "dyld: Symbol not found" >&2; exit 1' ;;
   *) body="echo firecrawl-local $version" ;;
 esac
@@ -57,7 +57,7 @@ def _program(version_file: Path, said: str, models: Path) -> str:
     started with ``-p`` it answers the request for the plan's models as Claude Code does."""
     return f"""#!/bin/sh
 version="$(cat '{version_file}')"
-case " $BROKEN " in *" $version "*) echo "Segmentation fault" >&2; exit 139;; esac
+case " $BROKEN_VERSION " in *" $version "*) echo "Segmentation fault" >&2; exit 139;; esac
 if [ "$1" = "--version" ]; then echo "{said}"; exit 0; fi
 read -r request
 cat '{models}'
@@ -114,7 +114,7 @@ def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
         "PATH": os.pathsep.join([str(tools), str(cargo_root / "bin"), "/usr/bin", "/bin"]),
         "HOME": str(tmp_path),
         "TOOLS_LOG": str(log),
-        "BROKEN": "",
+        "BROKEN_VERSION": "",
         "NPM_FAILS": "",
     }
     base: AppConfig = load_default_config()
@@ -232,7 +232,7 @@ async def test_each_newer_version_is_installed_its_own_way_checked_and_told(mac:
 
 
 async def test_a_version_that_fails_its_check_is_put_back_and_not_tried_again(mac: Mac) -> None:
-    broken: dict[str, str] = {**mac.env, "BROKEN": "2.1.340 2.6.5 0.2.0"}
+    broken: dict[str, str] = {**mac.env, "BROKEN_VERSION": "2.1.340 2.6.5 0.2.0"}
     state: UpdatesState = await _check(mac, NEWER, None)
     after, told = await _install(Mac(**{**mac.__dict__, "env": broken}), state, True)
     assert [outcome.result for outcome in told] == ["went_back", "went_back", "went_back"]

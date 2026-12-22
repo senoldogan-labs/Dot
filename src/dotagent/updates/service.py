@@ -29,6 +29,7 @@ from dotagent.core.types import FrozenModel
 from dotagent.mcp.builtin import WEB_RESEARCH_PACKAGE
 from dotagent.mcp.catalogue import MCP_SERVICES, StartedPackage, package_of
 from dotagent.opencode.server import find_program
+from dotagent.tools.env_filter import version_env, without_secrets
 from dotagent.tools.shell import kill_group
 from dotagent.updates.plan import (
     PROGRAMS,
@@ -93,14 +94,15 @@ class UpdateOutcome(FrozenModel):
 
 
 async def run_tool(argv: Sequence[str], env: Mapping[str, str], timeout_s: float) -> CommandOutput:
-    """Run ``argv`` in the owner's home folder with ``env``, in a process group of its own that is ended whole when
-    it runs past ``timeout_s`` or the task is cancelled; its standard output and error, together, are kept."""
+    """Run ``argv`` in the owner's home folder with ``env`` but its secrets, in a process group of its own that is
+    ended whole when it runs past ``timeout_s`` or the task is cancelled; its standard output and error, together, are
+    kept."""
     words: tuple[str, ...] = tuple(argv)
     try:
         process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
             *words,
             cwd=str(Path.home()),
-            env=dict(env),
+            env=without_secrets(env),
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
@@ -124,7 +126,7 @@ async def run_tool(argv: Sequence[str], env: Mapping[str, str], timeout_s: float
 async def version_text(program: Path, env: Mapping[str, str]) -> str:
     """What ``program --version`` printed, ``""`` when it failed (a version that cannot be read is said so by the
     check that reads it)."""
-    out: CommandOutput = await run_tool((str(program), "--version"), env, VERSION_TIMEOUT_S)
+    out: CommandOutput = await run_tool((str(program), "--version"), version_env(env), VERSION_TIMEOUT_S)
     if out.code != 0:
         log.warning("update_version_not_read", program=str(program), code=out.code, output=out.output[-300:])
         return ""
@@ -305,7 +307,7 @@ async def check_now(config: AppConfig, env: Mapping[str, str], client: httpx.Asy
 async def _sound(program: Program, path: Path, env: Mapping[str, str], version: str) -> str:
     """Why ``program`` at ``path`` fails its check after an update to ``version``, ``""`` when it passes: its
     ``--version`` says ``version``, and Claude Code lists the plan's models (no prompt, no model called)."""
-    said: CommandOutput = await run_tool((str(path), "--version"), env, VERSION_TIMEOUT_S)
+    said: CommandOutput = await run_tool((str(path), "--version"), version_env(env), VERSION_TIMEOUT_S)
     if said.code != 0:
         return said.told()
     if parse_version(said.output) != parse_version(version):

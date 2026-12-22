@@ -20,7 +20,7 @@ from dotagent.llm.codec_chat import ChatOptions, build_chat_body, chat_codec
 from dotagent.llm.connector import get_json, post_json, retry_with_reset, stream_model_reply
 from dotagent.llm.google_image import GeneratedImage, ImageRequest, image_body, image_from_answer
 from dotagent.llm.http import build_client, request_context
-from dotagent.llm.provider_errors import classify_openai
+from dotagent.llm.provider_errors import classify_google
 from dotagent.llm.traits import ModelTraits, info_from_traits
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
 from dotagent.llm.wire import get_objects, get_str
@@ -156,7 +156,7 @@ class GoogleProvider:
 
     async def list_models(self) -> tuple[ModelInfo, ...]:
         listed: JsonObject = await get_json(
-            self._client, self._url("/models"), self._headers, classify_openai, self._policy, "google.models"
+            self._client, self._url("/models"), self._headers, classify_google, self._policy, "google.models"
         )
         identifiers: set[str] = {bare_id(get_str(entry, "id")) for entry in get_objects(listed, "data")}
         chat_models: list[str] = sorted(model for model in identifiers if model and is_chat_model(model))
@@ -174,8 +174,8 @@ class GoogleProvider:
                 payload,
                 self._headers,
                 context,
-                classify_openai,
-                chat_codec(classify_openai, _CHAT_OPTIONS),
+                classify_google,
+                chat_codec(classify_google, _CHAT_OPTIONS),
                 model,
                 sink,
             )
@@ -203,7 +203,7 @@ class GoogleProvider:
         context: JsonObject = request_context(url, body)
         async with self._slots:
             answer: JsonObject = await post_json(
-                self._client, url, self._image_headers, body, classify_openai, self._policy, "google.image"
+                self._client, url, self._image_headers, body, classify_google, self._policy, "google.image"
             )
         return image_from_answer(answer, context)
 

@@ -100,7 +100,9 @@ run needs, sent where the configuration points:
   and "Open Dot to see it."; the phone's one Live Activity carries, for each of up to four runs (those at work, and
   those that ended in the last 15 minutes), up to 40 characters of its chat's title, its agent's name, its state and a
   fixed line of what it does now ("Browsing the web", "Using Gmail": a connected app by its server's name alone; items
-  997, 1004 and 1093, see [Dot on the phone](phone.md#dot-on-the-phone)). An approval's alert carries its id
+  997, 1004 and 1093, see [Dot on the phone](phone.md#dot-on-the-phone)). A phone that turned Private task previews on
+  is sent generic rows once the Mac has heard of it; until then the text still passes Apple, and the phone draws the
+  rows generic (item 3725). An approval's alert carries its id
   and the app's category, never what it asks in words Apple can read. The lock screen answers only a step of low or
   medium risk, with the phone unlocked (item 1008): it can refuse it, and it allows it only from a notification that
   shows the step's summary, which travels sealed to a phone that turned Private task previews on and is opened on that
@@ -1372,13 +1374,16 @@ checks hold for such a run, and neither asks you:
   guard is what asks; in `yolo` nothing does.
 - Environment variables that hold a secret are removed from the processes the shell tool starts and from the `osascript`
   of the AppleScript tool, whose `do shell script` starts a shell with the same environment (item 555; `[shell]
-  pass_env` lists exceptions). The Claude Code Dot starts gets none of them either, but the address of a proxy (item
-  3837). By name, without regard to case (item 1293): `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`,
-  `CREDENTIAL`, `COOKIE`, `NETRC`, `BEARER` and `WEBHOOK` anywhere in the name; `KEY`, `AUTH` and `SESSION` anywhere in
+  pass_env` lists exceptions). The programs Dot starts for itself, Claude Code and the package managers that
+  update it, get none of them either, but the address of a proxy, and a program asked for its version gets little more
+  than its `PATH` (items 3837 and 3840). By name, without regard to case (item 1293): `TOKEN`, `SECRET`, `PASSWORD`,
+  `PASSWD`, `PASSPHRASE`, `CREDENTIAL`, `COOKIE`, `NETRC`, `BEARER`, `WEBHOOK` and `CONNECTION_STRING` (or
+  `CONNECTIONSTRING`) anywhere in the name; `KEY`, `AUTH` and `SESSION` anywhere in
   it; `PASS`, `PAT`, `PWD` and `DSN` as a word of it (`GH_PAT`, `MYSQL_PWD`, `SENTRY_DSN`; `PATH` has none of them);
   and a name that ends in `_SK` or `_PK`. By name and value: `DATABASE_URL`, `REDIS_URL`, `MONGODB_URI`, `AMQP_URL` and
-  `CELERY_BROKER_URL`, which usually carry a password, and any other name that ends in `_URL`, `_URI` or `_PROXY` whose
-  value has a user and a password in it (`https://user:pw@host`; `[shell] pass_env` keeps a proxy that needs one). A
+  `CELERY_BROKER_URL`, which usually carry a password, and any other whose value holds an address with a user and a
+  password in it (`https://user:pw@host`; `[shell] pass_env` keeps a proxy that needs one). The path of a file that
+  holds a secret (`PGPASSFILE`, `KUBECONFIG`) stays. A
   short list of ordinary variables is kept though a weak part
   (`KEY`, `AUTH`, `SESSION`, `PASS`, `PAT`, `PWD`) stands in the name: `SSH_AUTH_SOCK`, `XDG_SESSION_*`,
   `TERM_SESSION_ID`, `ITERM_SESSION_ID`, `SECURITYSESSIONID`, `GPG_TTY`, `KEYCHAIN*`, `GIT_AUTHOR_*`,
@@ -1651,9 +1656,9 @@ refused only when both answers are below `target_threshold`, and a disagreement 
 paid service: one request per judged click or claim, two with a second opinion, at most `timeout_s` (5 s) each. The
 thresholds were set on answers of `gemini-decision-2`, the model `[judge] model` names (item 3191: 39 click labels and
 9 goal claims, each asked three times; at 0.19 every positive label passes except LinkedIn's "Compartir" at 0.05-0.07,
-and true claims scored at least 0.336 against false ones at most 0.008); move them together. A missing or refused key, a spent quota or a failed request turns
-it off for `[models] helper_cooldown_s`, with a note in the timeline, and meanwhile the patterns and the goal checker
-decide alone; a key saved in Settings turns it on again at once. `dotx doctor` shows whether it is on and has its key.
+and true claims scored at least 0.336 against false ones at most 0.008); move them together. A missing or refused key, a
+spent quota or a failed request turns it off for the wait Google names, else `[models] helper_cooldown_s`, with a note in
+the timeline, and meanwhile the patterns and the goal checker decide alone; a key saved in Settings turns it on again at once. `dotx doctor` shows whether it is on and has its key.
 The click questions are asked in every mode, `yolo` too, where the payment, message or post they find is the run's
 (item 443) and the step's record keeps the flags they raised
 (item 429). Two more checks run before a model call when the judge is on. A `browser_act` that names what it expects to
@@ -1683,8 +1688,8 @@ about Python packaging?"); with two to ten ordered levels every item gets its ex
 Each item's question is its own, so the ids stay in the code and the question carries the whole meaning; a list longer
 than `items_per_request` (100) goes in several requests, each bounded by `timeout_s`. The ranking is a probability, not
 a fact: the decision stays with the model. The tool and the judge share one connection and one pause: an outage pauses
-both for `helper_cooldown_s`; a request Gemini rejects (HTTP 400) or an answer outside its reference is an error of
-Dot's code or of the model, logged with the request and shown in the timeline as `judge_error`, and pauses nothing.
+both for the wait Google names, else `helper_cooldown_s`; a request Gemini rejects (HTTP 400) or an answer outside its
+reference is an error of Dot's code or of the model, logged with the request and shown in the timeline as `judge_error`, and pauses nothing.
 
 **Pace on social platforms.** A click whose label posts, replies, reposts, quotes or sends ("Post", "Reply", "Repost",
 "Quote", "Yeniden gönder", "Lähetä"…) is a public action; one that follows, likes or subscribes ("Follow", "Like",

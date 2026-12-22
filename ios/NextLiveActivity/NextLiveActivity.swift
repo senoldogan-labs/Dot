@@ -7,17 +7,19 @@ import WidgetKit
 struct NextLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: DotFleetAttributes.self) { context in
-            VStack(alignment: .leading, spacing: 8) {
+            let state: DotFleetAttributes.ContentState = context.state.drawn(UserDefaults(suiteName: nextAppGroup))
+            return VStack(alignment: .leading, spacing: 8) {
                 Label("Dot", systemImage: "circle.inset.filled")
                     .font(.headline)
-                rows(context.state)
+                rows(state)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .widgetURL(url(context.state))
+            .widgetURL(url(state))
         } dynamicIsland: { context in
-            DynamicIsland {
-                DynamicIslandExpandedRegion(.bottom) { rows(context.state) }
+            let state: DotFleetAttributes.ContentState = context.state.drawn(UserDefaults(suiteName: nextAppGroup))
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.bottom) { rows(state) }
             } compactLeading: {
                 Image(systemName: "circle.inset.filled")
             } compactTrailing: {

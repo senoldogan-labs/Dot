@@ -7,7 +7,8 @@ from pydantic import ValidationError
 from dotagent.agent.judge import request_error
 from dotagent.core.errors import ProviderAuthError, ProviderHttpError, ProviderProtocolError
 from dotagent.core.types import JsonObject
-from dotagent.llm.decisions import ScoreAnswer, ScoreQuestion, _scores, classify_decisions
+from dotagent.llm.decisions import ScoreAnswer, ScoreQuestion, _scores
+from dotagent.llm.provider_errors import classify_google
 from dotagent.tools.judge_items import (
     Item,
     Judged,
@@ -143,8 +144,8 @@ def test_a_key_google_does_not_know_is_a_refused_key_and_any_other_400_a_request
         "response_body": '{"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.", '
         '"status": "INVALID_ARGUMENT", "details": [{"reason": "API_KEY_INVALID"}]}}'
     }
-    refused = classify_decisions(400, None, None, bad_key)
+    refused = classify_google(400, None, None, bad_key)
     assert isinstance(refused, ProviderAuthError) and not request_error(refused)
-    rejected = classify_decisions(400, None, None, {"response_body": '{"error": {"status": "INVALID_ARGUMENT"}}'})
+    rejected = classify_google(400, None, None, {"response_body": '{"error": {"status": "INVALID_ARGUMENT"}}'})
     assert type(rejected) is ProviderHttpError and request_error(rejected)
-    assert isinstance(classify_decisions(401, None, None, {}), ProviderAuthError)
+    assert isinstance(classify_google(401, None, None, {}), ProviderAuthError)

@@ -20,7 +20,7 @@ from pathlib import Path
 from dotagent.core.errors import RepairError
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
-from dotagent.tools.env_filter import hides_secret
+from dotagent.tools.env_filter import without_secrets
 from dotagent.tools.shell import kill_group
 
 log = get_logger(__name__)
@@ -36,9 +36,6 @@ _BILLING_NAMES: frozenset[str] = frozenset(
         "CLAUDE_CODE_USE_FOUNDRY",
     }
 )
-# The way out to the network, kept though its address may carry a password: behind a proxy that asks for one the
-# program reaches no Anthropic without it.
-_PROXY_NAMES: frozenset[str] = frozenset({"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"})
 # What keeps a session from GitHub by default (the review of item 921): ``gh`` reads its sign-in from an empty folder,
 # git's credential helpers (the Keychain's among them) are reset to none and it may not ask for a password, and ssh is
 # no way out. Checked on the owner's Mac (2026-11-02): ``git push`` stops at "could not read Username", ``gh`` says it
@@ -150,15 +147,15 @@ def read_account(state_file: Path) -> ClaudeAccount | None:
 
 
 def worker_env(env: Mapping[str, str], scratch: Path) -> dict[str, str]:
-    """The environment of a session: ``env`` without what would bill another than the plan and without what a command of
-    a run is not given either (:func:`~dotagent.tools.env_filter.hides_secret`), but a proxy's address; kept from
+    """The environment of a session: ``env`` without what would bill another than the plan and without the secrets a
+    command of a run is not given either (:func:`~dotagent.tools.env_filter.without_secrets`: a proxy's address stays;
+    a sign-in given as ``CLAUDE_CODE_OAUTH_TOKEN`` goes, the program's own in ``HOME`` is the one it uses); kept from
     GitHub (:data:`_NO_GITHUB`), and with the folders of Dot's own state in ``scratch``. Any process of the owner's may
     read it for as long as the program runs (item 3833)."""
     kept: dict[str, str] = {
         name: value
-        for name, value in env.items()
+        for name, value in without_secrets(env).items()
         if name not in _BILLING_NAMES
-        and (name.upper() in _PROXY_NAMES or not hides_secret(name, value))
         and name not in SCRATCH_NAMES
         and name not in _DROPPED_NAMES
         and not name.startswith("GIT_CONFIG_")

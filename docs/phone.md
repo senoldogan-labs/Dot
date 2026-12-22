@@ -554,7 +554,10 @@ the bot's header.
    banner's place at once, keeping one small **Try again**; Diagnose stays in Settings › Mac. Any other failure
    (a refused key, a server error) keeps the banner and the line stands back, so the two never pile up. Messages and supported queue changes go into a durable outbox and
    send in order when the link returns. A message keeps the same idempotency key across retries. If the Mac says it is
-   already sending a message, the phone checks for a receipt instead of posting it again. Stops and answers to cards
+   already sending a message, the phone checks for a receipt instead of posting it again. When a message got no answer,
+   one that could not be read or an error, its receipt is asked before it is called not sent; with none to be had, the
+   phone says that it could not confirm it. A message sent again that the Mac has taken is answered as taken, though its
+   files are gone since (item 3708). Stops and answers to cards
    can pass that message, and a new chat that waits for the chat list; other messages stay in order. What the Mac refuses
    of a stop, a reaction or a queue change is said once in the chat, and a message it did not remove shows again in the
    queue (item 3639). If there is still no receipt after two minutes, the phone
@@ -2091,21 +2094,39 @@ step in the chat.
 
 Turning previews off or forgetting
 the paired Mac tries to remove the phone's preview key, after which **Allow once** on a notification already shown sends
-nothing. If removal failed, the notification setting shows a warning and
+nothing. If removal failed as you turned previews off, the notification setting shows a warning and
 stops renewing the key. Retry while the phone is unlocked, or set **Show Previews** to **Never** in iPhone Settings.
 Dot rechecks the key just before handing the preview to iOS. A preview racing that last handoff can still appear.
-Dot cannot take back one already handed off, including one queued to appear or mirrored by iOS.
+Dot cannot take back one already handed off, including one queued to appear or mirrored by iOS. Forgetting the Mac
+keeps your choice, so the next Mac you pair starts with the words off the lock screen (item 3725). If its key could not
+be removed then, no warning is shown: Dot tries again each time you come back to the app, and when you pair a Mac.
 
 Dot Next's Live Activity keeps its text (the chat's title, the agent's name and the step) on a phone that has not
 turned Private task previews on. A phone that has turned it on is sent the generic rows instead: the title "Dot", no
 agent name and a fixed line ("Working", "Waiting for you", "Done", "Failed"), with the timer, because a Live Activity
 shows on a locked phone and the preview key cannot be read there. Rich private Live Activity text is not enabled
 yet; the widget's protected rendering needs verification on a signed phone.
+
+The phone does not wait for the Mac to keep those words off (item 3725). With the switch on, the card the app starts is
+generic, a card it already holds is made generic, and the widget draws every card generic, whatever the Mac pushed: it
+reads the app group, and draws generic too until the app has said it may do otherwise. The device registration that
+carries the choice is posted until the Mac answers it: again after 1, 2, 4 seconds and so on up to a minute while the
+app runs, at once when a changed network is reported or you come back to the app, one request at a time, the last choice
+winning. A refusal that the same request would get again waits for a return to the app or to the network. Until the Mac
+has answered, the switch says **Still being sent to your Mac.**, and Apple still carries the rows' text to the phone.
+Nothing is posted while the switch shows on and the key cannot be had (a locked phone, or a removal that failed), as a
+post without the key would tell the Mac that previews are off; unlocking the phone tries again. If the unlocked phone
+cannot make its key, the page says so. The Mac tells a card its generic rows as soon as the phone turns previews on. Turning the switch off waits for the Mac's next push to show a card's text again.
+
 The opt-in key is enrolled on the same proved HTTPS link as the app's device registration and kept only in the Mac
 daemon's memory. The fact that the phone opted in, which holds no key and no text, is kept in the daemon's database and
 survives a restart (item 3024): until the phone enrolls its key again, its Live Activity stays generic and a task alert
 goes with its generic text and no sealed preview. A registration without the key (the setting turned off) or the phone's
 removal forgets it.
+
+Each device post carries its place among those of its phone in the header `X-Dot-Post-Order`, a number that only grows
+(item 3725). The Mac answers 409 to one that comes after a later one and keeps nothing of it, so a post the phone gave up
+on, delivered late, does not undo the choice made since. A post without the header, from an older app, is taken as it comes.
 
 An **alert** (`alert_payload`):
 

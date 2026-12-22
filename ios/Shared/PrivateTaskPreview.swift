@@ -126,6 +126,22 @@ extension PrivatePreviewEnvelope {
 enum PreviewKeyStore {
     static let setting = "privateTaskNotificationPreviews"
     static let revocationPending = "privateTaskNotificationRevocationPending"
+    /// The Mac answered a device post that carried the key since the switch last changed (item 3725).
+    static let confirmed = "privateTaskNotificationConfirmed"
+    /// The key of a forgotten Mac could not be removed, which is tried again (item 3725). It says nothing of the switch.
+    static let leftKey = "privateTaskNotificationLeftKey"
+    /// The unlocked phone could not make its key, so the Mac was told nothing (item 3725).
+    static let keyFailed = "privateTaskNotificationKeyFailed"
+
+    /// Whether the switch shows on: a key removal that failed keeps it on (`changePreference`).
+    static func readsOn(_ defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: setting) || defaults.bool(forKey: revocationPending)
+    }
+
+    /// Whether the switch is on and the Mac has not confirmed it, which the settings page says.
+    static func stillSending(on: Bool, revocationPending: Bool, keyFailed: Bool, confirmed: Bool) -> Bool {
+        on && !revocationPending && !keyFailed && !confirmed
+    }
 
     // A preference is not proof the old key is gone. Keep the switch on and stop renewing its enrollment if deletion fails.
     static func changePreference(
@@ -139,6 +155,26 @@ enum PreviewKeyStore {
             defaults.set(!removed, forKey: revocationPending)
             if removed { defaults.set(false, forKey: setting) }
         }
+    }
+
+    /// The Mac is forgotten: its key goes and the choice stays, so that the next pairing starts with the words still
+    /// off the lock screen (item 3725). A key that could not be removed is tried again (`removeOwedKey`), as that Mac may
+    /// still seal words with it.
+    static func forgetMac(defaults: UserDefaults, revoke: () -> Bool) {
+        if defaults.bool(forKey: revocationPending) {
+            changePreference(false, defaults: defaults, revoke: revoke)
+        } else {
+            defaults.set(!revoke(), forKey: leftKey)
+        }
+    }
+
+    /// Tries again to remove a key that could not be removed: the one of a switch turned off, which is then off, or that of
+    /// a forgotten Mac, which leaves the switch as it is. Called on each return to the app, paired or not, and
+    /// at each pairing.
+    static func removeOwedKey(defaults: UserDefaults, revoke: () -> Bool) {
+        if defaults.bool(forKey: revocationPending) { changePreference(false, defaults: defaults, revoke: revoke) }
+        guard defaults.bool(forKey: leftKey), revoke() else { return }
+        defaults.set(false, forKey: leftKey)
     }
 
     static var wantsEnrollment: Bool {
@@ -175,6 +211,8 @@ enum PreviewKeyStore {
         let enrolled = PreviewEnrollment(phone: phone, key: key.withUnsafeBytes { Data($0) })
         guard let bytes = try? JSONEncoder().encode(enrolled) else { return nil }
         guard revoke() else { return nil }
+        // A forgotten Mac's key went with it, and a later try must not take this one.
+        UserDefaults.standard.set(false, forKey: leftKey)
         values[kSecValueData] = bytes
         values[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         return SecItemAdd(values as CFDictionary, nil) == errSecSuccess ? enrolled : nil

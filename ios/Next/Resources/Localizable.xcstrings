@@ -7531,6 +7531,17 @@
         }
       }
     },
+    "Dot could not make the key for private previews, so your Mac was not told of them. Turn this off for plain notifications.": {
+      "comment": "Notifications: the keychain kept no private preview key",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot özel önizlemelerin anahtarını oluşturamadı, Mac’ine de bildirmedi. Sade bildirimler için bunu kapat."
+          }
+        }
+      }
+    },
     "Dot could not turn off private previews. Try again, or set Show Previews to Never in iPhone Settings.": {
       "comment": "Notifications: unable to remove the private preview key",
       "localizations": {
@@ -22482,6 +22493,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mesaj hâlâ sırada: %@"
+          }
+        }
+      }
+    },
+    "Still being sent to your Mac.": {
+      "comment": "Notifications: the Mac has not confirmed Private task previews yet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’ine hâlâ gönderiliyor."
           }
         }
       }
