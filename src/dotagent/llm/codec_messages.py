@@ -6,6 +6,7 @@ its ``tool_result`` block.
 """
 
 from collections.abc import Sequence
+from typing import Literal
 
 from pydantic import JsonValue
 
@@ -298,15 +299,20 @@ def _started(block: JsonObject) -> BlockState:
     )
 
 
+def _words(kind: Literal["text", "thinking"], piece: str) -> tuple[StreamDelta, ...]:
+    """``piece`` as the reply's words; an empty one is none, so it times no first word."""
+    return (StreamDelta(kind=kind, text=piece),) if piece else ()
+
+
 def _block_delta(block: BlockState, delta: JsonObject) -> tuple[BlockState, tuple[StreamDelta, ...]]:
     """Apply one block delta; delta types this client does not know (citations, ...) are skipped."""
     kind: str = get_str(delta, "type")
     if kind == "text_delta":
         piece: str = get_str(delta, "text")
-        return block.model_copy(update={"text": block.text + piece}), (StreamDelta(kind="text", text=piece),)
+        return block.model_copy(update={"text": block.text + piece}), _words("text", piece)
     if kind == "thinking_delta":
         piece = get_str(delta, "thinking")
-        return block.model_copy(update={"text": block.text + piece}), (StreamDelta(kind="thinking", text=piece),)
+        return block.model_copy(update={"text": block.text + piece}), _words("thinking", piece)
     if kind == "signature_delta":
         return block.model_copy(update={"signature": block.signature + get_str(delta, "signature")}), ()
     if kind == "input_json_delta":

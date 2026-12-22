@@ -224,7 +224,8 @@ and one more when the model answers again.
 can still connect to the model's server (its name resolves and its port takes a connection; nothing is sent; behind an
 `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY` the check always says yes). A connector whose call broke and whose server
 cannot be connected to raises at once instead of retrying for a minute in silence. A step's call that has sent nothing
-for `connection_check_s` in `[agent]` (45 s by default; 0 checks nothing) has the connection checked then and every
+for `connection_check_s` in `[agent]` (45 s by default; 0 checks nothing; a ping, a keep-alive or a piece of a tool
+call's arguments in its stream is something sent, shown or not) has the connection checked then and every
 15 s while it stays silent, and is given up once two checks in a row fail (one can fail on a lookup that hiccups while
 the call's own connection holds), instead of waiting out `model_call_timeout_s` (a network that dropped mid-call held a
 step for seven minutes); a slow model whose server is there is waited for. The time the line says the connection was
@@ -268,6 +269,8 @@ goes at once to the run, which pauses the model, goes to a standby model or wait
 provider said; a server error that names such a wait (a 529, a 503) is waited for in the same way. An error a model
 service reports inside its answer keeps its words, Ollama's too.
 A reader can let its caller handle an interrupted stream without another request. Current runs do not opt in.
+A stream of events whose last one is cut off mid-JSON was interrupted and the call is tried again, unless the reply had
+already said how it ended, which is then kept. A whole event with bad JSON is a protocol error and is not tried again.
 
 | Provider    | Reference                  | Protocol                                                                        | Key                                                            |
 | ----------- | -------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------- |

@@ -19,6 +19,7 @@ import time
 import weakref
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from io import BufferedReader
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Literal, Self
 from urllib.parse import unquote, urlsplit
@@ -56,7 +57,7 @@ from dotagent.browser.safety import (
     unexplained_clicks,
     url_flags,
 )
-from dotagent.browser.session import same_page_origin
+from dotagent.browser.session import FILES_GIVEN, _landing_after, _steps_said, same_page_origin
 from dotagent.browser.site_action_store import Listing, listing, site_actions_dir
 from dotagent.browser.site_actions import host_of, listing_lines, trail_entry
 from dotagent.browser.site_trail import PeekedLines
@@ -81,7 +82,7 @@ from dotagent.browser.types import (
     Viewport,
 )
 from dotagent.config import AppConfig, BrowserConfig
-from dotagent.core.errors import DotError, NotFoundError, ToolExecutionError, ToolInputError
+from dotagent.core.errors import DotError, ForbiddenUrlError, NotFoundError, ToolExecutionError, ToolInputError
 from dotagent.core.held import held_folder, open_regular
 from dotagent.core.logs import get_logger
 from dotagent.core.outcomes import (
@@ -127,6 +128,7 @@ from dotagent.tools.desktop_hold import planned_input
 from dotagent.tools.groups import group_of
 from dotagent.tools.meta import USE_TOOLS_TOOL
 from dotagent.tools.pages import PAGE_SUFFIXES, SHOW_PAGE_TOOL
+from dotagent.tools.write_turn import WriteTurn, in_write_turn
 from dotagent.vault.choices import LoginChoice, find_login, login_choices
 from dotagent.vault.hosts import elsewhere_advice, fills_on, same_site, site_key, site_label
 from dotagent.vault.items import MOST_NOTES_CHARS, LoginDraft, LoginFill
@@ -139,6 +141,13 @@ _NONCE_BYTES: int = 8
 _PIXEL_ACTIONS: frozenset[str] = frozenset({"click_at", "drag_at"})
 # How long the copies of an upload are kept for the browser, which reads them when the page sends them (item 681).
 _UPLOAD_COPIES_KEPT_S: float = 86400.0
+_MIB: int = 1024 * 1024
+# What one upload copies at most (item 3705): the largest file a message can bring to Dot (a video, as
+# ``agent.attachments`` caps it, which this module cannot import), and two of them together, since the copies stand on
+# the owner's disk for a day.
+_UPLOAD_FILE_BYTES: int = 200 * _MIB
+_UPLOAD_TOTAL_BYTES: int = 400 * _MIB
+_COPY_CHUNK_BYTES: int = _MIB
 _HEADROOM_CHARS: int = 3500  # room next to the page body for steps, tabs, notes and the fence lines
 _SUMMARY_CHARS: int = 240
 _LABEL_CHARS: int = 50
@@ -587,6 +596,16 @@ _NOT_RETRIED: frozenset[str] = frozenset(
 )
 
 
+class _RereadFailed(Exception):
+    """The page could not be read after a click was tried again (item 3705): ``outcome`` says which steps were tried,
+    with the view from before."""
+
+    def __init__(self, outcome: ActOutcome, cause: Exception) -> None:
+        super().__init__("the page was not read after a second try")
+        self.outcome: ActOutcome = outcome
+        self.cause: Exception = cause
+
+
 async def _retry_unchanged(
     args: ActArgs, outcome: ActOutcome, ctx: ToolContext, flags: Sequence[str] = ()
 ) -> ActOutcome:
@@ -632,8 +651,47 @@ async def _retry_unchanged(
     if not retried:
         # A retry the guard stopped is still said in its step.
         return outcome if steps == list(outcome.steps) else outcome.model_copy(update={"steps": tuple(steps)})
-    view: PageView = await ctx.browser.snapshot(ctx.thread_id, hides_secrets(ctx.approvals))
-    return outcome.model_copy(update={"steps": tuple(steps), "view": view})
+    return await _read_again(outcome.model_copy(update={"steps": tuple(steps)}), ctx)
+
+
+async def _read_again(tried: ActOutcome, ctx: ToolContext) -> ActOutcome:
+    """``tried``, a batch whose click was tried again, with the page read anew."""
+    try:
+        view: PageView = await ctx.browser.snapshot(ctx.thread_id, hides_secrets(ctx.approvals))
+    except ForbiddenUrlError:
+        raise
+    except Exception as error:
+        raise _RereadFailed(tried, error) from error
+    return tried.model_copy(update={"view": view})
+
+
+def _check_warning(what: str, error: Exception, ctx: ToolContext) -> str:
+    """The line that says a look at the page after a batch's steps failed. It stands beside the steps' results, never
+    in their place: a bare failure after a submit had the run send the form again (item 3705)."""
+    _log.warning("act_check_failed", run_id=ctx.run_id, check=what, error=type(error).__name__)
+    why: str = error.message if isinstance(error, DotError) else type(error).__name__
+    # Masked before it is cut, so that the cut leaves no part of a filled value.
+    return (
+        f"Warning: {what} failed ({_clip(ctx.browser.held_back(ctx.thread_id, why), _SUMMARY_CHARS)}). The steps below "
+        "are what happened: do not repeat the ones that are done; read the page with browser_snapshot."
+    )
+
+
+async def _tried_again(
+    args: ActArgs, outcome: ActOutcome, ctx: ToolContext, flags: Sequence[str]
+) -> tuple[ActOutcome, str]:
+    """The batch after the second try of an unchanged click (:func:`_retry_unchanged`), and the warning when that try
+    or the read after it failed, else "". An address the URL rules refuse is raised, with the steps that went
+    through."""
+    try:
+        return await _landing_after(_retry_unchanged(args, outcome, ctx, flags), _steps_said(outcome.steps)), ""
+    except ForbiddenUrlError:
+        raise
+    except _RereadFailed as failed:
+        what: str = "reading the page after a click was tried again (the page below is from before that)"
+        return failed.outcome, _check_warning(what, failed.cause, ctx)
+    except Exception as error:  # noqa: BLE001 - told beside the steps, which nothing may replace
+        return outcome, _check_warning("trying an unchanged click again", error, ctx)
 
 
 def _refs_at(x: float | None, y: float | None, ctx: ToolContext) -> tuple[str, ...]:
@@ -767,6 +825,18 @@ async def _page_check(expected: str, outcome: ActOutcome, ctx: ToolContext) -> P
         expected=expected,
     )
     return await ctx.runtime.judge.judge_page(facts, ctx.run_id)
+
+
+async def _check_line(expected: str, outcome: ActOutcome, ctx: ToolContext) -> str:
+    """The line above a batch's result that says what the typed check found, or that it failed; "" when the judge gave
+    nothing."""
+    try:
+        check: PageCheck | None = await _landing_after(_page_check(expected, outcome, ctx), _steps_said(outcome.steps))
+    except ForbiddenUrlError:
+        raise
+    except Exception as error:  # noqa: BLE001 - told beside the steps, which nothing may replace
+        return _check_warning("checking the page for what you expected", error, ctx)
+    return "" if check is None else render_page_check(check)
 
 
 async def _page_text(ctx: ToolContext) -> str:
@@ -1067,8 +1137,9 @@ def _act_tool() -> RegisteredTool:
         outcome: ActOutcome = await _act_or_uncount(ctx, args, steps, approved, authorized, noting)
         # A second, scripted click of a step that sends, posts, pays or removes would do it twice where the first one
         # acted slowly (the review of every module): such a batch is not retried; the page says where it stands.
+        retry_warning: str = ""
         if args.retry:
-            outcome = await _retry_unchanged(args, outcome, ctx, authorized.flags)
+            outcome, retry_warning = await _tried_again(args, outcome, ctx, authorized.flags)
         if before is not None and went_through(outcome, len(steps)):
             ctx.browser.site_trail.note_for_run(
                 ctx.run_id,
@@ -1083,18 +1154,12 @@ def _act_tool() -> RegisteredTool:
             )
         rendered: str = render_act_outcome(outcome, _nonce(), _body_budget(ctx))
         note: str = batch_cut_note(len(args.steps), limit)
-        if note:
-            rendered = f"{note}\n{rendered}"
+        check_line: str = "" if args.expect is None else await _check_line(args.expect, outcome, ctx)
+        rendered = "\n".join(line for line in (check_line, retry_warning, note, rendered) if line)
         # The page that comes back from a click is a stranger's to write, as one that was opened is: the run reads it as
         # untrusted from here on (item 561), though the step's own kind (a click, an entry) is not one that taints.
         # What the steps came to, counted, goes with the result for the run's account (item 1744).
-        tallied: ToolResult = ok(rendered).model_copy(update={"tally": tally_of(outcome.steps)})
-        if args.expect is None:
-            return mark_untrusted(tallied)
-        check: PageCheck | None = await _page_check(args.expect, outcome, ctx)
-        if check is not None:
-            tallied = tallied.model_copy(update={"text": f"{render_page_check(check)}\n{rendered}"})
-        return mark_untrusted(tallied)
+        return mark_untrusted(ok(rendered).model_copy(update={"tally": tally_of(outcome.steps)}))
 
     return make_reviewed_tool(
         name="browser_act",
@@ -1752,32 +1817,91 @@ def _upload_flags(path_classes: list[PathClass]) -> tuple[Flag, ...]:
     return (*flags, "upload")
 
 
-def upload_copies(paths: Sequence[Path], now: float) -> list[str]:
-    """Copies of the regular files ``paths`` (resolved, as checked) in a new private folder of Dot's own, each read with
-    no link followed along its path, for the browser to read when the page sends them (item 681); the folders of copies
-    older than :data:`_UPLOAD_COPIES_KEPT_S` are removed first. Blocking."""
-    root: Path = uploads_dir()
+def _require_upload_fits(sizes: Sequence[tuple[str, int]]) -> None:
+    """Refuse files, given as name and size, that are more than one upload takes (item 3705)."""
+    for name, size in sizes:
+        if size > _UPLOAD_FILE_BYTES:
+            raise ToolInputError(
+                f"nothing was uploaded: {name} is over the limit of {_UPLOAD_FILE_BYTES // _MIB} MB for one file",
+                {"file": name, "bytes": size},
+            )
+    total: int = sum(size for _, size in sizes)
+    if total > _UPLOAD_TOTAL_BYTES:
+        raise ToolInputError(
+            f"nothing was uploaded: the files are over the limit of {_UPLOAD_TOTAL_BYTES // _MIB} MB together",
+            {"files": len(sizes), "bytes": total},
+        )
+
+
+def _open_upload(path: Path) -> BufferedReader:
+    folder: int = held_folder(path.parent)
+    try:
+        return os.fdopen(open_regular(folder, path.name), "rb")
+    finally:
+        os.close(folder)
+
+
+def _copy_uploads(sources: Sequence[tuple[str, BufferedReader]], target: Path, turn: WriteTurn) -> list[str]:
+    copies: list[str] = []
+    copied: list[tuple[str, int]] = []
+    for number, (name, source) in enumerate(sources):
+        # One folder per file, so that two files of the same name keep their names.
+        copy: Path = target / str(number) / name
+        copy.parent.mkdir(mode=0o700)
+        size: int = 0
+        with copy.open("xb") as writing:
+            while chunk := source.read(_COPY_CHUNK_BYTES):
+                turn.check()
+                size += len(chunk)
+                # A file may have grown since its size was read.
+                _require_upload_fits([*copied, (name, size)])
+                writing.write(chunk)
+        copied.append((name, size))
+        copies.append(str(copy))
+    # After the last write: a call that ended meanwhile leaves no copy.
+    turn.check()
+    return copies
+
+
+def upload_copies(paths: Sequence[Path], target: Path, now: float, turn: WriteTurn) -> list[str]:
+    """Copies of the regular files ``paths`` (resolved, as checked) in the new private folder ``target`` of Dot's own,
+    each read with no link followed along its path, for the browser to read when the page sends them (item 681); the
+    folders of copies older than :data:`_UPLOAD_COPIES_KEPT_S` are removed first. Files over the limits are refused
+    before any is copied, and a copy that fails or whose ``turn`` is stopped leaves no ``target`` (item 3705).
+    Blocking."""
+    root: Path = target.parent
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     for old in root.iterdir():
         with contextlib.suppress(OSError):
             if now - old.lstat().st_mtime > _UPLOAD_COPIES_KEPT_S:
                 shutil.rmtree(old)
-    target: Path = root / secrets.token_hex(8)
-    target.mkdir(mode=0o700)
-    copies: list[str] = []
-    for number, path in enumerate(paths):
-        folder: int = held_folder(path.parent)
+    sources: list[tuple[str, BufferedReader]] = []
+    try:
+        for path in paths:
+            sources.append((path.name, _open_upload(path)))
+        _require_upload_fits([(name, os.fstat(source.fileno()).st_size) for name, source in sources])
+        turn.check()
+        target.mkdir(mode=0o700)
         try:
-            source: int = open_regular(folder, path.name)
-        finally:
-            os.close(folder)
-        # One folder per file, so that two files of the same name keep their names.
-        copy: Path = target / str(number) / path.name
-        copy.parent.mkdir(mode=0o700)
-        with os.fdopen(source, "rb") as reading, copy.open("xb") as writing:
-            shutil.copyfileobj(reading, writing)
-        copies.append(str(copy))
-    return copies
+            return _copy_uploads(sources, target, turn)
+        except BaseException:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
+    finally:
+        for _, source in sources:
+            source.close()
+
+
+async def _give_copies(ref: str, resolved: Sequence[Path], target: Path, ctx: ToolContext) -> PageView:
+    """Copy ``resolved`` into ``target`` and give the copies to the upload control ``ref``."""
+    try:
+        paths: list[str] = await in_write_turn(target, lambda turn: upload_copies(resolved, target, time.time(), turn))
+    except OSError as exc:
+        raise ToolExecutionError(
+            "the files were not uploaded: one is no longer the file that was checked (a link, or gone)",
+            {"paths": [str(path) for path in resolved], "error": str(exc)},
+        ) from exc
+    return await ctx.browser.upload(ctx.thread_id, ref, paths, hides_secrets(ctx.approvals))
 
 
 def _upload_tool() -> RegisteredTool:
@@ -1804,14 +1928,14 @@ def _upload_tool() -> RegisteredTool:
         resolved: list[Path] = [Path(read) for read in authorized.reads]
         # Chrome reads a file when the page sends it, after the call: it is given a copy Dot made of the file it
         # checked, with no link followed, where a command of a run writes nothing (item 681).
+        target: Path = uploads_dir() / secrets.token_hex(8)
         try:
-            paths: list[str] = await asyncio.to_thread(upload_copies, resolved, time.time())
-        except OSError as exc:
-            raise ToolExecutionError(
-                "the files were not uploaded: one is no longer the file that was checked (a link, or gone)",
-                {"paths": [str(path) for path in resolved], "error": str(exc)},
-            ) from exc
-        view: PageView = await ctx.browser.upload(ctx.thread_id, args.ref, paths, hides_secrets(ctx.approvals))
+            view: PageView = await _give_copies(args.ref, resolved, target, ctx)
+        except BaseException as error:
+            # Kept when the page holds the files already: it reads them when it sends them (item 3705).
+            if not (isinstance(error, DotError) and FILES_GIVEN in error.context):
+                shutil.rmtree(target, ignore_errors=True)
+            raise
         # The page the upload brings up is the site's to write (item 561).
         return mark_untrusted(_page_result(view, ctx))
 

@@ -60,7 +60,6 @@ def test_a_native_pull_request_has_no_privileged_steps() -> None:
     jobs = workflow["jobs"]
     assert workflow["permissions"] == {"contents": "read"}
     build = jobs["build"]
-    assert build["runs-on"] == "macos-26"
     assert not ({"permissions", "environment", "secrets"} & set(build))
     steps = build["steps"]
     checkout = steps[0]
@@ -106,13 +105,16 @@ def test_a_native_pull_request_has_no_privileged_steps() -> None:
     assert "github.ref != 'refs/heads/main'" in workflow["concurrency"]["cancel-in-progress"]
 
 
-def test_the_iphone_jobs_run_on_githubs_runner_and_still_could_on_dots_mac() -> None:
-    """Item 3448: on 2026-12-18 Dot's two Macs, one job at a time with a reset between jobs, held 102 queued jobs while
-    GitHub ran five macOS jobs again, so the iPhone build and test parts went back to GitHub's runner. The steps item
-    3445 made fit for Dot's Mac stay: the Xcode step only on GitHub's runner, XcodeGen from brew only where none is."""
+def test_a_pull_request_builds_on_dots_mac_and_the_long_parts_on_githubs_runner() -> None:
+    """Item 3845: GitHub gave the build of a pull request no runner for long stretches, so it builds on Dot's own Macs
+    again, for this repository's branches alone; a fork's, main's and the night's keep GitHub's. The steps item 3445
+    made fit for Dot's Mac: the Xcode step only on GitHub's runner, XcodeGen from brew only where none is."""
     jobs = _workflow()["jobs"]
-    for name in ("build", "e2e"):
-        assert jobs[name]["runs-on"] == "macos-26", name
+    assert " ".join(jobs["build"]["runs-on"].split()) == (
+        "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository "
+        """&& fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}"""
+    )
+    assert jobs["e2e"]["runs-on"] == "macos-26"
     for name in ("build", "tests"):
         xcode = next(step for step in jobs[name]["steps"] if step.get("name") == "Xcode")
         assert xcode["if"] == "runner.environment == 'github-hosted'", name

@@ -241,6 +241,8 @@ _UNSETTLED: str = (
     "page again to see where it stands"
 )
 
+# The key of an upload error's context that says the page was given the files before it failed.
+FILES_GIVEN: str = "files_given"
 # How many step reports an error after a batch names (:func:`_steps_said`).
 _SAID_STEPS: int = 10
 
@@ -273,12 +275,12 @@ async def _read_after(read: Awaitable[PageView], done: str | None) -> PageView:
         ) from error
 
 
-async def _landing_after(landing: Awaitable[None], done: str | None) -> None:
-    """The check of where the page landed after a batch (``done`` says what of it went through, ``None`` when nothing
+async def _landing_after[T](landing: Awaitable[T], done: str | None) -> T:
+    """A look at where the page landed after a batch (``done`` says what of it went through, ``None`` when nothing
     did). A forbidden address is raised with what went through (a review of 2026-11-19): raised alone, it told the
     run only that the page went where it may not, and the run did a submit that had gone through again."""
     try:
-        await landing
+        return await landing
     except ForbiddenUrlError as error:
         if done is None:
             raise
@@ -5204,11 +5206,16 @@ class BrowserSession:
                     add_note(tab, f"the page drew the control {ref} anew since it was read: the files went to {again}")
             finally:
                 tab.expect_chooser = False
-            unsettled: str | None = await self._settle_acted(tab)
-            view: PageView = await _read_after(
-                self._changes_view(thread, tab, hide_secrets),
-                f"the upload went through: {len(paths)} file(s) given to {given}",
-            )
+            try:
+                unsettled: str | None = await self._settle_acted(tab)
+                view: PageView = await _read_after(
+                    self._changes_view(thread, tab, hide_secrets),
+                    f"the upload went through: {len(paths)} file(s) given to {given}",
+                )
+            except DotError as error:
+                # The page holds the files: an error from here on says so, and their copies are kept (item 3705).
+                error.context = {**error.context, FILES_GIVEN: len(paths)}
+                raise
             return view if unsettled is None else view.model_copy(update={"notes": (*view.notes, unsettled)})
 
     async def _redrawn(self, tab: Tab, ref: str, hide_secrets: bool) -> str | None:
