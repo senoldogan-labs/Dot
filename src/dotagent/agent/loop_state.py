@@ -20,11 +20,13 @@ import asyncio
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Literal
 
-from pydantic import JsonValue, ValidationError
+from pydantic import ConfigDict, JsonValue, ValidationError
 
 from dotagent.agent.continuity import RunLedger
 from dotagent.agent.progress import WatchState
+from dotagent.agent.verify import RunFacts, new_facts
 from dotagent.core.errors import DotError
 from dotagent.core.logs import get_logger
 from dotagent.core.text import redact_json_by, redact_known
@@ -37,10 +39,18 @@ from dotagent.store.models import EventRecord
 
 log = get_logger(__name__)
 
+# A reminder a finish is sent back with once in a run: for a call that failed beside it (``failure``, item 552), for
+# paths its answer names that do not exist (``paths``), and for acts no call of the run was seen to hold (item 2096) or
+# an outcome the owner's request owes that its record does not show delivered (item 2581): one ``evidence`` for both.
+type Reminder = Literal["failure", "paths", "evidence"]
+
 
 class LoopState(FrozenModel):
-    """What a resumed run picks up: the ledger, the watchdog's rung, and the counters that decide whether a finish
-    is sent back."""
+    """What a resumed run picks up: the ledger, the watchdog's rung, what its calls showed, and the counters that decide
+    whether a finish is sent back. A field a later release adds is left out here, so that a snapshot it wrote is still
+    read after a step back to this one."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
     ledger: RunLedger
     watch: WatchState
@@ -54,6 +64,11 @@ class LoopState(FrozenModel):
     # asked to do the parts it would (item 2201).
     refusal_moved: bool = False
     refusal_narrowed: bool = False
+    # What the run's calls showed and whether it made any (item 3786): an act it made before it was cut off and never
+    # looked at holds the end of the run that goes on, as it would have held its own.
+    facts: RunFacts = new_facts()
+    used_tools: bool = False
+    reminded: tuple[Reminder, ...] = ()
 
 
 @dataclass(frozen=True)
