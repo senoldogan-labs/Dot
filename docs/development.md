@@ -43,8 +43,10 @@ A guard that fails says what to do; its message is the rule. What no check holds
   selected native job as passed; a skipped or missing job is named and holds the merge (item 3089). A smoke selection
   of zero files needs no Mac job. A run of main's gate whose jobs only waited in vain for a machine is not red (item
   3866). Main is then pending, and the owner's update waits, until the next push, `gh run rerun <run> --failed` or
-  `gh workflow run gate.yml --ref main` tests it. A `Fixes-main-red:` line lets a pull request past main's red gate, not
-  past its own red UI run: fix the test, or quarantine a flaky one. A red run of
+  `gh workflow run gate.yml --ref main` tests it. So is a push's run of `ios.yml` that waited so (item 3886): it neither
+  opens nor closes "ios.yml is red on main", and nothing starts it again by itself (`gh run rerun <run> --failed` does;
+  the night runs the whole anyway). A night's run with no machine is red. A `Fixes-main-red:` line lets a pull request
+  past main's red gate, not past its own red UI run: fix the test, or quarantine a flaky one. A red run of
   `ios.yml`, `browser.yml` or `smoke-macos.yml` on main (the night's whole run, or a push's) opens the fix item
   "<workflow> is red on main"; the nights stay as they were, and the owner's deploy waits for them. A flaky UI test that
   failed and then passed at the same commit goes on `tests/quarantine.toml` (`scripts/quarantine.py add` takes the two
