@@ -356,7 +356,8 @@ beside the photos and attachments in the conversation. Gallery files come from a
 and recorded work that produced a file in this chat, including pictures a helper made for it. A file written or
 edited many times is one row, at its newest change. A filename mentioned in an answer is not enough. **Save**
 keeps a reference in the existing **Saved** list; **Download** gives you a separate copy. Thumbnails are drawn two at a
-time on a pool of their own, so a Gallery full of photos never holds up the rest of the daemon. A download is read
+time on a pool of their own. Camera photos follow their saved orientation. A photo over 64 million pixels has no
+thumbnail; the original is unchanged. A download is read
 into the page before it is saved: Dot's token travels only in a request header, never in an address a plain link
 could carry.
 
