@@ -19,8 +19,8 @@ struct ChoiceCard: View {
 
     private var ask: Ask? { folded == nil && entry?.phase.answerable == true ? entry?.ask : nil }
 
-    /// How the card ended, `nil` while it is open (item 2689): read from its status and who decided, as the web reads
-    /// its record (`questionCardState`, mirroring the daemon's `card_state`).
+    /// How the card ended, `nil` while it is open (item 2689): read from its status and who decided
+    /// (`questionCardState`).
     private var folded: QuestionCardState? {
         if let picked { return picked.isEmpty ? .skipped : .answered }
         guard let state: QuestionCardState = anchor.cardState, state != .open else { return nil }
