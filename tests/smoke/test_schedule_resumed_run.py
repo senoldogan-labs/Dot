@@ -132,6 +132,37 @@ async def test_a_resumed_run_that_ends_before_its_schedule_is_due_writes_its_end
         assert {run.id for run in await store.list_runs(10, None)} == {cut.id, resumed.id}
 
 
+@pytest.mark.parametrize("level", ["always", "never"])
+async def test_a_resumed_run_that_ends_as_its_schedule_takes_it_is_told_once(
+    login_env: dict[str, str], level: NotifyLevel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run ends between the scheduler's look at what works and its mark on the run: the general notice was made
+    already, so the schedule writes the end down and tells nothing."""
+    async with _scheduling(login_env) as (runtime, manager, scheduler):
+        store = runtime.store
+        schedule, cut = await _cut_firing(runtime, SCHEDULE_SOURCE, level)
+        await store.set_schedule_status(schedule.id, "interrupted")
+        find = scheduler._resumed_firing
+
+        async def found_as_it_ends(record: ScheduleRecord) -> RunRecord | None:
+            run: RunRecord | None = await find(record)
+            if run is not None:
+                await manager.wait(run.id)
+            return run
+
+        monkeypatch.setattr(scheduler, "_resumed_firing", found_as_it_ends)
+        kinds: frozenset[str] = frozenset({"run_finished", SCHEDULE_RUN_ENDED_EVENT})
+        async with runtime.bus.subscribe_kinds(kinds) as feed:
+            resumed: RunRecord = await manager.resume(cut.id)
+            async with asyncio.timeout(WAIT_S):
+                await scheduler.tick(time.time())
+                await scheduler.drain()
+            events: list[EventRecord] = [feed.queue.get_nowait() for _ in range(feed.queue.qsize())]
+        assert [(event.kind, event.run_id) for event in events] == [("run_finished", resumed.id)]
+        assert await run_message(store, events[0]) is not None
+        assert (await store.get_schedule(schedule.id)).last_status == "done"
+
+
 @pytest.mark.parametrize(("level", "tells"), [("always", 1), ("never", 0)])
 async def test_the_end_of_a_resumed_firing_is_told_once_at_its_schedules_level(
     login_env: dict[str, str], level: NotifyLevel, tells: int

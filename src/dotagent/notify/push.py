@@ -278,11 +278,13 @@ def push_message(event: EventRecord, run: RunRecord) -> PushMessage | None:
 
 async def followed_end(store: Store, event: EventRecord, run: RunRecord) -> bool:
     """Whether ``event`` is the end of ``run`` and a schedule follows it though it did not start it (item 3855): one the
-    owner resumed after the daemon's end cut a firing. The schedule tells that end, at its level. Only a resumed run is
+    owner resumed after the daemon's end cut a firing. The schedule tells that end, at its level. The events' order
+    decides who tells it: an end stored before the schedule took the run is told as any other's. Only a resumed run is
     looked up."""
     if event.kind != "run_finished" or run.source != RESUME_SOURCE:
         return False
-    return await store.last_event(run.id, SCHEDULE_FOLLOWS_EVENT) is not None
+    taken: EventRecord | None = await store.last_event(run.id, SCHEDULE_FOLLOWS_EVENT)
+    return taken is not None and taken.id < event.id
 
 
 async def run_message(store: Store, event: EventRecord) -> PushMessage | None:

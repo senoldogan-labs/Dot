@@ -746,8 +746,8 @@ async def test_the_end_of_a_run_a_schedule_follows_is_left_to_the_schedule(tmp_p
         ended: EventRecord = _event(run.id, "run_finished", {"status": "done", "result": "x"})
         await watch.on_event(ended, _NOW)
         assert len(_alerts_to(apple, _DEVICE)) == 1
-        await store.add_event(run.id, SCHEDULE_FOLLOWS_EVENT, {"schedule_id": "s"})
-        await watch.on_event(ended, _NOW + 1)
+        taken: EventRecord = await store.add_event(run.id, SCHEDULE_FOLLOWS_EVENT, {"schedule_id": "s"})
+        await watch.on_event(ended.model_copy(update={"id": taken.id + 1}), _NOW + 1)
         assert len(_alerts_to(apple, _DEVICE)) == 1
     finally:
         await store.close()
