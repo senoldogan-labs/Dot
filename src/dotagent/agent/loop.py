@@ -264,6 +264,7 @@ from dotagent.browser.devtools import devtools_address
 from dotagent.browser.session import BrowserSession
 from dotagent.channels.types import TITLES
 from dotagent.config import CONTEXT_TOKENS, AgentConfig, AppConfig, ReconConfig
+from dotagent.core.cancel import uncancelled
 from dotagent.core.errors import (
     ConfigError,
     DotError,
@@ -1538,14 +1539,20 @@ async def _tool_messages(agent: AgentRun, outcomes: Sequence[ToolOutcome], can_s
     return [tool_message(outcome.call, text, ()) for outcome, text in zip(outcomes, texts, strict=True)]
 
 
+async def _store_results(agent: AgentRun, results: Sequence[Message]) -> None:
+    """Store the results of calls that were made. A cancel that comes meanwhile waits for the write (item 3659): after
+    a result lost here, a resume makes the call, and its side effect, a second time."""
+    await uncancelled(agent.runtime.store.append_messages(agent.run.thread_id, results))
+
+
 async def _keep_ended(agent: AgentRun, calls: Sequence[ToolCall], ended: Sequence[ToolOutcome], can_see: bool) -> None:
     """Store the results of the calls of a cut step that had ended, in the order of ``calls``. A model that cannot see
     gets their text without the images: a description would ask the main model while the run is being stopped."""
     order: dict[str, int] = {call.id: index for index, call in enumerate(calls)}
     kept: list[ToolOutcome] = sorted(ended, key=lambda outcome: order[outcome.call.id])
     if kept:
-        await agent.runtime.store.append_messages(
-            agent.run.thread_id,
+        await _store_results(
+            agent,
             [
                 tool_message(outcome.call, outcome.result.text, outcome.result.images if can_see else ())
                 for outcome in kept
@@ -1988,7 +1995,7 @@ async def _complete_skill_reads(
             await agent.runtime.store.append_messages(agent.run.thread_id, [asked])
             outcomes, results = await _execute_keeping_ended(agent, (call,), registry, context, can_see)
             history.extend(results)
-            await agent.runtime.store.append_messages(agent.run.thread_id, results)
+            await _store_results(agent, results)
             if outcomes[0].result.is_error:
                 break
     return made
@@ -2496,7 +2503,7 @@ async def _run_proof(
         await runtime.store.append_messages(run.thread_id, [asked])
         ran, results = await _unless_stopped(agent, _execute_keeping_ended(agent, calls, registry, context, can_see))
         history.extend(results)
-        await runtime.store.append_messages(run.thread_id, results)
+        await _store_results(agent, results)
         outcomes = tuple(
             ProofOutcome(
                 check=check,
@@ -5122,7 +5129,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                     log.error("ended_calls_not_kept", run_id=run.id, step=steps, error=str(keeping))
                 raise
             history.extend(results)
-            await runtime.store.append_messages(run.thread_id, results)
+            await _store_results(agent, results)
             outcomes = [one for one in outcomes if not one.superseded]
             if not outcomes:
                 continue

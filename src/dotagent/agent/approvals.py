@@ -8,6 +8,7 @@ from typing import Literal
 from dotagent.agent.declined import OWNER_DECIDERS
 from dotagent.agent.parking import KEPT_HERE, KEPT_OVERALL, Parking
 from dotagent.agent.question_cards import CardEnd, is_open
+from dotagent.core.cancel import uncancelled
 from dotagent.core.errors import PaymentNotProven, RunConflict
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel, JsonObject
@@ -157,17 +158,7 @@ class ApprovalBroker:
         try:
             record: ApprovalRecord = await asyncio.shield(creating)
         except BaseException:
-            await asyncio.wait({creating})
-            if not creating.cancelled() and creating.exception() is None:
-                made: ApprovalRecord = creating.result()
-                abandoned: ApprovalOutcome = _abandoned(made.id, run_id)
-                await self._store.decide_approval(made.id, abandoned.status, abandoned.decided_by, abandoned.note)
-                await self._bus.emit(
-                    run_id,
-                    "approval_decided",
-                    {"approval_id": made.id, "status": abandoned.status, "note": abandoned.note},
-                    True,
-                )
+            await uncancelled(self._close_unwaited(run_id, creating))
             raise
         future: asyncio.Future[ApprovalOutcome] = asyncio.get_running_loop().create_future()
         self._waiting[record.id] = future
@@ -197,45 +188,65 @@ class ApprovalBroker:
         finally:
             self._waiting.pop(record.id, None)
             self._run_of.pop(record.id, None)
-            # Each step of the cleanup runs whatever the one before it did (item 1313): a store that fails to keep the
-            # decision still unblocks the run and tells the screens the question is closed, and the failure goes on
-            # to the caller after them.
-            try:
-                # A decision made through ``resolve`` is stored already and stays as it is; the other endings are
-                # stored here. The run acts on what is stored, also when the deadline passed while a person's decision
-                # was being stored.
-                stored: ApprovalRecord = await self._store.decide_approval(
-                    record.id, outcome.status, outcome.decided_by, outcome.note
+            # To its end also when the run is cancelled again (item 3659): a card left pending is one of a run that
+            # ended, which nobody can answer. The store's own lock retries bound it.
+            outcome = await uncancelled(self._end_wait(run_id, record, outcome))
+        return outcome
+
+    async def _close_unwaited(self, run_id: str, creating: asyncio.Task[ApprovalRecord]) -> None:
+        """Close the card of a wait that was cut as the card was being made: it is waited for, expired and told."""
+        await asyncio.wait({creating})
+        if creating.cancelled() or creating.exception() is not None:
+            return
+        made: ApprovalRecord = creating.result()
+        abandoned: ApprovalOutcome = _abandoned(made.id, run_id)
+        await self._store.decide_approval(made.id, abandoned.status, abandoned.decided_by, abandoned.note)
+        await self._bus.emit(
+            run_id,
+            "approval_decided",
+            {"approval_id": made.id, "status": abandoned.status, "note": abandoned.note},
+            True,
+        )
+
+    async def _end_wait(self, run_id: str, record: ApprovalRecord, outcome: ApprovalOutcome) -> ApprovalOutcome:
+        """Store how the wait for ``record`` ended, unblock its run and close the card on the pages; returns what the
+        run acts on. Each step runs whatever the one before it did (item 1313): a store that fails to keep the decision
+        still unblocks the run and tells the screens the question is closed, and the failure goes on to the caller after
+        them."""
+        try:
+            # A decision made through ``resolve`` is stored already and stays as it is; the other endings are stored
+            # here. The run acts on what is stored, also when the deadline passed while a person's decision was being
+            # stored.
+            stored: ApprovalRecord = await self._store.decide_approval(
+                record.id, outcome.status, outcome.decided_by, outcome.note
+            )
+            if stored.status in ("approved", "denied") and stored.status != outcome.status:
+                outcome = ApprovalOutcome(
+                    approval_id=record.id,
+                    status="approved" if stored.status == "approved" else "denied",
+                    decided_by=stored.decided_by or "",
+                    note=stored.note,
                 )
-                if stored.status in ("approved", "denied") and stored.status != outcome.status:
-                    outcome = ApprovalOutcome(
-                        approval_id=record.id,
-                        status="approved" if stored.status == "approved" else "denied",
-                        decided_by=stored.decided_by or "",
-                        note=stored.note,
-                    )
-                # A payment's yes is used only with the owner's proof kept with it, judged again here (item 2342):
-                # one decided in another process, or a row written into the database, comes this way too.
-                if outcome.status == "approved" and not (
-                    await self._allowed_with_proof(stored)
-                    if outcome.payment_allowed
-                    else await self.still_proven(stored)
-                ):
-                    log.error("payment_yes_without_proof_refused", approval_id=record.id, decided_by=outcome.decided_by)
-                    outcome = ApprovalOutcome(
-                        approval_id=record.id, status="denied", decided_by=outcome.decided_by, note=_UNPROVEN
-                    )
+            # A payment's yes is used only with the owner's proof kept with it, judged again here (item 2342): one
+            # decided in another process, or a row written into the database, comes this way too.
+            if outcome.status == "approved" and not (
+                await self._allowed_with_proof(stored) if outcome.payment_allowed else await self.still_proven(stored)
+            ):
+                log.error("payment_yes_without_proof_refused", approval_id=record.id, decided_by=outcome.decided_by)
+                outcome = ApprovalOutcome(
+                    approval_id=record.id, status="denied", decided_by=outcome.decided_by, note=_UNPROVEN
+                )
+        finally:
+            try:
+                # Another question of the run that is still open keeps it blocked (item 1050).
+                await self._store.unblock_run(run_id)
             finally:
-                try:
-                    # Another question of the run that is still open keeps it blocked (item 1050).
-                    await self._store.unblock_run(run_id)
-                finally:
-                    await self._bus.emit(
-                        run_id,
-                        "approval_decided",
-                        {"approval_id": record.id, "status": outcome.status, "note": outcome.note},
-                        True,
-                    )
+                await self._bus.emit(
+                    run_id,
+                    "approval_decided",
+                    {"approval_id": record.id, "status": outcome.status, "note": outcome.note},
+                    True,
+                )
         return outcome
 
     async def record_automatic(
