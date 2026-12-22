@@ -35,7 +35,7 @@ from typing import Literal
 
 from pydantic import Field, JsonValue
 
-from dotagent.agent.helper_reports import kept_detached
+from dotagent.agent.helper_reports import DetachedHelper, kept_detached
 from dotagent.agent.lanes import ChatTask
 from dotagent.agent.manager import RunManager
 from dotagent.agent.pages import PAGE_EVENT
@@ -50,6 +50,8 @@ from dotagent.llm.router import ModelRef, parse_model_ref
 from dotagent.llm.types import Effort
 from dotagent.notify.live_now import LiveNow, live_now
 from dotagent.phone.asks import PhoneLink
+from dotagent.scheduler.loops import is_loop
+from dotagent.scheduler.plans import schedule_order
 from dotagent.server.context import ServerContext
 from dotagent.server.routes_data import thread_automations
 from dotagent.server.routes_queue import queue_view
@@ -83,9 +85,11 @@ from dotagent.store.models import (
     BranchOrigin,
     DraftRecord,
     EventRecord,
+    ListedHelper,
     ReactionRecord,
     RunRecord,
     RunStatus,
+    ScheduleRecord,
     ThreadRecord,
     ThreadRevision,
     ThreadSummary,
@@ -390,7 +394,8 @@ async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: st
         events = await store.list_events_tail_without(runs[-1].id, NEWEST_EVENTS + 1, UNREAD_BY_PAGES)
     helpers: list[HelperView] = await _helpers(ctx, thread_id)
     automations: list[ThreadAutomation] = await thread_automations(ctx, thread_id)
-    background: list[BackgroundWork] = _background(ctx, thread_id, helpers, automations)
+    loops = [item.schedule.record for item in automations if item.loop and item.schedule.record.enabled]
+    background: list[BackgroundWork] = _background(ctx, thread_id, _released_work(helpers), loops)
     summary: ThreadSummary | None = await store.thread_summary(thread_id, ctx.runtime.config.scheduler.same_chat)
     return ThreadView(
         revision=revision,
@@ -471,64 +476,62 @@ async def tasks_view(ctx: ServerContext, thread_id: str) -> TasksView:
     return TasksView(chat_id=chat.id, chat_title=chat.title, cap=ctx.runtime.config.agent.chat_tasks, tasks=tasks)
 
 
-def _background(
-    ctx: ServerContext, thread_id: str, helpers: list[HelperView], automations: list[ThreadAutomation]
-) -> list[BackgroundWork]:
-    """What works for the chat with no run of it waiting (:class:`BackgroundWork`): its helpers let go, its terminal
-    sessions run in the background, its switched-on loop."""
-    background: list[BackgroundWork] = [
+def _released_work(helpers: Sequence[HelperView]) -> list[BackgroundWork]:
+    """The released helpers shown in the full chat, which also includes each helper's recent step."""
+    return [
         BackgroundWork(kind="helper", id=helper.run_id, title=helper.title, started_at=helper.started_at)
         for helper in helpers
         if helper.status in _WORKING and not helper.blocking
     ]
+
+
+def _background(
+    ctx: ServerContext, thread_id: str, helpers: Sequence[BackgroundWork], loops: Sequence[ScheduleRecord]
+) -> list[BackgroundWork]:
+    """Background work, in display order: released helpers, terminal sessions, then enabled loops."""
+    background: list[BackgroundWork] = list(helpers)
     background.extend(
         BackgroundWork(kind="command", id=session.id, title=session.command, started_at=session.started_at)
         for session in ctx.runtime.terminals.sessions(thread_id)
         if session.background and not session.ended
     )
     background.extend(
-        BackgroundWork(
-            kind="loop",
-            id=automation.schedule.record.id,
-            title=automation.schedule.record.name,
-            started_at=automation.schedule.record.created_at,
-        )
-        for automation in automations
-        if automation.loop and automation.schedule.record.enabled
+        BackgroundWork(kind="loop", id=loop.id, title=loop.name, started_at=loop.created_at) for loop in loops
     )
     return background
 
 
-async def _row(
-    ctx: ServerContext, summary: ThreadSummary, revision: int, asks: int, released: set[str], ask: AskPreview | None
-) -> ThreadRow:
-    """A chat of the list (:class:`ThreadRow`). Its helpers are read only for a chat whose latest run works or that let
-    one go (``released``, the chats of the helpers let go), and its schedules only for a chat with a loop, so that the
-    list of chats at rest costs what it did."""
-    working: bool = summary.latest_status in _WORKING
-    helpers: list[HelperView] = await _helpers(ctx, summary.id) if working or summary.id in released else []
-    automations: list[ThreadAutomation] = (
-        await thread_automations(ctx, summary.id) if summary.loop_cron is not None else []
-    )
-    return ThreadRow(
-        summary=ctx.manager.as_shown_thread(summary),
-        revision=revision,
-        asks=asks,
-        helpers=sum(1 for helper in helpers if helper.blocking),
-        background=_background(ctx, summary.id, helpers, automations),
-        ask=ask,
+@dataclass(frozen=True)
+class _ListedWork:
+    blocking: int
+    released: tuple[BackgroundWork, ...]
+
+
+def _listed_work(
+    manager: RunManager, records: Sequence[ListedHelper], working: set[str], released: set[str]
+) -> _ListedWork:
+    helpers = one_per_chat([manager.as_shown(record) for record in records])
+    return _ListedWork(
+        blocking=sum(
+            1 for helper in helpers if helper.id not in released and (helper.id in working or helper.status in _WORKING)
+        ),
+        released=tuple(
+            BackgroundWork(kind="helper", id=helper.id, title=helper_title(helper.goal), started_at=helper.created_at)
+            for helper in helpers
+            if helper.status in _WORKING and helper.id in released
+        ),
     )
 
 
-def one_per_chat(helpers: Sequence[HelperView]) -> list[HelperView]:
+def one_per_chat[H: (HelperView, ListedHelper)](helpers: Sequence[H]) -> list[H]:
     """``helpers`` (newest first) with one helper per chat a run sent work to (item 2259): a second message to the
     same bot's chat starts another run there, and it is the same helper, not one more (the owner's shot of 2026-11-30:
     three bots read as 13 helpers). Each chat keeps its run at work, else its newest, in the place of its newest.
     Pure."""
-    kept: dict[tuple[str | None, str], HelperView] = {}
+    kept: dict[tuple[str | None, str], H] = {}
     for helper in helpers:
         key: tuple[str | None, str] = (helper.parent_run_id, helper.thread_id)
-        held: HelperView | None = kept.get(key)
+        held: H | None = kept.get(key)
         if held is None or (helper.status in _WORKING and held.status not in _WORKING):
             kept[key] = helper
     return list(kept.values())
@@ -580,6 +583,17 @@ async def threads_view(ctx: ServerContext, limit: int) -> ThreadsView:
     return await ctx.runtime.store.read_committed(lambda: _threads_view(ctx, limit))
 
 
+async def _page_loops(store: Store, rows: Sequence[ThreadSummary]) -> dict[str, list[ScheduleRecord]]:
+    """Only the chats whose summaries say they have a loop need schedule rows. The list shows no history, agent,
+    command result or schedule description; those belong to the full chat view."""
+    records = await store.enabled_repeating_schedules_in_chats([row.id for row in rows if row.loop_cron is not None])
+    by_chat: dict[str, list[ScheduleRecord]] = {}
+    for record in sorted(records, key=schedule_order):
+        if record.thread_id is not None and is_loop(record):
+            by_chat.setdefault(record.thread_id, []).append(record)
+    return by_chat
+
+
 async def _threads_view(ctx: ServerContext, limit: int) -> ThreadsView:
     """:func:`threads_view` read once; the revision is read first, as a view's is."""
     store: Store = ctx.runtime.store
@@ -587,13 +601,30 @@ async def _threads_view(ctx: ServerContext, limit: int) -> ThreadsView:
     rows: list[ThreadSummary] = await store.list_thread_summaries(limit, ctx.runtime.config.scheduler.same_chat)
     revisions: dict[str, int] = await store.thread_revisions([row.id for row in rows])
     overview: dict[str, tuple[int, str, str]] = await store.thread_ask_overview()
-    released: set[str] = {entry.thread_id for entry in await kept_detached(store)}
+    detached: list[DetachedHelper] = await kept_detached(store)
+    parents = {entry.thread_id for entry in detached}
+    released = {entry.helper_run_id for entry in detached}
+    working = {*ctx.manager.active_run_ids(), *ctx.manager.elsewhere_run_ids()}
+    helpers = await store.listed_helpers_in_chats(
+        [row.id for row in rows if row.latest_status in _WORKING or row.id in parents], MOST_HELPERS
+    )
+    loops = await _page_loops(store, rows)
     threads: list[ThreadRow] = []
     for row in rows:
         if row.id in revisions:
             found: tuple[int, str, str] | None = overview.get(row.id)
             ask: AskPreview | None = AskPreview(kind=found[1], topic=found[2]) if found else None
-            threads.append(await _row(ctx, row, revisions[row.id], found[0] if found else 0, released, ask))
+            work = _listed_work(ctx.manager, helpers.get(row.id, ()), working, released)
+            threads.append(
+                ThreadRow(
+                    summary=ctx.manager.as_shown_thread(row),
+                    revision=revisions[row.id],
+                    asks=found[0] if found else 0,
+                    ask=ask,
+                    helpers=work.blocking,
+                    background=_background(ctx, row.id, work.released, loops.get(row.id, ())),
+                )
+            )
     return ThreadsView(revision=revision, threads=threads)
 
 

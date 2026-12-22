@@ -349,6 +349,17 @@ def read_run_cursor(token: str) -> RunCursor | None:
     return RunCursor(created_at=float(began), run_id=run_id)
 
 
+class ListedHelper(FrozenModel):
+    """The fields a chat row uses from one helper, without the full run, its events or result."""
+
+    id: str
+    thread_id: str
+    parent_run_id: str
+    status: RunStatus
+    goal: str
+    created_at: float
+
+
 class RunRecord(FrozenModel):
     """One run. ``effort`` is the reasoning level it was started with (``None`` for runs stored before it was kept);
     ``speed`` is ``fast`` when it was started in fast mode (item 223), which its steps on a model with fast mode use;

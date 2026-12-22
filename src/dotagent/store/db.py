@@ -135,6 +135,7 @@ from dotagent.store.models import (
     FollowUpOf,
     GalleryAsset,
     GalleryEvent,
+    ListedHelper,
     LiveActivity,
     MemoryOrder,
     MemoryOrigin,
@@ -4975,10 +4976,43 @@ class Store:
         among them: a delegated run delegates no further."""
         rows = await self._all(
             "SELECT * FROM runs WHERE parent_run_id IN (SELECT id FROM runs WHERE thread_id = ? AND rewound_at IS NULL)"
-            " ORDER BY created_at DESC LIMIT ?",
+            " ORDER BY created_at DESC, rowid DESC LIMIT ?",
             (thread_id, limit),
         )
         return [_run(row) for row in rows]
+
+    async def listed_helpers_in_chats(self, thread_ids: Sequence[str], limit: int) -> dict[str, list[ListedHelper]]:
+        """The newest helpers per selected chat, capped before leaving out helpers started in the same chat, as in
+        the full view. No child outside its own parent's newest limit can qualify for the chat's newest limit.
+        Seek that indexed prefix before ranking across parents; never rank all historical children."""
+        if not thread_ids:
+            return {}
+        marks: str = ", ".join("?" for _ in thread_ids)
+        rows = await self._all(
+            "WITH ranked AS (SELECT p.thread_id AS owner, h.id, ROW_NUMBER() OVER ("
+            " PARTITION BY p.thread_id ORDER BY h.created_at DESC, h.rowid DESC) AS place"
+            " FROM runs AS p CROSS JOIN runs AS h"
+            f" WHERE p.thread_id IN ({marks}) AND p.rewound_at IS NULL AND h.rowid IN ("
+            " SELECT c.rowid FROM runs AS c WHERE c.parent_run_id = p.id"
+            " ORDER BY c.created_at DESC, c.rowid DESC LIMIT ?))"
+            " SELECT r.owner, h.id, h.thread_id, h.parent_run_id, h.status, h.goal, h.created_at"
+            " FROM ranked AS r JOIN runs AS h ON h.id = r.id WHERE r.place <= ? AND h.thread_id != r.owner"
+            " ORDER BY r.owner, r.place",
+            (*thread_ids, limit, limit),
+        )
+        by_chat: dict[str, list[ListedHelper]] = {}
+        for row in rows:
+            by_chat.setdefault(row["owner"], []).append(
+                ListedHelper(
+                    id=row["id"],
+                    thread_id=row["thread_id"],
+                    parent_run_id=row["parent_run_id"],
+                    status=row["status"],
+                    goal=row["goal"],
+                    created_at=row["created_at"],
+                )
+            )
+        return by_chat
 
     async def queued_agent_names(self, run_ids: Sequence[str]) -> dict[str, str]:
         """The name of the bot each of ``run_ids`` was a message to, from its ``run_queued`` event's ``agent_name``
@@ -9625,6 +9659,19 @@ class Store:
     async def list_schedules(self) -> list[ScheduleRecord]:
         rows = await self._all("SELECT * FROM schedules ORDER BY created_at", ())
         return [_schedule(row) for row in rows]
+
+    async def enabled_repeating_schedules_in_chats(self, thread_ids: Sequence[str]) -> list[ScheduleRecord]:
+        """Enabled repeating schedules of the listed chats only. Read in creation order, like the full schedule
+        listing, so equal due times keep their order. A malformed command still reads as switched off."""
+        if not thread_ids:
+            return []
+        marks: str = ", ".join("?" for _ in thread_ids)
+        rows = await self._all(
+            f"SELECT * FROM schedules WHERE thread_id IN ({marks}) AND enabled = 1 AND cron IS NOT NULL"
+            " ORDER BY created_at",
+            tuple(thread_ids),
+        )
+        return [record for row in rows if (record := _schedule(row)).enabled]
 
     @_writing
     async def due_schedules(self, now: float) -> list[ScheduleRecord]:
