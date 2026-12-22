@@ -1283,9 +1283,9 @@ checks hold for such a run, and neither asks you:
   (item 467): the page's lines show `[hidden]` in its place, in the view of the page, in a search of it and in what
   changed after a step, and a screenshot covers the field in every frame, a payment provider's too. The fields are the
   ones Dot refuses to fill, by the page's marking (a `password` input, an `autocomplete` that names a secret); the
-  field's name and ref stay, so it can still be found and filled. On a page with thousands of filled fields, one that
-  was not asked within 10 seconds whether it is such a field has its value hidden too, in every mode in which fields are
-  asked. A value you type during a takeover, or one a page fills in, stays out of the model's conversation that way;
+  field's name and ref stay, so it can still be found and filled. On a page with thousands of filled fields, or one slow
+  to answer, a field that was not asked within 10 seconds whether it is one of them has its value hidden too, in every
+  mode in which fields are asked. A value you type during a takeover, or one a page fills in, stays out of the model's conversation that way;
   typed from the screen that shows the page (item 470), it goes to the page and nowhere else: the daemon keeps how many
   clicks and scrolls there were and whether anything was typed, and a failure of the page is told without what you
   typed. A script of the run (`browser_eval`) could have left a listener in the page, or in a tab it opened, that copies
