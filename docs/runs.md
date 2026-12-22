@@ -797,9 +797,10 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   (`routed`), and says it again when the same message is sent again with its key (an answer that was lost, item
   2615). The phone draws the message in the task it went to, not in the chat it was sent to, which never shows it: a
   message that started a task of its own no longer waits there under *Starting…*, and leaves its task's view once
-  that task's run is in it, though the phone heard none of its events. **Move** (`POST /api/queue/{id}/move`, and `POST /api/runs/{id}/move` for a task's run at work, which
-  is stopped first) sends a message to another task of the same chat, as the owner's own word, or to a new task
-  (`to_thread_id: null`). It is checked as a queued message is before anything moves; a message with picks, for one
+  that task's run is in it, though the phone heard none of its events. **Move** (`POST /api/queue/{id}/move`, and
+  `POST /api/runs/{id}/move` for a task's run at work, which is stopped first) sends a message to another task of the
+  same chat, as the owner's own word, or to a new task (`to_thread_id: null`). It is checked as a queued message is
+  before anything moves, and goes back to its queue only when nobody got it (item 3729); a message with picks, for one
   level, for another agent than the chat's own, following a reaction, or answering a question card stays where it is.
   A queued message that may start so says it (`separate` in the queue's view: a plain message of a chat with
   `chat_tasks` above 1 that is not a team's). To move it to a new task, choose **Start as a separate task** on the web
