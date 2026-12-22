@@ -73,7 +73,7 @@ from dotagent.agent.lanes import (
 )
 from dotagent.agent.limits import over_the_hop_limit
 from dotagent.agent.loop import AgentRun, RunOpening, RunOutcome, run_agent
-from dotagent.agent.loop_state import LOOP_STATE_EVENT
+from dotagent.agent.loop_state import LoopState, load_loop_state
 from dotagent.agent.mode_words import resolve_mode_with_reason, resolved_mode
 from dotagent.agent.orders import WorkDesk
 from dotagent.agent.owed import ASSESSMENT_KEY, OutcomeAssessment, assessment_of, declare_owed, owed_ending
@@ -5792,21 +5792,22 @@ class RunManager:
     async def _resumption(
         self, old: RunRecord, reason: HandOff, calls: tuple[InterruptedCall, ...], automatic: bool
     ) -> Resumption:
-        """What a run that goes on from ``old`` is handed: the reason, the calls, the newest plan and the ledger ids.
+        """What a run that goes on from ``old`` is handed: the reason, the calls, the newest plan and the ids it named,
+        from its ledger snapshot, or from its chat's newest compaction note when the snapshot cannot be read.
         The process groups ``recover`` ended for ``old`` ride along here and are forgotten as the run that goes
         on from it is registered (:meth:`_forget_stopped_groups`, item 3102) — a refused launch keeps them for
         the retry. Groups of a run nobody goes on from stay, but `recover` makes them only at a start, one lot
         per interrupted run."""
         plan: EventRecord | None = await self._runtime.store.last_event(old.id, PLAN_EVENT)
-        snapshot: EventRecord | None = await self._runtime.store.last_event(old.id, LOOP_STATE_EVENT)
+        state: LoopState | None = await load_loop_state(self._runtime.store, old.id)
         return Resumption(
             from_run_id=old.id,
             cut_off=reason,
             automatic=automatic,
             calls=calls,
             plan=EMPTY_PLAN if plan is None else plan_from_event(plan),
-            identities=await self._ledger_ids(old.thread_id),
-            ladder="restored" if snapshot is not None else "reset",
+            identities=await self._ledger_ids(old.thread_id) if state is None else state.ledger.named,
+            ladder="reset" if state is None else "restored",
             stopped=tuple(stopped_line(group) for group in self._stopped_groups.get(old.id, [])),
             proof=await run_checks(self._runtime.store, old.id),
         )
