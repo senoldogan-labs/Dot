@@ -1,65 +1,83 @@
-"""OpenCode's own agent as Dot starts it (item 283): ``opencode serve`` on a free loopback port, behind a password Dot
-makes, and the part of its HTTP API a run on one of Zen's free models uses. Zen's free models serve OpenCode's own agent
-only (403 ``FreeTierError`` to any other client, and to OpenCode itself when a prompt switches its tools off, measured
-2026-10-15), so the agent is what a run drives.
+"""OpenCode's own agent as Dot starts it (item 283): ``opencode serve`` on a free loopback port, behind a password the
+server makes and prints to Dot alone, so that its environment holds none for another process to read, and the part of
+its HTTP API a run on one of Zen's free models uses. Zen's free models serve OpenCode's own agent only (403
+``FreeTierError`` to any other client, measured 2026-10-15), so the agent is what a run drives. Dot speaks the API of
+OpenCode 2 (item 3824), from :data:`MIN_VERSION` on.
 
 The server keeps to a home of its own in Dot's (:func:`dotagent.core.paths.opencode_dir`): its config, data, state and
-cache folders and the home where it looks for a ``.opencode`` folder are there, and it reads no project's config, no
-external plugin or skill and nothing of Claude Code's, so that none of the owner's own OpenCode setup comes in: no key,
-no plugin, no tool of theirs that would act without asking, so that its agent has OpenCode's own tools alone. Its
-environment is the login shell's PATH and the few variables a program expects, never the keys of the login environment;
-HOME stays the owner's, for the commands its agent runs. Every tool of its agent asks Dot before it acts, and Dot's own
-policy answers (:mod:`dotagent.opencode.run`).
+cache folders and the home where it looks for a ``.opencode`` folder are there, and it reads no project's config and
+nothing of Claude Code's, so that none of the owner's own OpenCode setup comes in: no key, no plugin, no MCP server,
+skill or instruction file of theirs, so that its agent has OpenCode's own tools alone. Its environment is the login
+shell's PATH and the few variables a program expects, never the keys of the login environment. Its permission rules
+deny every tool and then ask for the ones in :data:`ASKED_ACTIONS`, so a tool that is not named there is not given to
+the agent at all, and every one that is asks Dot before it acts (:mod:`dotagent.opencode.run`). OpenCode's shell is not
+among them: it asks nothing for a ``cd`` line's redirect (item 3824), so a command is Dot's own ``shell``, which the
+run's gate weighs.
 
 Outside yolo the server runs in the sandbox of a run's commands (item 677: :func:`dotagent.policy.sandbox.
-confined_server`), so that what its agent runs and writes is held where a command of Dot's own would be, from a home
+confined_server`), so that what its agent reads and writes is held where a command of Dot's own would be, from a home
 of its own (``sandboxed``) whose data, state and cache it may write and whose config it may not; and nothing it starts
 reaches back to its port. A yolo run's server is the other one, as before, and never runs what the confined one left.
 
-The server starts when a run needs it (about 2 s) and stops once it has served nothing for
-``[providers.opencode] idle_stop_s`` (it holds about 340 MB while up), and with the daemon. The list of free models
-comes from OpenCode's command line instead, in the same home and environment, its catalog refreshed first.
+The server starts when a run or the list of free models needs it and stops once it has served nothing for
+``[providers.opencode] idle_stop_s``, and with the daemon.
 """
 
 import asyncio
+import base64
 import json
 import os
-import re
-import secrets
 import shutil
 import socket
 import stat
-import tempfile
 import time
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Literal
+from typing import IO
 
 import httpx
 from pydantic import JsonValue
 
 from dotagent.config import OpenCodeConfig
-from dotagent.core.errors import JsonParseError, OpenCodeError, OpenCodeMissing, OpenCodeStartTimedOut
+from dotagent.core.errors import (
+    JsonParseError,
+    OpenCodeError,
+    OpenCodeMissing,
+    OpenCodeStartTimedOut,
+    OpenCodeUnsupported,
+)
 from dotagent.core.jsonutil import parse_json_object, parse_json_value
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import log_dir, opencode_command, opencode_dir
 from dotagent.core.text import stream_lines
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.types import Effort
-from dotagent.llm.wire import get_obj, get_str
+from dotagent.llm.wire import get_list, get_obj, get_objects, get_str
 from dotagent.policy.sandbox import confined_server
+from dotagent.updates.plan import Version, parse_version, shown
 
 log = get_logger(__name__)
 # How much of an event line that cannot be read its error keeps.
 _EVENT_LINE_CHARS: int = 300
 
+# The oldest OpenCode Dot works with (item 3824): the one its API was read from and measured on. Older versions speak
+# another API.
+MIN_VERSION: Version = (2, 6, 4)
+# The first version it does not: another major one may speak another API, or ask for less (the updater stops there too).
+BELOW_VERSION: Version = (3, 0, 0)
+# The npm package of OpenCode 2; OpenCode 1's was ``opencode-ai``, whose ``opencode`` command it takes over.
+_UPDATE_HINT: str = (
+    "update it with `npm install -g @opencode/cli` (an OpenCode 1 from npm goes first: `npm uninstall -g opencode-ai`),"
+    " or see opencode.ai"
+)
 # The provider of OpenCode's own catalog that serves Zen's models, free ones among them.
 ZEN_PROVIDER: str = "opencode"
-# The line ``opencode models <provider>`` prints for each of the provider's models, before its JSON with ``--verbose``.
-_CATALOG_ENTRY: re.Pattern[str] = re.compile(rf"^{re.escape(ZEN_PROVIDER)}/(\S+)$", re.MULTILINE)
 _USER: str = "opencode"
+# What a server that was given no password prints once it listens: the line with the one it made.
+_PASSWORD_LINE: bytes = b"server password "
+_OUTPUT_CHUNK: int = 65536
 _HOST: str = "127.0.0.1"
 # Where OpenCode is found besides the login shell's PATH: Homebrew on Apple silicon and on Intel, and OpenCode's own
 # installer.
@@ -84,40 +102,33 @@ _CONNECT_TIMEOUT_S: float = 10.0
 # ids (opencode.ai/docs/zen, read 2026-10-15: Big Pickle, Exo and MiMo "collected data may be used to improve the
 # model", Muse Spark Contributor for training); docs/models.md names them.
 LEARNING_MODELS: tuple[str, ...] = ("big-pickle", "exo-", "mimo-", "muse-spark-")
-# What OpenCode's agent may do (``OPENCODE_PERMISSION``, which OpenCode applies over every config): each of its tools
-# that acts or reads asks Dot first, and so does a subagent, which Dot refuses (its session would not be the run's). No
-# tool is switched off: the tools its agent sends the model stay OpenCode's own, as Zen's free tier wants them (it has
-# been reported to refuse OpenCode itself with a tool off, anomalyco/opencode#49433 and #51315, read 2026-10-15);
-# questions to the owner stay off as OpenCode has them for its command line.
-PERMISSIONS: JsonObject = {
-    "read": "ask",
-    "glob": "ask",
-    "grep": "ask",
-    "list": "ask",
-    "edit": "ask",
-    "bash": "ask",
-    "webfetch": "ask",
-    "websearch": "ask",
-    "codesearch": "ask",
-    "external_directory": "ask",
-    "doom_loop": "ask",
-    "task": "ask",
-}
-_EFFORTS: tuple[Effort, ...] = ("minimal", "low", "medium", "high", "xhigh", "max")
-# The home of the server that runs in the sandbox of a run's commands (item 677), in the other's, and the folders of it
-# that server writes; its config, and the home where OpenCode looks for a ``.opencode`` folder of settings, are written
-# by Dot alone (the code review: a settings file its agent left there would be read at the server's next start).
+# The actions of OpenCode's tools the agent may use, each only after Dot agreed: a subagent among them, which Dot
+# refuses (its session would not be the run's). Questions to the owner stay off, as does OpenCode's ``execute``, whose
+# code would reach tools that act without asking. Zen's free tier answered with this set (measured 2026-12-22, OpenCode
+# 2.6.4).
+ASKED_ACTIONS: tuple[str, ...] = (
+    "read",
+    "edit",
+    "glob",
+    "grep",
+    "webfetch",
+    "websearch",
+    "external_directory",
+    "skill",
+    "subagent",
+)
+# The folders of the home of the server that runs in the sandbox of a run's commands (item 677) that it may write; its
+# config, and the home where OpenCode looks for a ``.opencode`` folder of settings, are written by Dot alone.
 _CONFINED_HOME: str = "sandboxed"
 _WRITTEN: tuple[str, ...] = ("data", "state", "cache")
-# OpenCode's catalog of models in its cache folder, which the confined server starts from as the other one refreshed it.
-_CATALOG: tuple[str, ...] = ("opencode", "models.json")
+_EFFORTS: tuple[Effort, ...] = ("minimal", "low", "medium", "high", "xhigh", "max")
+# The keys of the instruction entries Dot writes into a session (:meth:`OpenCodeServer.instruct`).
+INSTRUCTION_PREFIX: str = "dot-"
 
 NOT_INSTALLED: str = (
-    "OpenCode is not installed: Zen's free models run as OpenCode's own agent, so install it (brew install opencode,"
-    " or see opencode.ai) and try again"
+    "OpenCode is not installed: Zen's free models run as OpenCode's own agent, so install it (npm install -g"
+    " @opencode/cli, or see opencode.ai) and try again"
 )
-
-type PermissionReply = Literal["once", "reject"]
 
 
 class FreeModel(FrozenModel):
@@ -141,7 +152,6 @@ class PromptFile(FrozenModel):
     """A file that goes with a prompt: OpenCode reads it from ``path`` and gives it to the model as its kind allows."""
 
     path: Path
-    media_type: str
     name: str
 
 
@@ -149,9 +159,49 @@ class PromptFile(FrozenModel):
 class _Live:
     process: asyncio.subprocess.Process
     client: httpx.AsyncClient
-    log: IO[str]
-    # When it started (monotonic): it knows the models of the catalog it read then.
-    started_at: float
+    log: IO[bytes]
+    # Copies what the server prints into the log for as long as it runs (:func:`_copy_output`).
+    copying: asyncio.Task[None]
+
+
+async def _copy_output(output: asyncio.StreamReader, written: IO[bytes], password: asyncio.Future[str]) -> None:
+    """Copy what a server prints into ``written`` for as long as it runs, but the password it made: that goes into
+    ``password`` and is written nowhere, also when a later line repeats it. A log that takes no more (a full disk) ends
+    the writing, not the reading: the server would wait on a pipe nobody reads."""
+    held: bytes = b""
+    secrets: tuple[bytes, ...] = ()
+    writing: bool = True
+    while chunk := await output.read(_OUTPUT_CHUNK):
+        lines: list[bytes] = (held + chunk).split(b"\n")
+        # A line longer than a chunk is taken as it is, so that one without an end is not kept whole.
+        held = lines.pop() if len(lines[-1]) <= _OUTPUT_CHUNK else b""
+        for line in lines:
+            if line.startswith(_PASSWORD_LINE) and not password.done():
+                made: str = line.removeprefix(_PASSWORD_LINE).decode(errors="replace").strip()
+                secrets = (made.encode(), base64.b64encode(f"{_USER}:{made}".encode())) if made else ()
+                password.set_result(made)
+        writing = writing and _logged(written, b"".join(_without(line, secrets) + b"\n" for line in lines))
+    if writing:
+        _logged(written, _without(held, secrets))
+
+
+def _without(line: bytes, secrets: tuple[bytes, ...]) -> bytes:
+    """``line`` as the log may hold it: no line that tells the password, and none of ``secrets`` in another."""
+    if _PASSWORD_LINE in line:
+        return b"[the line with the password]"
+    for secret in secrets:
+        line = line.replace(secret, b"[password]")
+    return line
+
+
+def _logged(written: IO[bytes], output: bytes) -> bool:
+    """Whether the log took ``output``."""
+    try:
+        written.write(output)
+    except OSError as error:
+        log.warning("opencode_log_not_written", error=str(error))
+        return False
+    return True
 
 
 def find_program(command: str, login_path: str) -> Path | None:
@@ -164,47 +214,64 @@ def find_program(command: str, login_path: str) -> Path | None:
     return None if found is None else Path(found)
 
 
-def _flag(obj: JsonObject, key: str) -> bool:
-    return obj.get(key) is True
-
-
-def _costs_nothing(cost: JsonObject) -> bool:
-    """Whether a model's price is zero for what it reads and what it writes; a price that is missing is not zero."""
-    prices: list[JsonValue] = [cost.get("input"), cost.get("output")]
-    return all(isinstance(price, int | float) and not isinstance(price, bool) and price == 0 for price in prices)
-
-
-def _catalog_entries(listing: str) -> list[tuple[str, str]]:
-    """The models of ``opencode models <provider> --verbose``'s output, which prints each one's ``provider/model`` line
-    and then its JSON: each one's id with the text of its JSON."""
-    entries: list[re.Match[str]] = list(_CATALOG_ENTRY.finditer(listing))
-    ends: list[int] = [entry.start() for entry in entries[1:]] + [len(listing)]
-    return [(entry.group(1), listing[entry.end() : end]) for entry, end in zip(entries, ends, strict=True)]
-
-
-def _free_model(model_id: str, raw: JsonObject) -> FreeModel | None:
-    """A model of Zen's as Dot offers it, or ``None`` when it costs something or is deprecated."""
-    if not _costs_nothing(get_obj(raw, "cost")) or get_str(raw, "status") == "deprecated":
+def refusal(program: Path, said: str) -> str | None:
+    """Why Dot cannot work with the OpenCode at ``program``, which answered ``said`` to ``--version``; ``None`` when it
+    can."""
+    version: Version | None = parse_version(said)
+    if version is None:
+        return f"OpenCode at {program} printed no version ({said.strip()[-200:]!r}); {_UPDATE_HINT}"
+    if version >= BELOW_VERSION:
+        return (
+            f"OpenCode {shown(version)} at {program} is newer than Dot knows: it works with {shown(MIN_VERSION)} or"
+            f" newer, below {shown(BELOW_VERSION)} (npm install -g @opencode/cli@{BELOW_VERSION[0] - 1})"
+        )
+    if version >= MIN_VERSION:
         return None
-    capabilities: JsonObject = get_obj(raw, "capabilities")
-    variants: JsonObject = get_obj(raw, "variants")
+    return (
+        f"OpenCode {shown(version)} at {program} is too old: Dot needs OpenCode {shown(MIN_VERSION)} or newer;"
+        f" {_UPDATE_HINT}"
+    )
+
+
+def _costs_nothing(model: JsonObject) -> bool:
+    """Whether every price of a model is zero for what it reads and what it writes; a price that is missing is not
+    zero."""
+    costs: list[JsonObject] = get_objects(model, "cost")
+    prices: list[JsonValue] = [cost.get(side) for cost in costs for side in ("input", "output")]
+    return bool(costs) and all(
+        isinstance(price, int | float) and not isinstance(price, bool) and price == 0 for price in prices
+    )
+
+
+def _free_model(model: JsonObject) -> FreeModel | None:
+    """A model of Zen's as Dot offers it, or ``None`` when it is another provider's, costs something, is deprecated or
+    is switched off."""
+    model_id: str = get_str(model, "id")
+    if (
+        get_str(model, "providerID") != ZEN_PROVIDER
+        or model_id == ""
+        or not _costs_nothing(model)
+        or get_str(model, "status") == "deprecated"
+        or model.get("enabled") is False
+    ):
+        return None
+    capabilities: JsonObject = get_obj(model, "capabilities")
+    variants: set[str] = {get_str(variant, "id") for variant in get_objects(model, "variants")}
     return FreeModel(
         id=model_id,
-        name=get_str(raw, "name") or model_id,
-        vision=_flag(get_obj(capabilities, "input"), "image"),
-        tools=_flag(capabilities, "toolcall"),
-        thinking=_flag(capabilities, "reasoning"),
+        name=get_str(model, "name") or model_id,
+        vision="image" in get_list(capabilities, "input"),
+        tools=capabilities.get("tools") is True,
+        # OpenCode names no flag for it: a model thinks when it has levels of it or a field its thinking comes in.
+        thinking=bool(variants) or get_str(get_obj(model, "compatibility"), "reasoningField") != "",
         efforts=tuple(effort for effort in _EFFORTS if effort in variants),
     )
 
 
-def free_models(listing: str) -> tuple[FreeModel, ...]:
-    """The free models of Zen in OpenCode's catalog as ``opencode models opencode --verbose`` prints it: those that cost
-    nothing and are not deprecated, by id."""
-    models: list[FreeModel | None] = [
-        _free_model(model_id, parse_json_object(body, f"opencode models: {model_id}"))
-        for model_id, body in _catalog_entries(listing)
-    ]
+def free_models(listed: list[JsonObject]) -> tuple[FreeModel, ...]:
+    """The free models of Zen among ``listed``, the ``data`` of OpenCode's ``GET /api/model``: those that cost nothing
+    and are not deprecated, by id."""
+    models: list[FreeModel | None] = [_free_model(model) for model in listed]
     return tuple(sorted((model for model in models if model is not None), key=lambda model: model.id))
 
 
@@ -220,9 +287,25 @@ def _free_port() -> int:
     return port
 
 
-def _managed_config() -> JsonObject:
-    """The config of the server Dot starts: no update and no sharing; its permissions come by the environment."""
-    return {"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share": "disabled"}
+def permission_rules() -> list[JsonValue]:
+    """The permission rules of the server's agents (the last rule that matches a tool decides): nothing, then each of
+    :data:`ASKED_ACTIONS` after Dot agrees."""
+    rules: list[JsonValue] = [{"action": "*", "resource": "*", "effect": "deny"}]
+    rules.extend({"action": action, "resource": "*", "effect": "ask"} for action in ASKED_ACTIONS)
+    return rules
+
+
+def managed_config() -> JsonObject:
+    """The config of the server Dot starts, over every other: its permission rules, no update, no sharing, no
+    automations, and no saved approvals, neither kept nor read (measured 2026-12-22: a saved rule in its data is
+    ignored under the policy)."""
+    return {
+        "permissions": permission_rules(),
+        "policies": [{"action": "experimental.permission.save", "resource": "*", "effect": "deny"}],
+        "update": "disable",
+        "share": "disabled",
+        "automations": False,
+    }
 
 
 def _folder_made(path: Path) -> None:
@@ -230,7 +313,8 @@ def _folder_made(path: Path) -> None:
     by a link or a file (the security review of item 677) is removed, the link itself, never what it names, and made
     again, so that the server still starts; the folders above it are Dot's, which its agent cannot write. Blocking."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    folder: int = os.open(path.parent, os.O_SEARCH | os.O_DIRECTORY)
+    # ``O_SEARCH`` is macOS's; a version is read where the tests run on Linux too.
+    folder: int = os.open(path.parent, getattr(os, "O_SEARCH", 0) | os.O_DIRECTORY)
     try:
         _folder_made_in(folder, path.name)
     finally:
@@ -252,37 +336,10 @@ def _folder_made_in(folder: int, name: str) -> None:
 
 async def _prepared_home(home: Path) -> Path:
     """The server's home ``home`` in Dot's (:func:`dotagent.core.paths.opencode_dir`), its folders made (OpenCode's own
-    in the config folder too, which a confined server may not make) and its config written."""
+    in the config folder too, which a confined server may not make)."""
     for name in ("config", "config/opencode", "home", *_WRITTEN):
         await asyncio.to_thread(_folder_made, home / name)
-    await asyncio.to_thread(
-        (home / "opencode.json").write_text, json.dumps(_managed_config(), indent=2) + "\n", encoding="utf-8"
-    )
     return home
-
-
-def _copy_catalog(source: Path, home: Path) -> None:
-    """Start the cache of the confined server's ``home`` with the catalog the other server refreshed
-    (:meth:`OpenCodeServer._catalog`), so that it knows the models listed. That cache is the confined agent's to write:
-    the copy is made in folders opened with no link followed and as a new file, after what is there is removed, so a
-    link the agent left in its place does not have the daemon write elsewhere. Blocking."""
-    found: Path = source.joinpath(*_CATALOG)
-    if not found.is_file():
-        return
-    folder: int = os.open(os.path.realpath(home), os.O_SEARCH | os.O_DIRECTORY)
-    try:
-        for part in ("cache", *_CATALOG[:-1]):
-            _folder_made_in(folder, part)
-            inner: int = os.open(part, os.O_SEARCH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
-            os.close(folder)
-            folder = inner
-        with suppress(FileNotFoundError):
-            os.unlink(_CATALOG[-1], dir_fd=folder)
-        new: int = os.open(_CATALOG[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
-        with os.fdopen(new, "wb") as copy:
-            copy.write(found.read_bytes())
-    finally:
-        os.close(folder)
 
 
 async def _process_state(pid: int) -> str:
@@ -317,17 +374,52 @@ def server_environment(login_env: Mapping[str, str], home: Path) -> dict[str, st
             "XDG_CACHE_HOME": str(home / "cache"),
             # Where OpenCode looks for the home's ``.opencode`` folder; the one variable that moves it, HOME staying.
             "OPENCODE_TEST_HOME": str(home / "home"),
-            "OPENCODE_CONFIG": str(home / "opencode.json"),
-            "OPENCODE_PERMISSION": json.dumps(PERMISSIONS),
+            "OPENCODE_CONFIG_CONTENT": json.dumps(managed_config()),
             "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
             "OPENCODE_DISABLE_CLAUDE_CODE": "1",
-            "OPENCODE_DISABLE_EXTERNAL_SKILLS": "1",
-            "OPENCODE_DISABLE_LSP_DOWNLOAD": "1",
-            "OPENCODE_PURE": "1",
-            "OPENCODE_SERVER_USERNAME": _USER,
+            "OPENCODE_DISABLE_AUTOUPDATE": "1",
         }
     )
     return env
+
+
+async def program_version(program: Path, login_env: Mapping[str, str], timeout_s: float) -> str:
+    """What ``program --version`` prints, run in the home of Dot's own server, so that it writes nothing into the
+    owner's OpenCode folders."""
+    try:
+        home: Path = await _prepared_home(opencode_dir())
+        process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
+            str(program),
+            "--version",
+            cwd=str(home),
+            env=server_environment(login_env, home),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except OSError as error:
+        raise OpenCodeError(
+            f"OpenCode could not be started to tell its version: {error.strerror}",
+            {"program": str(program), "error": str(error)},
+        ) from error
+    try:
+        out, err = await asyncio.wait_for(process.communicate(), timeout=timeout_s)
+    except TimeoutError:
+        process.kill()
+        await process.wait()
+        raise OpenCodeError(
+            "OpenCode did not tell its version in time", {"program": str(program), "timeout_s": timeout_s}
+        ) from None
+    if process.returncode != 0:
+        raise OpenCodeError(
+            "OpenCode did not tell its version",
+            {"program": str(program), "exit": process.returncode, "stderr": err.decode(errors="replace")[-2000:]},
+        )
+    return out.decode("utf-8", errors="replace")
+
+
+def _located(directory: Path) -> dict[str, str]:
+    return {"location[directory]": str(directory)}
 
 
 class OpenCodeServer:
@@ -345,8 +437,8 @@ class OpenCodeServer:
         self._holds: int = 0
         self._last_used: float = time.monotonic()
         self._idle: asyncio.Task[None] | None = None
-        # When the catalog was last refreshed (monotonic), by :meth:`_catalog`; ``None`` before.
-        self._catalog_at: float | None = None
+        # The program file, as it stood, whose version was found good: a changed file is asked again.
+        self._checked: tuple[str, int] | None = None
 
     def program(self) -> Path | None:
         return find_program(opencode_command(self._config.command), self._login_env.get("PATH", ""))
@@ -366,12 +458,26 @@ class OpenCodeServer:
     def _home(self) -> Path:
         return opencode_dir() / _CONFINED_HOME if self._confinement else opencode_dir()
 
-    async def _start(self) -> _Live:
-        """The server started, started afresh when one did not answer in time (``_START_ATTEMPTS``, item 1092): each
-        start that timed out is told as a warning, and the last one's error is raised."""
+    async def _usable_program(self) -> Path:
+        """The installed program, once Dot can work with it: :class:`OpenCodeMissing` without one,
+        :class:`OpenCodeUnsupported` for one that is too old (item 3824)."""
         program: Path | None = self.program()
         if program is None:
             raise OpenCodeMissing(NOT_INSTALLED, {"command": opencode_command(self._config.command)})
+        status: os.stat_result = await asyncio.to_thread(os.stat, program)
+        seen: tuple[str, int] = (str(program), status.st_mtime_ns)
+        if self._checked != seen:
+            said: str = await program_version(program, self._login_env, self._config.start_timeout_s)
+            refused: str | None = refusal(program, said)
+            if refused is not None:
+                raise OpenCodeUnsupported(refused, {"program": str(program), "needed": shown(MIN_VERSION)})
+            self._checked = seen
+        return program
+
+    async def _start(self) -> _Live:
+        """The server started, started afresh when one did not answer in time (``_START_ATTEMPTS``, item 1092): each
+        start that timed out is told as a warning, and the last one's error is raised."""
+        program: Path = await self._usable_program()
         failed: OpenCodeStartTimedOut | None = None
         for attempt in range(1, _START_ATTEMPTS + 1):
             try:
@@ -384,18 +490,15 @@ class OpenCodeServer:
 
     async def _start_once(self, program: Path) -> _Live:
         home: Path = await _prepared_home(self._home())
-        password: str = secrets.token_urlsafe(24)
         port: int = _free_port()
         started_at: float = time.monotonic()
-        env: dict[str, str] = {**server_environment(self._login_env, home), "OPENCODE_SERVER_PASSWORD": password}
+        env: dict[str, str] = server_environment(self._login_env, home)
         words: tuple[str, ...] = ()
         if self._confinement:
-            await asyncio.to_thread(_copy_catalog, opencode_dir() / "cache", home)
-            await self._prepare_config(program, home)
             resolved: Path = Path(await asyncio.to_thread(os.path.realpath, home))
             words = confined_server(self._confinement, tuple(resolved / name for name in _WRITTEN), port)
         log_path: Path = log_dir() / ("opencode-sandboxed.log" if self._confinement else "opencode.log")
-        output: IO[str] = await asyncio.to_thread(log_path.open, "w", encoding="utf-8")
+        output: IO[bytes] = await asyncio.to_thread(log_path.open, "wb", 0)
         process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
             *words,
             str(program),
@@ -407,13 +510,21 @@ class OpenCodeServer:
             cwd=str(home),
             env=env,
             stdin=asyncio.subprocess.DEVNULL,
-            stdout=output,
-            stderr=output,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
         )
+        assert process.stdout is not None
+        password: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        # No proxy of the environment: the password would go to it in the clear.
         client: httpx.AsyncClient = httpx.AsyncClient(
-            base_url=f"http://{_HOST}:{port}", auth=(_USER, password), timeout=_REQUEST_TIMEOUT_S
+            base_url=f"http://{_HOST}:{port}", timeout=_REQUEST_TIMEOUT_S, trust_env=False
         )
-        live: _Live = _Live(process=process, client=client, log=output, started_at=started_at)
+        live: _Live = _Live(
+            process=process,
+            client=client,
+            log=output,
+            copying=asyncio.create_task(_copy_output(process.stdout, output, password), name="opencode-output"),
+        )
         deadline: float = time.monotonic() + self._config.start_timeout_s
         while True:
             if process.returncode is not None:
@@ -422,9 +533,11 @@ class OpenCodeServer:
                     "OpenCode's server stopped while starting; its log says why",
                     {"program": str(program), "exit": process.returncode, "log": str(log_path)},
                 )
-            with suppress(httpx.TransportError):
-                if (await client.get("/global/health", timeout=_HEALTH_TIMEOUT_S)).status_code == 200:
-                    break
+            if password.done():
+                client.auth = (_USER, password.result())
+                with suppress(httpx.TransportError):
+                    if (await client.get("/api/info", timeout=_HEALTH_TIMEOUT_S)).status_code == 200:
+                        break
             if time.monotonic() > deadline:
                 # What the process was doing (running or waiting, its CPU and memory) and what it wrote, read before it
                 # is stopped: they tell a server slowed by a loaded Mac from one that waits on something.
@@ -451,43 +564,6 @@ class OpenCodeServer:
         )
         return live
 
-    async def _prepare_config(self, program: Path, home: Path) -> None:
-        """Have OpenCode write what it writes in its own config folder at its start (``.gitignore``), which the confined
-        server may not write: ``opencode models`` is run once outside the sandbox, with the confined home's config and
-        fresh data, state and cache folders of its own, so that nothing the confined agent left in its folders runs
-        outside the sandbox. A preparation that fails is logged; the server's start then says what went wrong."""
-        with tempfile.TemporaryDirectory(prefix="dot-opencode-") as scratch:
-            fresh: Path = Path(scratch)
-            env: dict[str, str] = server_environment(self._login_env, home)
-            env.update(
-                {
-                    "XDG_DATA_HOME": str(fresh / "data"),
-                    "XDG_STATE_HOME": str(fresh / "state"),
-                    "XDG_CACHE_HOME": str(fresh / "cache"),
-                    "OPENCODE_TEST_HOME": str(fresh / "home"),
-                }
-            )
-            await asyncio.to_thread(_copy_catalog, opencode_dir() / "cache", fresh)
-            process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
-                str(program),
-                "models",
-                ZEN_PROVIDER,
-                cwd=scratch,
-                env=env,
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            try:
-                _, err = await asyncio.wait_for(process.communicate(), timeout=self._config.start_timeout_s)
-            except TimeoutError:
-                process.kill()
-                await process.wait()
-                log.warning("opencode_config_not_prepared", reason="timeout")
-                return
-            if process.returncode != 0:
-                log.warning("opencode_config_not_prepared", exit=process.returncode, stderr=err.decode()[-500:])
-
     async def _release(self, live: _Live) -> None:
         if live.process.returncode is None:
             live.process.terminate()
@@ -498,7 +574,12 @@ class OpenCodeServer:
                 live.process.kill()
                 await live.process.wait()
         await live.client.aclose()
-        await asyncio.to_thread(live.log.close)
+        # A process the server left behind may hold its output open: the copy is then given up, not waited for.
+        try:
+            with suppress(TimeoutError):
+                await asyncio.wait_for(live.copying, timeout=_STOP_GRACE_S)
+        finally:
+            await asyncio.to_thread(live.log.close)
 
     async def _client(self) -> httpx.AsyncClient:
         async with self._lock:
@@ -528,22 +609,9 @@ class OpenCodeServer:
                     self._live = None
                     return
 
-    async def _drop_outdated(self) -> None:
-        """Stop the server when it started before the catalog was last refreshed and serves no run, so that the next one
-        starts on the refreshed catalog: a server keeps the catalog it read as it started (measured 2026-10-15, a model
-        put back in its catalog's file stayed out of its list), and would not know a model Zen has just added."""
-        async with self._lock:
-            live: _Live | None = self._live
-            if live is None or self._holds > 0 or self._catalog_at is None or live.started_at >= self._catalog_at:
-                return
-            log.info("opencode_server_stopped_for_catalog", pid=live.process.pid)
-            await self._release(live)
-            self._live = None
-
     @asynccontextmanager
     async def hold(self) -> AsyncIterator[None]:
-        """Keep the server up while a run uses it, one that knows the models listed (:meth:`_drop_outdated`)."""
-        await self._drop_outdated()
+        """Keep the server up while a run uses it."""
         self._holds += 1
         try:
             yield
@@ -551,18 +619,20 @@ class OpenCodeServer:
             self._holds -= 1
             self._last_used = time.monotonic()
 
-    async def _request(self, method: str, path: str, directory: Path, body: JsonObject | None) -> httpx.Response:
+    async def _request(
+        self, method: str, path: str, params: Mapping[str, str], body: JsonObject | None
+    ) -> httpx.Response:
         client: httpx.AsyncClient = await self._client()
         try:
-            return await client.request(method, path, params={"directory": str(directory)}, json=body)
+            return await client.request(method, path, params=dict(params), json=body)
         except httpx.HTTPError as error:
             raise OpenCodeError(
                 "OpenCode's server could not be reached",
                 {"method": method, "path": path, "error": f"{type(error).__name__}: {error}"},
             ) from error
 
-    async def _send(self, method: str, path: str, directory: Path, body: JsonObject | None) -> httpx.Response:
-        response: httpx.Response = await self._request(method, path, directory, body)
+    async def _send(self, method: str, path: str, params: Mapping[str, str], body: JsonObject | None) -> httpx.Response:
+        response: httpx.Response = await self._request(method, path, params, body)
         if response.status_code >= 400:
             raise OpenCodeError(
                 "OpenCode's server refused the request",
@@ -570,149 +640,197 @@ class OpenCodeServer:
             )
         return response
 
+    async def _read(self, path: str, params: Mapping[str, str]) -> JsonObject:
+        """The JSON object ``GET path`` answers."""
+        response: httpx.Response = await self._send("GET", path, params, None)
+        return parse_json_object(response.text, f"opencode {path}")
+
+    async def _zen_models(self, directory: Path) -> list[JsonObject]:
+        """The models OpenCode lists for ``directory`` once Zen's are among them: a server that has just started lists
+        none until its plugins have settled."""
+        deadline: float = time.monotonic() + self._config.start_timeout_s
+        while True:
+            listed: list[JsonObject] = get_objects(await self._read("/api/model", _located(directory)), "data")
+            if any(get_str(model, "providerID") == ZEN_PROVIDER for model in listed):
+                return listed
+            if time.monotonic() > deadline:
+                raise OpenCodeError("OpenCode listed none of Zen's models", {"waited_s": self._config.start_timeout_s})
+            await asyncio.sleep(_POLL_S)
+
     async def list_free_models(self) -> tuple[FreeModel, ...]:
-        """Zen's free models, from the list kept in Dot's home while it is younger than ``models_ttl_s``, else from
-        OpenCode's catalog refreshed from models.dev first (:meth:`_catalog`). None is offered while OpenCode is not
-        installed."""
-        program: Path | None = self.program()
-        if program is None:
-            raise OpenCodeMissing(NOT_INSTALLED, {"command": opencode_command(self._config.command)})
+        """Zen's free models, from the list kept in Dot's home while it is younger than ``models_ttl_s``, else as the
+        server lists them. None is offered while the installed OpenCode is missing or too old."""
+        await self._usable_program()
         path: Path = opencode_dir() / "models.json"
         kept: _ModelList | None = await asyncio.to_thread(_read_models, path)
         if kept is not None and time.time() - kept.fetched_at < self._config.models_ttl_s:
             return kept.models
-        models: tuple[FreeModel, ...] = free_models(await self._catalog(program))
-        self._catalog_at = time.monotonic()
+        home: Path = await _prepared_home(opencode_dir())
+        models: tuple[FreeModel, ...] = free_models(await self._zen_models(home))
         await asyncio.to_thread(_write_models, path, _ModelList(fetched_at=time.time(), models=models))
         return models
 
-    async def _catalog(self, program: Path) -> str:
-        """Zen's models in OpenCode's catalog, refreshed from models.dev before they are listed: ``opencode models
-        opencode --refresh --verbose`` in the server's home and environment. A server answers from the catalog it read
-        as it started and refreshes it only after (measured 2026-10-15: its list lacked three free models that its
-        refreshed catalog, written a second earlier, had), and a server started later reads the refreshed one."""
-        home: Path = await _prepared_home(opencode_dir())
-        process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
-            str(program),
-            "models",
-            ZEN_PROVIDER,
-            "--refresh",
-            "--verbose",
-            cwd=str(home),
-            env=server_environment(self._login_env, home),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            out, err = await asyncio.wait_for(process.communicate(), timeout=self._config.start_timeout_s)
-        except TimeoutError:
-            process.kill()
-            await process.wait()
-            raise OpenCodeError(
-                "OpenCode did not list its models in time", {"timeout_s": self._config.start_timeout_s}
-            ) from None
-        if process.returncode != 0:
-            raise OpenCodeError(
-                "OpenCode did not list its models",
-                {"exit": process.returncode, "stderr": err.decode("utf-8", errors="replace")[-2000:]},
-            )
-        return out.decode("utf-8", errors="replace")
+    async def _lists(self, directory: Path, model: str) -> bool:
+        return any(listed.id == model for listed in free_models(await self._zen_models(directory)))
 
-    async def tool_ids(self, directory: Path) -> tuple[str, ...]:
-        """The tools OpenCode's agent has in ``directory``: its own, and any that another source added."""
-        response: httpx.Response = await self._send("GET", "/experimental/tool/ids", directory, None)
-        listed: JsonValue = parse_json_value(response.text, "opencode /experimental/tool/ids")
-        return tuple(item for item in listed if isinstance(item, str)) if isinstance(listed, list) else ()
+    async def await_model(self, directory: Path, model: str) -> None:
+        """Wait until the server knows the free model ``model``. A server that serves this run alone and does not is
+        started again, as it may have read its catalog before Zen added the model."""
+        if await self._lists(directory, model):
+            return
+        async with self._lock:
+            if self._live is not None and self._holds <= 1:
+                log.info("opencode_server_stopped_for_model", pid=self._live.process.pid, model=model)
+                await self._release(self._live)
+                self._live = None
+        if not await self._lists(directory, model):
+            raise OpenCodeError(f"OpenCode does not list the free model {model}", {"model": model})
+
+    async def tool_ids(self, directory: Path, model: str) -> tuple[str, ...]:
+        """The names of the tools OpenCode gives an agent of a session in ``directory`` on ``model``: its own that the
+        permission rules leave, and any that another source added. Asked of a session made for it and removed."""
+        # A folder the server has not opened yet has no tools until its plugins have settled, as the model list tells.
+        await self.await_model(directory, model)
+        session_id: str = await self.create_session(directory, "tools")
+        try:
+            await self.use_model(session_id, model, None)
+            context: JsonObject = get_obj(
+                await self._read(f"/api/experimental/session/{session_id}/context/raw", {"includePrompt": "true"}),
+                "data",
+            )
+        finally:
+            await self._send("DELETE", f"/api/session/{session_id}", {}, None)
+        texts: list[str] = [
+            get_str(part, "text") for part in get_objects(context, "parts") if get_str(part, "slot") == "tools"
+        ]
+        definitions: list[JsonValue] = []
+        for text in texts:
+            parsed: JsonValue = parse_json_value(text, "opencode tool definitions")
+            definitions.extend(parsed if isinstance(parsed, list) else [])
+        return tuple(get_str(tool, "name") for tool in definitions if isinstance(tool, dict))
 
     async def create_session(self, directory: Path, title: str) -> str:
-        response: httpx.Response = await self._send("POST", "/session", directory, {"title": title})
-        session_id: str = get_str(parse_json_object(response.text, "opencode /session"), "id")
+        response: httpx.Response = await self._send(
+            "POST", "/api/session", {}, {"title": title, "location": {"directory": str(directory)}}
+        )
+        session_id: str = get_str(get_obj(parse_json_object(response.text, "opencode /api/session"), "data"), "id")
         if session_id == "":
             raise OpenCodeError("OpenCode did not open a session", {"directory": str(directory), "body": response.text})
         return session_id
 
     async def has_session(self, session_id: str, directory: Path) -> bool:
-        response: httpx.Response = await self._request("GET", f"/session/{session_id}", directory, None)
+        """Whether OpenCode keeps the session, one that works in ``directory``."""
+        response: httpx.Response = await self._request("GET", f"/api/session/{session_id}", {}, None)
         if response.status_code == 404:
             return False
         if response.status_code >= 400:
             raise OpenCodeError(
                 "OpenCode's server refused the request",
-                {"path": f"/session/{session_id}", "status": response.status_code, "body": response.text[:2000]},
+                {"path": f"/api/session/{session_id}", "status": response.status_code, "body": response.text[:2000]},
             )
-        return True
-
-    async def prompt(
-        self,
-        session_id: str,
-        directory: Path,
-        model: str,
-        variant: str | None,
-        text: str,
-        files: tuple[PromptFile, ...],
-        system: str,
-    ) -> None:
-        """Hand ``text`` and ``files`` to the agent of the session on ``model``, with ``system`` after OpenCode's own
-        system prompt for this turn (item 1695: Zen's free tier answered with Dot's whole prompt there, measured on
-        2026-11-24 with OpenCode 1.19.5); it works on while the call returns. A prompt sent while the agent works is
-        read once its step ends."""
-        parts: list[JsonValue] = [{"type": "text", "text": text}]
-        parts.extend(
-            {"type": "file", "mime": file.media_type, "filename": file.name, "url": file.path.as_uri()}
-            for file in files
+        data: JsonObject = get_obj(parse_json_object(response.text, "opencode /api/session/{id}"), "data")
+        location: str = get_str(get_obj(data, "location"), "directory")
+        return await asyncio.to_thread(os.path.realpath, location) == await asyncio.to_thread(
+            os.path.realpath, directory
         )
-        body: JsonObject = {"model": {"providerID": ZEN_PROVIDER, "modelID": model}, "parts": parts, "system": system}
+
+    async def use_model(self, session_id: str, model: str, variant: str | None) -> None:
+        """Have the session's next steps run on Zen's ``model``, at its reasoning level ``variant``."""
+        chosen: JsonObject = {"providerID": ZEN_PROVIDER, "id": model}
         if variant is not None:
-            body["variant"] = variant
-        await self._send("POST", f"/session/{session_id}/prompt_async", directory, body)
+            chosen["variant"] = variant
+        await self._send("POST", f"/api/session/{session_id}/model", {}, {"model": chosen})
 
-    async def abort(self, session_id: str, directory: Path) -> None:
-        await self._send("POST", f"/session/{session_id}/abort", directory, None)
+    async def instruct(self, session_id: str, entries: Mapping[str, str]) -> None:
+        """Make the session's instructions of Dot's the ``entries`` (keys starting with :data:`INSTRUCTION_PREFIX`),
+        which OpenCode adds to its own system prompt in the order of their keys. Only what changed is written: the agent
+        is told a changed entry again as a message."""
+        base: str = f"/api/experimental/session/{session_id}/instructions/entries"
+        current: dict[str, JsonValue] = {
+            get_str(entry, "key"): entry.get("value") for entry in get_objects(await self._read(base, {}), "data")
+        }
+        for key in current:
+            if key.startswith(INSTRUCTION_PREFIX) and key not in entries:
+                await self._send("DELETE", f"{base}/{key}", {}, None)
+        for key, value in entries.items():
+            if current.get(key) != value:
+                await self._send("PUT", f"{base}/{key}", {}, {"value": value})
 
-    async def reply(self, request_id: str, directory: Path, reply: PermissionReply, message: str | None) -> None:
-        """Answer a permission OpenCode's agent asked for; ``message`` tells the agent why it was refused, and it goes
-        on with that instead of stopping."""
-        body: JsonObject = {"reply": reply}
-        if message is not None:
-            body["message"] = message
-        await self._send("POST", f"/permission/{request_id}/reply", directory, body)
+    async def prompt(self, session_id: str, text: str, files: tuple[PromptFile, ...]) -> str:
+        """Hand ``text`` and ``files`` to the agent of the session, and return the id OpenCode gave them; it works on
+        while the call returns. A prompt sent while the agent works is read once its step ends."""
+        body: JsonObject = {"text": text, "delivery": "steer"}
+        if files:
+            body["files"] = [{"uri": file.path.as_uri(), "name": file.name} for file in files]
+        response: httpx.Response = await self._send("POST", f"/api/session/{session_id}/prompt", {}, body)
+        answered: JsonObject = parse_json_object(response.text, "opencode /api/session/{id}/prompt")
+        inbox_id: str = get_str(get_obj(answered, "data"), "id")
+        if inbox_id == "":
+            raise OpenCodeError(
+                "OpenCode did not take the prompt", {"session": session_id, "body": response.text[:2000]}
+            )
+        return inbox_id
+
+    async def interrupt(self, session_id: str) -> None:
+        await self._send("POST", f"/api/session/{session_id}/interrupt", {}, None)
+
+    async def allow(self, session_id: str, request_id: str) -> None:
+        """Let the step OpenCode's agent asked permission for run, this once."""
+        await self._send("POST", f"/api/session/{session_id}/permission/{request_id}/reply", {}, {"decision": "once"})
+
+    async def refuse(self, session_id: str, request_id: str, message: str) -> None:
+        """Refuse the step OpenCode's agent asked permission for; ``message`` tells it why, and it goes on with that
+        (a refusal without one stops its work)."""
+        await self._send(
+            "POST",
+            f"/api/session/{session_id}/permission/{request_id}/reply",
+            {},
+            {"decision": "reject", "message": message},
+        )
 
     async def add_mcp(self, directory: Path, name: str, config: JsonObject) -> None:
         """Give the agents of ``directory`` the tools of the MCP server ``config`` describes, under ``name``, once
         OpenCode has connected to it. OpenCode keeps it in memory only, so a server started later has none of these."""
-        response: httpx.Response = await self._send("POST", "/mcp", directory, {"name": name, "config": config})
-        status: str = get_str(get_obj(parse_json_object(response.text, "opencode /mcp"), name), "status")
-        if status != "connected":
-            raise OpenCodeError(
-                "OpenCode did not connect to Dot's tools",
-                {"name": name, "status": status, "body": response.text[:2000]},
-            )
+        await self._send("PUT", f"/api/experimental/mcp/{name}", _located(directory), {"config": config})
+        deadline: float = time.monotonic() + self._config.start_timeout_s
+        while True:
+            listed: list[JsonObject] = get_objects(await self._read("/api/mcp", _located(directory)), "data")
+            found: JsonObject = next((get_obj(one, "status") for one in listed if get_str(one, "name") == name), {})
+            status: str = get_str(found, "status")
+            if status == "connected":
+                return
+            if status not in ("", "pending") or time.monotonic() > deadline:
+                raise OpenCodeError(
+                    "OpenCode did not connect to Dot's tools",
+                    {"name": name, "status": status, "error": get_str(found, "error")},
+                )
+            await asyncio.sleep(_POLL_S)
 
     async def drop_mcp(self, directory: Path, name: str) -> None:
         """Let the MCP server ``name`` go: OpenCode disconnects from it and its tools leave every session."""
-        await self._send("POST", f"/mcp/{name}/disconnect", directory, None)
+        await self._send("DELETE", f"/api/experimental/mcp/{name}", _located(directory), None)
 
-    async def keep_to(self, session_id: str, directory: Path, rules: list[JsonValue]) -> None:
+    async def keep_to(self, session_id: str, rules: list[JsonValue]) -> None:
         """Set the permission rules of the session, over its agent's (the last rule that matches a tool decides)."""
-        await self._send("PATCH", f"/session/{session_id}", directory, {"permission": rules})
+        await self._send("PATCH", f"/api/session/{session_id}", {}, {"permissions": rules})
 
     @asynccontextmanager
-    async def events(self, directory: Path) -> AsyncIterator[AsyncIterator[JsonObject]]:
-        """OpenCode's event stream for ``directory``, open from entering on (open it before the prompt, so that no
-        event of the prompt is missed); each item is one event as OpenCode sends it. The stream ends when the server
-        stops; a stream that breaks raises :class:`OpenCodeError` where it is read."""
+    async def events(self) -> AsyncIterator[AsyncIterator[JsonObject]]:
+        """OpenCode's event stream, open and listening from entering on (open it before the prompt, so that no event
+        of the prompt is missed); each item is one event as OpenCode sends it, of every session. The stream ends when
+        the server stops; a stream that breaks raises :class:`OpenCodeError` where it is read."""
         client: httpx.AsyncClient = await self._client()
         try:
             async with client.stream(
-                "GET",
-                "/event",
-                params={"directory": str(directory)},
-                timeout=httpx.Timeout(None, connect=_CONNECT_TIMEOUT_S),
+                "GET", "/api/event", timeout=httpx.Timeout(None, connect=_CONNECT_TIMEOUT_S)
             ) as response:
                 if response.status_code != 200:
                     raise OpenCodeError("OpenCode's event stream did not open", {"status": response.status_code})
-                yield _events(response)
+                events: AsyncIterator[JsonObject] = _events(response)
+                # The server's first event says it has subscribed this stream.
+                if await anext(events, None) is None:
+                    raise OpenCodeError("OpenCode's event stream ended as it opened", {})
+                yield events
         except httpx.TransportError as error:
             raise OpenCodeError(
                 "OpenCode's event stream could not be opened", {"error": f"{type(error).__name__}: {error}"}

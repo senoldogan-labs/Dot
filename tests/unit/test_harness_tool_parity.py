@@ -28,7 +28,6 @@ _OPENCODE_ALSO_WITHOUT: dict[str, str] = {
     "list_dir": "OpenCode's list",
     "find_files": "OpenCode's glob",
     "search_files": "OpenCode's grep",
-    "shell": "OpenCode's bash",
     "web_fetch": "OpenCode's webfetch",
     "web_search": "OpenCode's websearch",
 }

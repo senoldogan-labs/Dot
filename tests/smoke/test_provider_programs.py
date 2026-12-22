@@ -1,8 +1,8 @@
 """Settings › System › Maintenance reads the provider programs on the Mac (item 1794), through the API of a real
 in-process server: a Claude Code whose version Dot was measured on reads ``supported``, one older reads ``graceful``,
-an OpenCode reads its version with ``unknown`` (Dot keeps no measure of it), and a program that is not there reads
-``missing``. The programs are stand-ins in a folder of the test's own (``DOT_CLAUDE``, ``DOT_OPENCODE``); nothing
-outside this Mac is reached and the owner's own programs are never started."""
+the OpenCode Dot was measured on reads ``supported`` and one Dot cannot work with ``broken`` with what to do, and a
+program that is not there reads ``missing``. The programs are stand-ins in a folder of the test's own (``DOT_CLAUDE``,
+``DOT_OPENCODE``); nothing outside this Mac is reached and the owner's own programs are never started."""
 
 import asyncio
 import time
@@ -76,15 +76,20 @@ async def test_each_program_says_its_version_and_how_dot_fares_on_it(
 ) -> None:
     client, patch, programs = setup
     patch.setenv("DOT_CLAUDE", str(_program(programs, "claude", "2.1.331 (Claude Code)")))
-    patch.setenv("DOT_OPENCODE", str(_program(programs, "opencode", "1.19.5")))
+    patch.setenv("DOT_OPENCODE", str(_program(programs, "opencode", "opencode v2.6.4")))
     found: dict[str, dict[str, str | None]] = _by_name(await client.get("/api/diagnostics/programs"))
     assert found["Claude Code"]["version"] == "2.1.331"
     assert found["Claude Code"]["support"] == "supported"
-    assert found["OpenCode"]["version"] == "1.19.5"
-    assert found["OpenCode"]["support"] == "unknown"
+    assert found["OpenCode"]["version"] == "2.6.4"
+    assert found["OpenCode"]["support"] == "supported"
 
     patch.setenv("DOT_CLAUDE", str(_program(programs, "claude-old", "2.1.100 (Claude Code)")))
     assert _by_name(await client.get("/api/diagnostics/programs"))["Claude Code"]["support"] == "graceful"
+
+    patch.setenv("DOT_OPENCODE", str(_program(programs, "opencode-old", "1.19.5")))
+    old: dict[str, str | None] = _by_name(await client.get("/api/diagnostics/programs"))["OpenCode"]
+    assert old["support"] == "broken"
+    assert "OpenCode 1.19.5 at" in str(old["why"]) and "Dot needs OpenCode 2.6.4 or newer" in str(old["why"])
 
 
 async def test_a_program_that_is_not_there_reads_missing(

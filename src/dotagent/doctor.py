@@ -49,6 +49,7 @@ from dotagent.core.errors import (
     BrowserError,
     ConfigError,
     DesktopError,
+    OpenCodeError,
     ProviderError,
     ToolExecutionError,
     UpdateError,
@@ -61,6 +62,7 @@ from dotagent.core.paths import (
     db_path,
     dot_home,
     env_file_path,
+    opencode_command,
     playbooks_dir,
     plugins_dir,
     skills_dir,
@@ -85,7 +87,7 @@ from dotagent.mcp.builtin import builtin_servers, switch_of, web_research_instal
 from dotagent.mcp.launch import referenced_secrets
 from dotagent.mcp.types import LeftOutTool
 from dotagent.memory.embedder import OpenAIEmbedder, build_openai_embedder
-from dotagent.opencode.server import find_program
+from dotagent.opencode.server import find_program, program_version, refusal
 from dotagent.phone.ports import phone_ports
 from dotagent.plugins.catalog import load_plugins
 from dotagent.plugins.types import PluginCatalog, PluginProblem
@@ -391,6 +393,20 @@ async def _claude_code_row(config: AppConfig, required: bool) -> CheckResult:
     verdict: VersionVerdict = verdict_of(parse_version(await claude_version(program, os.environ)), CLAUDE_VERSIONS)
     detail: str = f"{program}: {verdict.shown}, {verdict.support} ({verdict.why})"
     return _result("claude code", verdict.support != "broken", required, detail)
+
+
+async def _opencode_row(config: AppConfig, required: bool) -> CheckResult:
+    """The ``opencode`` program that runs Zen's free models, and whether Dot can work with its version (item 3824)."""
+    command: str = opencode_command(config.providers.opencode.command)
+    program: Path | None = await asyncio.to_thread(find_program, command, os.environ.get("PATH", ""))
+    if program is None:
+        return _result("opencode", not required, required, f"'{command}' is not installed")
+    try:
+        said: str = await program_version(program, os.environ, VERSION_TIMEOUT_S)
+    except OpenCodeError as exc:
+        return _result("opencode", False, required, exc.message)
+    refused: str | None = refusal(program, said)
+    return _result("opencode", refused is None, required, refused or f"{program}: {said.strip()}")
 
 
 def _antigravity_login_row(config: AntigravityConfig, required: bool) -> CheckResult:
@@ -1134,6 +1150,7 @@ async def _service_checks(config: AppConfig) -> list[CheckResult]:
             results.append(_custom_row(name, custom, served.get(name), name in used))
         results.append(_antigravity_login_row(config.providers.antigravity, "antigravity" in used))
         results.append(await _claude_code_row(config, "claude_code" in used))
+        results.append(await _opencode_row(config, "opencode" in used))
         results.append(await _check_memory(router, config, down))
         results.append(await _main_row(router, config.models.main, served, down))
         for name, setting, models in (
@@ -1191,6 +1208,7 @@ def _waiting_limits(config: AppConfig) -> tuple[tuple[str, float], ...]:
         ("opencode go api", _PROBE_TIMEOUT_S),
         ("openrouter api", _PROBE_TIMEOUT_S),
         ("claude code version", VERSION_TIMEOUT_S),
+        ("opencode version", VERSION_TIMEOUT_S),
         ("memory", _PROBE_TIMEOUT_S),
         *(("model row", _PROBE_TIMEOUT_S) for _ in range(model_rows)),
     )
