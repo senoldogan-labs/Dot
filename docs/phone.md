@@ -494,11 +494,13 @@ instructions stand folded to their first four lines behind **Show all** (item 35
    view, the icons asked of a site only once the answer is whole; nothing is listed under the answer, items 1935 and 1961; a
    table's long cells wrap inside their rows and its columns fit the screen. Changing the chat's text size or typeface
    makes the table fit its columns again (item 3453). The chat shows what Dot needs from you
-   above the composer; a run that ended waiting on you says so once, after its answer, as a centred plain notice with no
-   filled bar and no icon, and a refused card stands the same way (item 3783); one ended partly done or not verified says
-   so in the attention block (item 2777: a quiet tint of the theme's own card with a trace of its warning tone, read at
-   4.5:1 in every theme, the same block the web draws, holding every line of what Dot asks, item 2835); the small marks that say
-   something waits for you (the Experimental badge, a memory note from outside content) wear its tint too, never a fixed
+   above the composer. What the chat says about itself has two shapes (items 3783 and 3806), both centred, with no icon,
+   no fill and no warning colour: a **notice** is a title with the lines that say why and small buttons under them, for a
+   run that failed, was stopped, was cut off, met a limit, waits on you, ended partly done or not verified, and for a
+   refused card; an **event** is one quiet line, for a changed model (by its name in the model list), a bot that was
+   stopped, a routine's replayed steps or a permission given. A scheduled command that worked shows what it printed; one that failed says
+   "The command ended with exit code 1." with its output behind **Details**, never the raw `[exit 1 in 5.3s]`. The small marks that say
+   something waits for you (the Experimental badge, a memory note from outside content) wear a trace of the theme's warning tone, never a fixed
    amber (item 2890). It supports queued messages, drafts, attachments and dictation. Held, a message stands sharp over
    the dimmed, blurred chat (item 2449): Dot's answer with its six reactions over it, a "…" listing what each does, and
    both with their menu under them (Quote, Copy, Select text, Read aloud, for yours when it was sent and Edit from
@@ -803,11 +805,11 @@ you were away over the Today strip (what waits, works, is due and ended today, t
 more), read as Activity already reads them, the away card whole with its Mark as read. Off, nothing is built, read
 or marked.
 If the task itself fails, its end line still says so. The chat shows the plain line first — the Mac's
-`failure_reason` beside "The task failed" — and keeps the raw record text behind one **Details** fold, closed by
+`failure_reason` under "The task failed", in the phone's language when it is one of the Mac's fixed sentences (item 3806) — and keeps the raw record text behind one **Details** fold, closed by
 default (item 3594; the web chat does the same): a 44 pt button with a chevron that turns, VoiceOver reading
 Expanded or Collapsed and what it shows or hides, the record wrapped and selectable when open. An older Mac sends no
 reason: the chat shows "The task failed" alone and still folds its raw detail. A result nothing verified says "Not
-verified: …" and advises "Check what already exists before you try again.", in the attention block, with its raw
+verified: …" and advises "Check what already exists before you try again.", with its raw
 record behind Details when there is one and never a success mark. The failed run's Activity row shows the reason the
 Mac sends; an older Mac's Activity keeps its status.
 

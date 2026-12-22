@@ -18,18 +18,15 @@ final class RunEndWordsTests: XCTestCase {
     func testAFailedRunShowsThePlainLineFirstAndTheRecordBehindDetails() {
         let made: FailedEndWords? = words(failureReason: plain, detail: raw)
         XCTAssertEqual(made?.title, String(localized: "The task failed", comment: "Notice at the end of a failed run"))
-        XCTAssertEqual(made?.symbol, "exclamationmark.triangle")
-        XCTAssertEqual(made?.plain, plain)
+        XCTAssertEqual(made?.plain, failureReasonWords(plain))
         XCTAssertNil(made?.advice)
         XCTAssertEqual(made?.record, raw)
-        XCTAssertEqual(made?.verified, true)
     }
 
     func testAFailedRunWithoutTheDaemonsLineStillFoldsItsRecord() {
         let made: FailedEndWords? = words(detail: "  \(raw)\n")
         XCTAssertNil(made?.plain)
         XCTAssertEqual(made?.record, raw)
-        XCTAssertEqual(made?.verified, true)
     }
 
     func testAResultNothingVerifiedSaysSoAndAsksForACheckBeforeTryingAgain() {
@@ -37,12 +34,9 @@ final class RunEndWordsTests: XCTestCase {
         let expectedAdvice = String(localized: "Check what already exists before you try again.", comment: "End of a run nothing verified: what to do before trying again (item 3594)")
         let made: FailedEndWords? = words(endReason: "unverified", failureReason: "Not verified: Dot could not confirm all of it.", detail: raw)
         XCTAssertEqual(made?.title, expectedTitle)
-        XCTAssertEqual(made?.symbol, "questionmark.circle")
         XCTAssertNil(made?.plain)
         XCTAssertEqual(made?.advice, expectedAdvice)
         XCTAssertEqual(made?.record, raw)
-        XCTAssertEqual(made?.verified, false)
-        XCTAssertFalse(made?.symbol.contains("checkmark") ?? true)
         XCTAssertNotEqual(made?.title, String(localized: "Done", comment: "Status word: the run finished"))
     }
 
@@ -50,9 +44,7 @@ final class RunEndWordsTests: XCTestCase {
         let expectedTitle = String(localized: "Not verified: the evidence is not enough", comment: "Notice at the end of a run whose goal check did not see the goal reached (item 2502)")
         let made: FailedEndWords? = words(endReason: unmetEvidence, detail: "the evidence is not sufficient")
         XCTAssertEqual(made?.title, expectedTitle)
-        XCTAssertEqual(made?.symbol, "questionmark.circle")
         XCTAssertNil(made?.plain)
-        XCTAssertEqual(made?.verified, false)
     }
 
     func testTheRecordIsLeftOutWhenItRepeatsThePlainWordsOrIsEmpty() {
@@ -65,6 +57,21 @@ final class RunEndWordsTests: XCTestCase {
         XCTAssertEqual(sameAsTitle?.record, raw)
         let unverifiedTitle = String(localized: "Not verified: Dot could not confirm all of it", comment: "Notice at the end of a run whose acts the record never showed to hold, or whose end Dot's check did not accept (items 2096 and 2249)")
         XCTAssertNil(words(endReason: "unverified", detail: unverifiedTitle)?.record)
+    }
+
+    /// Item 3806: a failed scheduled command says its exit in words, with what it printed behind Details.
+    func testAFailedCommandSaysItsExitInWordsAndFoldsItsOutput() {
+        let failed: FailedEndWords = commandEndWords(CommandEnding(way: .exited(code: 7), output: "no route to host"))
+        XCTAssertEqual(failed.title, String(localized: "The task failed", comment: "Notice at the end of a failed run"))
+        XCTAssertEqual(failed.plain?.contains("7"), true)
+        XCTAssertEqual(failed.plain?.contains("["), false, "never the raw line of the exit code")
+        XCTAssertEqual(failed.record, "no route to host")
+        XCTAssertNil(commandEndWords(CommandEnding(way: .killed(afterSeconds: 900), output: "")).record, "nothing printed, nothing to open")
+        XCTAssertEqual(commandEndWords(CommandEnding(way: .stopping(afterSeconds: 900), output: "")).plain?.contains("900"), true)
+    }
+
+    func testALineTheMacWroteForOneRunStaysAsItIs() {
+        XCTAssertEqual(failureReasonWords("Internal error: KeyError: 'x'"), "Internal error: KeyError: 'x'")
     }
 
     func testOtherEndsKeepTheirOwnDrawing() {

@@ -1,0 +1,17 @@
+{
+  "Dot could not connect to the AI service. Check the connection, then send a message here to go on.": "Dot yapay zekâ hizmetine bağlanamadı. Bağlantıyı kontrol et, sonra devam etmek için buraya bir mesaj gönder.",
+  "Not verified: Dot could not confirm all of it.": "Doğrulanmadı: Dot hepsini teyit edemedi.",
+  "Not verified: the evidence is not enough.": "Doğrulanmadı: kanıt yetmiyor.",
+  "Partly done: an outcome the request asked for was not delivered.": "Kısmen bitti: istenen sonuçlardan biri teslim edilmedi.",
+  "The AI service didn't accept its key. Check it in Settings › AI services, then send another message here to continue.": "Yapay zekâ hizmeti anahtarını kabul etmedi. Ayarlar › Yapay zekâ hizmetleri bölümünden kontrol et, sonra devam etmek için buraya yeni bir mesaj gönder.",
+  "The account reached its limit for now. Send a message here later to go on, or choose another model.": "Hesap şimdilik sınırına ulaştı. Devam etmek için daha sonra buraya bir mesaj gönder ya da başka bir model seç.",
+  "The account's balance or plan does not pay for this model. Top it up on the service's site, or choose another model, then send a message here to go on.": "Hesabın bakiyesi ya da planı bu modele yetmiyor. Hizmetin sitesinden bakiye yükle ya da başka bir model seç, sonra devam etmek için buraya bir mesaj gönder.",
+  "The command ended with exit code %lld.": "Komut %lld çıkış koduyla bitti.",
+  "The command ran longer than %lld seconds and was stopped.": "Komut %lld saniyeden uzun sürdü ve durduruldu.",
+  "The command ran longer than %lld seconds, and Dot is still stopping it.": "Komut %lld saniyeden uzun sürdü, Dot onu hâlâ durduruyor.",
+  "The command that drove this run died while it was active.": "Bu görevi yürüten komut, görev sürerken kapandı.",
+  "The model declined this task.": "Model bu görevi reddetti.",
+  "The run failed without a recorded reason.": "Görev başarısız oldu, nedeni kaydedilmedi.",
+  "The service had a fault of its own. Send a message here in a while to go on.": "Hizmetin kendisinde bir arıza oldu. Devam etmek için biraz sonra buraya bir mesaj gönder.",
+  "The service refused the request. Choose another model, or send a message here later to go on.": "Hizmet isteği reddetti. Başka bir model seç ya da daha sonra buraya bir mesaj gönder."
+}
