@@ -68,6 +68,7 @@ PUT /api/voice/talk
 DELETE /api/rules/{rule_id}
 PATCH /api/rules/{rule_id}
 POST /api/mcp/servers
+POST /api/plugin-servers/{name}/approve
 POST /api/rules
 POST /api/skills/elsewhere/import
 PUT /api/mcp/servers/{name}/read-only
@@ -513,6 +514,9 @@ _CONDITIONS: dict[str, str] = {
         "client, name or address of its own, or a remote https server it signed for with Face ID over a "
         "one-use challenge for that name and address, with no key or client typed in, and not in place of "
         "a different server of that name"
+    ),
+    "POST /api/plugin-servers/{name}/approve": (
+        "a phone may approve a plugin's server only with its own Face ID yes over what it was shown"
     ),
     "POST /api/rules": (
         "a phone may add only a rule that asks or hands the step to you, not one that lets steps through unasked"

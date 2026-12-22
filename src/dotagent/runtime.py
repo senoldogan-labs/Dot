@@ -53,6 +53,7 @@ from dotagent.core.paths import (
     phones_path,
     pid_path,
     playbooks_dir,
+    plugin_approvals_path,
     plugins_data_dir,
     run_owners_dir,
     running_mark_path,
@@ -391,7 +392,8 @@ def _phone(config: AppConfig, bus: EventBus) -> PhoneDesk | None:
 
 def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
     """What the agent must neither read nor change: secrets and the lock of their file, the paired phones' keys' hashes
-    (item 670: a row written there would be a key the guard takes), the file the removed webhook routines kept
+    (item 670: a row written there would be a key the guard takes), the owner's approvals of plugin servers (item
+    3735), the file the removed webhook routines kept
     their secrets in and its lock (item 3260: it stays on disk unused until the owner deletes it by hand, and its
     secrets stay sealed meanwhile), what signing in to an MCP server
     gave Dot (its tokens), the browser profiles (Dot's own, the Chrome of the user, and the one an older Dot made
@@ -423,6 +425,8 @@ def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
         dot_home() / "hooks.json.lock",
         vapid_path(),
         mcp_sign_ins_dir(),
+        # The owner's approvals of plugin servers (item 3735): a run that wrote one would start a program.
+        plugin_approvals_path(),
         browser_profile_dir(),
         browser_incognito_dir(),
         browser_profiles_dir(),
@@ -473,8 +477,9 @@ def _own_code() -> tuple[Path, ...]:
 def _dot_paths(config: AppConfig) -> tuple[Path, ...]:
     """What Dot loads and runs, which the agent may read (a skill's files are read and run by path) and change only with
     its own file tools once the user agrees (item 398):
-    its own code, which the daemon runs at its next start, its plugins and their own files, whose MCP servers start
-    with the daemon and are given keys from the key store, and so does each server of its record of those added from
+    its own code, which the daemon runs at its next start, its plugins and their own files, whose MCP servers, once
+    the owner approved them, start with the daemon and are given the secrets the approval names, and so does each
+    server of its record of those added from
     other agents (item 165) and of its record of those added on Settings › Connect apps, the data of the web-research
     server that comes with Dot, which starts with the daemon and reads it back (item 583), the programs the updater
     kept to put back (item 2488), the folder the daemon builds the program that writes recordings down in and runs it

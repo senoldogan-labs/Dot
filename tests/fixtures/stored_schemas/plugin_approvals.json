@@ -1,0 +1,82 @@
+{
+  "$defs": {
+    "ApprovedServer": {
+      "additionalProperties": false,
+      "description": "The server ``server`` of ``plugin``, approved as the definition of hash ``digest``.",
+      "properties": {
+        "approved_at": {
+          "title": "Approved At",
+          "type": "number"
+        },
+        "digest": {
+          "title": "Digest",
+          "type": "string"
+        },
+        "plugin": {
+          "title": "Plugin",
+          "type": "string"
+        },
+        "server": {
+          "title": "Server",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server",
+        "plugin",
+        "digest",
+        "approved_at"
+      ],
+      "title": "ApprovedServer",
+      "type": "object"
+    },
+    "ToldServer": {
+      "additionalProperties": false,
+      "description": "A definition the owner was told waits, so that it is said once.",
+      "properties": {
+        "digest": {
+          "title": "Digest",
+          "type": "string"
+        },
+        "plugin": {
+          "title": "Plugin",
+          "type": "string"
+        },
+        "server": {
+          "title": "Server",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server",
+        "plugin",
+        "digest"
+      ],
+      "title": "ToldServer",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "approved": {
+      "items": {
+        "$ref": "#/$defs/ApprovedServer"
+      },
+      "title": "Approved",
+      "type": "array"
+    },
+    "told": {
+      "items": {
+        "$ref": "#/$defs/ToldServer"
+      },
+      "title": "Told",
+      "type": "array"
+    }
+  },
+  "required": [
+    "approved",
+    "told"
+  ],
+  "title": "PluginApprovals",
+  "type": "object"
+}

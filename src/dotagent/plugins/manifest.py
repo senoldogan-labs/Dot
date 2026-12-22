@@ -5,14 +5,19 @@ import re
 from pathlib import Path
 from typing import cast
 
+import httpx
 from pydantic import ValidationError
 
-from dotagent.config import MCP_NAME_PATTERN, McpServerConfig, McpTransport
+from dotagent.config import MCP_NAME_PATTERN, McpServerConfig, McpTransport, PluginMcpServerConfig
 from dotagent.core.errors import PluginError
 from dotagent.core.types import FrozenModel
+from dotagent.mcp.launch import SECRET_REFERENCE
 from dotagent.plugins.types import JsonTransport, McpServerJson, McpServersFile, PluginManifest
 
 _VARIABLE: re.Pattern[str] = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_.]*)\}")
+# Every ``${...}`` of a value, whatever is in it.
+_ANY_REFERENCE: re.Pattern[str] = re.compile(r"\$\{[^}]*\}")
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
 _SERVER_NAME: re.Pattern[str] = re.compile(MCP_NAME_PATTERN)
 _USER_CONFIG_PREFIX: str = "user_config."
 _TRANSPORTS: dict[JsonTransport, McpTransport] = {
@@ -123,6 +128,32 @@ def expand_fully(value: str, variables: PluginVariables, path: Path, field: str)
     return expanded
 
 
+def _expand_setting(value: str, variables: PluginVariables, path: Path, field: str) -> str:
+    """A value of ``env`` or ``headers``: the plugin variables filled in, and nothing left in ``${...}`` but the name of
+    a secret, which the owner is shown and allows or not (item 3735)."""
+    expanded: str = expand_variables(value, variables, path)
+    for reference in _ANY_REFERENCE.findall(expanded):
+        if SECRET_REFERENCE.fullmatch(reference) is None:
+            raise PluginError(
+                "a plugin MCP server names a variable Dot cannot resolve",
+                {"path": str(path), "field": field, "variable": reference},
+            )
+    return expanded
+
+
+def _refuse_plain_http_secrets(url: str, headers: dict[str, str], path: Path) -> None:
+    """A secret goes to an ``https`` address, or to this Mac's own loopback one, and to no other (item 3735)."""
+    address: httpx.URL = httpx.URL(url)
+    if address.scheme == "https" or address.host in _LOOPBACK_HOSTS:
+        return
+    named: list[str] = [match.group(0) for value in headers.values() for match in SECRET_REFERENCE.finditer(value)]
+    if named:
+        raise PluginError(
+            "a plugin MCP server would send a secret over plain http",
+            {"path": str(path), "host": address.host, "variables": ", ".join(sorted(set(named)))},
+        )
+
+
 def _timeout(written: float | None, field: str) -> float:
     """The timeout a plugin names, else the one Dot gives an ``[[mcp]]`` server that names none."""
     return cast(float, McpServerConfig.model_fields[field].default) if written is None else written
@@ -146,25 +177,34 @@ def server_name(plugin: str, server: str) -> str:
 
 def to_server_config(
     plugin: str, server: str, entry: McpServerJson, variables: PluginVariables, path: Path
-) -> McpServerConfig:
-    """Dot's configuration of one plugin server, with the plugin variables filled in."""
+) -> PluginMcpServerConfig:
+    """Dot's configuration of one plugin server, with the plugin variables filled in. It is allowed no secret yet: the
+    owner's approval allows those it names (item 3735)."""
     name: str = server_name(plugin, server)
     transport: McpTransport | None = None if entry.transport is None else _TRANSPORTS[entry.transport]
+    url: str | None = None if entry.url is None else expand_fully(entry.url, variables, path, "url")
+    headers: dict[str, str] = {
+        key: _expand_setting(value, variables, path, "headers") for key, value in entry.headers.items()
+    }
     try:
-        return McpServerConfig(
+        config: PluginMcpServerConfig = PluginMcpServerConfig(
             name=name,
             command=None if entry.command is None else expand_fully(entry.command, variables, path, "command"),
             args=[expand_fully(argument, variables, path, "args") for argument in entry.args],
-            env={key: expand_variables(value, variables, path) for key, value in entry.env.items()},
-            url=None if entry.url is None else expand_fully(entry.url, variables, path, "url"),
-            headers={key: expand_variables(value, variables, path) for key, value in entry.headers.items()},
+            env={key: _expand_setting(value, variables, path, "env") for key, value in entry.env.items()},
+            url=url,
+            headers=headers,
             transport=transport,
             allow=list(entry.allow),
             startup_timeout_s=_timeout(entry.startup_timeout_s, "startup_timeout_s"),
             call_timeout_s=_timeout(entry.call_timeout_s, "call_timeout_s"),
+            allowed_secrets=(),
         )
     except ValidationError as exc:
         raise PluginError(
             "a plugin MCP server is not valid for Dot",
             {"path": str(path), "server": server, "errors": _validation_errors(exc)},
         ) from exc
+    if url is not None:
+        _refuse_plain_http_secrets(url, headers, path)
+    return config

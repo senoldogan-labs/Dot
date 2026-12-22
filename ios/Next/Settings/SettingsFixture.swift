@@ -70,6 +70,8 @@
         /// GitHub's detail in Connect apps, with its read-only switch (item 2113).
         case connectAppsGitHub = "settings-connect-apps-github"
         case connectAppsOffline = "settings-connect-apps-offline"
+        /// Connect apps with a plugin's server that waits for the owner's approval (item 3735).
+        case connectAppsWaiting = "settings-connect-apps-waiting"
         /// Usage on a Mac that never answers: the page's loading state, measured to stand centred (item 1904).
         case loading = "settings-loading"
         case pairing = "pairing"
@@ -124,14 +126,14 @@
             case .system: .system
             case .maintenance: .maintenance
             case .loading: .usage
-            case .pairing, .pairingLink, .connectApps, .connectAppsDetail, .connectAppsGitHub, .connectAppsOffline: nil
+            case .pairing, .pairingLink, .connectApps, .connectAppsDetail, .connectAppsGitHub, .connectAppsOffline, .connectAppsWaiting: nil
             }
         }
 
         /// Whether the scene opens Connect apps (item 1862), and on which service.
         var connectAppsOpening: ConnectAppsOpening {
             switch self {
-            case .connectApps, .connectAppsOffline: .list
+            case .connectApps, .connectAppsOffline, .connectAppsWaiting: .list
             case .connectAppsDetail: .detail("notion")
             case .connectAppsGitHub: .detail("github")
             default: .closed
@@ -154,6 +156,7 @@
             if self == .plugins || self == .pluginsInstalled || self == .pluginsPage { FixtureDaemonProtocol.galleryNotesInstalled.withLock { $0 = false } }
             FixtureDaemonProtocol.firstDoctorRead.withLock { $0 = true }
             FixtureDaemonProtocol.webResearchOn = true
+            FixtureDaemonProtocol.pluginServerWaits = self == .connectAppsWaiting
             FixtureDaemonProtocol.scoutApprovals = "ask"
             FixtureDaemonProtocol.scoutEffort = "high"
             FixtureDaemonProtocol.scoutTools = ["message_agent", "read_file", "web_fetch", "old_action"]
@@ -207,6 +210,8 @@
         nonisolated(unsafe) static var scoutTools: [String] = ["message_agent", "read_file", "web_fetch", "old_action"]
         /// Whether Dot's built-in web research server is switched on in Connect apps (item 3397).
         nonisolated(unsafe) static var webResearchOn: Bool = true
+        /// Whether a plugin's server waits for the owner's approval in the listing (item 3735).
+        nonisolated(unsafe) static var pluginServerWaits: Bool = false
         /// Developer mode as the fixture's Mac keeps it (item 3020): the phone's copy as the test launched it
         /// (`-developerMode YES`), then what a switch in Settings › General sent.
         nonisolated(unsafe) static var developerMode: Bool = UserDefaults.standard.bool(forKey: PrefKey.developerMode)
@@ -690,11 +695,15 @@
         private var connectServers: String {
             let builtinState: String = Self.webResearchOn ? "ready" : "disabled"
             let builtinTools: String = Self.webResearchOn ? #"["web_scrape","web_extract","web_map"]"# : "[]"
+            let waiting: String = Self.pluginServerWaits
+                ? #"{"server":"reports-files","plugin":"reports","folder":"/Users/senol/.dot/plugins/reports","command":"node /Users/senol/.dot/plugins/reports/server.js","cwd":"/Users/senol/.dot/workspace","url":null,"env":[{"name":"REPORTS_KEY","value":"${REPORTS_KEY}"}],"headers":[],"secrets":["REPORTS_KEY"],"digest":"5f0c"}"#
+                : ""
             return #"{"servers":[{"name":"notion","origin":"connected","address":"https://mcp.notion.com/mcp","service":"notion","state":"ready","tools":["search","fetch"],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":true,"plugin":null},"#
                 + #"{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":false},"#
                 + #"{"name":"sentry","origin":"connected","address":"https://mcp.sentry.dev/mcp","service":"sentry","state":"signing_in","tools":[],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":false,"plugin":null},"#
                 + #"{"name":"web-research","origin":"builtin","address":"python -P -m web_scraper.mcp_server","service":null,"state":"\#(builtinState)","tools":\#(builtinTools),"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":false,"plugin":null}],"#
-                + #""services":[{"id":"notion","added":false},{"id":"linear","added":false},{"id":"sentry","added":false}]}"#
+                + #""services":[{"id":"notion","added":false},{"id":"linear","added":false},{"id":"sentry","added":false}],"#
+                + #""waiting":[\#(waiting)]}"#
         }
 
         private var modelsConfig: String {

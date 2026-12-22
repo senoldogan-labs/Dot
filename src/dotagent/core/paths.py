@@ -247,6 +247,11 @@ def connected_servers_path() -> Path:
     return dot_home() / "connected-servers.json"
 
 
+def plugin_approvals_path() -> Path:
+    """Dot's record of the plugin servers the owner approved, and of those they were told wait (item 3735)."""
+    return dot_home() / "plugin-servers.json"
+
+
 def mcp_sign_ins_dir() -> Path:
     """Where Dot keeps what signing in to an MCP server gave it (item 279): one ``<server>.json`` per server, with its
     tokens and the client the server's authorization server registered, readable by the owner alone."""

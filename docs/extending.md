@@ -406,7 +406,7 @@ The ways a service connects:
   one added from another agent of this Mac back from Dot, stopped at once (item 497; the agent keeps it). A server of a
   plugin goes with its plugin: **Remove plugin** stops the plugin's servers now, its skills leave the runs that start
   after, and its folder in Dot's plugins goes to the Trash, from which it can be put back
-  (`DELETE /api/installed-plugins/{name}`); a plugin read from a folder of `[plugins] dirs` is refused (409), and is
+  (`DELETE /api/installed-plugins/{name}`), and the approvals of its servers are forgotten; a plugin read from a folder of `[plugins] dirs` is refused (409), and is
   yours to take out of `[plugins] dirs` in `config.toml`. A plugin whose folder went without Dot still lists the servers Dot runs for it until Dot starts again, and
   Remove plugin then stops them; a server of the same name added since is the owner's, not the plugin's. A server of
   Dot's config is the owner's to take out of `config.toml` (its `[[mcp]]` block). The server that comes with Dot
@@ -968,8 +968,33 @@ a plugin named `.` or `..`, or with a `/` in its name, is left out whole (item 3
 `<home>/plugins`; `[plugins] dirs` lists more directories (each holds plugins, or is one plugin itself; `~` expands).
 Plugins are read when Dot starts, and again when the gallery installs one or Remove plugin takes one out (item 542);
 skills are read at the start of every run: a `SKILL.md` whose file has not changed since it was read is not parsed
-again, and the words of its text are kept for ranking it at the next message (item 3231). The MCP servers of a plugin
-that came while Dot runs start when Dot starts again.
+again, and the words of its text are kept for ranking it at the next message (item 3231). An approved MCP server of a
+plugin starts when Dot starts, or at once as you approve it.
+
+<a id="plugin-server-approval"></a>
+
+**A plugin's server waits for your yes** (item 3735). A plugin folder runs no program and reads no secret because it
+is there: each MCP server a plugin brings stays off, offers no tool and is given nothing until you approve it on your
+iPhone. Dot Next lists it under **Waiting for your approval** in Connect apps and in Activity, and its sheet shows the
+plugin and its folder, the command it runs and the folder it starts in (or the address Dot calls), the values of its
+`env` and `headers`, and the names of the secrets they ask for. **Approve with Face ID** starts it at once; **Not now**
+leaves it off. A line break or another character that does not print is shown as its escape.
+
+The approval is kept in `<home>/plugin-servers.json`, which no run reads or writes outside `yolo` and free mode. It is
+the hash of what you were shown: the server's name, plugin and folder, its transport, command, arguments and starting
+folder or its URL, the names and written values of `env` and `headers`, and the secret names. When any of these
+changes, the server is stopped at the next read of the plugins (Connect apps or Activity opening, a gallery install,
+Remove plugin, or Dot's start) and waits again. **The hash does not cover** the files a command reads, in the plugin's
+folder or in the workspace it starts in, what `npx` or `uvx` downloads, or which program the login shell's `PATH`
+finds under the command's name: approve a plugin whose folder and packages you trust. Removing a plugin forgets its
+approvals, so one installed again asks again.
+
+A `${NAME}` in the `env` or `headers` of a plugin's server that is none of the plugin's own variables is filled only
+with a secret your approval named; one that is not set leaves the server out with an error that names it, and is never
+sent empty. A server whose header would carry a secret over plain `http` to any address but this Mac's own is left
+out and not offered for approval. Dot tells you once for each server that waits, through its notices to you (Dot Next
+sends no push for it). `dotx doctor`, `dotx skills list` and `dotx mcp list` name the servers that wait. Your own
+`[[mcp]]` tables and the servers you added in Connect apps are not a plugin's and start as before.
 
 `dotx skills list` shows every plugin and skill found, and anything left out and why; `dotx doctor` has a row for each.
 `dotx skills lint` says what each skill lacks to be followed and checked ([The lint of a skill](#the-lint-of-a-skill)).

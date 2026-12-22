@@ -2443,11 +2443,46 @@ class McpServiceView(FrozenModel):
     phone: bool = False
 
 
+class McpSettingView(FrozenModel):
+    """One ``env`` or ``headers`` entry of a plugin's server, its value as written."""
+
+    name: str
+    value: str
+
+
+class McpWaitingView(FrozenModel):
+    """A plugin's MCP server that waits for the owner's approval (item 3735), as they are shown it: the command it runs
+    and the folder it runs in, or the address it calls; what it is given; the secrets it asks for by name; and the
+    ``digest`` an approval names."""
+
+    server: str
+    plugin: str
+    folder: str
+    command: str | None
+    cwd: str | None
+    url: str | None
+    env: tuple[McpSettingView, ...]
+    headers: tuple[McpSettingView, ...]
+    secrets: tuple[str, ...]
+    digest: str
+
+
+class McpPluginApproval(FrozenModel):
+    """``POST /plugin-servers/{name}/approve``: the digest of what the owner was shown, and from a phone its Face ID
+    signature over ``dot-plugin-server:v1:<at>:<digest>``, ``at`` a Unix second of now."""
+
+    digest: str = Field(min_length=1, max_length=128)
+    at: int = 0
+    signature: str = Field(default="", max_length=4096)
+
+
 class McpServersView(FrozenModel):
-    """``GET /mcp/servers``: every MCP server Dot has, those of its config first, and the catalogue's services."""
+    """``GET /mcp/servers``: every MCP server Dot has, those of its config first, the catalogue's services, and the
+    plugins' servers that wait for the owner."""
 
     servers: tuple[McpServerView, ...]
     services: tuple[McpServiceView, ...]
+    waiting: tuple[McpWaitingView, ...] = ()
 
 
 class McpClientAdd(FrozenModel):

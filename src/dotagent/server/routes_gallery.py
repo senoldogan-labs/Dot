@@ -20,7 +20,6 @@ from dotagent.core.errors import GalleryError, NotFoundError
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path, plugins_dir
 from dotagent.plugins import scout_service
-from dotagent.plugins.catalog import read_again
 from dotagent.plugins.gallery import (
     GalleryEntry,
     GalleryMarker,
@@ -36,6 +35,7 @@ from dotagent.plugins.scout_install import has_previous, install_new, install_up
 from dotagent.plugins.scout_types import Candidate, Review, ScoutState, candidate_entry, retired, waiting
 from dotagent.plugins.types import Plugin
 from dotagent.server.context import ServerContext
+from dotagent.server.plugin_servers import reread_plugins
 from dotagent.server.views import (
     GalleryPluginView,
     GalleryState,
@@ -229,7 +229,7 @@ async def _install_plugin(ctx: ServerContext, installing: asyncio.Lock, plugin_i
         if _has_plugin_name(ctx.runtime.plugins.plugins, entry.id):
             raise GalleryError(f"Dot already has a plugin named {entry.id}", {"plugin": entry.id})
         await install(entry, plugins_dir(), download_archive)
-        await read_again(ctx.runtime.plugins, ctx.runtime.config.plugins, ctx.runtime.config.mcp)
+        await reread_plugins(ctx.runtime)
     log.info("plugin_installed", plugin=entry.id, repository=entry.repository, commit=entry.commit)
     return await _list_gallery(ctx)
 
@@ -294,7 +294,7 @@ async def _install_proposal(
                 await _decided(ctx, plugin_id, kind, {"state": "proposed"}, True)
             raise
         await _decided(ctx, plugin_id, kind, {"state": "installed"}, True)
-        await read_again(ctx.runtime.plugins, ctx.runtime.config.plugins, ctx.runtime.config.mcp)
+        await reread_plugins(ctx.runtime)
     log.info("scout_proposal_installed", plugin=plugin_id, kind=kind, commit=candidate.commit)
     return await _scout_view(ctx, looking)
 
@@ -314,7 +314,7 @@ async def _revert_plugin(ctx: ServerContext, installing: asyncio.Lock, plugin_id
         if taken_back is None or not _is_taken_update(taken, plugin_id, taken_back):
             raise GalleryError("the installed version of this plugin is not an update Dot took", {"plugin": plugin_id})
         marker: GalleryMarker = await revert(plugins_dir(), plugin_id)
-        await read_again(ctx.runtime.plugins, ctx.runtime.config.plugins, ctx.runtime.config.mcp)
+        await reread_plugins(ctx.runtime)
         async with scout_service.state_lock(ctx.runtime):
             state: ScoutState = await scout_service.load(ctx.runtime.store)
             reverted: ScoutState = await asyncio.to_thread(

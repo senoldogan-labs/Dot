@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
+from plugin_approvals import approve_waiting_servers
 
 from dotagent.agent.playbooks import Playbook, playbook_name, write_playbook
 from dotagent.agent.prompt import build_system_prompt, collect_prompt_inputs
@@ -120,6 +121,7 @@ def environment(home: Path) -> Iterator[None]:
     patch: pytest.MonkeyPatch = pytest.MonkeyPatch()
     patch.setenv("DOT_HOME", str(home))
     patch.setenv("DOT_LOG_DIR", str(home / "logs"))
+    approve_waiting_servers(home)
     yield
     patch.undo()
 

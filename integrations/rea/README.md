@@ -20,7 +20,9 @@ or name it in `config.toml`, so the checkout stays the copy Dot reads:
 dirs = ["/absolute/path/to/Dot/integrations/rea"]
 ```
 
-Dot reads plugins when it starts: restart it (`dotx service restart`, or quit and open Dot.app). Requirements: Node.js
+Dot reads plugins when it starts: restart it (`dotx service restart`, or quit and open Dot.app). REA's server does not
+start until you approve it on your iPhone, in Connect apps
+([why](../../docs/extending.md#plugin-server-approval)); approving starts it at once. Requirements: Node.js
 22.19+, 24.11+ or 26+ with npm, from which `npx` fetches `rea-agents` 6.5.0, the release `.mcp.json` names, and for
 native analysis one of Hopper, Ghidra or IDA. Static JavaScript, Electron, .NET, plist and artifact analysis need no
 engine.

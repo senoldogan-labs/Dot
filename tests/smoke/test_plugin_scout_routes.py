@@ -548,7 +548,7 @@ async def test_an_install_whose_plugins_are_not_read_again_stays_installed(
     async def broken(*args: object) -> None:
         raise GalleryError("the plugins could not be read again", {})
 
-    monkeypatch.setattr(routes_gallery, "read_again", broken)
+    monkeypatch.setattr(routes_gallery, "reread_plugins", broken)
     assert (await client.post("/api/plugin-scout/unread/install")).status_code == 409
     state: ScoutState = await scout_service.load(runtime.store)
     assert [(one.id, one.state) for one in state.candidates] == [("unread", "installed")]
