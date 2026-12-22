@@ -350,7 +350,7 @@ struct ChatListView: View {
         .toastHost($toast, seconds: 5) { message in
             if let thread = undoHides.removeValue(forKey: message.id) { model.perform(.hide(thread: thread, hidden: false)) }
         }
-        .navigationDestination(isPresented: $showsHidden) { HiddenChatsList(scope: scope, query: hiddenQuery) }
+        .navigationDestination(isPresented: $showsHidden) { HiddenChatsList(scope: scope, query: hiddenQuery).textArea(.list) }
         .onAppear { if query.isEmpty { query = startsSearch } }
         .onChange(of: selection) { _, thread in
             if let thread { Task { await model.engine?.supervisor.pickedChat(thread) } }
@@ -718,6 +718,8 @@ struct HiddenRowLabel: View {
 
 /// Unhide beside a hidden row (item 3854): a quiet glyph, so the row keeps the list's own words and measure.
 struct UnhideButton: View {
+    /// Whose row it stands in, which VoiceOver says after Unhide.
+    let name: String
     let action: () -> Void
 
     var body: some View {
@@ -729,6 +731,7 @@ struct UnhideButton: View {
         // A style of its own: a row's only plain or default button takes a tap anywhere on the row.
         .buttonStyle(.borderless)
         .accessibilityLabel(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"))
+        .accessibilityValue(name)
     }
 }
 
@@ -796,7 +799,7 @@ struct HiddenChatsList: View {
             ) { row in
                 HStack(spacing: Space.s) {
                     ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots, draft: model.draftMark(of: row.summary.id)), showsFace: scope.showsFace)
-                    UnhideButton { unhide(row) }
+                    UnhideButton(name: row.summary.title) { unhide(row) }
                         .accessibilityIdentifier("hidden.unhide." + row.summary.id)
                 }
                 .listRowBackground(Tone.ground)

@@ -316,6 +316,7 @@ struct BotChatsPage: View {
 
     var body: some View {
         ChatListView(scope: scope, selection: $selection)
+            .textArea(.list)
             .onChange(of: selection) { _, thread in
                 guard let thread else { return }
                 open(thread)

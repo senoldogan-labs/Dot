@@ -848,8 +848,9 @@ header itself has no background colour of its own, scrolled or unscrolled, in li
 and dark alike; only the back button, the ⋯ menu and the name's capsule sit in their own glass over the chat,
 and the mascot stands on the chat itself. Dot's own chat draws no scroll-edge band over it either — no lighter bar and no hairline
 (item 3605) — so scrolled text passes under the mascot and its name; the room the transcript keeps under the
-header keeps the row of chat chips clear of the head. Other chats, and the pages of Settings, keep the system's
-hard scroll-edge effect at the top (item 3570): the scrolled text stops at a clear band under the title instead
+header keeps the row of chat chips clear of the head. A chat with Dot opened from elsewhere, as from Activity, has
+its title as plain text and keeps the band (item 3867), as other chats and the pages of Settings do: the system's
+hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band under the title instead
 of mixing with it, the band covering the whole header and the chips under it. In a truly empty chat with Dot —
 nothing sent, nothing pending, no run starting — the mascot appears above the composer instead, with no
 "Syncing…" over it once the chat has loaded (item 3645; the spinner stands only while it loads); in every other

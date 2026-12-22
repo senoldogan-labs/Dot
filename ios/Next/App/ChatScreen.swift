@@ -388,11 +388,15 @@ struct ChatScreen: View {
         return MascotAtWork(.typing, line: .none, allowsWords: true)
     }
 
+    /// Whether the header is Dot's own, with the mascot over its name: only that one stands on the chat with no band under
+    /// it. A chat opened from elsewhere has its title as bare text, which needs the band (item 3867).
+    private var wearsMascotHead: Bool { showsMascot && withDot && botChat != nil }
+
     /// Dot in the middle of Dot's own header (item 3009) while Settings › Chat › Show Dot in chats is on. A chat opened
     /// from elsewhere (Activity, an agent's page) keeps the plain header, which names the chat itself. While Talk
     /// covers the chat the call screen's mascot is the one player, so the header's stands down.
     private func mascotHead(_ work: ActiveWork?, hero: Bool) -> MascotHead? {
-        guard showsMascot, withDot, let botChat else { return nil }
+        guard wearsMascotHead, let botChat else { return nil }
         return MascotHead(
             name: botChat.record.name, atWork: mascotAtWork(work), session: mascot, feed: mascotFeed,
             showsPlayer: !hero && talk.phase == .idle)
@@ -787,7 +791,7 @@ struct ChatScreen: View {
         // and the transcript's own top room (`headerClearance`) keeps the chips clear of the head. Other
         // chats keep the band 3570 gave them.
         .scrollEdgeEffectStyle(.hard, for: .top)
-        .scrollEdgeEffectHidden(showsMascot && withDot, for: .top)
+        .scrollEdgeEffectHidden(wearsMascotHead, for: .top)
         .overlay {
             // "Syncing…" only while the chat has not loaded (item 3645): a loaded, truly empty chat
             // shows its hero and the composer, with no spinner over them.
