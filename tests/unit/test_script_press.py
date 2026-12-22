@@ -30,6 +30,14 @@ PAYS: tuple[str, ...] = (
     ),
     _JXA.format('w.buttons().find(b => { if (b.name() === "Pay now") return true; return false; }).click();'),
     _JXA.format('w.buttons().find(b => { if (!b.enabled()) { return; } return b.name() === "Pay now"; }).click();'),
+    _JXA.format(
+        'w.buttons().find(b => {\n  const n = b.name();\n  if (n === "Pay now")\n    return true;\n'
+        "  return false;\n}).click();"
+    ),
+    _JXA.format(
+        'w.buttons().find(b => { const n = b.name(); if (!n) return false; return (n === "Pay now"); }).click();'
+    ),
+    _JXA.format('w.buttons().find(b => {\nif (!b.enabled()) return false;\nreturn named(b, "Pay now");\n}).click();'),
     _IN_STORE.format(
         'repeat with b in buttons of window 1\nif not (name of b is "Cancel" or name of b is "Help") then\n'
         'if name of b is "Pay now" then click b\nend if\nend repeat'

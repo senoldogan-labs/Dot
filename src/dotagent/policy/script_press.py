@@ -455,8 +455,8 @@ _JS_NOT_NOT: re.Pattern[str] = re.compile(r"!={1,2} ?(?:-1|false)\b|!!")
 # A callback with statements of its own may leave at a name it is not, and so pick the one it names.
 _JS_STATEMENTS: re.Pattern[str] = re.compile(r"\b(?:if|return false)\b|\?(?!\.)")
 _JS_SKIPS: re.Pattern[str] = re.compile(r"\s*\{?\s*return\b ?(?:false|null|undefined|0)?\s*(?:;\s*\}?|\}|\n)")
-# A call that stands alone (``console.log("…")``) picks nothing.
-_JS_CALL_ALONE: re.Pattern[str] = re.compile(r"(?<=[;{}\n])\s*[\w$.]+ ?\([^(){};\n]*\)(?=\s*[;}\n])")
+# What a script writes to its log picks nothing.
+_JS_LOGS: re.Pattern[str] = re.compile(r"(?<=[;{}\n])\s*(?:console\. ?\w+|\$\. ?NSLog) ?\([^(){};\n]*\)(?=\s*[;}\n])")
 _JS_DENIES_ALL: re.Pattern[str] = re.compile(r"!(?![=!]) ?")
 _JS_OPERAND: re.Pattern[str] = re.compile(r"[\w$\".]|\?\.|\s(?=[.(\[])")
 _JS_JOINS: re.Pattern[str] = re.compile(r"&&|\|\|")
@@ -600,7 +600,7 @@ def _js_asked(part: str) -> str:
             part = part[: left_out.start()] + part[opened + _top_level(part[opened:], ("]",)) + 1 :]
         return part
     if _JS_STATEMENTS.search(part) is not None:
-        return _js_without_skips(_JS_CALL_ALONE.sub("", part))
+        return _js_without_skips(_JS_LOGS.sub("", part))
     return " ".join(clause for clause in _js_pieces(part) if not _js_negated(clause))
 
 
