@@ -1354,6 +1354,12 @@ checks hold for such a run, and neither asks you:
   and what it does not read gets through (a name the line builds as it runs, a quote the shell takes out twice, `sh -c
   "pb''paste"`, a script in a file, `osascript r.applescript`, which asks as a script that may send (item 561) but not
   as a read of the clipboard, a script typed into a session, `osascript -i`).
+- `ps` with an option that prints the environment of the programs it lists (`ps -E`, `ps auxe`) asks as a read of the
+  clipboard does (item 3833): a program can hold a key there. `ps aux` and `ps -e` print none and stay safe.
+  What the guard takes for the value of an option gets through though more may come of it: a command in its place (`ps
+  -p $(echo 1 -E)`), a variable filled as the line runs (`read pid`) or set before it, for `bash -c` or under zsh's
+  `shwordsplit`, which split it, and what `xargs` hands to `ps -p`. A script or a program that reads the environments
+  itself is not seen.
 - The system tools that both read and change the Mac are read by their verbs, from lists of reads (item 788): `diskutil`
   (`list`, `info`, `activity`, `apfs list` and the other `list`s), `defaults` (`read`, `read-type`, `domains`, `find`,
   after `-currentHost` or `-host <name>`), `tmutil` (`listbackups`, `status`, `latestbackup` and the other queries),
@@ -1614,6 +1620,16 @@ checks hold for such a run, and neither asks you:
   (service `dot-vault`, item 621: the guard asks about a line that names it, which is what it can read of a program
   that does). An MCP server's sandbox closes them outside free mode (item 3769, above); Apple Events are as open to
   it as to a command.
+- The environment of another program is open to a command as well (item 3833). Every process of your account may read it,
+  and macOS does not ask the sandbox about it (measured on macOS 26.6, with every rule that could name it and with a
+  profile that denies everything); only programs signed with the `restrict` flag, as Apple's own are, have theirs left
+  out. So a command of a run can read, while the program runs: the keys an MCP server takes in its environment (the
+  names under `env` in its settings), the token Dot hands 1Password's `op` for one call, the secrets you gave
+  another chat for its commands, the variables `[shell] pass_env` lets through, what Claude Code was started with from
+  your login shell, and what your own programs hold there. The guard asks about the `ps` that prints them, with
+  the gaps named above; a script that reads them itself is not seen. Dot's own keys are not there, as launchd starts the daemon with none in its
+  environment, nor is the password of the OpenCode server. A key you would not have a command read belongs in a server
+  that signs in by itself (OAuth) or reads a file of its own.
 
 **Typed judgments (optional, off by default).** The policy reads what a click does from the control's label, with
 patterns in English and Turkish, and a few in Finnish ("Post", "Send", "Delete", "Pay now", "Paylaş", "Lähetä"…); a
