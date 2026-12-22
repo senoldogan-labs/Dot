@@ -10,7 +10,7 @@ from urllib.parse import unquote
 from pydantic import JsonValue
 
 from dotagent.core.errors import DotError, ForbiddenUrlError
-from dotagent.core.secret_forms import forms_of, mask_values
+from dotagent.core.secret_forms import forms_of, held_forms, mask_values
 
 # What stands where a value was.
 MASK: str = "[filled from your vault]"
@@ -35,6 +35,11 @@ def masked(text: str, values: Iterable[str], mask: str = MASK) -> str:
     forms a page may write it in (:func:`dotagent.core.secret_forms.forms_of`), the longest first, so that a value
     inside another is masked with it."""
     return mask_values(text, values, mask, _MASKED_FROM_CHARS)
+
+
+def longest_form(values: Iterable[str]) -> int:
+    """The characters of the longest form of any of ``values`` that :func:`masked` masks, 0 when it masks none."""
+    return max((len(form) for form in held_forms(values, _MASKED_FROM_CHARS)), default=0)
 
 
 def _read_back(address: str) -> frozenset[str]:
