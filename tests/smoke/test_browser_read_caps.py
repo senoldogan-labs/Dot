@@ -175,7 +175,7 @@ async def test_a_script_value_is_cut_in_the_page_and_says_so(browser: BrowserSes
     run: ScriptRun = await browser.run_script("script", script, 30.0, False)
     assert run.end == "value"
     assert 900_000 < len(run.text) <= 1_100_000, len(run.text)
-    assert "was cut in the page" in render_script_run(run, 30.0, "n", 4000)
+    assert "Dot reads of one and was cut" in render_script_run(run, 30.0, "n", 4000)
 
 
 async def test_a_script_value_within_the_bound_comes_as_it_did(browser: BrowserSession, site: str) -> None:

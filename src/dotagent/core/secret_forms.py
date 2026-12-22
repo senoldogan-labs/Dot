@@ -11,7 +11,7 @@ import html
 import json
 import re
 import string
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from functools import lru_cache
 from urllib.parse import quote, quote_plus
 
@@ -152,6 +152,48 @@ def forget_forms() -> None:
     _ordered.cache_clear()
     _word_patterns.cache_clear()
     re.purge()
+
+
+def _found(text: str, form: str) -> Iterator[tuple[int, int]]:
+    """Where ``form`` stands in ``text``, places that overlap joined into one."""
+    start: int = text.find(form)
+    while start != -1:
+        end: int = start + len(form)
+        after: int = text.find(form, start + 1)
+        while start < after < end:
+            end = after + len(form)
+            after = text.find(form, after + 1)
+        yield start, end
+        start = after
+
+
+def mask_each(text: str, held: Iterable[tuple[Iterable[str], str]], min_chars: int) -> str:
+    """:func:`mask_values` for values of more than one mask, each group of ``held`` with its own. Every form is looked
+    for in ``text`` as it was, and places that overlap become one, under the mask of the longest: masked one group
+    after the other, a value that stands inside a longer one would break it, and what is left of the longer one would
+    be found by no mask (item 3842)."""
+    places: list[tuple[int, int, str]] = sorted(
+        (start, end, mask)
+        for values, mask in held
+        for form in held_forms(values, min_chars)
+        for start, end in _found(text, form)
+    )
+    parts: list[str] = []
+    done: int = 0
+    index: int = 0
+    while index < len(places):
+        start, end, mask = places[index]
+        longest: int = end - start
+        index += 1
+        while index < len(places) and places[index][0] < end:
+            inner_start, inner_end, inner_mask = places[index]
+            if inner_end - inner_start > longest:
+                longest, mask = inner_end - inner_start, inner_mask
+            end = max(end, inner_end)
+            index += 1
+        parts += (text[done:start], mask)
+        done = end
+    return "".join((*parts, text[done:]))
 
 
 def mask_values(text: str, values: Iterable[str], mask: str, min_chars: int) -> str:

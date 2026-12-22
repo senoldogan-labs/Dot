@@ -196,7 +196,8 @@ Both modes share what follows.
   the name `query` too, the one other agents' find tools give it; item 2600). A full
   view previews long paragraphs with refs and omits text repeated immediately as a field's label. A listing of
   `browser_find` or `browser_links` that stops at its `limit` is headed "20 of 137" (item 3718).
-  `browser_read_text` reads the full text of a paragraph by its ref or of the whole page, up to 2,000,000 characters,
+  `browser_read_text` reads the full text of a paragraph by its ref or of the whole page, about 2,000,000 characters
+  at most,
   and says when it cut a longer one (item 3704). Change views keep the
   changed text. A page
   too heavy to be read whole within `action_timeout_s` (Slack, LinkedIn, a webmail) is not a failed call: the snapshot is
