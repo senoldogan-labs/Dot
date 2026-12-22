@@ -18,10 +18,10 @@ final class TabBarTests: XCTestCase {
         XCTAssertEqual(HomeTab.allCases, [.chats, .tasks, .settings])
     }
 
-    /// A notification read while on Settings opens its chat with Chats behind it, as from every other root.
-    func testANotificationWhileOnSettingsOpensTheChatOverChats() {
+    /// Settings still opens a linked chat over Chats. Tasks already owns a stack that can show the chat.
+    func testALinkedChatKeepsTasksAsItsRoot() {
         XCTAssertEqual(homeTabAfterChatOpens(.settings), .chats)
-        XCTAssertEqual(homeTabAfterChatOpens(.tasks), .chats)
+        XCTAssertEqual(homeTabAfterChatOpens(.tasks), .tasks)
         XCTAssertEqual(homeTabAfterChatOpens(.chats), .chats)
     }
 

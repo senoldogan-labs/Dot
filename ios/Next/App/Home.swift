@@ -133,7 +133,6 @@ struct HomeShell: View {
             switch await model.resolveRun(run, rootThread: nil) {
             case .success(let target):
                 guard !Task.isCancelled, model.requestedRun == request else { return }
-                // A notification, a push or a link opens its chat from any root (item 3615), Chats behind it.
                 tab = homeTabAfterChatOpens(tab)
                 showsNewBot = false
                 showsWritePicker = false

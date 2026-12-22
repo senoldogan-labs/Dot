@@ -298,7 +298,8 @@ check from the simulator with no Google key. The same by hand:
    empty row above it (item 3810). The bar hides
    over a pushed chat and while the keyboard is up. Settings is a root of its own, no sheet and no close button
    (a card in a chat that names a setting still opens its page as a sheet). A notification, a push or a link
-   opens its chat from any root, with Chats behind it. It opens on the start screen the owner picked
+   opens its chat over Tasks if you're on Tasks, so Back returns there. From Chats or Settings it opens over Chats.
+   On a cold launch, the app opens on the start screen the owner picked
    (item 3619; Chats by default, Tasks standing on the Tasks root, Dot's chat pushed over Chats), the
    owner's bots (items 1881-1885): Dot as an ordinary plain chat row pinned at the top of **All** for good
    (item 3625; no swipe to hide it, and its menu offers no pin, hide or delete) and one row
