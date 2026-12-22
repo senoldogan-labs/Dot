@@ -100,8 +100,10 @@ run needs, sent where the configuration points:
   those that ended in the last 15 minutes), up to 40 characters of its chat's title, its agent's name, its state and a
   fixed line of what it does now ("Browsing the web", "Using Gmail": a connected app by its server's name alone; items
   997, 1004 and 1093, see [Dot on the phone](phone.md#dot-on-the-phone)). An approval's alert carries its id
-  and the app's category, never what it asks; the lock screen answers only a step of low or medium risk, after Face ID
-  (item 1008), and a step of high risk opens Dot, where you see the amount or the receiver first.
+  and the app's category, never what it asks in words Apple can read. The lock screen answers only a step of low or
+  medium risk, with the phone unlocked (item 1008): it can refuse it, and it allows it only from a notification that
+  shows the step's summary, which travels sealed to a phone that turned Private task previews on and is opened on that
+  phone (item 3726). A step of high risk opens Dot, where you see the amount or the receiver first.
 - **To your own devices through Apple, once you switch iMessage on: Dot's answers, and what it tells you on its own.**
   Each answer (masked of the secrets Dot holds, cut to about 2,000 characters), the line that says a run waits for you,
   the notices a message of yours earns, and what Dot tells you on its own (item 582: the first line of the morning
