@@ -87,8 +87,8 @@ average of 32, and refused it on tests that were red on `main`. The whole browse
 GitHub (browser.yml), and a red night opens its fix item, as the iPhone's and the smoke tests' nights do. The iPhone
 build and the smoke tests on macOS keep holding the merge (ios.yml, smoke-macos.yml, above).
 
-A successful workflow is not evidence that a selected job ran (item 3089). The selected desktop and engine
-jobs in the gate and the selected iPhone build must have their own successful conclusions. A smoke
+A successful workflow is not evidence that a selected job ran (item 3089). The selected engine job
+in the gate and the selected iPhone build must have their own successful conclusions. A smoke
 run can legitimately select zero files on its hosted impact map; if the smoke job did not run, only that result
 from its own succeeded selector suffices for a change that can reach the suite.
 
@@ -293,9 +293,6 @@ def ui_refusal(workflow: str, runs: list[UiRun], head: str, reachable: bool, fai
 
 
 # Matched against the changed paths by the gate's `changes` job. A unit test holds these to the workflow.
-# The Mac window's packages, ios/DotEngine and ios/DotLook, are not among the desktop job's (item 3812): the engine job
-# compiles and tests both for the Mac on the same pull request, and main's push runs desktop.yml for them.
-GATE_DESKTOP_PATHS: str = r"^(desktop/|\.github/workflows/(desktop|gate)\.yml$)"
 GATE_ENGINE_PATHS: str = (
     r"^(ios/DotEngine/|ios/DotLook/|docs/schemas/thread-sync\.schema\.json$|"
     r"tests/fixtures/needs_owner\.json$|\.github/workflows/gate\.yml$)"
@@ -305,11 +302,7 @@ GATE_ENGINE_PATHS: str = (
 def _required_native_jobs(workflow: str, paths: list[str]) -> tuple[str, ...]:
     """The native jobs a pull request must run, not the jobs reserved for main or the nights."""
     if workflow == "gate.yml":
-        return tuple(
-            name
-            for name, pattern in (("desktop / desktop", GATE_DESKTOP_PATHS), ("engine", GATE_ENGINE_PATHS))
-            if any(re.match(pattern, path) for path in paths)
-        )
+        return ("engine",) if any(re.match(GATE_ENGINE_PATHS, path) for path in paths) else ()
     if workflow == "ios.yml":
         # Item 3485: pull requests are compile-only on ios.yml (UI parts run at night and on demand).
         return ("build",) if ui_ci.ios_build(paths) else ()
