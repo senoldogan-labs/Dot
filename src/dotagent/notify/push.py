@@ -30,6 +30,7 @@ from dotagent.notify.keys import keys_problem
 from dotagent.notify.owner import OWNER_TOLD_EVENT, OwnerTold
 from dotagent.phone.handover import PHONE_TAKE_ASKED_EVENT
 from dotagent.scheduler import (
+    SCHEDULE_FOLLOWS_EVENT,
     SCHEDULE_MISSED_EVENT,
     SCHEDULE_RUN_ENDED_EVENT,
     SCHEDULE_SOURCE,
@@ -41,7 +42,7 @@ from dotagent.scheduler import (
 from dotagent.server import REVIEW_SOURCE
 from dotagent.store.db import Store
 from dotagent.store.endings import CHECK_TROUBLE, NOT_CONFIRMED, PARTIAL
-from dotagent.store.models import DraftRecord, EventRecord, PushSubscription, RunRecord
+from dotagent.store.models import RESUME_SOURCE, DraftRecord, EventRecord, PushSubscription, RunRecord
 
 log = structlog.get_logger(__name__)
 
@@ -275,6 +276,21 @@ def push_message(event: EventRecord, run: RunRecord) -> PushMessage | None:
     return None
 
 
+async def followed_end(store: Store, event: EventRecord, run: RunRecord) -> bool:
+    """Whether ``event`` is the end of ``run`` and a schedule follows it though it did not start it (item 3855): one the
+    owner resumed after the daemon's end cut a firing. The schedule tells that end, at its level. Only a resumed run is
+    looked up."""
+    if event.kind != "run_finished" or run.source != RESUME_SOURCE:
+        return False
+    return await store.last_event(run.id, SCHEDULE_FOLLOWS_EVENT) is not None
+
+
+async def run_message(store: Store, event: EventRecord) -> PushMessage | None:
+    """What :func:`push_message` makes of ``event``, an event of a run, but nothing of a :func:`followed_end`."""
+    run: RunRecord = await store.get_run(event.run_id)
+    return None if await followed_end(store, event, run) else push_message(event, run)
+
+
 def message_group(kind: str, message: PushMessage) -> PushGroup | None:
     """The kind of push ``message``, made of an event of ``kind``, is told as: the end of a run that is blocked or
     waits on the owner (item 2070; its state ``waiting``) with what waits on them, so that the switch of that kind
@@ -461,9 +477,7 @@ async def push_event(store: Store, keys: PushKeys, event: EventRecord, hosts: Se
     review's Y15): one that fails keeps no other from its message. Returns the totals, all naught for an event the phone
     is not told of."""
     message: PushMessage | None = (
-        notice_message(event)
-        if event.run_id == SYSTEM_RUN_ID
-        else push_message(event, await store.get_run(event.run_id))
+        notice_message(event) if event.run_id == SYSTEM_RUN_ID else await run_message(store, event)
     )
     if message is None:
         return PushTotals(sent=0, failed=0, removed=0)

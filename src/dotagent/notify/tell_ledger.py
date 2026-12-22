@@ -16,7 +16,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.types import JsonObject
 from dotagent.events import SYSTEM_RUN_ID, Subscription
 from dotagent.notify.owner import OWNER_TOLD_EVENT, OwnerTold
-from dotagent.notify.push import PushMessage, notice_message, push_message
+from dotagent.notify.push import PushMessage, notice_message, run_message
 from dotagent.notify.tellkinds import TellKind
 from dotagent.notify.tells import (
     TELL_REPORT_S,
@@ -53,7 +53,7 @@ async def record_tell(store: Store, kind: TellKind, subject: str, route: str) ->
 
 async def _recorded_from(store: Store, event: EventRecord) -> None:
     """Record the tell ``event`` is, if it is one: an event of Dot's own is told as ``notice_message`` says, an end of a
-    run as ``push_message`` says, so that nothing the phone is not sent is counted."""
+    run as ``run_message`` says, so that nothing the phone is not sent is counted."""
     if event.kind == OWNER_TOLD_EVENT:
         owner: OwnerTold = OwnerTold.model_validate(event.data)
         await record_tell(store, owner.kind, owner.subject, owner.url)
@@ -64,7 +64,7 @@ async def _recorded_from(store: Store, event: EventRecord) -> None:
             ended: ScheduleRunEnded = ScheduleRunEnded.model_validate(event.data)
             await record_tell(store, "schedule_end", ended.schedule_id, message.route)
         return
-    message = push_message(event, await store.get_run(event.run_id))
+    message = await run_message(store, event)
     if message is not None and event.kind == "run_finished":
         await record_tell(store, "run_end", "", message.route)
 

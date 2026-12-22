@@ -49,6 +49,7 @@ from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.server import APP_MESSAGE_SOURCES
 from dotagent.skills.types import SKILL_TOOL
 from dotagent.store.endings import NOT_CONFIRMED, Ending, classify_ending
+from dotagent.store.models import RESUME_SOURCE as RESUME_SOURCE
 from dotagent.store.models import EventRecord, OwnerWord, ProofCheck, ResultStep, RunRecord
 from dotagent.tools.base import PreparedCall, RegisteredTool
 from dotagent.tools.context import ToolContext
@@ -58,8 +59,6 @@ from dotagent.tools.pages import SHOW_PAGE_TOOL
 
 log = get_logger(__name__)
 
-# The ``source`` of the runs that resume another run.
-RESUME_SOURCE: str = "resume"
 RESUMED_EVENT: str = "resumed"
 
 # How many resumes back :func:`origin_source` follows a run to the one it goes on from.

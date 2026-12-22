@@ -81,7 +81,12 @@ from dotagent.notify.push import push_event, read_or_create_keys
 from dotagent.notify.settings import PushSettings, keep_push_settings
 from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE, UNWATCHED_SOURCES
 from dotagent.runtime import _guarded_files
-from dotagent.scheduler import SCHEDULE_MISSED_EVENT, SCHEDULE_RUN_ENDED_EVENT, SCHEDULE_STOPPED_EVENT
+from dotagent.scheduler import (
+    SCHEDULE_FOLLOWS_EVENT,
+    SCHEDULE_MISSED_EVENT,
+    SCHEDULE_RUN_ENDED_EVENT,
+    SCHEDULE_STOPPED_EVENT,
+)
 from dotagent.scheduler.notices import tells
 from dotagent.store.db import Store
 from dotagent.store.models import DraftRecord, EventRecord, RunMode, RunRecord, RunStatus
@@ -726,6 +731,24 @@ async def test_a_schedules_notice_level_still_decides_whether_its_end_is_told_an
                 await watch.on_event(_system(SCHEDULE_RUN_ENDED_EVENT, data), _NOW + emitted)
         assert emitted == 2
         assert len(_alerts_to(apple, _DEVICE)) == 2 and _alerts_to(apple, _OTHER_DEVICE) == []
+    finally:
+        await store.close()
+
+
+async def test_the_end_of_a_run_a_schedule_follows_is_left_to_the_schedule(tmp_path: Path) -> None:
+    """Item 3855: a run the owner resumed is told as any other, until the scheduler takes it as its schedule's."""
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        apple = _Apple({})
+        watch = ApnsWatch(store, ApnsSender(_CONFIG, ec.generate_private_key(ec.SECP256R1()), apple))
+        await store.set_apns_device("p1", _DEVICE, None, "sandbox", _NOW)
+        run: RunRecord = await _run(store, "resume", None)
+        ended: EventRecord = _event(run.id, "run_finished", {"status": "done", "result": "x"})
+        await watch.on_event(ended, _NOW)
+        assert len(_alerts_to(apple, _DEVICE)) == 1
+        await store.add_event(run.id, SCHEDULE_FOLLOWS_EVENT, {"schedule_id": "s"})
+        await watch.on_event(ended, _NOW + 1)
+        assert len(_alerts_to(apple, _DEVICE)) == 1
     finally:
         await store.close()
 

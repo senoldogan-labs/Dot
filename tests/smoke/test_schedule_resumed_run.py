@@ -4,6 +4,7 @@ its end when it comes; the resumed follow-up of the owner's own is not the sched
 the daemon was off or the Mac slept, which is all the clock can tell."""
 
 import asyncio
+import sqlite3
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -12,18 +13,21 @@ import pytest
 import pytest_asyncio
 
 from dotagent.agent.manager import RunManager
+from dotagent.agent.resume import RESUMED_EVENT
 from dotagent.config import load_default_config
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
+from dotagent.events import SYSTEM_RUN_ID
 from dotagent.llm.router import parse_model_ref
+from dotagent.notify.push import PushMessage, notice_message, run_message
 from dotagent.runtime import Runtime, close_runtime, open_runtime
-from dotagent.scheduler import SCHEDULE_SOURCE
+from dotagent.scheduler import SCHEDULE_RUN_ENDED_EVENT, SCHEDULE_SOURCE
 from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule
 from dotagent.scheduler.runner import Scheduler
 from dotagent.server import UI_SOURCE
 from dotagent.store.endings import RESULT_SHUTDOWN
-from dotagent.store.models import RunRecord, ScheduleRecord, ThreadRecord
+from dotagent.store.models import EventRecord, NotifyLevel, RunRecord, ScheduleOptions, ScheduleRecord, ThreadRecord
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -63,15 +67,16 @@ async def _scheduling(login_env: dict[str, str]) -> AsyncIterator[tuple[Runtime,
             await close_runtime(runtime)
 
 
-async def _cut_firing(runtime: Runtime, source: str) -> tuple[ScheduleRecord, RunRecord]:
+async def _cut_firing(runtime: Runtime, source: str, level: NotifyLevel | None) -> tuple[ScheduleRecord, RunRecord]:
     """A repeating schedule whose last firing, in a chat of its own, the daemon's end cut off, and that run; the run is
-    of ``source``."""
+    of ``source``. The schedule tells its ends at ``level``."""
     store = runtime.store
+    options: ScheduleOptions = UNSET_OPTIONS.model_copy(update={"notify": level})
     schedule: ScheduleRecord = await create_schedule(
         store,
         runtime.config.scheduler,
         runtime.schedule_zone,
-        ScheduleRequest(name="Digest", goal=GOAL, cron="0 * * * *", at=None, mode="task", options=UNSET_OPTIONS),
+        ScheduleRequest(name="Digest", goal=GOAL, cron="0 * * * *", at=None, mode="task", options=options),
         time.time(),
         None,
     )
@@ -88,7 +93,7 @@ async def _cut_firing(runtime: Runtime, source: str) -> tuple[ScheduleRecord, Ru
 async def test_a_schedule_fires_nothing_beside_its_resumed_run_and_gets_its_end(login_env: dict[str, str]) -> None:
     async with _scheduling(login_env) as (runtime, manager, scheduler):
         store = runtime.store
-        schedule, cut = await _cut_firing(runtime, SCHEDULE_SOURCE)
+        schedule, cut = await _cut_firing(runtime, SCHEDULE_SOURCE, None)
         assert schedule.next_run_at is not None and schedule.thread_id is not None
         resumed: RunRecord = await manager.resume(cut.id)
         # The schedule is due while the resumed run works: it is skipped, and says why.
@@ -111,7 +116,7 @@ async def test_a_resumed_run_that_ends_before_its_schedule_is_due_writes_its_end
     """Item 3846: the resumed run was looked for only as its schedule fired, which a one-time one never does again."""
     async with _scheduling(login_env) as (runtime, manager, scheduler):
         store = runtime.store
-        schedule, cut = await _cut_firing(runtime, SCHEDULE_SOURCE)
+        schedule, cut = await _cut_firing(runtime, SCHEDULE_SOURCE, None)
         assert schedule.thread_id is not None
         if one_time:
             await store.record_schedule_fire(schedule.id, time.time(), None, schedule.thread_id, "interrupted")
@@ -127,10 +132,59 @@ async def test_a_resumed_run_that_ends_before_its_schedule_is_due_writes_its_end
         assert {run.id for run in await store.list_runs(10, None)} == {cut.id, resumed.id}
 
 
+@pytest.mark.parametrize(("level", "tells"), [("always", 1), ("never", 0)])
+async def test_the_end_of_a_resumed_firing_is_told_once_at_its_schedules_level(
+    login_env: dict[str, str], level: NotifyLevel, tells: int
+) -> None:
+    """Item 3855: its general notice went out beside the schedule's own. The run ends well before the next tick: the
+    scheduler follows it as it is resumed."""
+    async with _scheduling(login_env) as (runtime, manager, scheduler):
+        store = runtime.store
+        schedule, cut = await _cut_firing(runtime, SCHEDULE_SOURCE, level)
+        await store.set_schedule_status(schedule.id, "interrupted")
+        kinds: frozenset[str] = frozenset({"run_finished", SCHEDULE_RUN_ENDED_EVENT})
+        async with runtime.bus.subscribe_kinds(kinds) as feed:
+            await scheduler.start()
+            resumed: RunRecord = await manager.resume(cut.id)
+            async with asyncio.timeout(WAIT_S):
+                assert (await manager.wait(resumed.id)).status == "done"
+                await scheduler.drain()
+            events: list[EventRecord] = [feed.queue.get_nowait() for _ in range(feed.queue.qsize())]
+        assert [event.run_id for event in events if event.kind == "run_finished"] == [resumed.id]
+        told: list[PushMessage | None] = [
+            notice_message(event) if event.run_id == SYSTEM_RUN_ID else await run_message(store, event)
+            for event in events
+        ]
+        assert len([message for message in told if message is not None]) == tells, events
+        assert (await store.get_schedule(schedule.id)).last_status == "done"
+
+
+async def test_a_store_error_as_a_resumed_run_is_taken_does_not_end_the_scheduler(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3855: the store raises its own error, which is no ``DotError``, when its file is locked."""
+    async with _scheduling(login_env) as (runtime, _, scheduler):
+        _, cut = await _cut_firing(runtime, SCHEDULE_SOURCE, None)
+        tries: asyncio.Queue[float] = asyncio.Queue()
+
+        async def _locked(now: float) -> None:
+            tries.put_nowait(now)
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(scheduler, "_follow_resumed", _locked)
+        loop: asyncio.Task[None] = await scheduler.start()
+        async with asyncio.timeout(WAIT_S):
+            await tries.get()  # the first tick's own try
+            for _ in range(2):  # the second resume is heard only by a loop that outlived the first one's failure
+                await runtime.bus.emit(cut.id, RESUMED_EVENT, {}, False)
+                await tries.get()
+        assert not loop.done()
+
+
 async def test_a_resumed_run_under_a_newer_run_of_the_schedule_is_still_followed(login_env: dict[str, str]) -> None:
     async with _scheduling(login_env) as (runtime, manager, scheduler):
         store = runtime.store
-        schedule, cut = await _cut_firing(runtime, SCHEDULE_SOURCE)
+        schedule, cut = await _cut_firing(runtime, SCHEDULE_SOURCE, None)
         assert schedule.next_run_at is not None and schedule.thread_id is not None
         # A run of it started by hand since, in a chat of its own, is its last; then the owner resumes the cut one.
         chat: ThreadRecord = await store.create_thread("Digest · by hand", SCHEDULE_SOURCE)
@@ -155,7 +209,7 @@ async def test_the_resumed_follow_up_of_the_owner_is_not_the_schedules_run(login
     async with _scheduling(login_env) as (runtime, manager, scheduler):
         store = runtime.store
         # The chat's run that the daemon's end cut was the owner's own message there, not a firing.
-        schedule, cut = await _cut_firing(runtime, UI_SOURCE)
+        schedule, cut = await _cut_firing(runtime, UI_SOURCE, None)
         assert schedule.next_run_at is not None and schedule.thread_id is not None
         resumed: RunRecord = await manager.resume(cut.id)
         await scheduler.tick(schedule.next_run_at + 5)

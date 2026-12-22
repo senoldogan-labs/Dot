@@ -36,6 +36,12 @@ class ScheduleMissed(FrozenModel):
 SCHEDULE_RUN_ENDED_EVENT: str = "schedule_run_ended"
 
 
+# The event, kept with a run that goes on from a schedule's cut one (item 553), of the scheduler taking it as the
+# schedule's run: from then on the schedule tells its end, at its level, and the general notice of it stays unsent (item
+# 3855).
+SCHEDULE_FOLLOWS_EVENT: str = "schedule_follows"
+
+
 # How a schedule's run ended as its owner is told it: the run's status, or ``partial`` for one stored failed that ended
 # partly done (item 2581).
 type EndStatus = RunStatus | Literal["partial"]

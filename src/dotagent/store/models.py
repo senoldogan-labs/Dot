@@ -505,6 +505,8 @@ TEMPLATE_SOURCE: str = "template:"
 TEXT_IMPORT_SOURCE: str = "import:text"
 FILE_IMPORT_SOURCE: str = "import:file"
 OWNER_SOURCE: str = "owner"
+# The ``source`` of the runs that resume another run (``agent/resume.py``).
+RESUME_SOURCE: str = "resume"
 RUN_SOURCE: str = "run"
 # What a request to make an agent may give as its ``source``: an address, or a kind of the above but the owner's and a
 # run's, which the store gives the agent that comes with none.
