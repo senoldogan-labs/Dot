@@ -54,6 +54,7 @@ from dotagent.tools.channels import channel_of
 from dotagent.tools.context import Gate, ToolContext
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.registry import ToolRegistry
+from dotagent.tools.write_turn import WriteCutShort
 
 log = get_logger(__name__)
 
@@ -218,6 +219,16 @@ def call_traits(tool: RegisteredTool, arguments: JsonObject) -> CallTraits:
     return CallTraits(call_parallel(tool, arguments), call_limit(tool, arguments), call_retries(tool, arguments))
 
 
+def _timed_out(exc: TimeoutError, name: str, limit_s: float) -> str:
+    """The text of a call that ran out of time; of one that had begun to write, that the write may have landed."""
+    if isinstance(exc.__cause__, WriteCutShort):
+        return (
+            f"{name} timed out after {limit_s:.0f}s while it was writing {exc.__cause__.path}: the outcome is unknown, "
+            "the change may be on disk. Read it before you write there again."
+        )
+    return f"{name} timed out after {limit_s:.0f}s."
+
+
 def _describe_failure(exc: Exception, tool: RegisteredTool, timeout_s: float | None = None) -> str:
     """The text the model sees for a call that failed: what an expected error says, or the kind and the words of one
     that no tool expects (a fault in Dot, not in what the call asked)."""
@@ -240,7 +251,7 @@ def _describe_failure(exc: Exception, tool: RegisteredTool, timeout_s: float | N
     if isinstance(exc, DotError):
         return str(exc)
     if isinstance(exc, TimeoutError):
-        return f"{tool.spec.name} timed out after {tool.timeout_s if timeout_s is None else timeout_s:.0f}s."
+        return _timed_out(exc, tool.spec.name, tool.timeout_s if timeout_s is None else timeout_s)
     if isinstance(exc, OSError):
         return f"Operating system error: {exc}"
     return f"{tool.spec.name} failed with an unexpected error ({type(exc).__name__}): {exc}"
@@ -561,6 +572,9 @@ def _failure_result(exc: Exception, tool: RegisteredTool, limit_s: float, note: 
         base: ToolResult = ok(text)
     elif isinstance(exc, PolicyDenied):
         base = refuse(text)
+    elif isinstance(exc.__cause__, WriteCutShort):
+        # The file may have changed, so the write stays open until a look at it, as one not read back does (item 2568).
+        base = fail(text).model_copy(update={"unheld_write": True})
     else:
         base = fail(text)
     noted: ToolResult = _with_approval_note(base, note)

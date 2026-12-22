@@ -60,6 +60,7 @@ from dotagent.tools.context import ToolContext, mcp_run_sandbox
 from dotagent.tools.files import read_flags, resolve_path
 from dotagent.tools.schema import tool_parameters_schema
 from dotagent.tools.third_party import CRAWL_FOLDER
+from dotagent.tools.write_turn import WriteTurn, in_write_turn
 from dotagent.web.addresses import non_public_address
 from dotagent.web.crawl import (
     CrawledPage,
@@ -864,9 +865,11 @@ def render_index(result: CrawlResult, files: tuple[Path, ...], nonce: str) -> st
     return "\n".join(lines)
 
 
-def _crawl_files(workspace: Path, name: str, result: CrawlResult, nonce: str) -> tuple[Path, ...]:
+def _crawl_files(workspace: Path, name: str, result: CrawlResult, nonce: str, turn: WriteTurn) -> tuple[Path, ...]:
     """Write every page of the crawl as a Markdown file in the new folder ``name`` of the workspace's crawls and the
-    index next to them, each folder and file made with no link followed on the way (item 681)."""
+    index next to them, each folder and file made with no link followed on the way (item 681), and none once the call
+    of ``turn`` has ended (item 3703)."""
+    turn.begin()
     crawls: int = workspace_folder(workspace, (CRAWL_FOLDER,), make=True)
     try:
         os.mkdir(name, 0o777, dir_fd=crawls)
@@ -877,9 +880,11 @@ def _crawl_files(workspace: Path, name: str, result: CrawlResult, nonce: str) ->
     try:
         files: list[Path] = []
         for number, page in enumerate(result.pages, start=1):
+            turn.begin()
             write_new(folder, f"{number:03d}.md", page_markdown(page).encode("utf-8"))
             files.append(root / f"{number:03d}.md")
         written: tuple[Path, ...] = tuple(files)
+        turn.begin()
         write_new(folder, "index.md", (render_index(result, written, nonce) + "\n").encode("utf-8"))
     finally:
         os.close(folder)
@@ -956,8 +961,10 @@ def _crawl_tool() -> RegisteredTool:
             return mark_untrusted(ok(f"{render_index(result, (), nonce)}\n\n{inline}"))
         host: str = scope.url.split("//", 1)[-1].split("/", 1)[0].replace(":", "-")
         name: str = f"{host}-{time.strftime('%Y%m%d-%H%M%S')}-{nonce[:6]}"
-        files: tuple[Path, ...] = await asyncio.to_thread(_crawl_files, ctx.workspace, name, result, nonce)
         root: Path = ctx.workspace / CRAWL_FOLDER / name
+        files: tuple[Path, ...] = await in_write_turn(
+            root, lambda turn: _crawl_files(ctx.workspace, name, result, nonce, turn)
+        )
         return mark_untrusted(
             ok(
                 f"{render_index(result, files, nonce)}\n\nThe pages are {len(inline)} characters in all, more than one "
