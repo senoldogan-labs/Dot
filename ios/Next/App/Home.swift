@@ -786,12 +786,10 @@ struct HomeList: View {
         }
         .navigationTitle(tab == .tasks
             ? String(localized: "Tasks", comment: "Home: the Tasks root of the floating bar (item 3626)")
-            : String(localized: "Bots", comment: "Title of the home: the list of bots"))
+            : String(localized: "Chats", comment: "Title of the chat list"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-        }
+        .toolbar { rootHead }
         .onAppear {
             guard let startsSearch, !startsSearch.isEmpty, query.isEmpty else { return }
             query = startsSearch
@@ -876,11 +874,10 @@ struct HomeList: View {
         }
     }
 
-    /// The Chats root's full list (items 3604, 3615, 3616, 3624 and 3625): its large title and round search
-    /// button, the filter chips under them, then in All Dot's row pinned at the top with the waiting rows
+    /// The Chats root's full list (items 3604, 3615, 3616, 3624 and 3625), under its head (`rootHead`): the filter
+    /// chips, then in All Dot's row pinned at the top with the waiting rows
     /// directly under it, the first steps and every other row, as they stand (`everyRow`).
     @ViewBuilder private var chats: some View {
-        chatsHeader
         offlineLine
         filterChips
         if emptyFilter == .all {
@@ -956,27 +953,21 @@ struct HomeList: View {
         return linked && noChats && onlyDot && !hidden && model.pendingChats.isEmpty ? .all : nil
     }
 
-    /// The Chats root's title row (item 3616): the large title at the left and one round glass search button at
-    /// the right, which opens the search field at the foot and focuses it (`focusSearch`, as ⌘K does). The
-    /// inline navigation title stays hidden as it stands; Tasks keeps its own head and no title row.
-    private var chatsHeader: some View {
-        HStack(alignment: .center, spacing: Space.s) {
-            Text(String(localized: "Chats", comment: "Title of the chat list"))
-                .textRole(.largeTitle).foregroundStyle(Tone.text)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: Space.s)
-            Button { focusSearch() } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(.body, weight: .medium))
-                    .foregroundStyle(Tone.text)
-                    .frame(width: Metric.hit, height: Metric.hit)
-                    .interactiveGlass(in: Circle())
+    /// The head of the Chats and Tasks roots (items 3616 and 3810): the root's large title at the left and, on Chats,
+    /// the round search button at the right, which opens the search field at the foot and focuses it (`focusSearch`, as
+    /// ⌘K does). Both stand in the navigation bar itself: drawn in the list, they left the bar empty above them.
+    @ToolbarContentBuilder private var rootHead: some ToolbarContent {
+        RootTitle(title: tab == .tasks
+            ? String(localized: "Tasks", comment: "Home: the Tasks root of the floating bar (item 3626)")
+            : String(localized: "Chats", comment: "Title of the chat list"))
+        if tab != .tasks {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { focusSearch() } label: {
+                    AppLabel(String(localized: "Search", comment: "Home: the search of bots, chats and messages"), systemImage: "magnifyingglass", textStyle: .body)
+                }
+                .accessibilityIdentifier("home.searchButton")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "Search", comment: "Home: the search of bots, chats and messages"))
-            .accessibilityIdentifier("home.searchButton")
         }
-        .padding(.horizontal, Space.gutter).padding(.top, Space.s)
     }
 
     /// The home's filters as capsule chips under the title (item 3616, replacing item 3519's underlined words):
