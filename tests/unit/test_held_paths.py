@@ -123,12 +123,13 @@ def test_the_browser_is_given_copies_of_what_was_checked(tmp_path: Path, monkeyp
     old: Path = tmp_path / "home" / "uploads" / "old"
     old.mkdir(parents=True)
     os.utime(old, (time.time() - 2 * 86400, time.time() - 2 * 86400))
-    copies: list[str] = upload_copies([checked, checked], time.time())
+    uploads: Path = tmp_path / "home" / "uploads"
+    copies: list[str] = upload_copies([checked, checked], uploads / "first", time.time(), WriteTurn())
     assert [Path(copy).read_text(encoding="utf-8") for copy in copies] == ["mine\n", "mine\n"]
     assert not old.exists() and all(not copy.startswith(str(workspace)) for copy in copies)
     _swap(workspace / "notes", secret)
     with pytest.raises(OSError):
-        upload_copies([checked], time.time())
+        upload_copies([checked], uploads / "second", time.time(), WriteTurn())
 
 
 @pytest.mark.macos
