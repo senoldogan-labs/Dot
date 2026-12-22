@@ -88,6 +88,11 @@ final class SettingsTests: XCTestCase {
             body: #"{"message":"a secret must be at least 4 characters","context":{"reason":"too_short"}}"#)
         XCTAssertEqual(refusedSecret.contextReason, "too_short")
         XCTAssertNil(DaemonRequestError.status(path: "/x", code: 404, body: #"{"detail":"Not Found"}"#).contextReason)
+        let outrun: DaemonRequestError = .status(
+            path: "/api/phone/apns", code: 409,
+            body: #"{"message":"a later registration of this phone is kept","context":{"order":4,"kept":1790000000000}}"#)
+        XCTAssertEqual(outrun.keptOrder, 1_790_000_000_000)
+        XCTAssertNil(refusedSecret.keptOrder)
     }
 
     func testAScheduleEditWritesEveryKeyNullsIncluded() throws {

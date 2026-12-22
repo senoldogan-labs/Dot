@@ -506,6 +506,10 @@ class PushSubscriptionHeld(DotError):
     """A web push subscription's address is kept for another key, which alone may change it (item 3727)."""
 
 
+class RegistrationOutrun(DotError):
+    """A phone's device post reached the Mac after a later one of the same phone (item 3725): it changes nothing."""
+
+
 class UndoError(DotError):
     """The journal of a run's file changes cannot be written or read, or a change cannot be taken back."""
 

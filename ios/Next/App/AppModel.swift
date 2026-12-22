@@ -168,6 +168,8 @@ final class AppModel {
     @ObservationIgnored private(set) var visiblePushThread: String?
 
     func refreshPrivateTaskPreviews() { push?.previewSettingChanged() }
+    /// Takes the preview key out of the keychain; the tests put their own in.
+    @ObservationIgnored var revokePreviewKey: () -> Bool = PreviewKeyStore.revoke
 
     func bind(push: PhonePush) {
         self.push = push
@@ -644,6 +646,9 @@ final class AppModel {
         self.host = host
         self.asks = asks
         phase = .ready
+        // A phone paired again without leaving the app has had no return to it: the key it owes goes before this Mac hears
+        // the choice (item 3725).
+        PreviewKeyStore.removeOwedKey(defaults: .standard, revoke: revokePreviewKey)
         push?.connect(to: engine.api)
         noticeWatching?.cancel()
         noticeWatching = Task { [weak self, box = engine.outbox] in
@@ -851,6 +856,8 @@ final class AppModel {
         if phase == .background { inBackground = true }
         if phase == .active {
             inBackground = false
+            // Before the engine is asked for: a forgotten Mac's key goes while the phone is paired with none (item 3725).
+            PreviewKeyStore.removeOwedKey(defaults: .standard, revoke: revokePreviewKey)
             readAgain()
         }
         guard let engine else { return }
@@ -859,6 +866,7 @@ final class AppModel {
             PhaseMeter.resume()
             if !foregroundStarted {
                 beginForeground(engine)
+                push?.foreground()
                 return
             }
             perf.appeared()

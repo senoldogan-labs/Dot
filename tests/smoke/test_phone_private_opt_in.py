@@ -8,7 +8,10 @@ from pathlib import Path
 import pytest
 from phone_stand_ins import MAC, own_home_of, pair_phone, served
 
-from dotagent.notify.private_preview import KEY_HEADER, opted_in
+from dotagent.core.types import JsonObject
+from dotagent.notify.apns_watch import LIVE_REGISTERED_EVENT
+from dotagent.notify.private_preview import KEY_HEADER, ORDER_HEADER, opted_in
+from dotagent.store.models import EventRecord
 
 pytestmark = pytest.mark.asyncio
 
@@ -38,6 +41,48 @@ async def test_the_opt_in_is_kept_until_the_phone_registers_without_a_key_or_is_
         assert await opted_in(runtime.store, other_id)
         assert (await client.delete(f"/phone/phones/{other_id}", headers=MAC)).status_code == 204
         assert not await opted_in(runtime.store, other_id)
+
+
+async def test_a_phone_that_turns_previews_on_has_its_card_told_at_once(
+    own_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3725: a card on the phone holds the chat's words until it is told generic rows, so the first registration
+    with a key tells it; the same choice again tells it nothing."""
+    async with served(own_home) as (client, _, runtime):
+        _, phone = await pair_phone(client)
+        told: list[str] = []
+        emit = runtime.bus.emit
+
+        async def watched(run_id: str, kind: str, data: JsonObject, persist: bool) -> EventRecord:
+            told.append(kind)
+            return await emit(run_id, kind, data, persist)
+
+        monkeypatch.setattr(runtime.bus, "emit", watched)
+        for headers in (phone, {**phone, KEY_HEADER: _KEY}, {**phone, KEY_HEADER: _KEY}):
+            assert (await client.post("/phone/apns", json=_TOKENS, headers=headers)).status_code == 204
+        assert told.count(LIVE_REGISTERED_EVENT) == 1
+
+
+async def test_a_post_that_comes_after_a_later_one_changes_nothing(own_home: Path) -> None:
+    """Item 3725: the phone gave up on "previews are off", turned them on again and was answered; the first post then
+    comes out of the tunnel. A post with no place, as an older app sends it, is taken as before."""
+    async with served(own_home) as (client, _, runtime):
+        phone_id, phone = await pair_phone(client)
+        on: dict[str, str] = {**phone, KEY_HEADER: _KEY, ORDER_HEADER: "12"}
+        assert (await client.post("/phone/apns", json=_TOKENS, headers=on)).status_code == 204
+        for late in ("11", "12"):
+            old: dict[str, object] = {**_TOKENS, "device_token": "cd" * 32}
+            answer = await client.post("/phone/apns", json=old, headers={**phone, ORDER_HEADER: late})
+            assert answer.status_code == 409
+            assert answer.json()["context"] == {"order": int(late), "kept": 12}
+        assert await opted_in(runtime.store, phone_id)
+        assert [device.device_token for device in await runtime.store.list_apns_devices()] == ["ab" * 32]
+        for place, status in (("x", 422), ("13", 204)):
+            off: dict[str, str] = {**phone, ORDER_HEADER: place}
+            assert (await client.post("/phone/apns", json=_TOKENS, headers=off)).status_code == status
+        assert not await opted_in(runtime.store, phone_id)
+        assert (await client.post("/phone/apns", json=_TOKENS, headers={**phone, KEY_HEADER: _KEY})).status_code == 204
+        assert await opted_in(runtime.store, phone_id)
 
 
 async def test_the_opt_in_is_kept_before_the_device_is(own_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:

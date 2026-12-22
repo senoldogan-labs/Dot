@@ -35,7 +35,15 @@ from dotagent.notify.apns import FLEET_ID
 from dotagent.notify.apns_watch import LIVE_REGISTERED_EVENT
 from dotagent.notify.live_start import forget_live_start_token, keep_live_start_token
 from dotagent.notify.owner import tell_owner
-from dotagent.notify.private_preview import KEY_HEADER, forget_opt_in, record_opt_in
+from dotagent.notify.private_preview import (
+    KEY_HEADER,
+    ORDER_HEADER,
+    forget_opt_in,
+    forget_order,
+    opted_in,
+    record_opt_in,
+    take_order,
+)
 from dotagent.notify.settings import PushSettings, forget_push_settings, keep_push_settings, push_settings_of
 from dotagent.payments.keys import PaymentKeys
 from dotagent.phone.handover import PhoneHandover
@@ -280,6 +288,7 @@ def _kept_steps(ctx: ServerContext, phone_id: str) -> tuple[_RemovalStep, ...]:
         ("push_subscriptions", partial(store.delete_phone_push_subscriptions, phone_id)),
         ("live_start_token", partial(forget_live_start_token, store, phone_id)),
         ("preview_opt_in", partial(forget_opt_in, store, phone_id)),
+        ("preview_order", partial(forget_order, store, phone_id)),
         ("push_settings", partial(forget_push_settings, store, phone_id)),
         ("performance_reports", partial(forget_reports, store, phone_id)),
     )
@@ -328,7 +337,17 @@ async def _register_apns(
     ctx: ServerContext, phones: PairedPhones, registration: ApnsRegistration, http: Request
 ) -> Response:
     phone_id: str = asking_phone(http)
-    encoded: str | None = http.headers.get(KEY_HEADER)
+    async with ctx.preview_keys.registering:
+        await take_order(ctx.runtime.store, phone_id, http.headers.get(ORDER_HEADER))
+        await _keep_registration(ctx, phones, registration, phone_id, http.headers.get(KEY_HEADER))
+    return Response(status_code=204)
+
+
+async def _keep_registration(
+    ctx: ServerContext, phones: PairedPhones, registration: ApnsRegistration, phone_id: str, encoded: str | None
+) -> None:
+    """Keep the device ``phone_id`` registers and what it says of private previews."""
+    turned_on: bool = encoded is not None and not await opted_in(ctx.runtime.store, phone_id)
     # The opt-in goes first: an event handled between the device and the opt-in being kept would send detailed
     # text to a phone that opts in for the first time (item 3026).
     await record_opt_in(ctx.runtime.store, phone_id, encoded)
@@ -338,10 +357,13 @@ async def _register_apns(
     if not _still_paired(phones, phone_id):
         await ctx.runtime.store.delete_apns_device(phone_id)
         await forget_opt_in(ctx.runtime.store, phone_id)
+        await forget_order(ctx.runtime.store, phone_id)
         raise NotFoundError("that phone is not paired", {})
     ctx.preview_keys.set(phone_id, registration.device_token, encoded)
     log.info("apns_device_registered", phone=phone_id, environment=registration.environment)
-    return Response(status_code=204)
+    if turned_on:
+        # A card already on the phone holds the chat's words until it is told its generic rows (item 3725).
+        await ctx.runtime.bus.emit(SYSTEM_RUN_ID, LIVE_REGISTERED_EVENT, {"phone_id": phone_id}, False)
 
 
 async def _register_live_activity(

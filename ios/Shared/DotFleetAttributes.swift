@@ -1,4 +1,5 @@
 import ActivityKit
+import Foundation
 
 /// The key the daemon keeps the activity's token under, `FLEET_ID` in `notify/apns.py`.
 let fleetActivityId: String = "fleet"
@@ -53,5 +54,35 @@ extension DotFleetAttributes.ContentState {
     /// the first row. `nil` for a card with no row yet.
     var tapRunId: String? {
         rows.first { $0.status == "waiting" }?.runId ?? rows.first { $0.status == "working" }?.runId ?? rows.first?.runId
+    }
+}
+
+extension DotFleetAttributes {
+    /// The app group's key that says the widget may draw what a card carries (item 3725). Absent until the app says so,
+    /// and the card is drawn generic until then: the Mac may not have heard that Private task previews are on.
+    static let detailAllowed: String = "liveCardDetailAllowed"
+}
+
+extension DotFleetAttributes.ContentState {
+    /// The card with no chat title, bot name or step: the rows the Mac sends a phone with previews on
+    /// (`_generic_fleet`, notify/apns_watch.py).
+    var generic: DotFleetAttributes.ContentState {
+        DotFleetAttributes.ContentState(active: active, rows: rows.map { row in
+            let line: String =
+                switch row.status {
+                case "waiting": "Waiting for you"
+                case "done": "Done"
+                case "failed": "Failed"
+                default: "Working"
+                }
+            return DotFleetAttributes.Row(
+                runId: row.runId, title: "Dot", agent: "", status: row.status, kind: row.status, line: line,
+                startedAt: row.startedAt)
+        })
+    }
+
+    /// What the widget draws, by the app group's `shared` defaults.
+    func drawn(_ shared: UserDefaults?) -> DotFleetAttributes.ContentState {
+        shared?.bool(forKey: DotFleetAttributes.detailAllowed) == true ? self : generic
     }
 }

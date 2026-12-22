@@ -7988,12 +7988,24 @@ class Store:
 
     @_writing
     async def delete_apns_device(self, phone_id: str) -> bool:
-        """Forget the app of the phone ``phone_id`` and its Live Activities: the phone was removed, or APNs said its
-        token is gone. Whether anything of it was kept."""
+        """Forget the app of the phone ``phone_id`` and its Live Activities: the phone was removed.
+        Whether anything of it was kept."""
         device = await self._db.execute("DELETE FROM apns_devices WHERE phone_id = ?", (phone_id,))
         activities = await self._db.execute("DELETE FROM live_activities WHERE phone_id = ?", (phone_id,))
         await self._db.commit()
         return device.rowcount + activities.rowcount > 0
+
+    @_writing
+    async def delete_gone_apns_device(self, phone_id: str, device_token: str) -> bool:
+        """Forget the app of the phone ``phone_id`` and its Live Activities, as APNs said ``device_token`` is gone, and
+        say whether that was still its token: one the phone registered meanwhile stays (item 3725)."""
+        gone = await self._db.execute(
+            "DELETE FROM apns_devices WHERE phone_id = ? AND device_token = ?", (phone_id, device_token)
+        )
+        if gone.rowcount:
+            await self._db.execute("DELETE FROM live_activities WHERE phone_id = ?", (phone_id,))
+        await self._db.commit()
+        return gone.rowcount > 0
 
     @_writing
     async def set_live_activity(self, run_id: str, phone_id: str, token: str, now: float) -> LiveActivity:
