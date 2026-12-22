@@ -149,6 +149,7 @@ _GROUP_NAMES: dict[GroupKind, str] = {
     "terminal": "a terminal session",
     "claude_code": "the Claude Code program",
     "codemode": "a code-mode script",
+    "opencode": "OpenCode's server",
 }
 _ARGUMENTS_CHARS: int = 200
 _RESULT_CHARS: int = 300

@@ -20,7 +20,9 @@ of its own (``sandboxed``) whose data, state and cache it may write and whose co
 reaches back to its port. A yolo run's server is the other one, as before, and never runs what the confined one left.
 
 The server starts when a run or the list of free models needs it and stops once it has served nothing for
-``[providers.opencode] idle_stop_s``, and with the daemon.
+``[providers.opencode] idle_stop_s``, and with the daemon. It leads a process group of its own, so that what
+it started in that group ends with it, and one a crash of the daemon left behind is ended at the next start
+(:mod:`dotagent.process_groups`).
 """
 
 import asyncio
@@ -28,6 +30,7 @@ import base64
 import json
 import os
 import shutil
+import signal
 import socket
 import stat
 import time
@@ -56,6 +59,8 @@ from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.types import Effort
 from dotagent.llm.wire import get_list, get_obj, get_objects, get_str
 from dotagent.policy.sandbox import confined_server
+from dotagent.process_groups import end_group_left, record_group
+from dotagent.tools.shell import kill_group
 from dotagent.updates.plan import Version, parse_version, shown
 
 log = get_logger(__name__)
@@ -512,7 +517,12 @@ class OpenCodeServer:
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
+            # A group of its own, so that what the server starts ends with it (:meth:`_release`).
+            start_new_session=True,
         )
+        # Written down until then: a daemon that dies with the server at work leaves it to the next start. It serves
+        # runs, and is none's own.
+        record_group(process.pid, "", "opencode", "OpenCode's server")
         assert process.stdout is not None
         password: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         # No proxy of the environment: the password would go to it in the clear.
@@ -565,14 +575,18 @@ class OpenCodeServer:
         return live
 
     async def _release(self, live: _Live) -> None:
+        """End the server and everything it started that is still there: SIGTERM to its group, then, once it ended or
+        after :data:`_STOP_GRACE_S`, SIGKILL. A server that ended by itself may have left some behind too."""
         if live.process.returncode is None:
-            live.process.terminate()
+            with suppress(ProcessLookupError, PermissionError):
+                os.killpg(live.process.pid, signal.SIGTERM)
             try:
                 async with asyncio.timeout(_STOP_GRACE_S):
                     await live.process.wait()
             except TimeoutError:
-                live.process.kill()
+                kill_group(live.process.pid)
                 await live.process.wait()
+        await asyncio.to_thread(end_group_left, live.process.pid)
         await live.client.aclose()
         # A process the server left behind may hold its output open: the copy is then given up, not waited for.
         try:

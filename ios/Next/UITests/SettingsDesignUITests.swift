@@ -347,12 +347,12 @@ final class SettingsDesignUITests: XCTestCase {
     func testWorkOrderReadFailureShowsWithoutWaitingRows() {
         let app = launchAgents("settings-agents-orders-read-failure")
         XCTAssertTrue(app.descendants(matching: .any)["agents.workOrders.failure"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.textFields["agents.workOrder.answer.wo_1"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["agents.workOrder.answer.wo_1"].firstMatch.exists)
     }
 
     func testRefusedWorkOrderAnswerKeepsTheDraft() {
         let app = launchAgents("settings-agents-orders-write-failure")
-        let answer = app.textFields["agents.workOrder.answer.wo_1"]
+        let answer = app.descendants(matching: .any)["agents.workOrder.answer.wo_1"].firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 10))
         for _ in 0..<4 where !answer.isHittable { app.swipeUp() }
         answer.tap()
@@ -364,9 +364,100 @@ final class SettingsDesignUITests: XCTestCase {
         XCTAssertEqual(answer.value as? String, "Check the March leads")
     }
 
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), element.debugDescription)
+        for _ in 0..<8 where !element.isHittable { app.swipeUp() }
+        XCTAssertTrue(element.isHittable, element.debugDescription)
+    }
+
+    /// The question stands in a popover on its row, which has no Cancel: a tap beside it leaves it.
+    private func leaveQuestion(_ app: XCUIApplication) {
+        let outside = app.otherElements["PopoverDismissRegion"].firstMatch
+        XCTAssertTrue(outside.waitForExistence(timeout: 5))
+        outside.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        XCTAssertTrue(outside.waitForNonExistence(timeout: 5))
+    }
+
+    func testBlankAnswerCannotSendAndDropRequiresASecondTap() {
+        let app = launchAgents("settings-agents-orders-write-failure")
+        let answer = app.descendants(matching: .any)["agents.workOrder.answer.wo_1"].firstMatch
+        let send = app.buttons["agents.workOrder.send.wo_1"]
+        let drop = app.buttons["agents.workOrder.drop.wo_1"]
+        reveal(send, in: app)
+        XCTAssertFalse(send.isEnabled)
+        answer.tap()
+        answer.typeText("   ")
+        XCTAssertFalse(send.isEnabled)
+        reveal(drop, in: app)
+        drop.tap()
+        let confirm = app.buttons["Drop work order"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        leaveQuestion(app)
+        XCTAssertTrue(drop.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["agents.workOrders.failure"].firstMatch.exists)
+        drop.tap()
+        confirm.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["agents.workOrders.failure"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testBothOwnerLineDeletePathsAskBeforeRemovingTheLine() {
+        let app = launchAgents("settings-memory")
+        let line = app.buttons.matching(identifier: "memory.ownerLine").firstMatch
+        let probe = app.buttons["fixture.ownerLineWrites"]
+        func checkWrites(_ count: Int) {
+            probe.tap()
+            let observed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", String(count)), object: probe)
+            XCTAssertEqual(XCTWaiter.wait(for: [observed], timeout: 5), .completed, "fixture PUT count")
+        }
+        reveal(line, in: app)
+        checkWrites(0)
+        line.tap()
+        app.alerts.buttons["Delete"].tap()
+        let confirm = app.buttons["Delete line"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        leaveQuestion(app)
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        checkWrites(0)
+        line.press(forDuration: 1)
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(line.waitForNonExistence(timeout: 5))
+        checkWrites(1)
+    }
+
+    func testRetryReplacesOnlyTheNamedFailedSection() {
+        let app = launchAgents("activity-partial")
+        let ready = app.buttons["activity.retry.drafts"]
+        let watchers = app.buttons["activity.retry.watchers"]
+        reveal(ready, in: app)
+        XCTAssertTrue(app.staticTexts["Ready"].exists)
+        XCTAssertTrue(watchers.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "No activity today")).firstMatch.waitForExistence(timeout: 5))
+        ready.tap()
+        XCTAssertTrue(ready.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(watchers.exists, "a Retry must not reload the other failed route")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "No activity today")).firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testDismissingAFailedBriefWriteLeavesTheSwitchOff() {
+        let app = launchAgents("activity-partial")
+        let toggle = app.switches["Morning brief"]
+        reveal(toggle, in: app)
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.tap() // The fixture supports GET, but rejects PUT.
+        let dismiss = app.buttons["activity.dismissWriteIssue"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 5))
+        for _ in 0..<8 where !dismiss.isHittable { app.swipeDown() }
+        dismiss.tap()
+        XCTAssertTrue(dismiss.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0")
+    }
+
     private func launchAgents(_ scene: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-DotNextScene", scene, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if scene == "settings-memory" { app.launchArguments += ["-DotNextOwnerLineWriteProbe", "YES"] }
         app.launch()
         return app
     }

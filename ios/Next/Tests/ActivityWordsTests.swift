@@ -25,6 +25,13 @@ final class ActivityWordsTests: XCTestCase {
         AwayRun(runId: id, title: id, source: "team", agentId: agent, status: status, createdAt: 0, finishedAt: nil, answer: "", threadId: nil)
     }
 
+    func testTheConnectionIsSaidOnceAndASectionsOwnFailureStaysItsOwn() {
+        let own: SettingsFailure = .other("Section unavailable")
+        XCTAssertEqual(activityConnectionFailure([.drafts: own, .brief: .unreachable, .watchers: .unreachable]), .unreachable)
+        XCTAssertNil(activityConnectionFailure([.drafts: own, .away: .daemonTooOld]))
+        XCTAssertNil(activityConnectionFailure([:]))
+    }
+
     func testAnAgentsProfileShowsOnlyItsOwnWork() {
         let all: ActivityView = ActivityView(
             waiting: [], working: [row(kind: "run", section: "working", href: "", runId: "a", actor: "agt_scout")],

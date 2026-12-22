@@ -106,9 +106,9 @@ def test_each_install_is_updated_and_put_back_with_its_own_command() -> None:
         "--ignore-scripts",
         "@anthropic-ai/claude-code@2.1.340",
     )
-    assert back_argv(CLAUDE_CODE, NPM, "/opt/homebrew/bin/claude", "npm", "2.1.332")[-2:] == (
-        "@anthropic-ai/claude-code@2.1.332",
-        "--prefer-offline",
+    assert (
+        back_argv(CLAUDE_CODE, NPM, "/opt/homebrew/bin/claude", "npm", "2.1.332")[-1]
+        == "@anthropic-ai/claude-code@2.1.332"
     )
     native: ClaudeInstall = ClaudeInstall(kind="claude")
     assert update_argv(CLAUDE_CODE, native, "/u/.local/bin/claude", "", "2.1.340") == (

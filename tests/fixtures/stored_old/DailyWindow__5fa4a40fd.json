@@ -1,0 +1,6 @@
+{
+  "cron": "0 4 * * *",
+  "zone": "Europe/Istanbul",
+  "first_seen": 1700000000.0,
+  "through": null
+}
