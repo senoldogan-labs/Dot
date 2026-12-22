@@ -637,7 +637,8 @@ of the prompt.
 
 The composer's `/` menu lists MCP prompts by server and name. Pick a prompt, fill in the arguments it asks for, and
 insert its text into the draft. Review and edit the draft before sending it as a message. Text and embedded text
-resources can be inserted. A starter with images, audio, or other non-text content shows an error.
+resources can be inserted. A starter with images, audio, or other non-text content shows an error. A value Dot holds
+(a key it gave the server) shows as `***` in it.
 
 When an MCP call fails, Dot masks its error message and context before showing them to the model or recording
 connection diagnostics. The server address uses the same display form as Connectors, with the query and
@@ -646,11 +647,17 @@ credentials removed.
 A successful result is masked too, in every part that is shown: the text blocks and embedded resources, the names and
 addresses of links, and the media types lose the values Dot holds and what has a secret's known form. A text that is a
 JSON object or list is also masked by its fields, as the structured data is: under a field name that names a secret
-(`password`, `API token`) every string, number and `true` or `false` is hidden, and the other fields stay. A text with
-nothing to hide is shown as the server wrote it; one where a field had something to hide is written again without its
-spacing, and its numbers in Python's spelling (`1.50` as `1.5`). A JSON object among other words (in a code block, one to a line) and JSON written in a string of other JSON are
-masked in the same way. A JSON text nested too deeply to walk, or with a private key written over several fields, is
-not shown, nor is the rest of a text with too many cut-off JSON objects to read through, and a line says so.
+(`password`, `API token`, `signing_key`, `access_tokens`, `recovery_codes`) every string, number and `true` or `false`
+is hidden, and the other fields stay. Such a name is read whatever its capitals, spaces, invisible or full-width
+characters, and with a number after it (`password2`). `pin`, `otp` and `cvv` name a secret only when their value is
+digits. `tokens`, `max_tokens` and `secrets` name none. A text with nothing to hide is shown as the server wrote it; one
+where a field had something to hide is written again without its spacing, and its numbers in Python's spelling (`1.50`
+as `1.5`). A JSON object among other words (in a code block, one to a line) and JSON written in a string of other JSON,
+escaped once or more, are masked in the same way. In JSON that is broken, cut off or written as Python writes a record,
+the string of such a field is hidden up to its closing quote or the end of its line, and a list or an object up to its
+closing bracket or the end of the text; where a part was cut out and the quotes no longer pair up, the rest of the line
+is hidden too. A JSON text nested too deeply to walk, or with a private key written over
+several fields, is not shown, nor is the rest of a text with too many cut-off JSON objects to read through, and a line says so.
 
 **A server that asks for input during a call** (MCP elicitation, item 2330). Dot's client says it can be asked, so a
 server such as Gmail's that wants a confirmation before it sends asks Dot instead of refusing the call. The call that
