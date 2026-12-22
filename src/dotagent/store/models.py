@@ -10,7 +10,7 @@ from pydantic import Field, StringConstraints, model_validator
 
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.types import Effort, OneMessage, Speed
-from dotagent.policy.types import ApprovalMode
+from dotagent.policy.types import ApprovalMode, PaceClass
 from dotagent.store.kinds import KindBy, MemoryKind
 from dotagent.vault.cards import Brand
 
@@ -541,9 +541,6 @@ class AgentRecord(FrozenModel):
     # When the owner hid the agent from the lists (item 2465); ``None`` while it is in sight. Its schedules, watchers,
     # runs and asks go on as any agent's do: hiding only moves its row.
     hidden_at: float | None = None
-    # The team the agent was made with (item 2892): the one whose creation made it, by a ready team's Use or by the run
-    # that made the agent and then the team. ``None`` for an agent made on its own, as every agent was before.
-    made_with_team: str | None = None
 
 
 class BotLoadRow(FrozenModel):
@@ -1328,3 +1325,44 @@ class Correspondent(FrozenModel):
     run_id: str
     at: float
     handed_at: float | None
+
+
+class SpendAsk(FrozenModel):
+    """A spend to count against the site ``host``'s day, with what the day must have room for: it is counted only while
+    what was counted there after ``since`` and it add up to ``day_limit`` at most."""
+
+    host: str
+    amount: float
+    currency: str
+    since: float
+    day_limit: float
+
+
+class PaceAsk(FrozenModel):
+    """A public or social action to count toward the pace of the site ``host``."""
+
+    host: str
+    pace: PaceClass
+
+
+class StepCount(FrozenModel):
+    """What the gate counts for a step before it runs, in one write: the addresses a message of the chat ``chat_id``
+    goes to, the public or social action its site's pace counts and the spend."""
+
+    run_id: str
+    ts: float
+    chat_id: str | None
+    addresses: tuple[str, ...]
+    pace: PaceAsk | None
+    spend: SpendAsk | None
+
+
+class CountedStep(FrozenModel):
+    """The rows :class:`StepCount` wrote, which :meth:`dotagent.store.db.Store.uncount_step` takes back when the step
+    surely did not happen (item 3684): its spend's and its pace's, each with the run and the time, so that only that
+    row goes."""
+
+    run_id: str
+    ts: float
+    spend_row: int | None
+    pace_row: int | None

@@ -1,6 +1,7 @@
 """Typed configuration: the packaged ``defaults.toml`` deep-merged with the user's ``config.toml``."""
 
 import ipaddress
+import operator
 import re
 import tomllib
 from collections.abc import Mapping, Sequence
@@ -1083,7 +1084,10 @@ class McpServerConfig(FrozenModel):
     Values of ``env`` and ``headers`` may refer to secrets as ``${NAME}``; they are looked up like API keys
     (environment, ``.env``, Keychain). ``allow`` lists the server's tools to offer to the model (empty: all of them, up
     to a limit). ``oauth`` says that a server at a URL is signed in to as MCP's authorization asks, on Settings ›
-    Connect apps (item 279): Dot then sends the access token it keeps for the server and renews it. ``cwd`` is the
+    Connect apps (item 279): Dot then sends the access token it keeps for the server and renews it. ``read_only``
+    names the server's tools that the owner says only read (item 3736): a server is not believed about that unless Dot
+    chose it (:class:`dotagent.mcp.types.ToolHints`), so a tool of another that is not named may change things.
+    ``cwd`` is the
     folder a server Dot starts (a ``command``) starts in, a whole path; the workspace when it names none (item 637). The
     web-research server that comes with Dot starts in its own data folder, where a run cannot write, so that no file
     a run leaves in the workspace runs in it or in a program it starts. ``description`` is what
@@ -1102,6 +1106,9 @@ class McpServerConfig(FrozenModel):
     transport: McpTransport | None = None
     oauth: bool = False
     allow: list[str] = Field(default_factory=list)
+    # Written out only when it names a tool: an older Dot refuses a key it does not know, and so still reads a file of
+    # connected servers in which nobody used this one.
+    read_only: list[str] = Field(default_factory=list, exclude_if=operator.not_)
     enabled: bool = True
     startup_timeout_s: float = Field(default=60.0, gt=0)
     call_timeout_s: float = Field(default=120.0, gt=0)

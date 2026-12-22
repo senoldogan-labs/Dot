@@ -17,8 +17,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from phone_stand_ins import MAC, TAILNET_NAME, own_home_of, pair_phone, served
 
+from dotagent.agent.manager import RunManager
 from dotagent.agent.parking import KEPT_SEND_KEY
-from dotagent.core.errors import PaymentNotProven
+from dotagent.core.errors import PaymentNotProven, RunConflict
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.payments.keys import key_message, take_message
 from dotagent.payments.proof import PaymentProof, b64url, passkey_message, payment_challenge, payment_message
@@ -316,3 +317,81 @@ async def test_a_kept_payments_yes_is_judged_once_and_stored_before_the_work_is_
         assert answered.status_code == 200, answered.text
         assert judged[:1] == [kept.id]
         assert (await runtime.store.get_approval(kept.id)).status == "approved"
+
+
+async def _kept_payment_send(runtime: Runtime) -> tuple[str, str, ApprovalRecord]:
+    """A payment a run that ended kept for the owner, its answer carrying the work on: the chat, the run, the card."""
+    thread = await runtime.store.create_thread("Shop", "ui")
+    run: RunRecord = await runtime.store.create_run(
+        thread.id, "Buy it.", "task", SCRIPTED_MODEL, None, "ui", "medium", "standard", None, "yolo", False, None,
+        None,
+    )  # fmt: skip
+    await runtime.store.finish_run(run.id, "done", "Kept the payment for you.")
+    kept: ApprovalRecord = await runtime.store.create_kept_approval(
+        run.id, "browser_click", "Pay 12 EUR", "high", {"flags": ["financial"], KEPT_SEND_KEY: True, "exact": True},
+        "digest_1", time.time() + 3600, thread.id, None,
+    )  # fmt: skip
+    return thread.id, run.id, kept
+
+
+_ANY_PROOF: dict[str, str] = {
+    "kind": "phone", "key_id": "phone_1", "signature": "c2ln", "client_data": "", "authenticator_data": "",
+}  # fmt: skip
+
+
+async def _holds(record: ApprovalRecord, proof: PaymentProof) -> bool:
+    return True
+
+
+async def test_a_kept_payment_that_cannot_be_delivered_is_answered_again_and_delivered_once(own_home: Path) -> None:
+    """Item 3724: a run of another process works on the chat, so the yes reaches nobody: the card stays open, its proof
+    dropped, no page told and no run started. Answered again once that run ended, twice at the same moment (the phone
+    and the web), it is delivered once."""
+    async with served(own_home) as (client, _, runtime):
+        runtime.approvals.prove_payments_with(_holds)
+        thread_id, run_id, kept = await _kept_payment_send(runtime)
+        other: RunRecord = await runtime.store.create_run(
+            thread_id, "Elsewhere.", "task", SCRIPTED_MODEL, None, "cli", "medium", "standard", None, "yolo", False,
+            None, None,
+        )  # fmt: skip
+        decision: str = f"/approvals/{kept.id}/decision"
+
+        refused: httpx.Response = await client.post(decision, json=_yes(_ANY_PROOF), headers=MAC)
+
+        assert refused.status_code == 409 and "another process" in refused.text, refused.text
+        opened: ApprovalRecord = await runtime.store.get_approval(kept.id)
+        assert (opened.status, opened.decided_by, opened.decided_at) == ("left", None, None)
+        assert await runtime.store.payment_proof(kept.id) is None
+        assert await runtime.store.last_event(run_id, "approval_decided") is None
+        assert [listed.id for listed in await runtime.store.list_runs(10, thread_id)] == [other.id, run_id]
+
+        await runtime.store.finish_run(other.id, "done", "Done elsewhere.")
+        answers: list[httpx.Response] = list(
+            await asyncio.gather(*(client.post(decision, json=_yes(_ANY_PROOF), headers=MAC) for _ in range(2)))
+        )
+
+        assert sorted(answer.status_code for answer in answers) == [200, 409], [answer.text for answer in answers]
+        assert (await runtime.store.get_approval(kept.id)).status == "approved"
+        assert await runtime.store.payment_proof(kept.id) is not None
+        assert await runtime.store.last_event(run_id, "approval_decided") is not None
+        # The first run and the one the yes started. That one has no model to answer it and fails at once, and Dot may
+        # go on from it by itself in a run of its own (its source is "resume").
+        started: list[str] = [run.source for run in await runtime.store.list_runs(10, thread_id)]
+        assert started.count("ui") == 2, started
+
+
+async def test_a_kept_payment_that_loses_its_chat_to_another_start_stays_open(own_home: Path) -> None:
+    """Item 3724: the chat is claimed by something else as the yes is carried on (here a deletion, which claims it as a
+    start does): the yes reaches nobody and the card stays open."""
+    async with served(own_home) as (_, _, runtime):
+        runtime.approvals.prove_payments_with(_holds)
+        thread_id, run_id, kept = await _kept_payment_send(runtime)
+        manager: RunManager = RunManager(runtime)
+        proof: PaymentProof = PaymentProof.model_validate(_ANY_PROOF)
+
+        with manager.deleting_threads([thread_id]), pytest.raises(RunConflict):
+            await manager.decide(kept.id, True, "ui", "", proof)
+
+        assert (await runtime.store.get_approval(kept.id)).status == "left"
+        assert await runtime.store.payment_proof(kept.id) is None
+        assert [listed.id for listed in await runtime.store.list_runs(10, thread_id)] == [run_id]

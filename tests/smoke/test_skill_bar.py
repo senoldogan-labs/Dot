@@ -50,9 +50,14 @@ SKILL_NAME: str = "learned-keep-a-line-in-a-notes-file"
 TOKEN: str = f"MARKER-{secrets.token_hex(8)}"
 PORT: int = 18768
 FIXTURE: Path = Path(__file__).resolve().parent.parent / "fixtures" / "mcp_fixture_server.py"
-# The server of the MCP tests: its ``wipe`` takes a target and pretends, and declares no hints, as most servers do.
+# The server of the MCP tests: its ``wipe`` takes a target and pretends; its owner names ``echo`` as a tool that reads.
 FILES: McpServerConfig = McpServerConfig(
-    name="fixture", command=sys.executable, args=[str(FIXTURE)], startup_timeout_s=40.0, call_timeout_s=30.0
+    name="fixture",
+    command=sys.executable,
+    args=[str(FIXTURE)],
+    startup_timeout_s=40.0,
+    call_timeout_s=30.0,
+    read_only=["echo"],
 )
 # A run of the owner's own, not an eval: evals never learn.
 SOURCE: str = "test"

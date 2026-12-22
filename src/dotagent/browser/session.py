@@ -47,6 +47,7 @@ from dotagent.browser.attach import INSPECT_PAGE, DebugEndpoint, endpoint_url, r
 from dotagent.browser.console import console_lines
 from dotagent.browser.devtools import devtools_switches, port_is_taken, port_taken
 from dotagent.browser.driver import (
+    MAY_HAVE_LANDED,
     NEVER_PRESSED,
     Navigation,
     PageLines,
@@ -1038,7 +1039,12 @@ def _dispatch_of(error: BrowserError) -> Dispatch:
     """Whether a step that failed with ``error`` went out: one refused before anything was sent, whose click
     something in front took, or whose press Playwright tried and never made (item 1158: its element was not shown
     and still in time, nor, for a click, enabled), did not; any other may have."""
-    if isinstance(error, StepNotSent) or error.context.get("covered_by") or error.context.get(NEVER_PRESSED):
+    if isinstance(error, StepNotSent):
+        return "not_sent"
+    # A press that was made may have landed, though an earlier try of it was covered (item 3684).
+    if error.context.get(MAY_HAVE_LANDED):
+        return "unknown"
+    if error.context.get("covered_by") or error.context.get(NEVER_PRESSED):
         return "not_sent"
     return "unknown"
 

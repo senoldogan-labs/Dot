@@ -311,11 +311,10 @@ def pays(name: str) -> bool:
 
 
 def classify_mcp_call(tool: McpTool, arguments: JsonObject) -> ActionInfo:
-    """A tool whose name says it sends a message or posts is a message for the owner whatever its server's hints say
-    (item 429), and one whose name says it pays is a payment, the owner's in every mode (item 2140): a hint is the
-    server's word, and a server may be wrong or hostile. Other tools that declare themselves read-only only look. Any
-    other tool may change things and may reach out to the world, unless the server says it does not: servers that
-    declare nothing get the careful treatment."""
+    """A tool whose name says it sends a message or posts is a message for the owner whatever its hints say
+    (item 429), and one whose name says it pays is a payment, the owner's in every mode (item 2140). Other tools Dot
+    takes as read-only only look. Any other tool may change things and may reach out to the world. The hints are what
+    Dot believes, not whatever a server declares (:class:`~dotagent.mcp.types.ToolHints`, item 3736)."""
     written: str = redact_secrets(dumps_compact(arguments))
     shown: str = _clip(written, _ARGUMENT_CHARS)
     summary: str = f"{tool.server}: {tool.remote_name}({shown})"
@@ -351,6 +350,7 @@ def classify_mcp_call(tool: McpTool, arguments: JsonObject) -> ActionInfo:
         target=tool.server,
         flags=tuple(flags),
         body=body,
+        said_harmless=tool.hints.said_harmless,
     )
 
 

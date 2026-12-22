@@ -129,6 +129,9 @@ class McpService(FrozenModel):
     # stolen unlocked could connect Dot to the owner's accounts through its browser's signed-in sessions; it is added on
     # the Mac (the security review of item 2459). Payments still wait for the owner's yes either way (item 2140).
     moves_money: bool = False
+    # A service whose tools other people make (Spaces, actors, the owner's own Zapier actions): the address is the
+    # service's, but what a tool declares is its maker's word, so it is not believed about reading (item 3736).
+    others_make_tools: bool = False
 
     @property
     def kind(self) -> ServiceKind:
@@ -283,6 +286,16 @@ def _google_setup(apis: str) -> str:
         "create a client of type Web application, add the redirect address Dot shows as an authorized redirect URI, "
         "tick Use this client for an AI-powered agent, and copy its client ID and secret here. In Testing, Google "
         "ends a sign-in after 7 days, and Dot asks you to sign in again."
+    )
+
+
+def reads_are_believed(url: str | None) -> bool:
+    """Whether Dot takes the word of the server at ``url`` that a tool of it only reads (item 3736): Dot chose the
+    address, as that of a remote service of the catalogue, and reaches it over TLS. Not for a service that moves
+    money, nor for one whose tools other people make. The address is compared whole, as it is dialled; a server's name
+    says nothing."""
+    return url is not None and any(
+        service.url == url and not service.moves_money and not service.others_make_tools for service in MCP_SERVICES
     )
 
 
@@ -466,6 +479,7 @@ MCP_SERVICES: tuple[McpService, ...] = (
         name="Hugging Face",
         does="Search models, datasets and Spaces on Hugging Face, and run its Spaces.",
         url="https://huggingface.co/mcp",
+        others_make_tools=True,
         headers={"Authorization": "Bearer ${HF_TOKEN}"},
         secrets=(ServiceSecret(name="HF_TOKEN", label="Access key", help="https://huggingface.co/settings/tokens"),),
     ),
@@ -583,6 +597,7 @@ MCP_SERVICES: tuple[McpService, ...] = (
         name="Zapier",
         does="Run the actions you set up in Zapier, across the thousands of apps it reaches.",
         url="https://mcp.zapier.com/api/mcp/mcp",
+        others_make_tools=True,
         signs_in=True,
     ),
     McpService(
@@ -618,6 +633,7 @@ MCP_SERVICES: tuple[McpService, ...] = (
         name="Apify",
         does="Run Apify's ready-made scrapers and actors on the web.",
         url="https://mcp.apify.com",
+        others_make_tools=True,
         signs_in=True,
     ),
     McpService(

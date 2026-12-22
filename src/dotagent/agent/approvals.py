@@ -420,13 +420,25 @@ class ApprovalBroker:
             raise RunConflict("approval was decided meanwhile", {"approval_id": record.id, "status": granted.status})
         return granted
 
+    async def approve_kept_payment(
+        self, record: ApprovalRecord, decided_by: str, note: str, proof: PaymentProof | None
+    ) -> ApprovalRecord:
+        """Store the owner's yes to a payment kept for them that leaves no permit to spend, its delivery being all it
+        does, and tell no page yet: they are told once it reached the conversation (:meth:`announce`), or it is taken
+        back (:meth:`reopen`). Raises for a yes without the owner's proof, and when the step was decided meanwhile."""
+        await self._prove(record, decided_by, proof)
+        approved: ApprovalRecord = await self._store.decide_approval(record.id, "approved", decided_by, note)
+        if (approved.status, approved.decided_by, approved.note) != ("approved", decided_by, note):
+            raise RunConflict("approval was decided meanwhile", {"approval_id": record.id, "status": approved.status})
+        return approved
+
     async def reopen(self, granted: ApprovalRecord) -> ApprovalRecord:
-        """Take back a yes that could not reach the conversation (item 483): the step waits again, as its card, which
-        no page was told otherwise, still shows."""
+        """Take back a yes that could not reach the conversation (items 483, 3724): the step waits again, as its card,
+        which no page was told otherwise, still shows."""
         return await self._store.reopen_kept(granted.id)
 
     async def announce(self, granted: ApprovalRecord) -> None:
-        """Tell the pages that the owner allowed a step kept for them (item 483), once the yes reached the
+        """Tell the pages that the owner allowed a step kept for them (items 483, 3724), once the yes reached the
         conversation."""
         await self._bus.emit(
             granted.run_id,

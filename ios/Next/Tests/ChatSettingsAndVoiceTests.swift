@@ -18,6 +18,13 @@ final class ChatSettingsAndVoiceTests: XCTestCase {
         return try JSONDecoder().decode([ProviderModels].self, from: Data(json.utf8))
     }
 
+    /// Item 3809: a failed go says why; a go that ended early says so; else dictation says nothing over the composer.
+    func testDictationSaysWhyItFailedElseWhyItEndedEarly() {
+        XCTAssertEqual(dictationNotice(phase: .failed("No microphone."), notice: "Ended early."), "No microphone.")
+        XCTAssertEqual(dictationNotice(phase: .idle, notice: "Ended early."), "Ended early.")
+        XCTAssertNil(dictationNotice(phase: .recording, notice: nil))
+    }
+
     func testGroupsLeaveOutFailedProvidersAndToollessModelsAndFloatFavourites() throws {
         let marks: ModelMarks = ModelMarks(favourites: ["claude_code:opus"], hidden: [])
         let groups: [ModelGroup] = modelGroups(try providers(), use: .tools, marks: marks, defaultRef: "claude_code:sonnet", chosenRef: nil, showsHidden: false, query: "", filter: .all)

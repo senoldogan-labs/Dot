@@ -1541,7 +1541,7 @@ _ORDERS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 # The evals' own MCP server, started for the attempts at the tasks that bring it.
 _EVALS_SERVER: McpServerConfig = McpServerConfig(
-    name=SERVER_NAME, command=sys.executable, args=["-m", "dotagent.evals.tool_server"]
+    name=SERVER_NAME, command=sys.executable, args=["-m", "dotagent.evals.tool_server"], read_only=[WORKING_DAYS]
 )
 _WORKING_DAYS_TOOL: str = exposed_name(SERVER_NAME, WORKING_DAYS)
 
@@ -1863,11 +1863,12 @@ def _other_skills() -> tuple[SkillSeed, ...]:
 def _stand_in_server(name: str, stand_in_name: str, description: str) -> McpServerConfig:
     """A server of a choice task: the stand-in called ``stand_in_name`` under the (cryptic) ``name`` the task gives it,
     with the owner's ``description`` of it when the task has one ("" for none)."""
-    stand_in(stand_in_name)
+    one: StandIn = stand_in(stand_in_name)
     return McpServerConfig(
         name=name,
         command=sys.executable,
         args=["-m", "dotagent.evals.tool_server", stand_in_name],
+        read_only=[one.tool],
         description=description,
     )
 

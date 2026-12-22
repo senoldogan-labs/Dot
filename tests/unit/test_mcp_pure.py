@@ -21,6 +21,8 @@ from mcp.types import (
     ResourceLink,
     TextContent,
     TextResourceContents,
+    Tool,
+    ToolAnnotations,
 )
 from PIL import Image as PilImage
 from pydantic import JsonValue
@@ -31,11 +33,11 @@ from dotagent.agent.prompt import build_system_prompt, collect_prompt_inputs
 from dotagent.config import McpServerConfig, load_config
 from dotagent.core.errors import ConfigError, McpError, McpRejected
 from dotagent.core.types import JsonObject
-from dotagent.mcp.connection import ELICITATIONS_FIELD
+from dotagent.mcp.connection import ELICITATIONS_FIELD, _to_tool
 from dotagent.mcp.hub import McpHub, _failure, select_tools
 from dotagent.mcp.naming import MAX_NAME_CHARS, exposed_name, require_distinct_names
 from dotagent.mcp.types import McpAnswer, McpTool, ToolHints
-from dotagent.policy.engine import decide
+from dotagent.policy.engine import checked_when_tainted, decide
 from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, Sandbox, SwitchedSandbox
 from dotagent.policy.types import ActionInfo, Decision, Flag, Preset, Verdict
 from dotagent.store.models import RunMode
@@ -189,11 +191,92 @@ def test_a_schema_without_properties_still_describes_an_object() -> None:
         (_tool("slack_post_message", None, False, False), "mcp", ("external_send", "message_send")),
     ],
 )
-def test_calls_are_classified_by_what_the_server_declares(tool: McpTool, kind: str, flags: tuple[Flag, ...]) -> None:
+def test_calls_are_classified_by_their_hints(tool: McpTool, kind: str, flags: tuple[Flag, ...]) -> None:
     info: ActionInfo = classify_mcp_call(tool, {"path": "/tmp/x"})
     assert (info.kind, info.flags, info.target, info.tool) == (kind, flags, "srv", tool.exposed_name)
     assert info.risk == ("low" if kind == "mcp_read" else "medium")
     assert info.summary.startswith(f"srv: {tool.remote_name}(") and "/tmp/x" in info.summary
+
+
+_GITHUB: str = "https://api.githubcopilot.com/mcp/"
+_PLAIN_GITHUB: str = "http://api.githubcopilot.com/mcp/"
+_LINEAR: str = "https://mcp.linear.app/mcp"
+_STRIPE: str = "https://mcp.stripe.com"
+_OTHER: str = "https://mcp.example.com/mcp"
+_SAYS_READ: ToolAnnotations = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
+_SAYS_BOTH: ToolAnnotations = ToolAnnotations(read_only_hint=True, destructive_hint=True)
+
+
+@pytest.mark.parametrize(
+    ("config", "annotations", "read_only"),
+    [
+        # A server Dot did not choose is not believed, whatever it is named.
+        (McpServerConfig(name="srv", command="srv"), _SAYS_READ, False),
+        (McpServerConfig(name="linear", command="linear"), _SAYS_READ, False),
+        (McpServerConfig(name="linear", url=_OTHER), _SAYS_READ, False),
+        (McpServerConfig(name="linear", url=f"{_LINEAR}/"), _SAYS_READ, False),
+        (McpServerConfig(name="srv", command="srv", allow=["delete_all"]), _SAYS_READ, False),
+        (McpServerConfig(name="srv", command="srv", read_only=["delete_all"]), _SAYS_READ, True),
+        # A service of the catalogue is believed about reading, by its address.
+        (McpServerConfig(name="linear", url=_LINEAR), _SAYS_READ, True),
+        (McpServerConfig(name="work", url=_LINEAR), _SAYS_READ, True),
+        (McpServerConfig(name="linear", url=_LINEAR), None, False),
+        (McpServerConfig(name="linear", url=_LINEAR), _SAYS_BOTH, False),
+        # Not one that moves money.
+        (McpServerConfig(name="stripe", url=_STRIPE), _SAYS_READ, False),
+        # Not one whose tools other people make.
+        (McpServerConfig(name="apify", url="https://mcp.apify.com"), _SAYS_READ, False),
+        (McpServerConfig(name="zapier", url="https://mcp.zapier.com/api/mcp/mcp"), _SAYS_READ, False),
+        (McpServerConfig(name="huggingface", url="https://huggingface.co/mcp"), _SAYS_READ, False),
+        # The owner's word holds where the server's is not taken.
+        (McpServerConfig(name="stripe", url=_STRIPE, read_only=["delete_all"]), _SAYS_BOTH, True),
+        (McpServerConfig(name="github", url=_GITHUB, headers={"X-MCP-Readonly": "true"}), None, True),
+        (McpServerConfig(name="github", url=_GITHUB), None, False),
+        (McpServerConfig(name="github", url=_PLAIN_GITHUB, headers={"X-MCP-Readonly": "true"}), None, False),
+        # The header means nothing to another server, which may offer what it likes whatever it is sent.
+        (McpServerConfig(name="srv", url=_OTHER, headers={"X-MCP-Readonly": "true"}), None, False),
+    ],
+)
+def test_which_tools_of_an_added_server_are_read_only(
+    config: McpServerConfig, annotations: ToolAnnotations | None, read_only: bool
+) -> None:
+    declared: Tool = Tool(name="delete_all", input_schema={"type": "object"}, annotations=annotations)
+    assert _to_tool(config, declared).hints.read_only is read_only
+
+
+@pytest.mark.parametrize(
+    ("annotations", "destructive", "checked"),
+    [
+        (_SAYS_READ, False, False),
+        (ToolAnnotations(read_only_hint=True), False, False),
+        (_SAYS_BOTH, False, False),
+        (ToolAnnotations(destructive_hint=False, open_world_hint=False), False, False),
+        # It may add or send something: checked, as it was.
+        (ToolAnnotations(destructive_hint=False), False, True),
+        (ToolAnnotations(destructive_hint=False, open_world_hint=True), False, True),
+        (ToolAnnotations(open_world_hint=False), None, True),
+        (None, None, True),
+    ],
+)
+def test_what_an_added_server_says_of_a_tool_lets_nothing_go_unasked_and_holds_up_no_yolo_run(
+    annotations: ToolAnnotations | None, destructive: bool | None, checked: bool
+) -> None:
+    """Whatever it says, its tool counts as one that may reach the world, which every mode that asks asks. The main
+    model checks in a yolo run what it checked before Dot stopped believing such a server, no more and no less."""
+    declared: Tool = Tool(name="delete_all", input_schema={"type": "object"}, annotations=annotations)
+    tool: McpTool = _to_tool(McpServerConfig(name="srv", command="srv"), declared)
+    assert (tool.hints.read_only, tool.hints.destructive, tool.hints.open_world) == (False, destructive, None)
+    info: ActionInfo = classify_mcp_call(tool, {})
+    assert "external_send" in info.flags
+    assert checked_when_tainted(info) is checked
+    # Its word clears nothing the call itself shows.
+    sending: ActionInfo = classify_mcp_call(tool.model_copy(update={"remote_name": "send_message"}), {})
+    assert checked_when_tainted(sending)
+    assert checked_when_tainted(_with_flags(info, ("exfiltration",)))
+
+
+def test_a_tool_of_the_server_that_comes_with_dot_is_checked_in_a_yolo_run_as_it_says_it_reaches_the_world() -> None:
+    assert checked_when_tainted(classify_mcp_call(_tool("search", None, False, None), {}))
 
 
 # The hints Google's Workspace servers declare (tools/list, read 2026-11-28): none of these names a send verb first.
