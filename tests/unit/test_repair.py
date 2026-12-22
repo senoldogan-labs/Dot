@@ -133,6 +133,9 @@ def test_the_stream_says_the_session_its_answer_its_tokens_and_the_plans_window(
     assert limited(refused) and not refused.ok
     silent = outcome_of([_INIT], None, True, "")
     assert not silent.ok and silent.text == "the session ran out of time" and silent.session_id == "s-1"
+    # A failed session gives its reasons in ``errors``, with no ``result`` (item 3763).
+    failed: str = '{"type": "result", "is_error": true, "errors": ["No conversation found", "Stream closed"]}'
+    assert outcome_of([_INIT, failed], 1, False, "").text == "No conversation found, Stream closed"
 
 
 def test_two_sightings_of_one_defect_are_one_problem_whatever_ids_numbers_and_paths_differ() -> None:

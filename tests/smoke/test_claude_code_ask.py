@@ -16,8 +16,9 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 
+from dotagent.claude_code.ask import ask_claude
 from dotagent.config import load_config
-from dotagent.core.errors import ProviderProtocolError, ProviderWindowError
+from dotagent.core.errors import ProviderProtocolError, ProviderTransportError, ProviderWindowError
 from dotagent.core.paths import claude_code_dir
 from dotagent.llm.calls import CallOrigin
 from dotagent.llm.router import parse_model_ref
@@ -84,8 +85,8 @@ async def _discard(delta: StreamDelta) -> None:
     return None
 
 
-async def _ask(room: Room) -> ModelReply:
-    request: ChatRequest = ChatRequest(
+def _request() -> ChatRequest:
+    return ChatRequest(
         model="opus",
         messages=(system_message("Answer briefly."), user_message("Say something.", ())),
         tools=(),
@@ -97,8 +98,11 @@ async def _ask(room: Room) -> ModelReply:
         cache_mark=None,
         prompt_reuse="single",
     )
+
+
+async def _ask(room: Room) -> ModelReply:
     origin: CallOrigin = CallOrigin(run_id=None, purpose="review")
-    return await room.runtime.router.complete(parse_model_ref(MODEL), request, _discard, origin)
+    return await room.runtime.router.complete(parse_model_ref(MODEL), _request(), _discard, origin)
 
 
 async def test_a_question_without_a_tool_is_answered_in_text(room: Room) -> None:
@@ -144,3 +148,12 @@ async def test_a_tool_of_the_programs_own_or_a_used_up_window_fails_the_call(roo
         await _ask(room)
     # The router pauses the model until the window resets, not for its short cool-down.
     assert refused.value.retry_after_s is not None and refused.value.retry_after_s > 3600
+
+
+async def test_an_answer_of_a_program_that_then_failed_is_no_answer(room: Room) -> None:
+    """Item 3763: a good result line was taken as the answer though the program ended with an error."""
+    await asyncio.to_thread((room.record / "mode").write_text, "broken", encoding="utf-8")
+    with pytest.raises(ProviderTransportError, match="failed after it gave its answer") as failed:
+        await ask_claude(Path(os.environ["DOT_CLAUDE"]), _request(), dict(os.environ), "opus", None)
+    assert failed.value.context["exit_code"] == 1
+    assert failed.value.context["stderr"] == "the session could not be closed\n"

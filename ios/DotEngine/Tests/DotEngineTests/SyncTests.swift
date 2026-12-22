@@ -164,6 +164,50 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(daemon.count("GET", "/api/threads/stream"), opens, "on the same stream")
     }
 
+    /// Item 3843: a key refused while the retry of an earlier failure waits is not asked again when that wait ends; the
+    /// next change asks as before.
+    func testARefusedKeyStopsTheRetryThatAnEarlierFailureStarted() async throws {
+        _ = try await openLive()
+        for status in [401, 403] {
+            let sleeps: Int = rig.clock.askedCount
+            daemon.failNext("GET", path: "/api/threads/view", status: 500, body: "{}")
+            daemon.rename("thr_1", to: "First \(status)", tell: true)
+            try await rig.clock.waitForSleep(of: 0.5, count: 1, since: sleeps)
+            let lists: Int = daemon.count("GET", "/api/threads/view")
+            daemon.failNext("GET", path: "/api/threads/view", status: status, body: "{}")
+            daemon.rename("thr_1", to: "Second \(status)", tell: true)
+            try await daemonState(daemon, "the list is asked with the refused key") { $0.count("GET", "/api/threads/view") == lists + 1 }
+            _ = try await snapshot(of: rig.store, "the refusal is read") { !$0.list.marks.viewInFlight }
+            rig.clock.advance(0.5)
+            // The wait ends on the engine's own actors: a request it would send is on the wire well within this.
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertEqual(daemon.count("GET", "/api/threads/view"), lists + 1, "no clock asks again after \(status)")
+            daemon.rename("thr_1", to: "Third \(status)", tell: true)
+            _ = try await snapshot(of: rig.store, "the next change is read") { $0.list.rows.first?.summary.title == "Third \(status)" }
+            XCTAssertEqual(daemon.count("GET", "/api/threads/view"), lists + 2)
+        }
+    }
+
+    private func change(at revision: Int) -> StreamFrame {
+        .threadChanged(ThreadChanged(threadId: "thr_1", revision: revision, deleted: false))
+    }
+
+    /// Item 3843: a change the stream's first word already covers asks for no second read while the list is being read.
+    func testAChangeTheStreamsFirstWordCoversIsReadOnce() {
+        var (list, _) = ListReducer.opening(ListProjection())
+        let connection: Int = list.marks.connection
+        list = ListReducer.opened(ListReducer.asked(list), connection: connection)
+        (list, _) = ListReducer.frame(list, .synchronized(Synchronized(revision: 7, runs: [:])), connection: connection)
+        var effects: [ListEffect]
+        (list, effects) = ListReducer.frame(list, change(at: 7), connection: connection)
+        XCTAssertEqual(effects, [])
+        (list, effects) = ListReducer.loaded(list, view: ThreadsView(revision: 7, threads: []), connection: connection)
+        XCTAssertEqual(effects, [.wakeOutbox], "one read covers both")
+        (list, _) = ListReducer.frame(ListReducer.asked(list), change(at: 8), connection: connection)
+        (list, effects) = ListReducer.loaded(list, view: ThreadsView(revision: 7, threads: []), connection: connection)
+        XCTAssertEqual(effects, [.readList], "a newer one still asks")
+    }
+
     /// Item 3709: a chat left, or the app put away, while the chat is being opened leaves no stream running.
     func testAChatLeftWhileItIsOpeningLeavesNoStream() async throws {
         _ = try await openLive()

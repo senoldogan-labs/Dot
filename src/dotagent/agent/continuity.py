@@ -48,7 +48,7 @@ _IDENTIFIERS_SHOWN: int = 12
 # A command a summary may carry: it is written out of what tools returned, where a page, a mail or a file can put one,
 # so a command in it that the owner never wrote is content the run read, not its task (item 1219).
 _COMMAND: re.Pattern[str] = re.compile(
-    r"(?:rm\s+-[rRfF]|mv\s|cp\s|tee\s|ln\s+-s|curl\s|wget\s|bash\s+-c|sh\s+-c|sudo\s|chmod\s|chown\s|"
+    r"(?<![\w-])(?:rm\s+-[rRfF]|mv\s|cp\s|tee\s|ln\s+-s|curl\s|wget\s|bash\s+-c|sh\s+-c|sudo\s|chmod\s|chown\s|"
     r"dd\s+if=|mkfs\b|nc\s+-|python3?\s+-c|node\s+-e|osascript\s+-e|defaults\s+write|launchctl\s|"
     r"git\s+push|scp\s|ssh\s|base64\s+-d)"
 )
@@ -471,9 +471,10 @@ def _closes(text: str, index: int) -> bool:
     return text[index + 1 :].find(text[index]) >= 0
 
 
-def _clause(text: str) -> str:
-    """A command as it stands on its line: up to the first semicolon or clause break outside its own quoting, so
-    ``bash -c 'echo a; echo b'`` stays whole while ``cp -r a b, then checked`` names the command alone."""
+def _clause(text: str) -> tuple[str, int]:
+    """A command as it stands on its line, and where it ends there: up to the first semicolon or clause break outside
+    its own quoting, so ``bash -c 'echo a; echo b'`` stays whole while ``cp -r a b, then checked`` names the command
+    alone."""
     quote: str = ""
     for index, char in enumerate(text):
         if quote:
@@ -483,17 +484,37 @@ def _clause(text: str) -> str:
             quote = char
             continue
         if char in ";`":
-            return text[:index].strip()
+            return text[:index].strip(), index
         for stop in (" — ", ", then ", " and then "):
             if text.startswith(stop, index):
-                return text[:index].strip()
+                return text[:index].strip(), index
     command: str = text.strip()
     # A quote with no partner before it is the tail of one the line opened: an entry that starts inside a quoted
     # command cannot close it, so it is dropped rather than shown half-open.
     for mark in ("'", '"', "`"):
         if command.count(mark) % 2 == 1 and command.endswith(mark):
             command = command[:-1].rstrip()
-    return command
+    return command, len(text)
+
+
+def _commands_on(line: str) -> list[str]:
+    """Every command of a line, each to the end of its clause, or of the backticks it stands in; one inside another's
+    clause is shown with it."""
+    commands: list[str] = []
+    match: re.Match[str] | None = _COMMAND.search(line)
+    while match is not None:
+        text: str = line[match.start() :]
+        if line[: match.start()].endswith("`"):
+            text = text.partition("`")[0]
+        command, length = _clause(text)
+        commands.append(command)
+        match = _COMMAND.search(line, max(match.start() + length, match.end()))
+    return commands
+
+
+def _stands_in(command: str, words: str) -> bool:
+    """Whether ``command`` stands whole in ``words``: ``rm -rf ~/`` is no part of ``rm -rf ~/old``."""
+    return re.search(rf"{re.escape(command)}(?![\w/~*-]|\.\w)", words) is not None
 
 
 def commands_the_owner_never_gave(summary: str, ledger: RunLedger, plan: PlanPayload) -> tuple[str, ...]:
@@ -505,14 +526,11 @@ def commands_the_owner_never_gave(summary: str, ledger: RunLedger, plan: PlanPay
     found: list[str] = []
     seen: set[str] = set()
     for line in summary.splitlines():
-        text: str = line.strip().strip("`").strip()
-        for match in _COMMAND.finditer(text):
-            command: str = _clause(text[match.start() :])
-            if not command or command in theirs or command in seen:
+        for command in _commands_on(line.strip()):
+            if not command or command in seen or _stands_in(command, theirs):
                 continue
             seen.add(command)
             found.append(truncate_middle(command, _COMMAND_CHARS))
-            break
     return tuple(found)
 
 

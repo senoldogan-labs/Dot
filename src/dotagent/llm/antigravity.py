@@ -25,6 +25,7 @@ from pydantic import JsonValue
 from dotagent.config import AntigravityConfig
 from dotagent.core.errors import ProviderAuthError, ProviderProtocolError, ProviderTransportError
 from dotagent.core.jsonutil import dumps_compact
+from dotagent.core.logs import get_logger
 from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.connector import StreamCodec, parse_event_object, post_json, retry_with_reset, stream_model_reply
@@ -44,8 +45,19 @@ from dotagent.llm.types import (
     Usage,
     invalid_arguments,
 )
-from dotagent.llm.wire import get_int, get_obj, get_objects, get_str
+from dotagent.llm.wire import (
+    GEMINI_SAFETY_FINISHES,
+    gemini_block_reason,
+    get_int,
+    get_obj,
+    get_objects,
+    get_str,
+)
 
+log = get_logger(__name__)
+
+# The raw finish the run loop knows a content filter's stop by.
+_FILTER_STOP: str = "content_filter"
 # The thinking levels a Gemini model of the plan takes as ``generationConfig.thinkingConfig.thinkingLevel``.
 _LEVELS: tuple[str, ...] = ("low", "medium", "high")
 # Ids of the listing that are not something the agent can talk to (tab completion, images, embeddings).
@@ -485,6 +497,7 @@ class StreamState:
     output_tokens: int = 0
     cached_tokens: int = 0
     finish: str = ""
+    blocked: str = ""
     raw: list[JsonObject] = field(default_factory=list)
 
 
@@ -529,6 +542,7 @@ def _fold(
         finish: str = get_str(candidate, "finishReason")
         if finish:
             state.finish = finish
+    state.blocked = gemini_block_reason(response) or state.blocked
     usage: JsonObject = get_obj(response, "usageMetadata")
     state.input_tokens = max(state.input_tokens, get_int(usage, "promptTokenCount"))
     state.output_tokens = max(state.output_tokens, get_int(usage, "candidatesTokenCount"))
@@ -538,22 +552,34 @@ def _fold(
 
 
 def _is_final(state: StreamState) -> bool:
-    return state.finish != ""
+    return state.finish != "" or state.blocked != ""
+
+
+def _filtered_by(state: StreamState) -> str:
+    """Google's word for why its filters stopped the prompt or the reply; empty when they did not."""
+    if state.blocked:
+        return state.blocked
+    return state.finish if state.finish in GEMINI_SAFETY_FINISHES else ""
 
 
 def _to_reply(state: StreamState, model: str) -> ModelReply:
+    filtered: str = _filtered_by(state)
+    if filtered:
+        # The reply says only that a filter stopped it; Google's own word is kept here.
+        log.warning("antigravity_reply_filtered", model=model, reason=filtered)
     return ModelReply(
         model=model,
         text="".join(state.text),
         thinking="".join(state.thinking),
-        tool_calls=tuple(state.calls),
+        # No call of a stopped reply is run.
+        tool_calls=() if filtered else tuple(state.calls),
         usage=Usage(
             input_tokens=state.input_tokens,
             output_tokens=state.output_tokens,
             cached_tokens=state.cached_tokens,
         ),
-        finish=_finish_reason(state, state.finish),
-        raw_finish=state.finish,
+        finish="other" if filtered else _finish_reason(state, state.finish),
+        raw_finish=_FILTER_STOP if filtered else state.finish,
         raw=(),
     )
 

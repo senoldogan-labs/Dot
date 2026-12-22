@@ -30,7 +30,7 @@ from pathlib import Path
 from pydantic import JsonValue
 
 from dotagent.claude_code.env import claude_env
-from dotagent.claude_code.session import LimitWindow, limit_of, window_refused
+from dotagent.claude_code.session import LimitWindow, limit_of, result_text, window_refused
 from dotagent.claude_code.stream import (
     MEASURED_BUILT_INS,
     limit_message,
@@ -277,7 +277,7 @@ def reply_of(answer: Answer, question: Question, model: str, now: float) -> Mode
             f"Claude Code gave the model more than Dot's question allows ({problem})", {"model": model}
         )
     result: JsonObject | None = answer.result
-    text: str = "" if result is None else str(result.get("result", ""))
+    text: str = "" if result is None else result_text(result)
     refused: bool = answer.window is not None and window_refused(answer.window)
     if refused or (result is not None and result.get("is_error") is not False and limit_said(text)):
         resets: float | None = limit_resets(answer.window, text)
@@ -393,13 +393,15 @@ async def ask_claude(
             _kill(process.pid)
             await process.wait()
             raise
+        ended: JsonObject = {
+            "model": model,
+            "exit_code": process.returncode,
+            "stderr": errors.decode("utf-8", "replace")[-_STDERR_KEPT:],
+        }
         if process.returncode != 0 and not output.strip():
-            raise ProviderTransportError(
-                "Claude Code ended without an answer",
-                {
-                    "model": model,
-                    "exit_code": process.returncode,
-                    "stderr": errors.decode("utf-8", "replace")[-_STDERR_KEPT:],
-                },
-            )
-        return reply_of(read_answer(output.decode("utf-8", "replace")), question, model, time.time())
+            raise ProviderTransportError("Claude Code ended without an answer", ended)
+        # A used-up window, a refusal or an ended sign-in is raised here as itself, whatever the program exited with.
+        reply: ModelReply = reply_of(read_answer(output.decode("utf-8", "replace")), question, model, time.time())
+        if process.returncode != 0:
+            raise ProviderTransportError("Claude Code failed after it gave its answer", ended)
+        return reply

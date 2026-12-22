@@ -9,6 +9,7 @@ import base64
 import hashlib
 import io
 import json
+import sys
 import threading
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import replace
@@ -149,6 +150,22 @@ async def test_an_attached_picture_is_sent_with_the_instruction_and_the_edit_is_
         ("image", "google:gemini-3.1-flash-lite-image")
     ]
     assert (await runtime.store.get_run(ctx.run_id)).output_tokens == 1120
+
+
+async def test_the_run_is_told_of_the_pictures_that_were_not_kept(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answer: JsonObject = json.loads(_ANSWER)
+    parts: list[JsonObject] = answer["candidates"][0]["content"]["parts"]  # type: ignore[index, call-overload]
+    parts.append(parts[-1])
+    monkeypatch.setattr(sys.modules[__name__], "_ANSWER", json.dumps(answer).encode())
+    ctx: ToolContext = await _run_context(runtime)
+    prepared: PreparedCall = await runtime.registry.tools["generate_image"].prepare(
+        {"path": "photos/two.png", "photo": "a red fox"}, ctx
+    )
+    result: ToolResult = await prepared.run(ctx)
+    assert not result.is_error, result.text
+    assert "Google sent 1 more picture(s), which were not kept." in result.text
 
 
 async def test_the_attachments_id_names_it_as_well_as_its_path(runtime: Runtime) -> None:

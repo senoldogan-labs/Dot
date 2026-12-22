@@ -365,7 +365,11 @@ async def test_an_answer_ends_the_pause_it_began_under_but_not_a_newer_one(route
 
 
 _PICTURE: GeneratedImage = GeneratedImage(
-    data=b"png", media_type="image/png", note="", usage=Usage(input_tokens=1, output_tokens=1, cached_tokens=0)
+    data=b"png",
+    media_type="image/png",
+    note="",
+    dropped=0,
+    usage=Usage(input_tokens=1, output_tokens=1, cached_tokens=0),
 )
 _DRAW: ImageRequest = ImageRequest(model="picture-model", prompt="a cat", aspect_ratio=None)
 _PICTURE_LABEL: str = ModelRef(provider="google", model=_DRAW.model).label
