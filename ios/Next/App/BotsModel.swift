@@ -83,13 +83,36 @@ extension AppModel {
 
     /// Reads Dot and the agents again; a failure keeps what was read and is said on the home (`agentsProblem`).
     func loadAgents() async {
-        switch await readPaired({ api throws(DaemonRequestError) in try await api.agents() }) {
-        case .loaded(let read):
-            agents = read
+        let read = await readPaired({ api throws(DaemonRequestError) in try await api.agents() })
+        keepAgentsRead(read)
+    }
+
+    func keepAgentsRead(_ read: Loadable<[AgentSummary]>) {
+        switch read {
+        case .loaded(let records):
+            agents = records
             agentsProblem = nil
-        case .failed(let failure): agentsProblem = failure
-        case .loading: break
+            agentsReadForStart = .loaded
+        case .failed(let failure):
+            agentsProblem = failure
+            agentsReadForStart = .failed
+        case .loading: break  // The pairing changed while the read was in flight.
         }
+    }
+
+    var botsReadyForStart: Bool { agentsReadForStart != .waiting || !agents.isEmpty }
+
+    /// The bots or the groups could not be read at the start and the Mac answers now: the chat that opened without them
+    /// waits for its header.
+    var missesBotsItCanRead: Bool { missesBots(list.freshness, agents: agentsReadForStart, teams: teamsReadForStart) }
+
+    func readMissedBots() async {
+        if agentsReadForStart == .failed { await loadAgents() }
+        if teamsReadForStart == .failed { await loadTeams() }
+    }
+
+    var canConfirmLastChatOwner: Bool {
+        agentsReadForStart == .loaded && teamsReadForStart == .loaded && agents.contains { $0.record.id == dotAgentId }
     }
 
     /// Reads the agents again after deletions: one read at a time, and one more after it when more were asked for
@@ -154,9 +177,18 @@ extension AppModel {
     /// Reads the owner's teams again, for the home's group chats; a failure keeps what was read and is said on the home
     /// (`agentsProblem`, whose Try again reads both).
     func loadTeams() async {
-        switch await readPaired({ api throws(DaemonRequestError) in try await api.teams() }) {
-        case .loaded(let read): teams = read
-        case .failed(let failure): agentsProblem = failure
+        let read = await readPaired({ api throws(DaemonRequestError) in try await api.teams() })
+        keepTeamsRead(read)
+    }
+
+    func keepTeamsRead(_ read: Loadable<[TeamSummary]>) {
+        switch read {
+        case .loaded(let records):
+            teams = records
+            teamsReadForStart = .loaded
+        case .failed(let failure):
+            agentsProblem = failure
+            teamsReadForStart = .failed
         case .loading: break
         }
     }

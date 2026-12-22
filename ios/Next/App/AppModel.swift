@@ -469,6 +469,9 @@ final class AppModel {
     /// Dot and the owner's agents (`GET /api/agents`), the home's bots (PLAN §27); read when the home appears, on its pull
     /// to refresh and after a bot is made, renamed or deleted.
     var agents: [AgentSummary] = []
+    /// An empty answer is different from not having read the bots yet.
+    var agentsReadForStart: LastChatCatalogRead = .waiting
+    var teamsReadForStart: LastChatCatalogRead = .waiting
     /// The bots as last built and what they were built from (`bots`, item 2239): the home, a bot's screen and its header
     /// read them several times a drawing, and each build walked every chat of the list.
     @ObservationIgnored var botsMemo: BotsMemo?
@@ -867,6 +870,8 @@ final class AppModel {
         shownChats = []
         videoPreviews.removeAllObjects()
         agents = []
+        agentsReadForStart = .waiting
+        teamsReadForStart = .waiting
         teams = []
         botsMemo = nil
         agentsProblem = nil
