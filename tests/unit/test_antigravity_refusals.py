@@ -12,7 +12,7 @@ from dotagent.config import AntigravityConfig, AppConfig, load_default_config
 from dotagent.llm import antigravity
 from dotagent.llm.antigravity import AntigravityProvider
 from dotagent.llm.router import ModelCall, ModelRef, ModelRouter
-from dotagent.llm.types import ModelReply, StreamDelta
+from dotagent.llm.types import ChatRequest, ModelReply, StreamDelta
 
 MODEL = "gemini-3-flash"
 _CALL: dict[str, object] = {"functionCall": {"name": "shell", "args": {"command": "echo hi"}}}
@@ -43,7 +43,19 @@ async def _ask(monkeypatch: pytest.MonkeyPatch, stream: str) -> tuple[ModelReply
     monkeypatch.setattr(antigravity, "build_client", client)
     config: AntigravityConfig = load_default_config().providers.antigravity
     provider = AntigravityProvider(config.model_copy(update={"attempts": 2}))
-    reply: ModelReply = await provider._stream({}, "token", MODEL, sink)
+    request = ChatRequest(
+        model=MODEL,
+        messages=(),
+        tools=(),
+        temperature=None,
+        max_output_tokens=None,
+        effort="minimal",
+        speed="standard",
+        session_key="test",
+        cache_mark=None,
+        prompt_reuse="single",
+    )
+    reply: ModelReply = await provider._stream({}, "token", request, sink)
     return reply, len(asked)
 
 

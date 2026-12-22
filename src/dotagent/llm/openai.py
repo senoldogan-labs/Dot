@@ -4,8 +4,6 @@ The same connector also drives any server that speaks OpenAI's wire format (set 
 OpenAI-compatible routes of a local Ollama.
 """
 
-import asyncio
-
 import httpx
 
 from dotagent import __version__
@@ -17,6 +15,7 @@ from dotagent.llm.codec_chat import ChatOptions, build_chat_body, chat_codec
 from dotagent.llm.codec_responses import ResponsesOptions, build_responses_body, responses_codec
 from dotagent.llm.connector import StreamCodec, get_json, retry_with_reset, stream_model_reply
 from dotagent.llm.http import build_client, request_context
+from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import classify_openai
 from dotagent.llm.traits import ModelTraits, info_from_traits
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
@@ -151,7 +150,7 @@ class OpenAIProvider:
         self._config: OpenAIConfig = config
         self._client: httpx.AsyncClient = build_client(config.connect_timeout_s, config.read_timeout_s)
         self._headers: dict[str, str] = request_headers(api_key, organization, project)
-        self._slots: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
+        self._places: CallPlaces = CallPlaces(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
 
     @property
@@ -173,7 +172,7 @@ class OpenAIProvider:
         return tuple(info_from_traits(model, openai_traits(model), False) for model in chat_models)
 
     async def _stream[S](
-        self, path: str, body: JsonObject, codec: StreamCodec[S], model: str, sink: DeltaSink, label: str
+        self, path: str, body: JsonObject, codec: StreamCodec[S], request: ChatRequest, sink: DeltaSink, label: str
     ) -> ModelReply:
         url: str = self._url(path)
         payload: str = dumps_compact(body)
@@ -181,11 +180,10 @@ class OpenAIProvider:
 
         async def attempt() -> ModelReply:
             return await stream_model_reply(
-                self._client, url, payload, self._headers, context, classify_openai, codec, model, sink
+                self._client, url, payload, self._headers, context, classify_openai, codec, request.model, sink
             )
 
-        async with self._slots:
-            return await retry_with_reset(attempt, sink, self._policy, label)
+        return await retry_with_reset(self._places.each_try(request.rank, attempt), sink, self._policy, label)
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         traits: ModelTraits = openai_traits(request.model)
@@ -193,14 +191,14 @@ class OpenAIProvider:
             origin: str = f"openai:{request.model}"
             body: JsonObject = build_responses_body(request, traits, origin, _RESPONSES_OPTIONS)
             return await self._stream(
-                "/responses", body, responses_codec(classify_openai), request.model, sink, "openai.responses"
+                "/responses", body, responses_codec(classify_openai), request, sink, "openai.responses"
             )
         chat_body: JsonObject = build_chat_body(request, traits, _CHAT_OPTIONS, f"openai:{request.model}")
         return await self._stream(
             "/chat/completions",
             chat_body,
             chat_codec(classify_openai, _CHAT_OPTIONS),
-            request.model,
+            request,
             sink,
             "openai.chat",
         )

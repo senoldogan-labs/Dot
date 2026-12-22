@@ -7,8 +7,6 @@ serves its project's free tier, and a model is free only while that project stay
 ``google:gemini-3.1-flash-lite``.
 """
 
-import asyncio
-
 import httpx
 
 from dotagent import __version__
@@ -20,6 +18,7 @@ from dotagent.llm.codec_chat import ChatOptions, build_chat_body, chat_codec
 from dotagent.llm.connector import get_json, post_json, retry_with_reset, stream_model_reply
 from dotagent.llm.google_image import GeneratedImage, ImageRequest, image_body, image_from_answer
 from dotagent.llm.http import build_client, request_context
+from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import classify_google
 from dotagent.llm.traits import ModelTraits, info_from_traits
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
@@ -141,7 +140,7 @@ class GoogleProvider:
             "x-goog-api-key": api_key,
             "User-Agent": f"dot-agent/{__version__}",
         }
-        self._slots: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
+        self._places: CallPlaces = CallPlaces(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
 
     @property
@@ -162,7 +161,7 @@ class GoogleProvider:
         chat_models: list[str] = sorted(model for model in identifiers if model and is_chat_model(model))
         return tuple(info_from_traits(model, google_traits(model), False) for model in chat_models)
 
-    async def _stream(self, body: JsonObject, model: str, sink: DeltaSink) -> ModelReply:
+    async def _stream(self, body: JsonObject, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         url: str = self._url("/chat/completions")
         payload: str = dumps_compact(body)
         context: JsonObject = request_context(url, body)
@@ -176,18 +175,17 @@ class GoogleProvider:
                 context,
                 classify_google,
                 chat_codec(classify_google, _CHAT_OPTIONS),
-                model,
+                request.model,
                 sink,
             )
 
-        async with self._slots:
-            return await retry_with_reset(attempt, sink, self._policy, "google.chat")
+        return await retry_with_reset(self._places.each_try(request.rank, attempt), sink, self._policy, "google.chat")
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         traits: ModelTraits = google_traits(request.model)
         origin: str = f"google:{request.model}"
         body: JsonObject = build_chat_body(request, traits, _CHAT_OPTIONS, origin)
-        reply: ModelReply = await self._stream(body, request.model, sink)
+        reply: ModelReply = await self._stream(body, request, sink)
         if not any(call.extra for call in reply.tool_calls):
             return reply
         # The thought signature goes back only to the model that wrote it: the calls remember where they came from.
@@ -201,7 +199,7 @@ class GoogleProvider:
         url: str = f"{self._config.image_base_url.rstrip('/')}/models/{request.model}:generateContent"
         body: JsonObject = image_body(request)
         context: JsonObject = request_context(url, body)
-        async with self._slots:
+        async with self._places.taken("work"):
             answer: JsonObject = await post_json(
                 self._client, url, self._image_headers, body, classify_google, self._policy, "google.image"
             )
