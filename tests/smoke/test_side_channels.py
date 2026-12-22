@@ -598,7 +598,9 @@ async def test_bots_and_group_chats_stand_in_the_one_list_with_their_faces_and_h
     owner hides goes under the one Hidden at the very foot, under every chat (iMessage's section too), with the chats
     the owner hid."""
     scribe = await runtime.store.create_agent("Scribe", "Writes the weekly note", "", None, None, (), None, None)
-    team = await runtime.store.create_team("Desk", "Plans the launch", [scribe.id], None)
+    # The group's bot is another: one that only a group has stands in no list of chats (item 3808).
+    clerk = await runtime.store.create_agent("Clerk", "Keeps the launch list", "", None, None, (), None, None)
+    team = await runtime.store.create_team("Desk", "Plans the launch", [clerk.id], None)
     try:
         for width in _WIDTHS:
             page: Page = await _open(browser, address, width)

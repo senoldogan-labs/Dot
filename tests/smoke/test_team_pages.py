@@ -194,6 +194,17 @@ async def _chat(client: httpx.AsyncClient, manager: RunManager, team: JsonObject
     return started.json()
 
 
+async def _own_chat(runtime: Runtime, client: httpx.AsyncClient, manager: RunManager, agent: JsonObject) -> None:
+    """A chat of the bot's own with the owner, who has read it: a bot of a team without one stands in no list of chats
+    (item 3808)."""
+    MODEL.script = ScriptedProvider(_PROVIDER, [ANSWER])
+    started = await client.post("/api/runs", json={"goal": "Hello", "mode": "chat", "agent_id": agent["id"]})
+    assert started.status_code == 201, started.text
+    async with asyncio.timeout(_RUN_WAIT_S):
+        await manager.wait(started.json()["id"])
+    await runtime.store.see_thread(started.json()["thread_id"], True)
+
+
 async def _open(browser: Browser, client: httpx.AsyncClient, route: str, width: int, phone: bool = False) -> Page:
     context: BrowserContext = await browser.new_context(
         viewport={"width": width, "height": 900},
@@ -222,6 +233,8 @@ async def test_bots_and_group_chats_share_one_ordered_grid_on_desktop_and_phone(
         await _agent(client, f"Agent {number}", "Finds the sources of a claim and writes down what each one says")
         for number in range(1, 9)
     ]
+    for agent in agents:
+        await _own_chat(runtime, client, manager, agent)
     desk: JsonObject = await _team(client, "Research desk", "Finds sources and checks them", agents[:6])
     pair: JsonObject = await _team(client, "Night pair", "Answers what came in at night", agents[6:])
     await _chat(client, manager, desk, "Check the claims in the launch post")
@@ -235,7 +248,7 @@ async def test_bots_and_group_chats_share_one_ordered_grid_on_desktop_and_phone(
         await expect(cards).to_have_count(11)
         await expect(cards.nth(0)).to_have_attribute("data-agent", "dot")
         await expect(cards.nth(1)).to_have_attribute("data-owned-team", str(desk["id"]))
-        # The team with no chat was made after every bot: it stands where it was made, above them.
+        # The team with no chat was made after every bot's chat: it stands where it was made, above them.
         await expect(cards.nth(2)).to_have_attribute("data-owned-team", str(pair["id"]))
         # A card names the team and what it is for; the faces of six agents are four and the rest counted, those of two
         # are two; its newest chat is the title of its chat, and a team with none says so.
