@@ -46,7 +46,7 @@ from dotagent.llm.provider_errors import (
     classify_generic,
     classify_openrouter,
 )
-from dotagent.llm.traits import ModelTraits, info_from_traits, is_known_label
+from dotagent.llm.traits import ModelTraits, info_from_traits, is_known_label, label_rank
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply, StreamDelta
 from dotagent.llm.wire import get_float, get_int, get_list, get_obj, get_str
 
@@ -113,25 +113,29 @@ def writes_text(entry: JsonObject) -> bool:
 
 def listed_model(entry: JsonObject) -> ListedModel:
     """One entry of OpenRouter's list as Dot reads it: ``supported_parameters`` says whether the model calls tools,
-    reasons and takes a temperature, ``architecture`` whether it reads images, ``reasoning`` its levels (the ones Dot
-    knows) or, when it has none and its reasoning is not mandatory, a switch, ``top_provider`` its output limit and
-    ``pricing`` whether it costs nothing."""
+    reasons and takes a temperature, ``architecture`` whether it reads images, ``top_provider`` its output limit and
+    ``pricing`` whether it costs nothing. ``reasoning`` holds its levels (the ones Dot knows), and whether it can do
+    without: ``off`` then stands below the levels, and a model with none has a switch."""
     parameters: frozenset[str] = _strings(entry, "supported_parameters")
     reasoning: JsonObject = get_obj(entry, "reasoning")
     reasons: bool = "reasoning" in parameters
     labels: tuple[str, ...] = tuple(
         label for label in get_list(reasoning, "supported_efforts") if isinstance(label, str) and is_known_label(label)
     )
-    mandatory: JsonValue = reasoning.get("mandatory")
+    optional: bool = reasoning.get("mandatory") is False
+    # A model of several levels whose reasoning may be left out has "off" below them, unless it lists one itself.
+    off: tuple[str, ...] = (
+        ("off",) if optional and len(labels) > 1 and all(label_rank(label) > 0 for label in labels) else ()
+    )
     output: int = get_int(get_obj(entry, "top_provider"), "max_completion_tokens")
     pricing: JsonObject = get_obj(entry, "pricing")
     zero: bool = get_str(pricing, "prompt") == _ZERO_PRICE and get_str(pricing, "completion") == _ZERO_PRICE
     traits: ModelTraits = ModelTraits(
         vision="image" in _strings(get_obj(entry, "architecture"), "input_modalities"),
         max_output_tokens=output or _ASSUMED_OUTPUT,
-        efforts=labels if reasons else (),
+        efforts=(*off, *labels) if reasons else (),
         reasoning=reasons,
-        thinking_toggle=reasons and len(labels) < 2 and mandatory is False,
+        thinking_toggle=reasons and len(labels) < 2 and optional,
         temperature="temperature" in parameters,
     )
     return ListedModel(

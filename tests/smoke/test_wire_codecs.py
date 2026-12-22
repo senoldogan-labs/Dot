@@ -700,6 +700,24 @@ def test_claude_body_thinks_adaptively_caches_the_prompt_and_turns_thinking_off_
     assert older["temperature"] == 0.2 and older["max_tokens"] == 64_000
 
 
+@pytest.mark.parametrize(("effort", "thinking", "sent"), [("off", "disabled", 1), ("medium", "adaptive", 2)])
+def test_a_model_with_a_thinking_switch_gets_its_thinking_back_only_while_it_is_on(
+    effort: Effort, thinking: str, sent: int
+) -> None:
+    said: JsonObject = {"type": "text", "text": "Sunny."}
+    thought: JsonObject = {"type": "thinking", "thinking": "I look.", "signature": "sig"}
+    model, traits = "claude-haiku-5-5", go_traits("claude-haiku-5-5")
+    assert traits.thinking_toggle
+    earlier: Message = assistant_message("Sunny.", None, ()).model_copy(
+        update={"raw": (thought, said), "raw_origin": f"opencode_go:{model}"}
+    )
+    messages: tuple[Message, ...] = (user_message("weather?", ()), earlier, user_message("And now?", ()))
+    request: ChatRequest = request_for(model, messages, ()).model_copy(update={"effort": effort})
+    body: JsonObject = build_messages_body(request, traits, f"opencode_go:{model}", CLAUDE_MESSAGES)
+    assert body["thinking"] == {"type": thinking}
+    assert body["messages"][1]["content"] == [thought, said][-sent:]
+
+
 # ------------------------------------------------------------------------------------ live calls
 
 
