@@ -180,8 +180,10 @@ digest as before. Its verdict is one of:
   to try it again or look for a way round it): they do the rest of the task, and when nothing else is left end at once
   with a line, no second ask and `nothing_new`, so that a login wall you have to clear (Fiverr, TikTok: 17 failed runs and
   some 148 M tokens in a week) is not met again by every run. A firing begun under the note whose check says `blocked`
-  ends done too. The note stands until you write in the chat of that run (a run of yours, not the schedule's, after it,
-  however many firings came since), or for seven days from when that run began, after which the part is tried again, as you may have cleared it without saying so; a firing you
+  ends done too, and is no new wait: the notes after it still quote the first ask, and its week goes on (item 3719). The
+  note stands until you write in the chat of the run that asked, or of a later firing that told you it still waits (a run
+  of yours, not the schedule's, however many firings came since), or for seven days from when the run that asked began,
+  after which the part is tried again, as you may have cleared it without saying so; a firing you
   start by hand has none. It is read from the schedule's runs, nothing is stored for it, it makes no question to you, and
   a firing that asked nothing of you fails as before.
   Any other run at the top of a chat (not a helper, whose need is the run's that asked it)

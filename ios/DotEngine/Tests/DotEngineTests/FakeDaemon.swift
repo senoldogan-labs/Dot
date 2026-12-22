@@ -340,6 +340,13 @@ final class FakeDaemon: @unchecked Sendable {
         for stream in targets { stream.send(Data(text.utf8)) }
     }
 
+    /// What the Mac says first on the list's stream: the newest revision of any chat.
+    func synchronizeList() {
+        let event: EventRecord = EventRecord(
+            id: 0, runId: "system", ts: 0, kind: "synchronized", data: ["revision": .int(threadsView().revision), "runs": .object([:])])
+        for stream in lock.withLock({ streams.values.filter { $0.path == "/api/threads/stream" } }) { stream.send(FakeStream.frame(event)) }
+    }
+
     /// Every open stream breaks.
     func dropStreams() {
         let all: [FakeStream] = lock.withLock { Array(streams.values) }

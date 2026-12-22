@@ -74,6 +74,8 @@ _ARM_ENDS: frozenset[str] = frozenset({";;", ";&", ";;&", ";|"})
 # A word only the running line knows (what a substitution prints, what an unknown pipe passes on), and the temp path a
 # plain ``mktemp`` prints, which a later ``rm -rf "$dir"`` may remove.
 _SUBSTITUTED: str = "$__dot_substituted__"
+# The same for an array's values, which may be several words: one name still, that starts as the other.
+_SEVERAL: str = f"{_SUBSTITUTED}several"
 _TEMP_STAND_IN: str = str(Path(tempfile.gettempdir()) / "dot-mktemp")
 _MKTEMP: re.Pattern[str] = re.compile(r"\s*mktemp(?:\s+-[dqtu]+)*(?:\s+[\w.-]+)?\s*")
 _DOCUMENT: re.Pattern[str] = re.compile(r"__dot_document_(\d+)")
@@ -876,6 +878,88 @@ _FIND_EXEC: frozenset[str] = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 _FIND_WRITES: frozenset[str] = frozenset({"-fprint", "-fprint0", "-fls", "-fprintf"})
 _FD_EXEC: frozenset[str] = frozenset({"-x", "--exec", "-X", "--exec-batch"})
 _FD_PLACEHOLDER: re.Pattern[str] = re.compile(r"\{/?/?\.?\}")
+# The options of ``ps`` that take a value: the letters after one in its word are that value.
+_PS_VALUE_STARTS: re.Pattern[str] = re.compile("[OoGgptUu]")
+# A plain variable, one of the shell's own numbers or an argument, or one numbered element of an array (``$pids[1]``,
+# ``${pids[1]}``).
+_PLAIN_VARIABLE: re.Pattern[str] = re.compile(
+    r"\$(?:(?P<bare>[A-Za-z_][A-Za-z0-9_]*|[0-9$!?#])(?P<nth>\[-?[0-9]+\])?"
+    r"|\{(?P<braced>[A-Za-z0-9_]+)(?P<braced_nth>\[-?[0-9]+\])?\})"
+)
+# Text that is itself wherever it stands in a word: no brace, glob, quote or space (``$PID,$PPID``, ``/dev/$TTY``).
+_PLAIN_TEXT: re.Pattern[str] = re.compile(r"[A-Za-z0-9_./,:+%@=-]*")
+# The arrays zsh and its modules fill, or keep tied to another variable (``path`` to ``PATH``), as zsh 5.9 lists them.
+_ZSH_ARRAYS: frozenset[str] = frozenset(
+    {
+        "aliases",
+        "argv",
+        "builtins",
+        "cdpath",
+        "commands",
+        "dirstack",
+        "dis_aliases",
+        "dis_builtins",
+        "dis_functions",
+        "dis_functions_source",
+        "dis_galiases",
+        "dis_patchars",
+        "dis_reswords",
+        "dis_saliases",
+        "epochtime",
+        "errnos",
+        "fignore",
+        "fpath",
+        "funcfiletrace",
+        "funcsourcetrace",
+        "funcstack",
+        "functions",
+        "functions_source",
+        "functrace",
+        "galiases",
+        "history",
+        "historywords",
+        "jobdirs",
+        "jobstates",
+        "jobtexts",
+        "keymaps",
+        "langinfo",
+        "mailpath",
+        "manpath",
+        "mapfile",
+        "match",
+        "mbegin",
+        "mend",
+        "module_path",
+        "modules",
+        "nameddirs",
+        "options",
+        "parameters",
+        "patchars",
+        "path",
+        "pipestatus",
+        "psvar",
+        "reply",
+        "reswords",
+        "saliases",
+        "signals",
+        "sysparams",
+        "termcap",
+        "terminfo",
+        "userdirs",
+        "usergroups",
+        "watch",
+        "widgets",
+        "zsh_eval_context",
+        "zsh_scheduled_events",
+    }
+)
+# The builtins of zsh, its modules and bash that put an array into a variable they are given by name: with ``-a``,
+# ``-A`` or ``+A`` (zstyle's ``-g`` too), and the two of bash that fill nothing else.
+_ARRAY_FILLERS: frozenset[str] = frozenset(
+    {"getln", "pcre_match", "read", "set", "stat", "vared", "zparseopts", "zselect", "zstat", "zstyle"}
+)
+_ARRAY_READERS: frozenset[str] = frozenset({"mapfile", "readarray"})
+_ARRAY_FLAG: re.Pattern[str] = re.compile("[aAg]")
 _AWKS: frozenset[str] = frozenset({"awk", "gawk", "nawk", "mawk"})
 _AWK_VALUES: frozenset[str] = frozenset(
     {"-F", "-v", "-f", "-e", "-i", "-l", "--file", "--source", "--assign", "--field-separator", "--include", "--load"}
@@ -1566,9 +1650,7 @@ def _bare_piece(command: str, index: int, out: list[str], attached: bool, arithm
         if _ARRAY_ASSIGNMENT.fullmatch(_last_word(out)):
             # An array's values name no command; their substitutions and qualifiers still count.
             end: int = _closing_paren(command, index + 1)
-            return _ReadPiece(
-                end + 1, _SUBSTITUTED, unclosed=end == len(command), array_values=command[index + 1 : end]
-            )
+            return _ReadPiece(end + 1, _SEVERAL, unclosed=end == len(command), array_values=command[index + 1 : end])
         if out[-1][-1:] not in "$=" and _CODE_QUALIFIER.match(command, index):
             end = _closing_paren(command, index + 1)
             return _ReadPiece(end + 1, None, hidden=(command[index + 1 : end],))
@@ -2263,14 +2345,21 @@ def _cwd_class(scope: ShellScope) -> PathClass:
 # ---------- what the line sets up ----------
 
 
+def _kept_values(held: tuple[str, ...]) -> tuple[str, ...]:
+    """The values a variable may hold; past the most Dot judges, a stand-in, of several words if one of them is."""
+    if len(held) <= _MOST_VALUES:
+        return held
+    return (_SEVERAL if any(_SEVERAL in value for value in held) else _SUBSTITUTED,)
+
+
 def _assigned(scope: ShellScope, name: str, raws: list[str]) -> ShellScope:
     """``scope`` with ``name`` also holding the values of ``raws`` (as :func:`_expansions` gives them, a stand-in for
     one only the running line knows); a variable keeps every value the line gave it."""
     values: list[str] = []
     for raw in raws:
-        values.extend(_expansions(raw, scope) or [_SUBSTITUTED])
+        values.extend(_expansions(raw, scope) or [_SEVERAL if _SEVERAL in raw else _SUBSTITUTED])
     held: tuple[str, ...] = tuple(dict.fromkeys([*scope.variables.get(name, ()), *values]))
-    return replace(scope, variables={**scope.variables, name: held if len(held) <= _MOST_VALUES else (_SUBSTITUTED,)})
+    return replace(scope, variables={**scope.variables, name: _kept_values(held)})
 
 
 def _appended(scope: ShellScope, name: str, raw: str) -> ShellScope:
@@ -2279,10 +2368,10 @@ def _appended(scope: ShellScope, name: str, raw: str) -> ShellScope:
     of ``raw``, the old values kept too. A variable nothing set holds what the daemon's environment gives it, else a
     part only the running line knows."""
     before: tuple[str, ...] = _held(name, scope) or (_SUBSTITUTED,)
-    added: list[str] = _expansions(raw, scope) or [_SUBSTITUTED]
+    added: list[str] = _expansions(raw, scope) or [_SEVERAL if _SEVERAL in raw else _SUBSTITUTED]
     joined: list[str] = [old + new for old in before for new in added]
     held: tuple[str, ...] = tuple(dict.fromkeys([*scope.variables.get(name, ()), *joined]))
-    return replace(scope, variables={**scope.variables, name: held if len(held) <= _MOST_VALUES else (_SUBSTITUTED,)})
+    return replace(scope, variables={**scope.variables, name: _kept_values(held)})
 
 
 def _assign_words(scope: ShellScope, words: list[str]) -> ShellScope:
@@ -2296,7 +2385,7 @@ def _assign_words(scope: ShellScope, words: list[str]) -> ShellScope:
         name: str = assignment.group(1)
         operator: str = word[len(name) : assignment.start(2)]
         if operator.startswith("["):
-            current = _assigned(current, name, [_SUBSTITUTED])
+            current = _assigned(current, name, [_SEVERAL])
         elif operator == "+=":
             current = _appended(current, name, assignment.group(2))
         else:
@@ -2380,12 +2469,40 @@ def _run_by_wrappers(words: list[str], scope: ShellScope) -> tuple[list[str], Sh
     return rest, here
 
 
+def _filled_arrays(command: str, args: list[str]) -> list[str]:
+    """The variables ``command`` may fill as arrays without a ``name=(...)``: ``read -A`` (``-a`` in bash) and its like,
+    ``mapfile`` (``MAPFILE`` where it names none), and the two names ``typeset -T`` ties. A word that only may be such a
+    name is taken for one, also behind the flag in one word (``-LAa``)."""
+    names: list[str] = [part for arg in args if arg[:1] not in ("-", "+") for part in re.split(r"[=?]", arg)]
+    flags: list[str] = [arg[1:] for arg in args if arg[:1] in ("-", "+")]
+    if command in _DECLARERS:
+        return names if any("T" in flag for flag in flags) else []
+    if command in _ARRAY_READERS:
+        return [*names, "MAPFILE"]
+    glued: list[str] = [_ARRAY_FLAG.split(flag, maxsplit=1)[1] for flag in flags if _ARRAY_FLAG.search(flag)]
+    return [*names, *glued] if command in _ARRAY_FILLERS and glued else []
+
+
+def _with_filled_arrays(words: list[str], scope: ShellScope) -> ShellScope:
+    """``scope`` after ``words``, a command that may stand behind assignments and modifiers (``IFS= command read``)."""
+    rest: list[str] = words
+    while rest and _ENV_ASSIGNMENT.fullmatch(rest[0]):
+        rest = rest[1:]
+    rest = _past_modifiers(rest)
+    filled: ShellScope = scope
+    for name in _filled_arrays(rest[0], rest[1:]) if rest else ():
+        if _NAME.fullmatch(name):
+            filled = _assigned(filled, name, [_SEVERAL])
+    return filled
+
+
 def _next_scope(words: list[str], scope: ShellScope) -> ShellScope:
     """The scope after one simple command: the directories a ``cd`` or ``pushd`` may have moved the line to, the
     values an assignment, ``export`` or ``for`` gave a variable, the links an ``ln -s`` made."""
     plain: list[str] = _plain(words)
     if not plain:
         return scope
+    scope = _with_filled_arrays(plain, scope)
     if plain[0] in ("for", "select", "foreach"):
         if len(plain) < 2 or not _NAME.fullmatch(plain[1]):
             return scope
@@ -2629,6 +2746,77 @@ def _reads_the_clipboard() -> Finding:
     """A read of the clipboard, which can hold a password the user has just copied from their password manager: asked
     about in every preset (item 534), as a read that may reach a protected location is."""
     return _finding("medium", ("protected_read",), "reads the clipboard, which can hold a password the user copied")
+
+
+def _ps_word_shows(word: str, *, leads: bool) -> bool:
+    """Whether the ``ps`` option ``word`` prints environments: an ``E`` among its letters (``-E``, ``-axwwE``), or an
+    ``e`` or ``E`` in the first word when it has no dash (``auxe``, ``eww``, ``e123``, whose number is a process).
+    ``-e`` is every process (measured on macOS 26, item 3833). A glob may name a file called ``-E``."""
+    if any(char in word for char in _GLOB_CHARS):
+        return True
+    if word.startswith("-"):
+        return "E" in _PS_VALUE_STARTS.split(word, maxsplit=1)[0]
+    return leads and "e" in word.lower()
+
+
+def _ps_word_wants_value(word: str) -> bool:
+    """Whether the ``ps`` option ``word`` takes the next word as its value (``-p``, ``-wwo``)."""
+    return word.startswith("-") and _PS_VALUE_STARTS.split(word, maxsplit=1)[1:] == [""]
+
+
+def _is_one_word(raw: str, scope: ShellScope) -> bool:
+    """Whether ``raw``, which only the running line can spell, is one word all the same: plain variables, which zsh
+    does not split, and substitutions, which it does split and the guard takes for one word all the same (``ps -p
+    $(pgrep x)`` would ask each time otherwise), with plain text around them (``$PID,$PPID``). ``$@``, ``${a[@]}``,
+    ``${=F}``, ``{$PID,-E}``, ``$PID*``, an array of zsh's and one the line filled may be several."""
+    if _SEVERAL in raw or not _PLAIN_TEXT.fullmatch(_PLAIN_VARIABLE.sub("", raw)):
+        return False
+    return all(
+        (variable["nth"] or variable["braced_nth"]) is not None
+        or _holds_one_word(variable["bare"] or variable["braced"], scope)
+        for variable in _PLAIN_VARIABLE.finditer(raw)
+    )
+
+
+def _holds_one_word(name: str, scope: ShellScope) -> bool:
+    held: tuple[str, ...] = scope.variables.get(name, ())
+    return name not in _ZSH_ARRAYS and not any(_SEVERAL in value or len(value.split()) > 1 for value in held)
+
+
+def _shows_environments(args: list[str], scope: ShellScope) -> bool:
+    """Whether ``ps args`` prints the environment of the processes it lists, with the variables the line set put in and
+    split as a shell splits them (``FLAG=-E; ps $FLAG``). A word only the running line knows may be ``-E``, so it
+    counts, but for one word as the value of an option (``-p $PID``, ``-p $(pgrep Dot)``), which is a process."""
+    leads: bool = True
+    valued: bool = False
+    for arg in args:
+        spelled: list[str] | None = _expansions(arg, scope)
+        if spelled is None:
+            if not valued or not _is_one_word(arg, scope):
+                return True
+            leads = valued = False
+            continue
+        words: list[list[str]] = [value.split() for value in spelled]
+        if any(_ps_word_shows(word, leads=leads and at == 0) for split in words for at, word in enumerate(split)):
+            return True
+        leads = leads and any(not split for split in words)
+        valued = all(_ps_word_wants_value(split[-1]) if split else valued for split in words)
+    return False
+
+
+def _reads_environments() -> Finding:
+    """A ``ps`` that prints environments: a program Dot or the user started can hold a key in its own (an MCP server's,
+    1Password's token), so it is asked about as a read of the clipboard is (item 3833)."""
+    return _finding("medium", ("protected_read",), "shows the environment of other programs, which can hold their keys")
+
+
+def _reads_what_is_held(command: str, args: list[str], scope: ShellScope) -> Finding | None:
+    """``pbpaste``, and a ``ps`` that prints environments: a key can be in either; None for another command."""
+    if command == "pbpaste":
+        return _reads_the_clipboard()
+    if command == "ps" and _shows_environments(args, scope):
+        return _reads_environments()
+    return None
 
 
 def _names_the_clipboard() -> Finding:
@@ -4655,14 +4843,15 @@ def _assess_shell_itself(command: str, args: list[str], scope: ShellScope, given
 def _assess_runners_removal_and_search(
     command: str, args: list[str], scope: ShellScope, given: _Input
 ) -> list[Finding] | None:
-    """A runner, the clipboard, ``xargs``, a removal, and the searches ``find``, ``fd``, ``rg`` and awk; None for
-    another command."""
+    """A runner, the clipboard, a ``ps`` that shows environments, ``xargs``, a removal, and the searches ``find``,
+    ``fd``, ``rg`` and awk; None for another command."""
     if command in _RUNNERS:
         ran: list[Finding] | None = _assess_runner(command, args, scope, given)
         if ran is not None:
             return ran
-    if command == "pbpaste":
-        return [_reads_the_clipboard()]
+    held: Finding | None = _reads_what_is_held(command, args, scope)
+    if held is not None:
+        return [held]
     if command == "xargs":
         return _assess_xargs(args, scope, given)
     if command in ("rm", "rmdir", "unlink", "shred", "srm"):

@@ -22,6 +22,7 @@ import pytest
 import pytest_asyncio
 from playwright.async_api import Browser, Page, async_playwright, expect
 
+from dotagent.agent import manager as manager_module
 from dotagent.agent.helper_reports import (
     HELPER_RELEASED_EVENT,
     HELPER_RESUMED_EVENT,
@@ -33,7 +34,7 @@ from dotagent.agent.helper_reports import (
 from dotagent.agent.manager import QUEUE_CHANGED_EVENT, RunManager, _HelperNote
 from dotagent.agent.plan import PLAN_EVENT, plan_from_event
 from dotagent.config import load_default_config
-from dotagent.core.errors import ModelUnavailableError
+from dotagent.core.errors import ModelUnavailableError, StoreError
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
@@ -1091,3 +1092,26 @@ async def test_a_helpers_report_wakes_a_chat_whose_newest_run_a_restart_or_the_p
             assert [run.id for run in runs] == [parent.id, newer.id]
             assert len(manager._untold[parent.thread_id]) == 1
         assert (parent.thread_id in manager._timed_wakes) == timed
+
+
+async def test_a_helper_the_store_cannot_keep_is_stopped_and_leaves_nothing_behind(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3681: what is not kept is not followed, so it is not left standing for the life of the process."""
+    roles: _Roles = _Roles(
+        main=[ScriptedTurn(text="", calls=(_delegate("long", wait=False),)), _finish("Went on.")],
+        helpers=[_turn("shell", {"command": "sleep 3"}), _finish(_report("long"))],
+    )
+
+    async def refused(store: object, entry: DetachedHelper) -> None:
+        raise StoreError("the scripted store refused", {"run_id": entry.helper_run_id})
+
+    monkeypatch.setattr(manager_module, "keep_detached", refused)
+    async with _session(login_env, roles) as (runtime, manager):
+        parent: RunRecord = await _start(manager)
+        assert (await _ended(manager, parent.id)).status == "done"
+        [helper] = [run for run in await runtime.store.list_runs(10, None) if run.parent_run_id == parent.id]
+        assert (await _ended(manager, helper.id)).status == "cancelled"
+        assert manager._detached == {} and manager._untold == {} and await kept_detached(runtime.store) == []
+        [result] = await _delegate_results(runtime, parent.id)
+        assert "the scripted store refused" in result

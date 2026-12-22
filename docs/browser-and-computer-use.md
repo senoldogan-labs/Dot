@@ -1200,8 +1200,8 @@ be hidden (item 3770), which takes about 2 ms more a frame.
   plain HTTP answer whose body is the stream, as the daemon lets no WebSocket through but Talk's (item 2652).
   `?quality=light` (item 1837) is a capture of its own for a phone on a weak link: 1280 pixels, 30 frames a second, a
   fifth of the bit rate and a key frame every 2 s rather than 4; the page reads `hd`, the default. Its format is in
-  `dotagent/desktop/live.py`. A Mac that has not granted Screen Recording to the app that runs Dot answers with that
-  error.
+  `dotagent/desktop/live.py`. A Mac that has not granted Screen Recording to the app that runs Dot answers 403 with that
+  error and `context.reason` `permission`, and the phone stops reading and says so (item 3799).
 - A black picture is never shown as live (item 3779): frames that stay black (no pixel's luma over 20, every row read
   whole so a cursor counts), or blank/suspended ones, tell a viewer that asked (`?notices=1`, as the phone does) why —
   locked, display asleep, screen saver, no Screen Recording grant, hidden, or plainly unknown — and the phone shows that

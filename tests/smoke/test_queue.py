@@ -43,6 +43,7 @@ import pytest
 import pytest_asyncio
 from dock_scenario import is_phone, open_sheet
 from playwright.async_api import Browser, Locator, Page, Route, async_playwright, expect
+from structlog.testing import capture_logs
 
 from dotagent.agent import manager as manager_module
 from dotagent.agent.attachments import (
@@ -1671,3 +1672,88 @@ async def test_a_queued_message_whose_start_the_store_refused_is_held_and_starts
             each for each in await runtime.store.list_runs(10, run.thread_id) if each.result != RESULT_NOT_STARTED
         ]
         assert [each.goal for each in driven] == [SUMMARY, GOAL]
+
+
+async def test_a_run_another_process_drives_is_not_moved(login_env: dict[str, str]) -> None:
+    """Item 3681: a stop only asks the process that drives a run, so a move would start its words beside it."""
+    model: _GatedModel = _GatedModel()
+    async with _session(login_env, model) as (runtime, manager):
+        other: RunManager = RunManager(runtime)
+        try:
+            run: RunRecord = await _start(manager)
+            await model.asked()
+            await other._relay_once(await runtime.store.last_event_id())
+            assert other.elsewhere_run_ids() == [run.id]
+            with pytest.raises(RunConflict):
+                await other.move_run(run.id, None)
+            assert await runtime.store.stops_asked([run.id]) == []
+            assert [each.id for each in await runtime.store.list_runs(10, None)] == [run.id]
+        finally:
+            await other.shutdown()
+
+
+async def test_a_run_moved_twice_at_once_starts_its_words_once(login_env: dict[str, str]) -> None:
+    """Item 3681: two presses of **Move** that both found the run at work."""
+    model: _GatedModel = _GatedModel()
+    async with _session(login_env, model) as (runtime, manager):
+        run: RunRecord = await _start(manager)
+        await model.asked()
+        moved: list[object] = await asyncio.gather(
+            manager.move_run(run.id, None), manager.move_run(run.id, None), return_exceptions=True
+        )
+        assert [type(each) for each in moved].count(RunConflict) == 1
+        assert [each.goal for each in await runtime.store.list_runs(10, None)] == [GOAL, GOAL]
+
+
+async def test_a_run_that_finishes_before_its_move_stops_it_is_not_moved(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3681: its work is done, so its words are not started a second time."""
+    model: _GatedModel = _GatedModel()
+    async with _session(login_env, model) as (runtime, manager):
+        run: RunRecord = await _start(manager)
+
+        async def finished_first(run_id: str) -> None:
+            await model.release()
+            await _ended(manager, run_id)
+
+        monkeypatch.setattr(manager, "_stop_run", finished_first)
+        with pytest.raises(RunConflict):
+            await manager.move_run(run.id, None)
+        assert [each.id for each in await runtime.store.list_runs(10, None)] == [run.id]
+
+
+async def test_a_dead_commands_queue_the_store_refuses_to_move_does_not_keep_the_others(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3681: the runs of a dead command are each followed on their own; the refused one is named in the log and
+    followed again at the next relay."""
+    model: _GatedModel = _GatedModel()
+    async with _session(login_env, model) as (runtime, manager):
+        other: RunManager = RunManager(runtime)
+        try:
+            runs: list[RunRecord] = [await _start(manager), await _start(manager)]
+            for run in runs:
+                await _queue(manager, run, SUMMARY, "yolo")
+            follow = other._follow_queue
+            refused: list[RunRecord] = []
+
+            async def refused_once(run: RunRecord, status: RunStatus) -> None:
+                if not refused:
+                    refused.append(run)
+                    raise StoreError("the scripted store refused", {"run_id": run.id})
+                await follow(run, status)
+
+            monkeypatch.setattr(other, "_follow_queue", refused_once)
+            monkeypatch.setattr(manager_module, "owner_alive", lambda directory, owner: False)
+            with capture_logs() as logs:
+                assert await other.close_runs_of_dead_commands() == 2
+            [left] = refused
+            [followed] = [run for run in runs if run.id != left.id]
+            assert await runtime.store.queue_held(followed.thread_id)
+            assert not await runtime.store.queue_held(left.thread_id)
+            assert [each["run_id"] for each in logs if each["event"] == "queue_not_followed_yet"] == [left.id]
+            await other._relay_once(await runtime.store.last_event_id())
+            assert await runtime.store.queue_held(left.thread_id)
+        finally:
+            await other.shutdown()

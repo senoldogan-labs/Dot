@@ -12,8 +12,9 @@ whole, a revision that says when to read it again, and one stream per chat.
   own cursor (``cursors``), runs that start later in the chat and helpers they start on the same stream, never ended
   by a run's end; ``thread_changed`` each time the chat's revision moves, and ``synchronized`` once every run it
   follows was sent up to its stored tail.
-- ``GET /api/threads/stream``: the lifecycle kinds of ``/api/stream`` and ``thread_changed`` of every chat, a deleted
-  one among them; never a run's own events.
+- ``GET /api/threads/stream``: ``synchronized`` first, with the newest revision of any chat once the stream hears every
+  change; then the lifecycle kinds of ``/api/stream`` and ``thread_changed`` of every chat, a deleted one among them;
+  never a run's own events.
 
 The revision is moved by the store's triggers (:mod:`dotagent.store.revisions`), whichever process writes; the
 daemon reads the chats whose revision moved every :data:`WATCH_S` (:func:`watch_revisions`) and tells them on its bus
@@ -143,7 +144,8 @@ class ThreadChanged(FrozenModel):
 
 class Synchronized(FrozenModel):
     """The data of ``synchronized``: the stream sent every run it follows up to its stored tail; ``runs`` is the newest
-    event id sent of each (absent for one that has none yet), ``revision`` the chat's revision then."""
+    event id sent of each (absent for one that has none yet), ``revision`` the chat's revision then. The list's stream
+    begins with one: the newest revision of any chat, and no runs."""
 
     revision: int
     runs: dict[str, int]
@@ -942,17 +944,22 @@ async def _phone_notices(phone: tuple[PhoneLink, str] | None, feed: Subscription
 
 async def follow_threads(
     bus: EventBus,
+    store: Store,
     stopping: asyncio.Event,
     *,
     heartbeat_s: float = HEARTBEAT_S,
     phone: tuple[PhoneLink, str] | None = None,
 ) -> AsyncIterator[bytes]:
-    """Lifecycle and chat revisions; a negotiated phone also hears its own empty ask notices."""
+    """Lifecycle and chat revisions, after a ``synchronized`` with the newest revision once the stream hears every
+    change: a list read before it at an older one is read again (item 3709). A negotiated phone also hears its own empty
+    ask notices."""
     async with (
         bus.subscribe_kinds(frozenset({*LIFECYCLE_KINDS, THREAD_CHANGED_EVENT})) as feed,
         EventReader(feed.queue, stopping) as reader,
         _phone_notices(phone, feed),
     ):
+        opened: Synchronized = Synchronized(revision=await store.newest_thread_revision(), runs={})
+        yield _marker(SYNCHRONIZED_EVENT, opened.model_dump())
         dropped: int = 0
         owed: bool = False
         while True:

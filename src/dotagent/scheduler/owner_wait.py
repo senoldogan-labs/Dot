@@ -27,15 +27,17 @@ def waits_on_owner(run: RunRecord) -> bool:
 
 
 async def owner_wait_of(store: Store, schedule_id: str, now: float) -> OwnerWait | None:
-    """The newest run of the schedule that waits on the owner and began in the last :data:`OWNER_WAIT_HOLDS_S`, while it
-    still does: ``None`` when there is none, or when the owner answered (a run of theirs, one of :data:`_THE_OWNERS`,
-    began in the chat of that run after it, whenever, however many firings came since)."""
+    """The run of the schedule that asked the owner and began in the last :data:`OWNER_WAIT_HOLDS_S`, while it still
+    waits: ``None`` when there is none, or when the owner answered (a run of theirs, one of :data:`_THE_OWNERS`, began
+    after it in its chat, or in the chat of a later firing that told them it still waits, whenever, however many firings
+    came since). A firing that began under the note of this wait and met the same wall is no new wait (item 3719): it
+    was told not to ask again, so its empty need must not replace the first one's, nor its date start the week anew."""
     run: RunRecord | None = await store.schedule_run_marked(
         schedule_id, SCHEDULE_SOURCE, now - OWNER_WAIT_HOLDS_S, _MARK
     )
     if run is None:
         return None
-    if await store.chat_has_run_after(run.thread_id, run.created_at, sorted(_THE_OWNERS)):
+    if await store.schedule_wait_answered(schedule_id, SCHEDULE_SOURCE, run.created_at, _MARK, sorted(_THE_OWNERS)):
         return None
     ended: float = run.created_at if run.finished_at is None else run.finished_at
     finished: EventRecord | None = await store.last_event(run.id, "run_finished")

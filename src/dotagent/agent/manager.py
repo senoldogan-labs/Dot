@@ -1126,8 +1126,7 @@ class RunManager:
             for decided in await store.expire_pending_approvals(_EXPIRED_COMMAND_DIED):
                 self._runtime.bus.publish(decided)
         for finished in told:
-            closed: RunRecord = await store.get_run(finished.run_id)
-            await self._follow_queue(closed, "failed")
+            await self._follow_other_end(finished.run_id)
         await asyncio.to_thread(clear_gone_owners, directory)
         return len(told)
 
@@ -1171,19 +1170,25 @@ class RunManager:
                 ended.append(event.run_id)
         self._unfollowed.update(ended)
         for run_id in sorted(self._unfollowed):
-            try:
-                run: RunRecord = await store.get_run(run_id)
-                await self._follow_queue(run, run.status)
-            except NotFoundError:
-                # Its chat was deleted meanwhile: no queue is left to move.
-                pass
-            except (DotError, sqlite3.Error, OSError) as exc:
-                log.warning("queue_not_followed_yet", run_id=run_id, error=str(exc), error_type=type(exc).__name__)
-                continue
-            except Exception:
-                log.exception("queue_not_followed", run_id=run_id)
-            self._unfollowed.discard(run_id)
+            await self._follow_other_end(run_id)
         return events[-1].id if len(events) == _RELAY_PAGE else upto
+
+    async def _follow_other_end(self, run_id: str) -> None:
+        """Move the queue of the chat of the run ``run_id``, which another process drove and whose end is stored
+        (:meth:`_follow_queue`). Each run on its own: what goes wrong is logged with its id and raises nothing, so the
+        runs after it are still followed. A move the store refuses is tried again at the next relay."""
+        self._unfollowed.discard(run_id)
+        try:
+            run: RunRecord = await self._runtime.store.get_run(run_id)
+            await self._follow_queue(run, run.status)
+        except NotFoundError:
+            # Its chat was deleted meanwhile: no queue is left to move.
+            pass
+        except (DotError, sqlite3.Error, OSError) as exc:
+            self._unfollowed.add(run_id)
+            log.warning("queue_not_followed_yet", run_id=run_id, error=str(exc), error_type=type(exc).__name__)
+        except Exception:
+            log.exception("queue_not_followed", run_id=run_id)
 
     async def _working_elsewhere(self, mine: str) -> frozenset[str]:
         directory: Path = run_owners_dir()
@@ -2301,13 +2306,7 @@ class RunManager:
             step=plan_step,
             since=time.time(),
         )
-        self._detached[helper.run_id] = entry
-        await keep_detached(self._runtime.store, entry)
-        follower: asyncio.Task[None] = asyncio.create_task(
-            self._follow_helper(helper, entry), name=f"follow-{helper.run_id}"
-        )
-        self._followers.add(follower)
-        follower.add_done_callback(self._followers.discard)
+        await uncancelled(self._keep_followed(helper, entry))
         await self._runtime.bus.emit(
             parent.id,
             HELPER_RELEASED_EVENT,
@@ -2321,6 +2320,26 @@ class RunManager:
             detached=True,
             asked_no_wait=asked,
         )
+
+    async def _keep_followed(self, helper: RunHandle, entry: DetachedHelper) -> None:
+        """Keep ``entry``, in memory and in the store, and follow its helper to its end (:meth:`_follow_helper`). Run to
+        its end whatever becomes of the caller (:func:`uncancelled`), so no kept helper is left unfollowed. It counts
+        against the chat's room at once; when the store refuses it, it is forgotten again, the helper is stopped and
+        the store's error is raised."""
+        self._detached[helper.run_id] = entry
+        try:
+            await keep_detached(self._runtime.store, entry)
+        except Exception:
+            self._detached.pop(helper.run_id, None)
+            if helper.run_id in self._handles:
+                self.cancel(helper.run_id)
+            await helper.finished.wait()
+            raise
+        follower: asyncio.Task[None] = asyncio.create_task(
+            self._follow_helper(helper, entry), name=f"follow-{helper.run_id}"
+        )
+        self._followers.add(follower)
+        follower.add_done_callback(self._followers.discard)
 
     async def _follow_helper(self, helper: RunHandle, entry: DetachedHelper) -> None:
         """Wait for a helper that works on without its parent, and tell its chat when it ends (item 1351). A helper that
@@ -2762,14 +2781,8 @@ class RunManager:
             log.warning("helper_resume_failed", run_id=old.id, error=exc.message, context=exc.context)
             return f"resuming it failed: {exc.message}"
         resumed: DetachedHelper = entry.model_copy(update={"helper_run_id": run.id, "resumed_from": old.id})
-        self._detached[run.id] = resumed
-        await keep_detached(store, resumed)
+        await uncancelled(self._keep_followed(handle, resumed))
         await forget_detached(store, [old.id])
-        follower: asyncio.Task[None] = asyncio.create_task(
-            self._follow_helper(handle, resumed), name=f"follow-{run.id}"
-        )
-        self._followers.add(follower)
-        follower.add_done_callback(self._followers.discard)
         await self._runtime.bus.emit(
             entry.parent_run_id,
             HELPER_RESUMED_EVENT,
@@ -4313,7 +4326,9 @@ class RunManager:
     async def move_run(self, run_id: str, to_thread: str | None) -> RoutedMessage:
         """Move a task's run at work (item 2012, **Move**: the router sent its words to the wrong task) to the task
         ``to_thread`` of the same chat or to a new task (``None``): the run is stopped and its goal goes there as the
-        owner's own word, as a quote does. The files it was started with are not sent again."""
+        owner's own word, as a quote does. The files it was started with are not sent again. Refused, with a
+        ``RunConflict``, for a run this process cannot stop and wait for (:meth:`_stoppable_here`), and when the run
+        finished on its own before the stop reached it: its goal would then be done twice."""
         store: Store = self._runtime.store
         run: RunRecord = await store.get_run(run_id)
         if run.parent_run_id is not None or run.status not in WORKING_STATUSES:
@@ -4336,11 +4351,15 @@ class RunManager:
             None,
             run.source,
         )
+        # The level the run ran at is no choice for a model that offers none (item 116): it then starts at its own.
+        offered: bool = run.effort is not None and await self._level_offered(run.model, run.effort)
+        effort: Effort | None = run.effort if offered else None
+        stopped: RunHandle = await self._stoppable_here(run_id)
         await self._stop_run(run_id)
         # Its end is waited for, so that its place in the chat is free for the task its words start.
-        stopped: RunHandle | None = self._handles.get(run_id)
-        if stopped is not None:
-            await stopped.finished.wait()
+        await stopped.finished.wait()
+        if (await store.get_run(run_id)).status == "done":
+            raise RunConflict("the run finished before it could be stopped: it was not moved", {"run_id": run_id})
         log.info("run_moved", run_id=run_id, from_thread=run.thread_id, to_thread=to_thread)
         if to_thread is None:
             return await self._start_routed(
@@ -4350,7 +4369,7 @@ class RunManager:
                 (),
                 run.mode,
                 run.model,
-                run.effort,
+                effort,
                 run.speed,
                 run.approvals,
                 run.goal_mode,
@@ -4363,12 +4382,29 @@ class RunManager:
             (),
             run.mode,
             run.model,
-            run.effort,
+            effort,
             run.speed,
             run.approvals,
             run.goal_mode,
             run.source,
         )
+
+    async def _stoppable_here(self, run_id: str) -> RunHandle:
+        """The handle of the run ``run_id`` that this process drives and no stop has reached yet, waited for while it
+        is being launched. No await follows the check, so a caller that stops the run next is the only one to have
+        found it so. Raises ``RunConflict`` for any other: a run another process drives goes on until that process
+        answers a stop, so nothing may take its place before then."""
+        launching: _Launching | None = self._launching.get(run_id)
+        if launching is not None:
+            await launching.over.wait()
+        handle: RunHandle | None = self._handles.get(run_id)
+        if handle is None or handle.cancel.is_set():
+            raise RunConflict(
+                "only a run at work in this process is moved: this one ended, is being stopped, or a dotx command "
+                "drives it (stop it and send your message again)",
+                {"run_id": run_id},
+            )
+        return handle
 
     async def _chat_of(self, thread_id: str) -> str:
         """The chat of the thread ``thread_id``: itself, or the chat it is a lane of."""

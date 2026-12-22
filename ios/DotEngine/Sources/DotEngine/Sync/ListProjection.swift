@@ -1,8 +1,8 @@
 import Foundation
 
 /// The chat list as the engine holds it: the rows of `GET /api/threads/view`, kept current by the list's stream
-/// (lifecycle kinds + `thread_changed`). The list stream has no `synchronized`: the list is live once its view was read
-/// on the stream's present connection.
+/// (lifecycle kinds + `thread_changed`). The list is live once its view was read on the stream's present connection, at
+/// the revision the stream's `synchronized` named or a later one (item 3709); a Mac from before that frame names none.
 public struct ListProjection: Codable, Sendable, Equatable {
     public internal(set) var rows: [ThreadRow]
     public internal(set) var revision: Int?
@@ -46,6 +46,9 @@ public struct ListProjection: Codable, Sendable, Equatable {
         }
     }
 
+    /// Whether the rows are from before the stream's `synchronized` (item 3709).
+    var isBehind: Bool { marks.synchronizedRevision.map { (revision ?? -1) < $0 } ?? false }
+
     /// How many chats wait on the owner (the Chats badge and the Needs-you section, one source, review S1): the
     /// same rule as `waitingCount` (item 3590).
     public var needsYou: Int { waitingCount(rows: rows) }
@@ -71,6 +74,7 @@ public enum ListReducer {
         next.marks.connection += 1
         next.marks.streamOpen = false
         next.marks.viewConnection = nil
+        next.marks.synchronizedRevision = nil
         if next.freshness == .live { next.freshness = .syncing }
         return ask(next)
     }
@@ -162,7 +166,14 @@ public enum ListReducer {
         case .resync, .defect:
             if next.freshness == .live { next.freshness = .syncing }
             return ask(next)
-        case .event, .delta, .live, .synchronized:
+        case .synchronized(let synced):
+            // A chat that changed between the list's read and the stream's start was told on no stream (item 3709).
+            next.marks.synchronizedRevision = synced.revision
+            guard next.isBehind else { return (next, []) }
+            if next.freshness == .live { next.freshness = .syncing }
+            // The read on its way says whether it is behind when it ends (`settle`).
+            return next.marks.viewInFlight ? (next, []) : ask(next)
+        case .event, .delta, .live:
             // A run queued, started or ended moves its chat's revision too: the `thread_changed` that follows says it.
             return (state, [])
         }
@@ -179,10 +190,9 @@ public enum ListReducer {
 
     static func settle(_ state: ListProjection) -> (ListProjection, [ListEffect]) {
         var next: ListProjection = state
-        if next.marks.streamOpen, next.marks.viewConnection == next.marks.connection, next.revision != nil {
-            next.freshness = .live
-        }
-        if next.marks.viewOwed, !next.marks.viewInFlight {
+        let read: Bool = next.marks.viewConnection == next.marks.connection && next.revision != nil
+        if next.marks.streamOpen, read, !next.isBehind { next.freshness = .live }
+        if next.marks.viewOwed || (read && next.isBehind), !next.marks.viewInFlight {
             next.marks.viewOwed = false
             return (next, [.readList])
         }

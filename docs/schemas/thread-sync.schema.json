@@ -2622,7 +2622,7 @@
     },
     "Synchronized": {
       "additionalProperties": false,
-      "description": "The data of ``synchronized``: the stream sent every run it follows up to its stored tail; ``runs`` is the newest\nevent id sent of each (absent for one that has none yet), ``revision`` the chat's revision then.",
+      "description": "The data of ``synchronized``: the stream sent every run it follows up to its stored tail; ``runs`` is the newest\nevent id sent of each (absent for one that has none yet), ``revision`` the chat's revision then. The list's stream\nbegins with one: the newest revision of any chat, and no runs.",
       "properties": {
         "revision": {
           "title": "Revision",

@@ -8,6 +8,7 @@ first message on its input, and answers as the message says:
 - ``limit``: an init line, then a ``rate_limit_event`` whose window refuses calls;
 - ``flagged``: an init line, then a ``result`` that is the API's error of a message the model's safeguards flagged
   (item 1761);
+- ``signed out``: an init line, then a ``result`` that says the sign-in to the plan ended (item 3753);
 - ``finish then talk``: as ``talk with me``, its first turn a call of ``finish`` that did not succeed (item 1076's
   pre-push review: what comes after it decides the run's end);
 - ``finish then check``: a call of ``finish`` that succeeded and found nothing new, then a call of ``shell`` and a
@@ -382,6 +383,10 @@ async def _work(
                 "rephrasing the request in a new session or change your model."
             )
             _say({"type": "result", "subtype": "success", "is_error": True, "result": words, "session_id": SESSION})
+            return
+        if "signed out" in said:
+            ended: str = "Failed to authenticate: OAuth session expired and could not be refreshed"
+            _say({"type": "result", "subtype": "success", "is_error": True, "result": ended, "session_id": SESSION})
             return
         if "limit" in said:
             refused: dict[str, object] = {"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 1_900_000_000}

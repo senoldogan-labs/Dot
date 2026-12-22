@@ -15,6 +15,7 @@ import pytest
 import pytest_asyncio
 
 from dotagent.agent.manager import RunManager
+from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import ClaudePlanLimitError, ProviderTransportError, RunConflict
 from dotagent.core.types import JsonObject
@@ -43,6 +44,7 @@ from dotagent.scheduler.recovery import (
     retries_stored,
 )
 from dotagent.scheduler.runner import BUSY_STATUS, Scheduler
+from dotagent.server import UI_SOURCE
 from dotagent.store.endings import RESULT_RESTARTED
 from dotagent.store.models import EventRecord, RunRecord, ScheduleRecord, ThreadRecord
 from dotagent.tools.shell import read_login_env
@@ -581,3 +583,54 @@ async def test_a_schedule_already_off_run_by_hand_tells_nothing_of_a_try(login_e
             told: list[str] = [str(event.data["text"]) for event in _told(feed)]
         assert (await retries_stored(runtime.store)).pending == {}
         assert not any("switched off" in text for text in told), told
+
+
+async def _run_in(runtime: Runtime, thread_id: str, source: str) -> RunRecord:
+    """A run of ``source`` in the chat ``thread_id``, as the store records it; it is left at work."""
+    return await runtime.store.create_run(
+        thread_id, GOAL, "task", SCRIPTED_MODEL, None, source, "medium", "standard", None, "yolo", False, None, None
+    )
+
+
+async def test_a_cut_firing_under_a_newer_run_of_the_owners_is_still_tried(login_env: dict[str, str]) -> None:
+    async with _scheduling(login_env, ScriptedProvider(_PROVIDER, [_FINISH])) as (runtime, _, sched):
+        schedule, cut = await _crashed_firing(runtime, ())
+        newer: RunRecord = await _run_in(runtime, cut.thread_id, UI_SOURCE)
+        await runtime.store.finish_run(newer.id, "done", "Done.")
+        await sched.start()
+        assert (await retries_stored(runtime.store)).pending[schedule.id].from_run_id == cut.id
+
+
+async def test_a_cut_firing_the_owner_resumed_is_not_tried(login_env: dict[str, str]) -> None:
+    async with _scheduling(login_env, ScriptedProvider(_PROVIDER, [_FINISH])) as (runtime, _, sched):
+        schedule, cut = await _crashed_firing(runtime, ())
+        resumed: RunRecord = await _run_in(runtime, cut.thread_id, RESUME_SOURCE)
+        await runtime.store.add_event(resumed.id, RESUMED_EVENT, {"from_run_id": cut.id})
+        await runtime.store.finish_run(resumed.id, "done", "Done.")
+        await sched.start()
+        assert (await retries_stored(runtime.store)).pending == {}
+        assert (await runtime.store.get_schedule(schedule.id)).last_status == "interrupted"
+
+
+async def test_a_one_time_firing_under_a_newer_run_of_the_owners_is_not_due_again(login_env: dict[str, str]) -> None:
+    async with _scheduling(login_env, ScriptedProvider(_PROVIDER, [_FINISH])) as (runtime, _, sched):
+        store = runtime.store
+        at: str = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() + 3 * 86_400))
+        schedule: ScheduleRecord = await create_schedule(
+            store,
+            runtime.config.scheduler,
+            runtime.schedule_zone,
+            ScheduleRequest(name="Once", goal=GOAL, cron=None, at=at, mode="task", options=UNSET_OPTIONS),
+            time.time(),
+            None,
+        )
+        chat: ThreadRecord = await store.create_thread("Once · firing", SCHEDULE_SOURCE)
+        await store.link_schedule_thread(chat.id, schedule.id)
+        # A one-time firing as a crash leaves it before it is marked running: no next time, still "starting".
+        await store.record_schedule_fire(schedule.id, time.time(), None, chat.id, "starting")
+        for source in (SCHEDULE_SOURCE, UI_SOURCE):
+            run: RunRecord = await _run_in(runtime, chat.id, source)
+            await store.finish_run(run.id, "done", "Done.")
+        await sched.start()
+        kept: ScheduleRecord = await store.get_schedule(schedule.id)
+        assert (kept.enabled, kept.next_run_at, kept.last_status) == (False, None, "interrupted")
