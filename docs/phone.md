@@ -121,7 +121,11 @@ a note that updates are installed on the Mac only (items 3394, 3495: the updater
 which is `[agent] resume` (item 1790; `PUT /api/agent/resume`). Under **Access › How Dot asks** (the Permissions page), read rules in the order Dot checks
 them. Open a rule to see what it matches and how often it decided a step in the last 30 days. To add a rule, describe
 the action and choose **Ask me first** or **Leave it to me**. Dot shows the draft and checks it against past steps before
-you can save it. Add rules that let Dot proceed without asking and manage existing rules in the Mac's **Settings › Rules**.
+you can save it. An open rule has its switch and, for a rule that lets steps through, **Delete**, which asks once
+(item 3856; `PATCH` and `DELETE /api/rules/{id}`). The phone changes a rule only so that Dot asks more (below): a rule
+that asks is switched on only, one that lets steps through is switched off or deleted only, and one that holds back a
+later pre-approved rule not at all; the page says which. The phone neither moves rules nor adds one that lets steps
+through.
 Its **Safety** section (item 2205) switches on the sandbox of Dot's commands (`PUT /api/shell/sandbox`) and switches
 the extra checker on and off (`PUT /api/judge`, which needs the Google key to go on); the sandbox stands greyed once
 on, as switching it off is done on the Mac (the daemon refuses a phone's off, item 678), while a phone may switch the
@@ -140,7 +144,10 @@ the Mac awake while it charges** (item 2209, `POST /api/phone/awake`); making a 
 stay on the Mac. **Web search** (item 2210) lists the engines web_search asks in their order and the ones that
 are off; an engine's menu moves it, turns it on or off and tries one search, and a search API's key is saved or
 removed, write-only as AI services' keys are.
-**Memory** starts with the notes by heading (facts, preferences, commitments, item 2996), then **What Dot knows about you** (item 2211, `GET` and `PUT /api/memories/owner`): Dot's lines, which
+**Memory** shows first, only when there are any, the **Proposed notes** that scheduled tasks, watchers' tasks and helpers
+held back instead of saving (items 1865 and 3856, `GET /api/memories/waiting`): each note whole, which kind of task
+proposed it and when, its goal, a mark when the task had read outside content, and **Save** or **Dismiss**. Then come
+the notes by heading (facts, preferences, commitments, item 2996), then **What Dot knows about you** (item 2211, `GET` and `PUT /api/memories/owner`): Dot's lines, which
 the night rewrites, read only, and your own lines, added (**Tell Dot something about you**), changed or deleted here and
 kept as you write them; then **Notes about you** (item 2297, as on the Mac): a note a task saved from a page asks
 "Saved from a page Dot read — is it right?", and **Right** vouches for it in one tap, **Edit** opens its editor and
@@ -189,7 +196,8 @@ Keychain and are never read back (the eye of `POST /api/vault/items/<id>/reveal`
 a saved one's box stands empty and keeps it unless something is written in it; a card's number is checked as it is
 typed, as the web's form checks it, and grouped in fours (an expiry takes its slash) as each key lands, however fast
 they come (item 2279); VoiceOver hears the brand with the box's name ("Card number, Visa"). Importing a CSV export stays on the Mac.
-Its **AI services** (item 2054) lists each model provider with
+Its **AI services** (item 2054) starts with **Default model**, the model a task takes when it names none, chosen with
+the chats' picker (item 3856, `POST /api/models/main`), then lists each model provider with
 the state of its key (connected with its last four characters, none, refused at its last check) and adds, replaces,
 checks and removes a key, write-only: the key goes to the Mac and never comes back ([Models](models.md)). Dot Next's composer records your voice (item 1802): the
 microphone turns it into a recorder (✕, a live waveform, a clock, ✓) and ✓ puts the words in the box; they are written

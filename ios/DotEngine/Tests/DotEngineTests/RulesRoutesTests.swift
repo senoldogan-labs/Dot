@@ -29,4 +29,36 @@ final class RulesRoutesTests: XCTestCase {
             [String: String].self, from: try XCTUnwrap(daemon.bodies("POST", "/api/rules").last))
         XCTAssertEqual(body, ["behavior": "handoff", "tool_glob": "shell", "match_regex": "rm", "description": "Leave deletion to me."])
     }
+
+    private func rule(_ id: String, _ behavior: String, enabled: Bool) -> String {
+        #"{"id":"\#(id)","enabled":\#(enabled),"behavior":"\#(behavior)","tool_glob":"shell","match_regex":"","description":""}"#
+    }
+
+    func testPhoneSwitchesARuleOffAndDeletesIt() async throws {
+        let daemon = FakeDaemon(version: "1")
+        daemon.failNext("PATCH", path: "/api/rules/rule_1", status: 200, body: rule("rule_1", "allow", enabled: false))
+        daemon.failNext("DELETE", path: "/api/rules/rule_1", status: 200, body: rule("rule_1", "allow", enabled: false))
+
+        let api: DaemonAPI = daemon.api()
+        let off: SavedRule = try await api.setRule("rule_1", enabled: false)
+        XCTAssertFalse(off.enabled)
+        let gone: SavedRule = try await api.deleteRule("rule_1")
+        XCTAssertEqual(gone.id, "rule_1")
+
+        let body: [String: Bool] = try JSONDecoder().decode([String: Bool].self, from: try XCTUnwrap(daemon.bodies("PATCH", "/api/rules/rule_1").last))
+        XCTAssertEqual(body, ["enabled": false])
+    }
+
+    /// The daemon takes from a phone only a change that makes Dot ask more (`routes_data.py`, items 678 and 981).
+    func testAPhoneReachesOnlyWhatMakesDotAskMore() throws {
+        let rules: [SavedRule] = try JSONDecoder().decode(
+            [SavedRule].self,
+            from: Data(
+                "[\(rule("early", "allow", enabled: true)),\(rule("ask", "ask", enabled: true)),\(rule("hand", "handoff", enabled: false)),\(rule("pre", "preapproved", enabled: true)),\(rule("late", "allow", enabled: true))]"
+                    .utf8))
+        XCTAssertEqual(rules.map { ruleReach($0, among: rules) }, [.shields, .asks, .asks, .lets, .lets])
+        let off: [SavedRule] = try JSONDecoder().decode(
+            [SavedRule].self, from: Data("[\(rule("early", "allow", enabled: true)),\(rule("pre", "preapproved", enabled: false))]".utf8))
+        XCTAssertEqual(ruleReach(off[0], among: off), .lets, "a preapproved rule that is off stands in for nothing")
+    }
 }

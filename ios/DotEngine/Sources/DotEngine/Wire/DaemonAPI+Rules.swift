@@ -35,6 +35,26 @@ public struct SavedRule: Decodable, Identifiable, Sendable {
     }
 }
 
+/// What a phone's key may change of a saved rule: only what makes Dot ask more (item 678, `routes_data.py`).
+public enum RuleReach: Equatable, Sendable {
+    /// The rule asks: the phone may switch it on, never off or delete it.
+    case asks
+    /// The rule lets steps through: the phone may switch it off or delete it, never on.
+    case lets
+    /// It lets steps through but holds back a later preapproved rule (item 981): the phone may not change it.
+    case shields
+}
+
+/// The reach of `rule` among `rules`, which stand in the order the policy reads them (pure).
+public func ruleReach(_ rule: SavedRule, among rules: [SavedRule]) -> RuleReach {
+    switch rule.behavior {
+    case .ask, .handoff: .asks
+    case .preapproved: .lets
+    case .allow:
+        rules.drop { $0.id != rule.id }.dropFirst().contains { $0.enabled && $0.behavior == .preapproved } ? .shields : .lets
+    }
+}
+
 public struct DraftRule: Decodable, Sendable {
     public let behavior: RuleAnswer
     public let toolGlob: String
@@ -82,6 +102,7 @@ public struct RuleActivity: Decodable, Sendable {
 }
 
 private struct RuleDraftBody: Encodable { let sentence: String }
+private struct RuleSwitchBody: Encodable { let enabled: Bool }
 private struct RuleTryoutBody: Encodable {
     let behavior: PhoneRuleAnswer
     let toolGlob: String
@@ -112,6 +133,14 @@ private struct AddRuleBody: Encodable {
 extension DaemonAPI {
     public func rules() async throws(DaemonRequestError) -> [SavedRule] {
         try await get("/api/rules", query: [])
+    }
+
+    public func setRule(_ id: String, enabled: Bool) async throws(DaemonRequestError) -> SavedRule {
+        try await send("PATCH", "/api/rules/\(id)", body: Self.json(RuleSwitchBody(enabled: enabled)))
+    }
+
+    public func deleteRule(_ id: String) async throws(DaemonRequestError) -> SavedRule {
+        try await send("DELETE", "/api/rules/\(id)", body: nil)
     }
 
     public func ruleActivity(days: Int) async throws(DaemonRequestError) -> RuleActivity {

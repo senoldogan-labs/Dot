@@ -527,6 +527,42 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 5))
     }
 
+    /// Item 3856: an allow rule is switched off from the phone, and stands off without a way back on.
+    func testAnAllowRuleIsSwitchedOffAndStaysOff() {
+        let app: XCUIApplication = launch("settings-rules-saved")
+        openRule("Run git status without asking.", in: app)
+        let on: XCUIElement = app.switches["rule.enabled"]
+        XCTAssertTrue(on.waitForExistence(timeout: 5))
+        XCTAssertEqual(on.value as? String, "1")
+        on.tap()
+        let off: NSPredicate = NSPredicate(format: "value == '0' AND isEnabled == false")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: off, object: on)], timeout: 5), .completed)
+    }
+
+    /// Item 3856: deleting an allow rule asks once, then the rule is gone from the list.
+    func testAnAllowRuleIsDeletedAfterItAsks() {
+        let app: XCUIApplication = launch("settings-rules-saved")
+        openRule("Run git status without asking.", in: app)
+        let delete: XCUIElement = app.buttons["rule.delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        XCTAssertTrue(app.staticTexts["Delete this rule?"].waitForExistence(timeout: 5))
+        // The page's own button reads "Delete" too, so the dialog's is the one without the row's identifier.
+        let confirm: XCUIElement = app.buttons.matching(NSPredicate(format: "label == 'Delete' AND identifier != 'rule.delete'")).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the dialog's Delete")
+        confirm.tap()
+        XCTAssertTrue(app.navigationBars["Rules"].waitForExistence(timeout: 5))
+        let row: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Run git status without asking.")).firstMatch
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    }
+
+    private func openRule(_ description: String, in app: XCUIApplication) {
+        let row: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", description)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        for _ in 0..<8 where !row.isHittable { app.swipeUp() }
+        row.tap()
+    }
+
     /// Item 2126: switching free mode on from the phone first says what it means; Cancel leaves it off and sends nothing.
     func testFreeModeOnAsksFirstAndCancelLeavesItOff() {
         let app: XCUIApplication = launch("settings-rules")
@@ -770,6 +806,20 @@ final class SettingsUITests: XCTestCase {
     }
 
     // MARK: AI services (item 2054)
+
+    /// Item 3856: the default model is chosen with the chats' picker.
+    func testTheDefaultModelIsChosenFromTheChatsPicker() {
+        let app: XCUIApplication = launch("settings-keys")
+        let row: XCUIElement = app.buttons["keys.defaultModel"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("Sonnet 5.5"), row.label)
+        row.tap()
+        let opus: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Opus 5.5")).firstMatch
+        XCTAssertTrue(opus.waitForExistence(timeout: 10))
+        opus.tap()
+        app.buttons["Save"].tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Opus 5.5"), object: row)], timeout: 5), .completed)
+    }
 
     func testAKeyIsReplacedNeverShownBackAndCheckedThenRemovedAfterItAsks() {
         let app: XCUIApplication = launch("settings-keys")

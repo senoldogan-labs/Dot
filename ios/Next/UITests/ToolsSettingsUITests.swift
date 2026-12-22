@@ -35,6 +35,25 @@ final class ToolsSettingsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Tasks are handed this note again."].waitForExistence(timeout: 5))
     }
 
+    /// Item 3856: a note a scheduled task held back is saved; the other one stays waiting.
+    func testAHeldNoteIsSaved() {
+        decideTheFirstHeldNote("memory.waiting.save")
+    }
+
+    /// Item 3856: a held note is dismissed.
+    func testAHeldNoteIsDismissed() {
+        decideTheFirstHeldNote("memory.waiting.dismiss")
+    }
+
+    private func decideTheFirstHeldNote(_ button: String) {
+        let app: XCUIApplication = launch("settings-memory-waiting")
+        let first: XCUIElement = app.staticTexts["The client invoices are due on the fifth of each month."]
+        XCTAssertTrue(first.waitForExistence(timeout: 15))
+        app.buttons.matching(identifier: button).firstMatch.tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["The supplier raised the price of the standard plan to 29 euros."].exists)
+    }
+
     func testASkillOfAnotherAgentIsAddedAndAServerIsLeftToTheMac() {
         let app: XCUIApplication = launch("settings-skills-elsewhere")
         // Each skill stands folded shut (item 3271): its switch is inside the fold.

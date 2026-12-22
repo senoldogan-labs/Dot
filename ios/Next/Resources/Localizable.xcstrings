@@ -6577,6 +6577,17 @@
         }
       }
     },
+    "Delete this rule?": {
+      "comment": "Rules detail: confirm deleting a rule",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kural silinsin mi?"
+          }
+        }
+      }
+    },
     "Delete this schedule?": {
       "comment": "Schedules: confirm a delete",
       "localizations": {
@@ -10662,7 +10673,7 @@
       }
     },
     "Helper": {
-      "comment": "Background work kind: a helper agent\nBackground work kind: a helper let go to the background",
+      "comment": "Background work kind: a helper agent\nBackground work kind: a helper let go to the background\nMemory waiting notes: a helper proposed it",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -15923,7 +15934,7 @@
       }
     },
     "On": {
-      "comment": "A switch's on state\nReasoning level: on, no levels\nThis chat sheet: a folded section's switch is on\nVoiceOver value of a switch that is on",
+      "comment": "A switch's on state\nReasoning level: on, no levels\nRules detail: the rule's switch\nThis chat sheet: a folded section's switch is on\nVoiceOver value of a switch that is on",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -16138,6 +16149,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir kez"
+          }
+        }
+      }
+    },
+    "Once it is off, this phone can't switch it on again.": {
+      "comment": "Rules detail: switching off an allow rule cannot be undone on a phone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapatırsan bu telefondan bir daha açamazsın."
           }
         }
       }
@@ -18100,6 +18122,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Önerilen değişiklikler"
+          }
+        }
+      }
+    },
+    "Proposed notes": {
+      "comment": "Memory: notes tasks held back for the owner",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önerilen notlar"
           }
         }
       }
@@ -20175,6 +20208,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'indeki kodu tara"
+          }
+        }
+      }
+    },
+    "Scheduled task": {
+      "comment": "Memory waiting notes: a scheduled task proposed it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamanlanmış görev"
           }
         }
       }
@@ -25545,6 +25589,50 @@
         }
       }
     },
+    "This phone can switch it on, but not off again or delete it.": {
+      "comment": "Rules detail: an off rule that asks, on a phone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu telefon onu açabilir, ama sonra kapatamaz ve silemez."
+          }
+        }
+      }
+    },
+    "This phone can't change it: a later rule could then let Dot go ahead even after reading outside content.": {
+      "comment": "Rules detail: an allow rule that holds back a later preapproved rule",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu telefon onu değiştiremez: o zaman sonraki bir kural, Dot'un dış içerik okuduktan sonra da ilerlemesine izin verebilir."
+          }
+        }
+      }
+    },
+    "This phone can't switch it off or delete it: Dot would then do more without asking.": {
+      "comment": "Rules detail: a phone cannot loosen a rule that asks",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu telefon onu kapatamaz ve silemez: Dot o zaman sormadan daha fazlasını yapardı."
+          }
+        }
+      }
+    },
+    "This phone can't switch it on: Dot would then do more without asking.": {
+      "comment": "Rules detail: a phone cannot switch on an allow rule",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu telefon onu açamaz: Dot o zaman sormadan daha fazlasını yapardı."
+          }
+        }
+      }
+    },
     "This phone could not read your unsent items. You may need to send those messages again.": {
       "comment": "Outbox recovery: this phone kept an unreadable queue; dismissal leaves the data in place",
       "localizations": {
@@ -27198,7 +27286,7 @@
       }
     },
     "Watcher": {
-      "comment": "Standing orders: the kind of a watcher",
+      "comment": "Memory waiting notes: a watcher's task proposed it\nStanding orders: the kind of a watcher",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -29386,6 +29474,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bellek"
+          }
+        }
+      }
+    },
+    "memory.waiting.dismiss": {
+      "comment": "Memory: a held note is not saved",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yok say"
           }
         }
       }

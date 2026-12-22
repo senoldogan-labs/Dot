@@ -30,7 +30,7 @@ struct SavedRulesSection: View {
                         description: !rule.enabled ? String(localized: "Off", comment: "Rules: a rule is switched off") : rule.neverDecidedBy == nil
                             ? ruleAnswerWords(rule.behavior) : String(localized: "Never used", comment: "Rules: another rule always decides first"),
                         detail: nil
-                    ) { SavedRulePage(rule: rule, macPlace: macPlace) }
+                    ) { SavedRulePage(rule: rule, reach: ruleReach(rule, among: saved), macPlace: macPlace, changed: load) }
                 }
                 Button { adding = true } label: {
                     ListRow(systemImage: "plus", title: String(localized: "Add rule", comment: "Rules: add a rule from the owner’s words"), description: nil, accessory: .none)
@@ -48,14 +48,55 @@ struct SavedRulesSection: View {
     }
 }
 
+/// What this phone cannot do with a rule of `reach` as it stands, and why.
+private func ruleReachWords(_ reach: RuleReach, enabled: Bool) -> String {
+    switch (reach, enabled) {
+    case (.asks, true):
+        String(localized: "This phone can't switch it off or delete it: Dot would then do more without asking.", comment: "Rules detail: a phone cannot loosen a rule that asks")
+    case (.asks, false):
+        String(localized: "This phone can switch it on, but not off again or delete it.", comment: "Rules detail: an off rule that asks, on a phone")
+    case (.lets, true):
+        String(localized: "Once it is off, this phone can't switch it on again.", comment: "Rules detail: switching off an allow rule cannot be undone on a phone")
+    case (.lets, false):
+        String(localized: "This phone can't switch it on: Dot would then do more without asking.", comment: "Rules detail: a phone cannot switch on an allow rule")
+    case (.shields, _):
+        String(
+            localized: "This phone can't change it: a later rule could then let Dot go ahead even after reading outside content.",
+            comment: "Rules detail: an allow rule that holds back a later preapproved rule")
+    }
+}
+
 private struct SavedRulePage: View {
-    let rule: SavedRule
+    let reach: RuleReach
     let macPlace: String
+    let changed: () async -> Void
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.dismiss) private var dismiss: DismissAction
+    @State private var rule: SavedRule
     @State private var activity: Loadable<RuleActivity> = .loading
+    @State private var problem: SettingsFailure?
+    @State private var busy: Bool = false
+    @State private var confirmingDelete: Bool = false
+
+    init(rule: SavedRule, reach: RuleReach, macPlace: String, changed: @escaping () async -> Void) {
+        _rule = State(initialValue: rule)
+        self.reach = reach
+        self.macPlace = macPlace
+        self.changed = changed
+    }
 
     var body: some View {
         SettingsScroll(title: String(localized: "Details", comment: "Waiting line: opens the run inspector")) {
+            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
+            GroupedSection(header: nil, footer: ruleReachWords(reach, enabled: rule.enabled)) {
+                if !rule.description.isEmpty { ListRow(systemImage: nil, title: rule.description, description: nil, accessory: .none) }
+                ToggleRow(
+                    systemImage: nil, title: String(localized: "On", comment: "Rules detail: the rule's switch"), description: nil,
+                    isOn: Binding(get: { rule.enabled }, set: { on in Task { await switchRule(on) } }), footnote: nil
+                )
+                .disabled(busy || (rule.enabled ? reach != .lets : reach != .asks))
+                .accessibilityIdentifier("rule.enabled")
+            }
             GroupedSection(header: ruleAnswerWords(rule.behavior), footer: nil) {
                 ListRow(systemImage: nil, title: String(localized: "Action", comment: "Rules detail: the action’s tool name"), description: rule.toolGlob, accessory: .none)
                 ListRow(systemImage: nil, title: String(localized: "Pattern", comment: "Rules detail: the pattern an action must match"), description: rule.matchRegex.isEmpty
@@ -74,8 +115,44 @@ private struct SavedRulePage: View {
                     }
                 }
             }
+            if reach == .lets {
+                GroupedSection(header: nil, footer: nil) {
+                    SectionActionRow(title: String(localized: "Delete", comment: "Browser: delete the profile"), systemImage: "trash", destructive: true) { confirmingDelete = true }
+                        .disabled(busy)
+                        .accessibilityIdentifier("rule.delete")
+                        .confirmationDialog(String(localized: "Delete this rule?", comment: "Rules detail: confirm deleting a rule"), isPresented: $confirmingDelete, titleVisibility: .visible) {
+                            Button(String(localized: "Delete", comment: "Browser: delete the profile"), role: .destructive) { Task { await delete() } }
+                        }
+                }
+            }
         }
         .task { if rule.enabled { await load() } }
+    }
+
+    private func switchRule(_ on: Bool) async {
+        busy = true
+        defer { busy = false }
+        let id: String = rule.id
+        switch await model.write({ api throws(DaemonRequestError) in try await api.setRule(id, enabled: on) }) {
+        case .success(let saved):
+            problem = nil
+            rule = saved
+            if saved.enabled { await load() }
+        case .failure(let box): problem = box.failure
+        }
+        await changed()
+    }
+
+    private func delete() async {
+        busy = true
+        defer { busy = false }
+        let id: String = rule.id
+        switch await model.write({ api throws(DaemonRequestError) in try await api.deleteRule(id) }) {
+        case .success:
+            dismiss()
+            await changed()
+        case .failure(let box): problem = box.failure
+        }
     }
 
     private func load() async {

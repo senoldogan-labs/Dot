@@ -76,7 +76,8 @@ struct ScheduleRunnerFields: View {
     private func pickModel() {
         picking = ModelPick(
             id: "schedule", title: String(localized: "Model", comment: "New schedule: the model its runs use"), current: runner.modelRef ?? "", effort: runner.effort ?? "",
-            candidates: modelCandidates(models.value ?? []), none: String(localized: "Default model", comment: "New schedule: no model of its own")
+            candidates: modelCandidates(models.value ?? []), none: String(localized: "Default model", comment: "New schedule: no model of its own"),
+            macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules")
         ) { ref, level in
             runner.modelRef = ref.isEmpty ? nil : ref
             // A level belongs to a model: with Default there is none to keep.

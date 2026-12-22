@@ -21,15 +21,12 @@ Sizes: small is a row or a button on a route that exists, medium is a new screen
      `N/Settings/AccessPage.swift:268`). Engine: this Mac only (`S/routes_accounts.py:65`, `:76`).
    - No `dotx`. Once per account, and again when a sign-in runs out. 1Password's sign-in goes in the same screen
      (`W/catalogue.js:318`, `S/routes_vault.py:114`; the phone only disconnects).
-3. **Save or dismiss the notes held back from scheduled tasks, watchers and helpers.** Phone, small.
-   - Web: `W/memorylife.js:296`, `S/routes_data.py:569`. Phone: no caller. No `dotx`.
-   - Without it they pile up unseen. Weekly for an owner with schedules.
-4. **Switch off or delete a saved rule.** Phone, small. Changing the order: drop.
-   - Web: `W/views/rules.js:465`, `:494` (order `:477`). Phone: reads rules and adds ask rules
-     (`N/Settings/SavedRules.swift:51`). A rule that allows too much could not be taken back. A few times a month.
-5. **Choose the default model.** Phone, small. `dotx setup` does it too.
-   - Web: `W/choices.js:452`, `S/routes_system.py:884`. Phone: the call exists with no caller
-     (`E/DaemonAPI+Settings.swift:48`). When a new model is out.
+3. **Save or dismiss the notes held back from scheduled tasks, watchers and helpers.** On the phone since item 3856.
+4. **Loosen a saved rule.** To decide. Since item 3856 the phone switches off or deletes a rule that lets steps
+   through, and switches on one that asks. Changing the order: drop.
+   - Web only (`W/views/rules.js:465`, `:494`): switch off or delete a rule that asks, and switch an allow rule on
+     again. The engine refuses both from a phone (`S/routes_data.py:164`).
+5. **Choose the default model.** On the phone since item 3856.
 6. **Set the times of the morning brief and the evening check-in.** Phone, small.
    - Web: `W/briefcard.js:206`, `W/checkincard.js:84`. Phone: on and off only, and it says to change times on the Mac
      (`N/Activity/ActivityHome.swift:258`). Once or twice; the feature is experimental.

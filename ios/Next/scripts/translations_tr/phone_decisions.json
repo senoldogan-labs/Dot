@@ -1,0 +1,11 @@
+{
+  "Proposed notes": "Önerilen notlar",
+  "Scheduled task": "Zamanlanmış görev",
+  "memory.waiting.dismiss": "Yok say",
+  "This phone can't switch it off or delete it: Dot would then do more without asking.": "Bu telefon onu kapatamaz ve silemez: Dot o zaman sormadan daha fazlasını yapardı.",
+  "This phone can switch it on, but not off again or delete it.": "Bu telefon onu açabilir, ama sonra kapatamaz ve silemez.",
+  "Once it is off, this phone can't switch it on again.": "Kapatırsan bu telefondan bir daha açamazsın.",
+  "This phone can't switch it on: Dot would then do more without asking.": "Bu telefon onu açamaz: Dot o zaman sormadan daha fazlasını yapardı.",
+  "This phone can't change it: a later rule could then let Dot go ahead even after reading outside content.": "Bu telefon onu değiştiremez: o zaman sonraki bir kural, Dot'un dış içerik okuduktan sonra da ilerlemesine izin verebilir.",
+  "Delete this rule?": "Bu kural silinsin mi?"
+}

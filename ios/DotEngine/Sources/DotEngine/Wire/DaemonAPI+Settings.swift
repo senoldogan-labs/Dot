@@ -91,6 +91,19 @@ extension DaemonAPI {
         try await get("/api/memories/search", query: [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: String(limit))])
     }
 
+    /// What scheduled tasks, watchers' tasks and helpers proposed to remember and that waits for the owner.
+    public func waitingNotes() async throws(DaemonRequestError) -> [WaitingNote] { try await get("/api/memories/waiting", query: []) }
+
+    /// Saves a held note; 409 when it was decided already. Answers what still waits.
+    public func saveWaitingNote(_ note: WaitingNote) async throws(DaemonRequestError) -> [WaitingNote] {
+        try await send("POST", "/api/memories/waiting/\(note.runId)/\(note.index)/save", body: nil)
+    }
+
+    /// Dismisses it: it is not saved.
+    public func dismissWaitingNote(_ note: WaitingNote) async throws(DaemonRequestError) -> [WaitingNote] {
+        try await send("POST", "/api/memories/waiting/\(note.runId)/\(note.index)/dismiss", body: nil)
+    }
+
     /// The notes a run proposed to rewrite and that wait for the owner (item 1711), newest first.
     public func proposedNotes() async throws(DaemonRequestError) -> [MemoryNote] { try await get("/api/memories/proposed", query: []) }
 
