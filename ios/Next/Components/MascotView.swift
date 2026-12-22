@@ -341,7 +341,7 @@ struct TypingBubble: View {
         TypingDots()
             .padding(.horizontal, Space.m - 1.75)
             .padding(.vertical, Space.s + 2)
-            .background(Tone.card, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
+            .background(Tone.chatCard, in: BubbleShape(edge: .leading, tail: true))
             .frame(maxWidth: .infinity, alignment: .leading)
             // The dots themselves are decorative. Only a debug fixture exposes their container to the UI test.
             .accessibilityElement(children: .ignore)

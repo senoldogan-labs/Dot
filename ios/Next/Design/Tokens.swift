@@ -117,6 +117,9 @@ enum Tone {
     static let chatCard: Color = Color(uiColor: .dynamicChat(look: \.chatCard, other: \.card))
     static let ownerBubble: Color = Color(uiColor: .dynamicChat(look: \.ownerBubble, other: \.nested))
     static let onOwnerBubble: Color = Color(uiColor: .dynamicChat(look: \.onOwnerBubble, other: \.text))
+    /// The time and the ticks on the owner's bubble, and the ticks once the message was read (item 3801).
+    static let ownerStamp: Color = Color(uiColor: .dynamicChat(look: \.ownerStamp, other: \.tertiary))
+    static let ownerSeen: Color = Color(uiColor: .dynamicChat(look: \.ownerSeen, other: \.live))
     static let glassFallback: Color = Color(uiColor: .dynamic(\.glassFallback))
     static let text: Color = Color(uiColor: .dynamic(\.text))
     static let secondary: Color = Color(uiColor: .dynamic(\.secondary))
@@ -180,7 +183,9 @@ enum Space {
 enum Radius {
     /// An inner element: a code block, a notice, a nested field.
     static let inner: CGFloat = 12
-    /// The owner's bubble, an ask card.
+    /// A message's bubble (item 3801): a single line is close to a pill.
+    static let message: CGFloat = 18
+    /// An ask card, a notice of the chat.
     static let bubble: CGFloat = 20
     /// A grouped section, a card.
     static let section: CGFloat = 24

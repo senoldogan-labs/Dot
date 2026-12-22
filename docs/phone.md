@@ -561,11 +561,17 @@ instructions stand folded to their first four lines behind **Show all** (item 35
    colour for words (`Tone.ownerBubble`, `Tone.onOwnerBubble`), Dot's in a grey bubble (`Tone.chatCard`: the grey
    the pages stand on in light, the card's tone in dark) and the cards of a chat (an ask, a choice, a shown card,
    the picker) on the same grey. Dot's answer bubble hugs its words up to `answerBubbleFraction` (92 % of the
-   row): a one-line reply is a pill, a longer reply a rounded rectangle, and the height follows the text; code
-   blocks, tables and pictures may keep the full width. At the top of a chat with one speaker its face is
-   centred, round, with its name under it (`ChatHero`); a group chat has none. The toolbar's and composer's
-   symbols are semibold. The other themes keep their ground and bubbles (`AppTheme.hasChatLook`). The web draws
-   the same in its default theme (`docs/dot-ui.md`).
+   row), and the height follows the text; code blocks, tables and pictures may keep the full width. At the top of a
+   chat with one speaker its face is centred, round, with its name under it (`ChatHero`); a group chat has none. The
+   toolbar's and composer's symbols are semibold. The other themes keep their ground and bubbles
+   (`AppTheme.hasChatLook`). The web draws the same in its default theme (`docs/dot-ui.md`).
+
+   **Bubbles as a messenger's** (item 3801, the owner's ask of 2026-12-21): in every theme a message's time stands small
+   at the bottom right inside its bubble, on the last line when it fits there. The bubbles of one side that follow each
+   other stand close together, and the last of them has a small tail at the bottom corner of its side (`BubbleShape`,
+   `bubblePlaces`); a step or a card between two bubbles ends the run. Your own message has ticks beside the time
+   (`messageTicks`): a clock while it is on the phone, one tick once the Mac has it, two once the task at work was
+   handed it, and two blue ones once the task has read it.
 
    **Icons** (items 3269, 3341 and 3500): Dot Next carries Dot's own solid-duotone monochrome SVG icon set in
    `ios/DotLook/Sources/DotLook/Resources/Icons.xcassets` as template images that preserve their vectors; `DotIcon`
@@ -1261,22 +1267,27 @@ can be moved through. The chat of a run older than the newest the phone holds sh
 web page shows the same tiles in its box and over a sent message ([Runs](runs.md#tools)). The model button in the
 composer wears the provider's mark; a model of OpenCode or OpenCode Go always wears OpenCode's mark, and a DeepSeek,
 Kimi, GLM, Qwen or MiniMax model that OpenRouter or Ollama hosts wears a neutral symbol instead of the gateway's.
-A message sent while a task works says *👋 Seen* under its bubble once the task has read it at its next step (item 2947):
-the phone reads the run's `steer_seen` event, which stands right after that message's `steer` event, so each message of
-several keeps its own; one the task has not read yet shows its delivery line as before, and a note of Dot's or an answer to
-a question gets none. The web draws the same as a 👋 chip on the bubble ([Runs](runs.md#dots-reactions-on-your-messages)).
+A message sent while a task works has two grey ticks in its bubble, and two blue ones once the task has read it at
+its next step (items 2947 and 3801): the phone reads the run's `steer_seen` event, which stands right after that
+message's `steer` event, so each message of several keeps its own, and blue is never guessed. The message a task
+begins with turns blue as the task starts. VoiceOver says the same in words (*Seen*, *Sent to the running task*) with
+the time. A line under the bubble stands only for what the ticks cannot say: that the phone waits for the link, the
+message's place in the queue, or why it was not sent. A note of Dot's or an answer to a question has no ticks. The
+web draws the same as a 👋 chip on the bubble ([Runs](runs.md#dots-reactions-on-your-messages)).
 
-After Send, the message's photos and videos stand in its bubble at once, from the phone's own previews, each with a quiet
-ring of its share sent while it uploads (item 2109); under the bubble *Pending* and **Cancel upload** (no line of its own
-says "uploading"), and the message goes the moment its last file is on the Mac. The web does the same for a message that
-starts the chat's next run: Send no longer waits for its files, they leave the box for the bubble, and the message goes when
-they are there; **Cancel upload** beside *Pending* stops it and puts the words and the files back in the box, as a file
-that failed does, its chip saying why. A message the Mac
-refuses or does not answer is never left *Pending* (item 2108): 507 (the Mac's disk is below the floor Dot keeps free,
-`[store] min_free_gb`) and 413 make it *Not sent* at once, with the reason and **Try again**; another 5xx, 408 or 429 after
-three tries, no answer while the link is up after five. If the link drops, the outbox resumes when it returns.
-The outbox keeps a video as a file of its own beside its record, so a message waiting for the link does not hold it in memory. After cancellation, tap **Try again** to retry the message; a transfer that was cut leaves no part of the file on the Mac. On the Mac, choose **+ › Add files** in the web composer
-or drop the video onto it. Dot keeps uploaded videos in the run's workspace, where `watch_video` can open them.
+After Send, the message's photos and videos stand in its bubble at once, from the phone's own previews, each with a
+quiet ring of its share sent while it uploads (item 2109); under the bubble *Pending* and **Cancel upload** (no line
+of its own says "uploading"; a message with no files to send has the clock alone), and the message goes the moment
+its last file is on the Mac. The web does the same for a message that starts the chat's next run: Send no longer
+waits for its files, they leave the box for the bubble, and the message goes when they are there; **Cancel upload**
+beside *Pending* stops it and puts the words and the files back in the box, as a file that failed does, its chip
+saying why. A message the Mac refuses or does not answer is never left *Pending* (item 2108): 507 (the Mac's disk is
+below the floor Dot keeps free, `[store] min_free_gb`) and 413 make it *Not sent* at once, with the reason and **Try
+again**; another 5xx, 408 or 429 after three tries, no answer while the link is up after five. If the link drops, the
+outbox resumes when it returns. The outbox keeps a video as a file of its own beside its record, so a message waiting
+for the link does not hold it in memory. After cancellation, tap **Try again** to retry the message; a transfer that
+was cut leaves no part of the file on the Mac. On the Mac, choose **+ › Add files** in the web composer or drop the
+video onto it. Dot keeps uploaded videos in the run's workspace, where `watch_video` can open them.
 
 On the iPhone, **Edit** under a message that was *Not sent* claims it in one step (a second tap gets nothing, and **Try
 again** waits while the composer takes it), puts its words and every file it holds (typed attachments and the photos of
@@ -1320,12 +1331,14 @@ minute itself, so a lost end cannot leave the card saying "Working". A long task
 the silent announcement Apple requires for remote starts.
 
 DotNext shows task alerts for a question or approval, a stored successful or failed end, and an end the goal check
-found blocked. A low- or medium-risk approval can be answered from its notification (item 3603): **Allow once** and
-**Refuse this step**, both only with the device unlocked, send the decision to the daemon and a local notification
-says how it ended; a question, a secret, a hand-off and a high-risk step still open the chat so the owner reads the
-ask before answering. The phone's language selects the
-English or Turkish task notice. The web uses Settings › General's language for the same task notices. The alert
-contains fixed copy and the chat's route. Task content stays in the chat. A stopped task stays quiet.
+found blocked. A low- or medium-risk approval can be answered from its notification (items 3603 and 3726): **Refuse this
+step**, and **Allow once** only where the notification shows the step's summary, which takes **Private task previews**
+(below). Both work only with the device unlocked, send the decision to the daemon and a local notification
+says how it ended; without **Allow once** a tap opens the chat, where the card shows the step. A question, a secret, a
+hand-off and a high-risk step have neither action and open the chat so the owner reads the ask before answering. The
+phone's language selects the English or Turkish task notice. The web uses Settings › General's language for the same task
+notices. In the clear the alert contains fixed copy and the chat's route, and an answerable approval's id. A stopped task
+stays quiet.
 
 The web also carries routine warnings and ends, drafts, the morning brief and watcher notices.
 Dot Next's notification switches cover questions and approvals and the three task outcomes above.
@@ -1996,20 +2009,32 @@ as `POST https://api.push.apple.com/3/device/<device token>` (`api.sandbox.push.
 an alert, `apns-topic: <bundle id>.push-type.liveactivity` and `apns-push-type: liveactivity` for the Live Activity, and
 `apns-priority: 10`, or `5` for a step of a run at work.
 
-**What a payload may carry.** Apple reads what APNs carries, so a push holds a title that is one of Dot's fixed lines, the
-fixed line "Open Dot to see it.", a route, an id and a number, and nothing a person did or was asked: **never a command, an
-address, page text, a file name, a credential, a question or an answer.** What a thing asks is read in the app, over the
-phone's own key, after Face ID (the `/api/activity` list, the run's page).
+**What a payload may carry.** Apple reads what APNs carries, so what a push holds in the clear is a title that is one of
+Dot's fixed lines, the fixed line "Open Dot to see it.", a route, an id and a number, and nothing a person did or was
+asked: **never a command, an address, page text, a file name, a credential, a question or an answer in plain text.** The
+sealed private preview below is read on the phone alone. What a thing asks is read in the app, over the phone's own key,
+after Face ID (the `/api/activity` list, the run's page).
 
 **Private task previews (Dot Next).** This is off by default. In **Settings › Notifications**, turn on **Private task
 previews** and set iPhone notification previews to **When Unlocked**. A task alert can then show a redacted label from a bot you named and a
 fixed line such as “Made an image.”, “The task failed.” or “Waiting for you”. Use names that do not contain sensitive
-information. The alert does not use a prompt, question, chat title, file name or tool output as text. The private part
+information. Apart from an approval's step (below), the alert does not use a prompt, question, chat title, file name or
+tool output as text. The private part
 travels encrypted and is read on the phone, not by Apple. The encrypted alert keeps the app icon badge count in its
 visible payload, as a count is nothing private. The key can be read only while the phone is unlocked, so **a
 notification that arrives while the phone is locked stays generic**; the same holds for a missing key, an old Mac or an
-expired alert. Turning previews off or forgetting
-the paired Mac tries to remove the phone's preview key. If removal failed, the notification setting shows a warning and
+expired alert.
+
+For an approval of a step of low or medium risk, the private part also holds that step's summary, which the notification
+shows in place of the fixed line (item 3726). It can name a command, an address, a file or a button of a page, with its
+secrets masked as the approval card's are. The Mac leaves it out when the summary shows only the step's start, was cut short or is longer than
+400 characters, and when it cannot read the secrets to mask. **Allow once** is offered only on a notification that shows
+it, so with previews off, on a notification that arrived while the phone was locked, or without the summary, you allow the
+step in the chat.
+
+Turning previews off or forgetting
+the paired Mac tries to remove the phone's preview key, after which **Allow once** on a notification already shown sends
+nothing. If removal failed, the notification setting shows a warning and
 stops renewing the key. Retry while the phone is unlocked, or set **Show Previews** to **Never** in iPhone Settings.
 Dot rechecks the key just before handing the preview to iOS. A preview racing that last handoff can still appear.
 Dot cannot take back one already handed off, including one queued to appear or mirrored by iOS.
@@ -2049,12 +2074,17 @@ An **alert** (`alert_payload`):
   independent of the web interface (item 3396): `DotEngine` decodes `#/runs/<run id>` directly (`PhoneRunLink` and
   `runOpened(by:)`) and opens the chat at the top of the run's delegations (`#/runs` without an id opens no run), so
   queued notifications and activity rows keep opening the right chat when the web interface is removed.
-- A low- or medium-risk approval carries `"category": "DOT_APPROVAL"` in `aps` and `"approval_id"` beside `route`
-  (item 3603); Dot Next's copy resolves its title and body by `title-loc-key` and `loc-key` like its other task
+- A low- or medium-risk approval carries `"category": "DOT_APPROVAL_REFUSE"` in `aps` and `"approval_id"` beside `route`
+  (items 3603 and 3726); Dot Next's copy resolves its title and body by `title-loc-key` and `loc-key` like its other task
   alerts, and it is the one push that approval sends to the phone: the answerable alert replaces the plain task
-  alert for the same event, sealed preview and badge included. Dot Next registers the category at launch with
-  **Allow once** (`.authenticationRequired`) and **Refuse this step** (`.authenticationRequired` and
-  `.destructive`); an action answers through `POST /api/approvals/{id}/decision` with `remember` off, retrying
+  alert for the same event, sealed preview and badge included. Dot Next registers two categories at launch:
+  `DOT_APPROVAL_REFUSE` with **Refuse this step** (`.authenticationRequired` and `.destructive`) alone, and
+  `DOT_APPROVAL_SHOWN` with **Allow once** (`.authenticationRequired`) as well. Its notification service extension
+  gives a notification the second only as it writes on it the step's summary from the opened preview, for the same
+  `approval_id`; when the extension does not run or cannot open the preview, the notification stays as the Mac sent it.
+  An app that registers neither category shows no action. An allow is sent only when the notification has the second
+  category and its body is the summary its sealed preview holds; otherwise a local notification says the step was not
+  allowed. An action answers through `POST /api/approvals/{id}/decision` with `remember` off, retrying
   only a retryable error after 1, 2 and 4 seconds, and a local notification then says the step was allowed,
   refused, no longer waiting (a first attempt's 409 or any 404, answered already or expired), or that the
   answer could not be sent. A 409 on a retry is read back once through `GET /api/approvals/{id}` inside the

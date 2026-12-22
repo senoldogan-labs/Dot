@@ -342,6 +342,7 @@ class SignInSession:
         if self._reader is not None:
             self._reader.cancel()
             self._reader = None
+            self._refuse_waiting()
         if self._ws is not None:
             with contextlib.suppress(Exception):
                 await self._ws.close()
@@ -350,20 +351,27 @@ class SignInSession:
     async def _close_when_idle(self) -> None:
         while not self._closed and self._window.returncode is None:
             await asyncio.sleep(min(30.0, max(0.01, self._idle_s / 4)))
-            if self._ws is not None:  # a page that moved on (signed in on the Mac) is use, though no input came here
-                before: str = self._url
-                with contextlib.suppress(Exception):
-                    await self._newest_page()
-                if self._url != before:
-                    self._last_used = time.monotonic()
-            if self._phone_used and time.monotonic() - self._last_used >= self._idle_s:
-                _log.info("sign_in_idle_close", idle_s=self._idle_s)
-                try:
-                    await self.done()
-                except BrowserError:  # it stays open; the next idle stretch tries again
-                    self._last_used = time.monotonic()
-                    continue
-                return
+            async with self._lock:  # a look or an input under way is use: it ends before the window may be closed
+                if await self._closed_as_idle():
+                    return
+
+    async def _closed_as_idle(self) -> bool:
+        """Close the window when it stood unused for the idle time. Returns whether it is closed."""
+        if self._ws is not None:  # a page that moved on (signed in on the Mac) is use, though no input came here
+            before: str = self._url
+            with contextlib.suppress(Exception):
+                await self._newest_page()
+            if self._url != before:
+                self._last_used = time.monotonic()
+        if not self._phone_used or time.monotonic() - self._last_used < self._idle_s:
+            return False
+        _log.info("sign_in_idle_close", idle_s=self._idle_s)
+        try:
+            await self.done()
+        except BrowserError:  # it stays open; the next idle stretch tries again
+            self._last_used = time.monotonic()
+            return False
+        return True
 
     async def _connect(self) -> ClientConnection:
         if self._ws is not None and self._reader is not None and not self._reader.done():
@@ -422,6 +430,10 @@ class SignInSession:
         except Exception as error:  # noqa: BLE001 - the calls waiting below are told, without words
             _log.warning("sign_in_read_failed", error_type=type(error).__name__)
         self._frames.put_nowait((generation, "", None))  # tell frames() this connection is over
+        self._refuse_waiting()
+
+    def _refuse_waiting(self) -> None:
+        """End the calls that wait for an answer on a connection that is over, which would each wait out their time."""
         for future in self._pending.values():
             if not future.done():
                 future.set_exception(_Refused())

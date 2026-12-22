@@ -71,7 +71,8 @@ struct SwipeToQuote: ViewModifier {
     private var passed: Bool { pull >= swipeThreshold }
 
     func body(content: Content) -> some View {
-        ZStack(alignment: .leading) {
+        // The arrow stands behind the row and adds nothing to its height, so one side's bubbles can stand close together.
+        content.offset(x: pull).background(alignment: .leading) {
             Image(systemName: "arrowshape.turn.up.left")
                 .font(.system(.body, weight: .medium))
                 .foregroundStyle(passed ? Tone.text : Tone.secondary)
@@ -79,7 +80,6 @@ struct SwipeToQuote: ViewModifier {
                 .scaleEffect(passed ? 1.1 : 0.8)
                 .opacity(min(1, Double(pull / swipeThreshold)))
                 .accessibilityHidden(true)
-            content.offset(x: pull)
         }
         // The whole width of the row takes the swipe, not only the bubble's own pixels.
         .contentShape(Rectangle())

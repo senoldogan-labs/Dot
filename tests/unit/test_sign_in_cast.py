@@ -35,6 +35,10 @@ class FakeChrome:
         self.malformed: bool = False
         self.sockets: list[ServerConnection] = []
         self.attaches: int = 0
+        self.attaching: asyncio.Event = asyncio.Event()
+        self.may_attach: asyncio.Event = asyncio.Event()  # cleared, Chrome answers all but an attach
+        self.may_attach.set()
+        self.late: list[asyncio.Task[None]] = []
 
     def sent(self, method: str) -> list[dict[str, Any]]:
         return [call for call in self.calls if call["method"] == method]
@@ -55,6 +59,10 @@ class FakeChrome:
                 await ws.send(json.dumps({"id": message["id"], "error": {"code": -1, "message": params["text"]}}))
                 continue
             result: dict[str, Any] = self._result(method, params)
+            if method == "Target.attachToTarget" and not self.may_attach.is_set():
+                self.late.append(asyncio.create_task(self._attach_later(ws, message["id"], result)))
+                self.attaching.set()
+                continue
             await ws.send(json.dumps({"id": message["id"], "result": result}))
             if method == "Page.startScreencast" and self.malformed:
                 await ws.send("not json, sign-in-secret")
@@ -72,6 +80,10 @@ class FakeChrome:
                 await ws.send(json.dumps(frame))
             if method == "Browser.close":
                 self.closed.set()
+
+    async def _attach_later(self, ws: ServerConnection, call_id: int, result: dict[str, Any]) -> None:
+        await self.may_attach.wait()
+        await ws.send(json.dumps({"id": call_id, "result": result}))
 
     def _result(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         match method:
@@ -113,6 +125,8 @@ async def _session(tmp_path: Path, idle_s: float = 600.0) -> AsyncIterator[tuple
         yield session, chrome
     finally:
         await session.forget()
+        for late in chrome.late:
+            late.cancel()
         server.close()
         await server.wait_closed()
 
@@ -252,6 +266,31 @@ async def test_ten_idle_minutes_close_the_window_once_the_phone_has_used_it(tmp_
         await session.prepare()  # the phone's cast starts the idle close
         await asyncio.wait_for(chrome.closed.wait(), 5)
         assert chrome.sent("Browser.close")
+
+
+async def test_the_idle_close_waits_for_a_look_that_is_under_way(tmp_path: Path) -> None:
+    """Item 3820: Chrome takes longer than the idle time to answer, and the window was closed under the phone's look."""
+    async with _session(tmp_path, idle_s=0.1) as (session, chrome):
+        chrome.may_attach.clear()
+        session.start()
+        looking: asyncio.Task[None] = asyncio.create_task(session.prepare())
+        await asyncio.wait_for(chrome.attaching.wait(), 5)
+        await asyncio.sleep(0.4)
+        assert not chrome.closed.is_set()
+        chrome.may_attach.set()
+        await asyncio.wait_for(looking, 5)
+        await asyncio.wait_for(chrome.closed.wait(), 5)
+
+
+async def test_a_call_under_way_ends_at_once_when_the_window_quits(tmp_path: Path) -> None:
+    """Item 3820: the call waited out its ten seconds for an answer nobody could give any more."""
+    async with _session(tmp_path) as (session, chrome):
+        chrome.may_attach.clear()
+        looking: asyncio.Task[None] = asyncio.create_task(session.prepare())
+        await asyncio.wait_for(chrome.attaching.wait(), 5)
+        await session.forget()
+        with pytest.raises(BrowserError):
+            await asyncio.wait_for(looking, 2)
 
 
 async def test_the_routes_refuse_a_stale_session_id_with_a_conflict() -> None:

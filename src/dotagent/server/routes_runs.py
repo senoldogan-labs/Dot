@@ -805,11 +805,16 @@ async def _give_secret(ctx: ServerContext, approval_id: str, request: SecretRequ
     record: ApprovalRecord = await store.get_approval(approval_id)
     if record.severity != SECRET_SEVERITY or record.status not in ("pending", "left"):
         raise InvalidValueError("no open card asks for a secret here", {"approval_id": approval_id})
-    answers: list[SecretAnswer] = card_answers(record.args, request.value, request.answers_by_name())
-    run: RunRecord = await store.get_run(record.run_id)
-    # Held before the card is answered, so that the run, woken by the answer, finds them; taken back when the card
-    # was answered otherwise meanwhile (two tabs, its deadline). All or none, in one write (item 2040).
-    saved: list[HeldSecret] = await asyncio.to_thread(save_secrets, run.thread_id, answers)
+    try:
+        answers: list[SecretAnswer] = card_answers(record.args, request.value, request.answers_by_name())
+        run: RunRecord = await store.get_run(record.run_id)
+        # Held before the card is answered, so that the run, woken by the answer, finds them; taken back when the card
+        # was answered otherwise meanwhile (two tabs, its deadline). All or none, in one write (item 2040).
+        saved: list[HeldSecret] = await asyncio.to_thread(save_secrets, run.thread_id, answers)
+    except InvalidValueError as error:
+        ctx.runtime.approvals.note_card_refusal(approval_id, error.message)
+        raise
+    ctx.runtime.approvals.forget_card_refusal(approval_id)
     try:
         answered: ApprovalRecord = await ctx.runtime.approvals.resolve(approval_id, True, UI_SOURCE, "", None)
     except Exception:

@@ -24,7 +24,7 @@ HUMAN: tuple[str, ...] = lane.human_paths((_ROOT / "REVIEW.md").read_text())
 BODY: str = (
     "Fixes the chat test.\n\n"
     "Fixes-main-red: https://github.com/o/r/actions/runs/47589211503\n"
-    "Local-checks: uv run ruff format --check src tests; uv run ruff check src tests; uv run mypy src; "
+    "Local-checks: uv run ruff format --check src tests; uv run ruff check src tests; uv run mypy; "
     "uv run pytest tests/unit -n 2; uv run pytest tests/smoke/test_phone_return.py -q\n"
 )
 
@@ -37,7 +37,7 @@ def test_a_small_fix_of_a_red_run_that_lists_its_local_checks_takes_the_lane() -
     assert (
         lane.refusal(_pr(BODY, 40, ("src/dotagent/agent/loop.py", "tests/smoke/test_x.py"), False), RED, HUMAN) is None
     )
-    assert lane.local_checks(BODY)[2] == "uv run mypy src"
+    assert lane.local_checks(BODY)[2] == "uv run mypy"
 
 
 def test_each_rule_keeps_a_pull_request_out_of_the_lane() -> None:
@@ -48,7 +48,7 @@ def test_each_rule_keeps_a_pull_request_out_of_the_lane() -> None:
     )
     # A run that is no longer red: the lane does not outlive the red it fixed.
     assert "red on main now are none" in str(lane.refusal(_pr(BODY, 40, files, False), frozenset(), HUMAN))
-    no_mypy: str = BODY.replace("uv run mypy src; ", "")
+    no_mypy: str = BODY.replace("uv run mypy; ", "")
     assert "does not list mypy" in str(lane.refusal(_pr(no_mypy, 40, files, False), RED, HUMAN))
     no_test: str = BODY.replace("; uv run pytest tests/smoke/test_phone_return.py -q", "")
     assert "name the failing test" in str(lane.refusal(_pr(no_test, 40, files, False), RED, HUMAN))

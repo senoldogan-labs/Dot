@@ -27,6 +27,7 @@ from dotagent.agent.held_secrets import (
     save_secrets,
 )
 from dotagent.core.errors import InvalidValueError
+from dotagent.core.text import HELD_SECRET_MIN_CHARS, mask_held, mask_known
 from dotagent.core.types import JsonObject
 
 VALUE: str = "made-up-token-0123456789-item-857"
@@ -118,7 +119,7 @@ def test_a_name_that_is_no_environment_variables_is_refused(name: str) -> None:
 
 def test_a_value_too_short_to_mask_or_a_chat_id_that_is_a_path_is_refused(home: Path) -> None:
     with pytest.raises(InvalidValueError):
-        save_secret(THREAD, "DEMO_TOKEN", "Demo token", "short")
+        save_secret(THREAD, "DEMO_TOKEN", "Demo token", "123")
     with pytest.raises(InvalidValueError):
         save_secret("../escape", "DEMO_TOKEN", "Demo token", VALUE)
     assert not (home / "held-secrets").exists()
@@ -214,8 +215,8 @@ def test_a_cards_fields_are_held_together_in_one_write_each_masked_and_a_files_t
 
 
 def test_one_field_that_cannot_be_held_holds_none_of_the_card(home: Path) -> None:
-    short = [*_answers()[:2], SecretAnswer(name="ASC_KEY", label="Key file", kind="file", value="short")]
-    with pytest.raises(InvalidValueError, match="shorter than 8"):
+    short = [*_answers()[:2], SecretAnswer(name="ASC_KEY", label="Key file", kind="file", value="abc")]
+    with pytest.raises(InvalidValueError, match="at least 4"):
         save_secrets(THREAD, short, now=1000.0)
     assert held_values(THREAD, now=1001.0) == {}
     twice = [*_answers()[:2], SecretAnswer(name="ASC_KEY_ID", label="Again", kind="secret", value="another-value-123")]
@@ -296,3 +297,21 @@ def test_a_key_file_takes_base64_lines_alone_and_masks_its_short_last_line() -> 
     assert not is_pem_block("-----BEGIN X-----\nAPITOKEN=abcd1234secret\n-----END X-----")
     assert is_pem_block(key)
     assert "ZZZZabcd" in masked_parts(key, "file")
+
+
+SHORT: str = "Q7m2Xp"  # made up; six characters
+
+
+def test_a_six_character_secret_is_held_masked_and_refusals_name_their_reason(home: Path) -> None:
+    saved = save_secret(THREAD, "MAC_PASS", "Mac password", f" {SHORT} ", now=1000.0)
+    assert saved.name == "MAC_PASS" and held_values(THREAD, now=1001.0) == {"MAC_PASS": SHORT}
+    assert SHORT in all_held_values(now=1001.0) and HELD_SECRET_MIN_CHARS == 4
+    assert mask_held(f"echo {SHORT} done", (SHORT,)) == "echo *** done"
+    assert mask_known(f"echo {SHORT} done", (SHORT,)) == f"echo {SHORT} done", "the generic floor stays 8"
+    for value, why in (("abc", "too_short"), ("  ", "empty"), ("x" * 8193, "too_long"), ("one\ntwo", "not_one_line")):
+        with pytest.raises(InvalidValueError) as refused:
+            save_secret(THREAD, "MAC_PASS", "Mac password", value)
+        assert refused.value.context["reason"] == why
+    with pytest.raises(InvalidValueError) as not_pem:
+        save_secrets(THREAD, [SecretAnswer(name="KEY", label="Key file", kind="file", value="not a key")])
+    assert "PEM" in not_pem.value.message and not_pem.value.context["reason"] == "not_pem"

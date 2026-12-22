@@ -23,8 +23,7 @@ private final class AlertDelivery: @unchecked Sendable {
             handler(original)
             return
         }
-        changed.title = preview.bot
-        changed.body = preview.outcome.words
+        preview.write(into: changed)
         // Opt-out or re-pairing can win while opening or marking the old envelope. Never display that generation.
         guard let enrollment, PreviewKeyStore.read() == enrollment else {
             handler(original)
@@ -45,13 +44,10 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         let delivery = AlertDelivery(request.content, send: contentHandler)
         lock.withLock { active = delivery }
         let info = request.content.userInfo
-        guard let route = info["route"] as? String, let payload = info["preview"] as? [String: Any],
-            let version = payload["v"] as? Int, let issued = payload["at"] as? Int, let box = payload["box"] as? String
-        else {
+        guard let route = info["route"] as? String, let envelope = PrivatePreviewEnvelope(userInfo: info) else {
             delivery.finish()
             return
         }
-        let envelope = PrivatePreviewEnvelope(version: version, issued: issued, box: box)
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             let now = Int(Date().timeIntervalSince1970)
             guard settings.showPreviewsSetting == .whenAuthenticated,

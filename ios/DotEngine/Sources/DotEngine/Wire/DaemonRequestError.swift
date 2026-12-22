@@ -56,6 +56,14 @@ public enum DaemonRequestError: Error, CustomStringConvertible, Equatable {
         return String((answer.message ?? answer.detail ?? "").prefix(160))
     }
 
+    /// Why a secret card refused a value (`context.reason` of the daemon's 422, item 3782); `nil` when none is given.
+    public var contextReason: String? {
+        guard case .status(_, _, let body) = self, let data: Data = body.data(using: .utf8),
+            let answer: ErrorBody = try? JSONDecoder().decode(ErrorBody.self, from: data)
+        else { return nil }
+        return answer.context?.reason
+    }
+
     /// Whether the daemon refused this because the caller is a phone (`PhoneRefused`: 403 with `context.phone`).
     public var refusedToAPhone: Bool {
         guard case .status(_, 403, let body) = self, let data: Data = body.data(using: .utf8),
@@ -84,9 +92,11 @@ private struct ErrorBody: Decodable {
 private struct ErrorContext: Decodable {
     let phone: Bool?
     let triesLeft: Int?
+    let reason: String?
 
     enum CodingKeys: String, CodingKey {
         case phone
         case triesLeft = "tries_left"
+        case reason
     }
 }

@@ -446,10 +446,10 @@ final class ChatUITests: XCTestCase {
     /// head, an unknown `@word` makes no tag, and typing a mention raises its tag over the composer.
     func testAMentionedBotAndTeamWearTheirTags() {
         let app: XCUIApplication = launch("n2-mentions")
-        XCTAssertTrue(app.descendants(matching: .any)["mention.@Scout"].waitForExistence(timeout: 10), "the bot's tag stands")
-        XCTAssertTrue(app.descendants(matching: .any)["mention.@Writer"].exists, "the second bot's tag stands")
-        XCTAssertTrue(app.descendants(matching: .any)["mention.@Desk"].exists, "the team's tag stands")
-        XCTAssertFalse(app.descendants(matching: .any)["mention.@Nobody"].exists, "an unknown word stays plain")
+        let sent: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "@Scout and @Writer")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 10), "the sent message stands")
+        XCTAssertFalse(
+            app.descendants(matching: .any)["mention.@Scout"].exists, "VoiceOver reads the names in the words, not again as tags (item 3801)")
         let field: XCUIElement = app.descendants(matching: .any)["composer.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
@@ -459,6 +459,25 @@ final class ChatUITests: XCTestCase {
             "typing a mention raises its tag over the box")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "mentions"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// Item 3801: the ticks in a bubble say how far a message sent while a task works has come; VoiceOver has them in words.
+    func testYourMessagesSayWhetherTheTaskReadThem() {
+        let app: XCUIApplication = launch("n2-ticks")
+        func message(_ words: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        }
+        XCTAssertTrue(message("And a window seat").waitForExistence(timeout: 10))
+        for (words, said) in [
+            ("Find a train to Oulu", "Seen"), ("Morning would be better", "Seen"), ("And a window seat", "Sent to the running task"),
+        ] {
+            let value: String = message(words).value as? String ?? ""
+            XCTAssertTrue(value.hasPrefix(said + ", "), "\(words): \(value)")
+        }
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "ticks"
         shot.lifetime = .keepAlways
         add(shot)
     }
