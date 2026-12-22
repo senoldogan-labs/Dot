@@ -1,10 +1,11 @@
-"""Merge a pull request whose checks passed, unless `main` moved under the same files since they ran (item 945).
+"""Merge a pull request whose checks passed, unless `main` moved under the same lines since they ran (item 945).
 
 `main` does not require a pull request to be up to date before its merge (item 944): a merge no longer sends every
 other open one back to run its checks again. What that costs is two pull requests that each pass alone and break
-`main` together. Most such breaks are in a file both changed; this script merges at once when `main` has moved since
-the pull request's checks began under none of its files, and otherwise brings the branch up to `main`
-(`gh pr update-branch`) and stops, so that the checks run again on what the merge would make. A pull request's checks
+`main` together. Most such breaks are where both changed the same place; this script merges at once when `main` has
+moved since the pull request's checks began under none of its files, or in one of them but nowhere near its lines
+(:data:`NEAR`), and otherwise brings the branch up to `main` (`gh pr update-branch`) and stops, so that the checks run
+again on what the merge would make. A pull request's checks
 are the gate, the selected iPhone compile and the selected macOS smoke tests (item 3485).
 What a break across files that neither shares, or that only a whole suite shows, leaves to the merge shows after it, in
 `main`'s own runs of the gate (Linux smoke, the unit tests and the macOS jobs the push's files can affect; item 2714)
@@ -21,6 +22,14 @@ refuses the merge; so does a head with no run of a workflow its files can reach 
 of them needs none, as a pull request pushed before this rule has no run). A red job is fixed, or a flaky test goes to
 `tests/quarantine.toml` (scripts/quarantine.py); a draft or a fork's pull request runs no macOS job and is not merged by
 this script (a fork's is never this automation's).
+
+A file both changed sends the branch back only when their edits stand within :data:`NEAR` lines of each other
+(item 3812). On 2026-12-21 and 22 the whole-file rule sent pull requests back 84 times for 75 merges, one of them seven
+times in 75 minutes: most phone work edits the same few large files (`ChatScreen.swift`, the fixtures, the string
+catalogue), each far from the others' lines, and every return ran the Mac jobs again. Edits far apart in one file break
+each other no more often than edits in two files, which never sent a branch back. The lines are read off the merge Git
+would make (`git merge-tree`); a merge Git cannot make, a binary file and the files whose numbers sum the whole of Dot
+(:data:`WHOLE_FILE`) count as before.
 
 Markdown no test reads does not count as a shared file (item 1863). Nearly every pull request writes
 `roadmap/INDEX.md` and a page under `docs/`, so each merge sent every other pull request back to run its 20 to 30
@@ -104,6 +113,10 @@ _METHODS: tuple[str, ...] = ("rebase", "squash")
 MARGIN: timedelta = timedelta(minutes=15)
 # The gate's job a pull request that is prose alone, or takes the fast lane, skips.
 CHECKS_JOB: str = "checks"
+# How many lines apart two edits of one file must stand to be merged without checking them together (item 3812).
+NEAR: int = 10
+# Files of totals over the whole of Dot: two edits anywhere in them can each be right and wrong together.
+WHOLE_FILE: tuple[str, ...] = ("tests/fixtures/prompt_surface/", "tests/fixtures/tool_budget.json", "docs/limits.md")
 
 
 def _sibling(name: str) -> ModuleType:
@@ -191,6 +204,27 @@ def counts(path: str, named_by_a_test: bool) -> bool:
     return named_by_a_test if asks_the_tests(path) else True
 
 
+_HUNK: re.Pattern[str] = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+
+
+def changed_spans(diff: str) -> list[tuple[int, int]]:
+    """The first and last line of each change on the new side of a ``git diff -U0`` of one file; a deletion is the line
+    it stood after."""
+    return [(int(hunk[1]), int(hunk[1]) + max(int(hunk[2] or "1") - 1, 0)) for hunk in _HUNK.finditer(diff)]
+
+
+def edits_are_near(ours: list[tuple[int, int]], theirs: list[tuple[int, int]], lines: int) -> bool:
+    """Whether an edit of ``ours`` stands within ``lines`` lines of one of ``theirs``. A side with no span is a change
+    Git shows no lines of (a binary file, a mode): nothing says it is far, so it is near."""
+    if not ours or not theirs:
+        return True
+    return any(
+        start - lines <= other_end and other_start <= end + lines
+        for start, end in ours
+        for other_start, other_end in theirs
+    )
+
+
 def counted_since(created_at: str, margin: timedelta) -> str:
     """The moment from which `main`'s commits count as unchecked: ``margin`` before the run was made (ISO 8601)."""
     made: datetime = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
@@ -257,7 +291,9 @@ def ui_refusal(workflow: str, runs: list[UiRun], head: str, reachable: bool, fai
 
 
 # Matched against the changed paths by the gate's `changes` job. A unit test holds these to the workflow.
-GATE_DESKTOP_PATHS: str = r"^(desktop/|ios/DotEngine/|ios/DotLook/|\.github/workflows/(desktop|gate)\.yml$)"
+# The Mac window's packages, ios/DotEngine and ios/DotLook, are not among the desktop job's (item 3812): the engine job
+# compiles and tests both for the Mac on the same pull request, and main's push runs desktop.yml for them.
+GATE_DESKTOP_PATHS: str = r"^(desktop/|\.github/workflows/(desktop|gate)\.yml$)"
 GATE_ENGINE_PATHS: str = (
     r"^(ios/DotEngine/|ios/DotLook/|docs/schemas/thread-sync\.schema\.json$|"
     r"tests/fixtures/needs_owner\.json$|\.github/workflows/gate\.yml$)"
@@ -553,6 +589,29 @@ def _moved_since(run: GateRun) -> list[str]:
     return [line for line in _run(argv).splitlines() if line]
 
 
+def _merged_tree(head: str) -> str | None:
+    """The tree the merge of ``head`` into `main` makes; ``None`` when Git finds a conflict."""
+    argv: list[str] = ["git", "merge-tree", "--write-tree", "--no-messages", "origin/main", head]
+    done: subprocess.CompletedProcess[str] = subprocess.run(argv, capture_output=True, text=True, check=False)
+    if done.returncode not in (0, 1):
+        raise MergeRefused(f"{' '.join(argv)} failed ({done.returncode}): {done.stderr.strip()[:600]}")
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def _edited_together(path: str, head: str, merged: str | None) -> bool:
+    """Whether the pull request and `main` changed ``path`` near each other, both read in the merge's own lines: what
+    differs from ``head`` there is `main`'s, what differs from `main` is the pull request's."""
+    if merged is None or path.startswith(WHOLE_FILE):
+        return True
+    main_side, pr_side = (
+        changed_spans(
+            _run(["git", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", side, merged, "--", path])
+        )
+        for side in (head, "origin/main")
+    )
+    return edits_are_near(pr_side, main_side, NEAR)
+
+
 def _named_by_a_test(path: str, head: str) -> bool:
     """Whether a file under `tests/` of `main` or of ``head`` names ``path``'s file name in quotes."""
     name: str = path.rsplit("/", 1)[-1]
@@ -748,6 +807,9 @@ def merge(number: int, method: str) -> int:
         for path in shared_files(changed, moved)
         if counts(path, asks_the_tests(path) and _named_by_a_test(path, head))
     ]
+    if shared:
+        merged: str | None = _merged_tree(head)
+        shared = [path for path in shared if _edited_together(path, head, merged)]
     if shared:
         _run(["gh", "pr", "update-branch", str(number)])
         print(f"main changed {', '.join(shared)} since the checks of {head} began: brought up to main; merge again "
