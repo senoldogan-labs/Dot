@@ -12,6 +12,7 @@ from typing import cast
 import pytest
 import pytest_asyncio
 
+from dotagent.agent import team_review_service
 from dotagent.agent.manager import RunManager
 from dotagent.agent.orders import (
     FRESH_AFTER,
@@ -27,8 +28,9 @@ from dotagent.agent.orders import (
     plan_verdict,
     reassign_verdict,
 )
+from dotagent.agent.team_review import TeamProposal, TeamReview, TeamReviewState
 from dotagent.agent.work_report import WorkReport
-from dotagent.core.errors import InvalidValueError, RunConflict, ToolInputError
+from dotagent.core.errors import InvalidValueError, RunConflict, StoreError, ToolInputError
 from dotagent.events import EventBus, Subscription
 from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.runtime import Runtime
@@ -999,3 +1001,65 @@ def test_verdict_helpers_cover_missing_reassignment_agent_attempt_cap_and_closed
     assert already_over.message == "it is over already: it is cancelled now"
     assert already_over.context == {"order_id": "wo_1"}
     assert closed_words(closed, reviewing, cancel_move) == "Work order wo_1 is cancelled."
+
+
+async def _in_review(desk: _Desk, agent: AgentRecord, title: str) -> WorkOrderRecord:
+    order: WorkOrderRecord = await _assign(desk, agent, title=title)
+    await desk.runs.finish(order.run_ids[0], "done", "Half of it.")
+    await _settle(desk, order)
+    return await desk.store.get_work_order(order.id)
+
+
+async def test_a_move_of_orders_that_ended_part_way_is_finished_by_accepting_the_card_again(
+    desk: _Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3834: the first order had every attempt and goes to the owner, then the run of the second does not start;
+    on the next try the card cannot be stored. Each try does what is left, and no order goes on twice."""
+    seller: AgentRecord = await _agent(desk.store, "Seller")
+    writer: AgentRecord = await _agent(desk.store, "Writer")
+    orders: list[WorkOrderRecord] = [await _in_review(desk, seller, title) for title in ("One", "Two", "Three")]
+    await desk.store._db.execute("UPDATE work_orders SET attempts = ? WHERE id = ?", (MOST_ATTEMPTS, orders[0].id))
+    await desk.store._db.commit()
+    proposal: TeamProposal = TeamProposal(
+        id="tp_move",
+        kind="move_orders",
+        finding=0,
+        why="Because.",
+        agent_id=seller.id,
+        agent_name=seller.name,
+        order_ids=tuple(order.id for order in orders),
+        order_titles=tuple(order.title for order in orders),
+        to_agent=writer.id,
+        to_name=writer.name,
+        parts=(),
+        routine_id="",
+        routine_name="",
+        status="waiting",
+        decided_at=None,
+    )
+    review: TeamReview = TeamReview(
+        at=1.0, manager_id="dot", manager_name="Dot", findings=(), summary="", proposals=(proposal,)
+    )
+    await desk.store.kv_set(team_review_service.TEAM_REVIEW_KEY, TeamReviewState(review=review).model_dump_json())
+
+    async def no_card(key: str, value: str) -> None:
+        raise StoreError("the store could not be written", {"key": key})
+
+    desk.runs.refused.add(writer.id)
+    with pytest.raises(RunConflict, match="cannot start"):
+        await team_review_service.accept(desk.store, desk.desk, "tp_move", 2.0)
+    desk.runs.refused.clear()
+    with monkeypatch.context() as failing:
+        failing.setattr(desk.store, "kv_set", no_card)
+        with pytest.raises(StoreError):
+            await team_review_service.accept(desk.store, desk.desk, "tp_move", 2.0)
+    await team_review_service.accept(desk.store, desk.desk, "tp_move", 2.0)
+
+    moved: list[WorkOrderRecord] = [await desk.store.get_work_order(order.id) for order in orders]
+    assert [(order.status, order.agent_id, len(order.run_ids)) for order in moved] == [
+        ("escalated", seller.id, 1),
+        ("working", writer.id, 2),
+        ("working", writer.id, 2),
+    ]
+    state: TeamReviewState = await team_review_service.load(desk.store)
+    assert state.review is not None and state.review.proposals[0].status == "accepted"

@@ -96,6 +96,11 @@ async def _propose_split(store: Store, source: AgentRecord, routines: Sequence[S
         status="waiting",
         decided_at=None,
     )
+    await _put_card(store, proposal)
+
+
+async def _put_card(store: Store, proposal: TeamProposal) -> None:
+    """Store a review whose one proposal is ``proposal``."""
     review: TeamReview = TeamReview(
         at=_DUE, manager_id="dot", manager_name="Dot", findings=(), summary="", proposals=(proposal,)
     )
@@ -240,3 +245,50 @@ async def test_a_name_taken_as_the_split_starts_refuses_it(stores: _Stores, monk
 
     assert sorted(agent.name for agent in await stores.writer.list_agents()) == ["Hunter", "part 1"]
     assert (await stores.writer.get_schedule(routine.id)).options.agent_id == source.id
+
+
+async def test_a_retired_routine_whose_card_cannot_be_stored_stays_on_and_can_be_tried_again(
+    stores: _Stores, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3834: the write of the card fails after the routine was switched off."""
+    source: AgentRecord = await _bot(stores.daemon, "Hunter")
+    routine: ScheduleRecord = await _routine(stores.daemon, "Apply", source.id)
+    await _put_card(
+        stores.daemon,
+        TeamProposal(
+            id="tp_split",
+            kind="retire_routine",
+            finding=0,
+            why="Because.",
+            agent_id=source.id,
+            agent_name=source.name,
+            order_ids=(),
+            order_titles=(),
+            to_agent="",
+            to_name="",
+            parts=(),
+            routine_id=routine.id,
+            routine_name=routine.name,
+            status="waiting",
+            decided_at=None,
+        ),
+    )
+    execute = stores.daemon._db.execute
+
+    def no_card(sql: str, parameters: Sequence[object] = ()) -> Awaitable[aiosqlite.Cursor]:
+        if sql.startswith("INSERT INTO kv"):
+            raise sqlite3.OperationalError("disk I/O error")
+        return execute(sql, parameters)
+
+    with monkeypatch.context() as failing:
+        failing.setattr(stores.daemon._db, "execute", no_card)
+        with pytest.raises(StoreError):
+            await _accept(stores.daemon)
+
+    assert (await stores.writer.get_schedule(routine.id)).enabled
+
+    await _accept(stores.daemon)
+
+    assert not (await stores.writer.get_schedule(routine.id)).enabled
+    state: TeamReviewState = await team_review_service.load(stores.writer)
+    assert state.review is not None and state.review.proposals[0].status == "accepted"

@@ -9741,6 +9741,25 @@ class Store:
         await self._db.commit()
         return None if row is None else int(row["runs_failed_in_row"])
 
+    async def retire_schedule(self, schedule_id: str, status: str, decided_key: str, decided: str) -> None:
+        """Switch off the schedule a manager review's card retires, with ``status`` saying why, and store ``decided``,
+        the review with that card answered, in the kv row ``decided_key``: both or neither, so that a card that could
+        not be stored can be accepted again (item 3834). A schedule that is off or gone refuses it."""
+
+        async def statements() -> None:
+            cursor = await self._db.execute(
+                "UPDATE schedules SET enabled = 0, next_run_at = NULL, last_status = ? WHERE id = ? AND enabled = 1",
+                (status, schedule_id),
+            )
+            if cursor.rowcount != 1:
+                raise RunConflict("the routine is off already", {"routine": schedule_id})
+            await self._db.execute(
+                "INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (decided_key, decided),
+            )
+
+        await self._unit(statements)
+
     @_writing
     async def switch_off_schedule(self, schedule_id: str, status: str) -> bool:
         """Switch a schedule that is on off for good, with ``status`` saying why (item 458); whether it was on."""
