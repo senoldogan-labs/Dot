@@ -18,7 +18,6 @@ from dotagent.config import load_default_config
 from dotagent.core.errors import ConfigError
 from dotagent.core.paths import voice_dir, web_research_dir
 from dotagent.dot_app import app_path, app_program, build_path, runtime_path
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS, phone_ports
 from dotagent.policy.paths import expand_protected
 from dotagent.policy.sandbox import (
     CLIPBOARD_SERVICES,
@@ -48,7 +47,6 @@ def test_the_profile_seals_guards_and_keeps_in_place_each_folder_above_once_and_
         (Path('/home/a "b"/token'), Path("/home/a \\b/key")),
         (Path("/home/skills"), Path("/home/skills")),
         Path("/home/Library/LaunchAgents"),
-        phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=8765,
     )
     assert profile.splitlines()[:6] == [
@@ -64,9 +62,7 @@ def test_the_profile_seals_guards_and_keeps_in_place_each_folder_above_once_and_
 
 @pytest.mark.macos
 def test_the_profile_keeps_a_process_from_having_another_program_act_for_it() -> None:
-    rules: list[str] = sandbox_profile(
-        (), (), Path("/home/Library/LaunchAgents"), phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765
-    ).splitlines()
+    rules: list[str] = sandbox_profile((), (), Path("/home/Library/LaunchAgents"), daemon_port=8765).splitlines()
     assert "(deny lsopen)" in rules
     # Apple Events are not refused: macOS does not hold a sandbox-exec profile to `appleevent-send` (measured on macOS
     # 26: with the rule over the Finder and the terminal apps, a script drove the Finder and started an application
@@ -90,9 +86,7 @@ def test_macos_holds_a_command_to_its_profile(tmp_path: Path) -> None:
     token: Path = home / "token"
     token.write_text("secret", encoding="utf-8")
     agents: Path = home / "Library" / "LaunchAgents"
-    words: tuple[str, ...] = build_sandbox(
-        (token,), (token,), (skills,), agents, phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765
-    ).commands
+    words: tuple[str, ...] = build_sandbox((token,), (token,), (skills,), agents, daemon_port=8765).commands
 
     def run(line: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run([*words, "/bin/zsh", "-c", line], capture_output=True, text=True, check=False)
@@ -135,7 +129,7 @@ def test_macos_closes_dots_home_to_a_command_but_for_the_workspace(tmp_path: Pat
     pid.write_text("1\n", encoding="utf-8")
     agents: Path = home / "Library" / "LaunchAgents"
     words: tuple[str, ...] = build_sandbox(
-        (token,), (token,), (), agents, (home, logs), (workspace,), phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765
+        (token,), (token,), (), agents, (home, logs), (workspace,), daemon_port=8765
     ).commands
 
     def run(line: str) -> subprocess.CompletedProcess[str]:
@@ -168,7 +162,6 @@ def test_the_open_folders_are_allowed_back_before_every_other_rule(tmp_path: Pat
         Path("/home/Library/LaunchAgents"),
         (Path("/home"), Path("/logs")),
         (Path("/home/workspace"),),
-        phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=8765,
     ).splitlines()
     assert rules[2:5] == [
@@ -188,9 +181,7 @@ def test_macos_refuses_the_service_that_would_run_what_a_program_hands_it(tmp_pa
     and a bundle it registered outside /System may be one the run made."""
     service: str = next(
         rule
-        for rule in sandbox_profile(
-            (), (), tmp_path / "LaunchAgents", phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765
-        ).splitlines()
+        for rule in sandbox_profile((), (), tmp_path / "LaunchAgents", daemon_port=8765).splitlines()
         if rule.startswith("(deny mach-lookup ")
     )
 
@@ -234,7 +225,6 @@ async def test_the_switch_starts_processes_without_the_sandbox_while_off_and_wit
         (tmp_path / "token",),
         (tmp_path / "skills",),
         tmp_path / "LaunchAgents",
-        phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=8765,
     )
     switched: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, False, True, paths_open=built)
@@ -254,7 +244,6 @@ def test_a_run_nobody_started_keeps_the_sandbox_in_every_mode_while_its_setting_
         (tmp_path / "token",),
         (tmp_path / "skills",),
         tmp_path / "LaunchAgents",
-        phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=8765,
     )
     for on in (True, False):
@@ -288,9 +277,7 @@ def test_free_mode_drops_exactly_the_file_rules_of_the_profile(tmp_path: Path) -
     agents: Path = home / "Library" / "LaunchAgents"
     closed: tuple[Path, ...] = (home,)
     workspace: tuple[Path, ...] = (home / "workspace",)
-    full: Sandbox = build_sandbox(
-        sealed, protected, unwritable, agents, closed, workspace, phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765
-    )
+    full: Sandbox = build_sandbox(sealed, protected, unwritable, agents, closed, workspace, daemon_port=8765)
     opened: Sandbox = build_sandbox(
         sealed,
         protected,
@@ -298,7 +285,6 @@ def test_free_mode_drops_exactly_the_file_rules_of_the_profile(tmp_path: Path) -
         agents,
         closed,
         workspace,
-        phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=8765,
         paths_open=True,
     )
@@ -323,8 +309,8 @@ def test_free_mode_opens_the_paths_of_a_run_the_owner_started_and_no_other(tmp_p
         (tmp_path / "skills",),
         tmp_path / "LaunchAgents",
     )
-    built: Sandbox = build_sandbox(*sets, phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765)
-    opened: Sandbox = build_sandbox(*sets, phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765, paths_open=True)
+    built: Sandbox = build_sandbox(*sets, daemon_port=8765)
+    opened: Sandbox = build_sandbox(*sets, daemon_port=8765, paths_open=True)
     for on in (True, False):
         kept: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, on, True, paths_open=opened)
         for approvals in get_args(ApprovalMode):
@@ -372,8 +358,8 @@ def test_macos_lets_a_free_modes_shell_write_a_protected_path_and_still_holds_th
         (home,),
         (workspace,),
     )
-    full: Sandbox = build_sandbox(*sets, phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765)
-    opened: Sandbox = build_sandbox(*sets, phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765, paths_open=True)
+    full: Sandbox = build_sandbox(*sets, daemon_port=8765)
+    opened: Sandbox = build_sandbox(*sets, daemon_port=8765, paths_open=True)
     switched: SwitchedSandbox = SwitchedSandbox(full, NO_SEAL, True, True, paths_open=opened)
 
     def run(words: tuple[str, ...], line: str) -> subprocess.CompletedProcess[str]:
@@ -413,9 +399,7 @@ LOOK_UP_THE_CLIPBOARD: Path = Path(__file__).resolve().parents[1] / "fixtures" /
 
 def test_the_profile_closes_the_clipboard_to_a_process_of_a_run() -> None:
     """Item 534: the pasteboard's service is refused in a rule of its own, beside the services that hand work on."""
-    rules: list[str] = sandbox_profile(
-        (), (), Path("/home/Library/LaunchAgents"), phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765
-    ).splitlines()
+    rules: list[str] = sandbox_profile((), (), Path("/home/Library/LaunchAgents"), daemon_port=8765).splitlines()
     assert CLIPBOARD_SERVICES == ("com.apple.pasteboard.1",)
     assert '(deny mach-lookup (global-name "com.apple.pasteboard.1"))' in rules
     handed: str = next(rule for rule in rules if rule.startswith("(deny mach-lookup "))
@@ -433,7 +417,6 @@ def test_macos_refuses_a_command_of_a_run_the_clipboards_service(tmp_path: Path)
         (home / "token",),
         (home / "skills",),
         home / "agents",
-        phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=8765,
     ).commands
     outside: subprocess.CompletedProcess[str] = subprocess.run(
@@ -463,8 +446,8 @@ _CONNECT_USBMUXD: str = (
 
 @pytest.mark.macos
 def test_macos_refuses_a_command_of_a_run_the_socket_that_forwards_an_iphones_ports(tmp_path: Path) -> None:
-    """Item 2364 (the deep review of 2026-12-01): usbmuxd forwards a port of an iPhone on a cable or Wi-Fi sync, so a
-    command that reached its socket would reach WebDriverAgent past the refused ports. Its socket is refused by its
+    """Item 2364 (the deep review of 2026-12-01): usbmuxd forwards a port of an iPhone on a cable or Wi-Fi sync to any
+    process that asks it, so a command that reached its socket would reach the phone. Its socket is refused by its
     resolved path, as the sandbox matches it. Connecting sends nothing to the phone."""
     if not Path(USBMUXD_SOCKET).exists():
         pytest.skip("no usbmuxd socket on this Mac")
@@ -475,7 +458,6 @@ def test_macos_refuses_a_command_of_a_run_the_socket_that_forwards_an_iphones_po
         (home / "token",),
         (home / "skills",),
         home / "agents",
-        phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=8765,
     ).commands
     outside: subprocess.CompletedProcess[str] = subprocess.run(
@@ -493,9 +475,8 @@ LOOK_UP_A_SERVICE: Path = Path(__file__).resolve().parents[1] / "fixtures" / "lo
 
 @pytest.mark.macos
 def test_macos_refuses_a_command_of_a_run_the_services_that_launch_an_app_on_an_iphone(tmp_path: Path) -> None:
-    """Item 2364 (the independent review of the branch): CoreDevice launches an app on an iPhone over its tunnel without
-    usbmuxd, WebDriverAgent on a port of the command's choosing; its services are refused. The look-up asks them
-    nothing."""
+    """Item 2364 (the independent review of the branch): CoreDevice installs and launches apps on an iPhone over its
+    tunnel without usbmuxd; its services are refused. The look-up asks them nothing."""
     home: Path = Path(os.path.realpath(tmp_path)) / "home"
     home.mkdir()
     words: tuple[str, ...] = build_sandbox(
@@ -503,7 +484,6 @@ def test_macos_refuses_a_command_of_a_run_the_services_that_launch_an_app_on_an_
         (home / "token",),
         (home / "skills",),
         home / "agents",
-        phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=8765,
     ).commands
     found: list[str] = []
@@ -546,7 +526,7 @@ def test_macos_keeps_a_command_from_changing_the_program_launchd_starts_the_daem
     home.mkdir()
     monkeypatch.setenv("DOT_HOME", str(home))
     words: tuple[str, ...] = build_sandbox(
-        (), (), expand_protected([], _own_code()), home / "agents", phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765
+        (), (), expand_protected([], _own_code()), home / "agents", daemon_port=8765
     ).commands
     program: Path = app_program(app_path(home))
 
@@ -593,7 +573,6 @@ def test_macos_keeps_a_command_from_changing_what_the_web_research_server_reads_
         (),
         expand_protected([], _dot_paths(load_default_config())),
         home / "agents",
-        phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=8765,
     ).commands
     folder: Path = web_research_dir()
@@ -646,7 +625,6 @@ def test_macos_keeps_a_command_from_changing_the_program_the_daemon_builds_to_wr
         (),
         expand_protected([], _dot_paths(load_default_config())),
         home / "agents",
-        phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=8765,
     ).commands
     folder: Path = voice_dir()
@@ -711,7 +689,7 @@ def test_macos_keeps_a_command_from_changing_what_the_desktop_app_runs_at_its_st
     home.mkdir()
     monkeypatch.setenv("DOT_HOME", str(home))
     words: tuple[str, ...] = build_sandbox(
-        (), (), expand_protected([], _own_code()), home / "agents", phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765
+        (), (), expand_protected([], _own_code()), home / "agents", daemon_port=8765
     ).commands
     runtime: Path = runtime_path(home)
 
@@ -830,9 +808,7 @@ def test_a_hard_link_made_outside_the_sandbox_is_the_one_name_of_a_sealed_file_t
     secret: Path = home / "sealed" / "token"
     secret.write_text("secret", encoding="utf-8")
     os.link(secret, home / "workspace" / "hard")
-    words: tuple[str, ...] = build_sandbox(
-        (home / "sealed",), (), (), home / "agents", phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765
-    ).commands
+    words: tuple[str, ...] = build_sandbox((home / "sealed",), (), (), home / "agents", daemon_port=8765).commands
 
     def run(line: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run([*words, "/bin/zsh", "-c", line], capture_output=True, text=True, check=False)
@@ -888,50 +864,12 @@ def test_a_run_nobody_started_is_refused_by_dots_own_tools_what_its_sandbox_seal
         (home / "token",),
         (home / "skills",),
         tmp_path / "LaunchAgents",
-        phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=8765,
     )
     for on in (True, False):
         assert SwitchedSandbox(built, seal, on, True, paths_open=built).seal_for(True) == seal
         assert SwitchedSandbox(built, seal, on, True, paths_open=built).seal_for(False) is None
         assert SwitchedSandbox(built, seal, on, False, paths_open=built).seal_for(True) is None
-
-
-_CONNECT: str = (
-    "import errno, socket, sys\n"
-    "for port in (8100, 9100):\n"
-    "    for host in ('127.0.0.1', '::1'):\n"
-    "        family = socket.AF_INET6 if ':' in host else socket.AF_INET\n"
-    "        s = socket.socket(family, socket.SOCK_STREAM)\n"
-    "        s.settimeout(2)\n"
-    "        try:\n"
-    "            s.connect((host, port))\n"
-    "            print(port, host, 'connected')\n"
-    "        except OSError as e:\n"
-    "            print(port, host, errno.errorcode.get(e.errno, e.errno))\n"
-    "        finally:\n"
-    "            s.close()\n"
-)
-
-
-@pytest.mark.skipif(sys.platform != "darwin", reason="the sandbox is macOS's")
-def test_a_sandboxed_process_cannot_reach_the_phones_webdriveragent_ports(tmp_path: Path) -> None:
-    """Item 2337, the owner's yes of 2026-12-01: WebDriverAgent asks for no password, so a run's process that reached
-    it would drive the iPhone around the phone tools. macOS refuses the connection itself (EPERM) whatever the address;
-    outside the sandbox the same lines reach the port (refused or answered by whatever listens there)."""
-    words: tuple[str, ...] = build_sandbox(
-        (), (), (), Path(os.path.realpath(tmp_path)) / "LaunchAgents", phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765
-    ).commands
-    inside: subprocess.CompletedProcess[str] = subprocess.run(
-        [*words, sys.executable, "-I", "-c", _CONNECT], capture_output=True, text=True, check=False, timeout=60
-    )
-    outside: subprocess.CompletedProcess[str] = subprocess.run(
-        [sys.executable, "-I", "-c", _CONNECT], capture_output=True, text=True, check=False, timeout=60
-    )
-    assert inside.returncode == 0, inside.stderr
-    lines: list[str] = inside.stdout.splitlines()
-    assert len(lines) == 4 and all(line.endswith("EPERM") for line in lines), lines
-    assert not any(line.endswith("EPERM") for line in outside.stdout.splitlines()), outside.stdout
 
 
 _CONNECT_ONE: str = (
@@ -946,36 +884,14 @@ _CONNECT_ONE: str = (
 )
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="the sandbox is macOS's")
-def test_a_port_of_the_configured_phone_addresses_is_denied_too(tmp_path: Path) -> None:
-    """Item 2345: WebDriverAgent at a port of its own (``[phone] wda_urls``) is denied beside 8100 and 9100; a port of
-    no phone address is not."""
-    ports: tuple[int, ...] = phone_ports(("http://100.64.0.9:8200",))
-    words: tuple[str, ...] = build_sandbox(
-        (), (), (), Path(os.path.realpath(tmp_path)) / "LaunchAgents", phone_ports=ports, daemon_port=8765
-    ).commands
-
-    def inside(port: int) -> str:
-        done = subprocess.run(
-            [*words, sys.executable, "-I", "-c", _CONNECT_ONE, str(port)],
-            capture_output=True, text=True, check=False, timeout=60,
-        )  # fmt: skip
-        return done.stdout.strip()
-
-    assert inside(8200) == "EPERM"
-    assert inside(8100) == "EPERM"
-    assert inside(8299) != "EPERM"
-
-
-def test_the_profile_denies_the_daemons_own_port_even_with_no_phone_port() -> None:
-    """Item 3514: the daemon's port is in the denied rule beside the phone ports, and on its own when there are
-    none, so a sandboxed command cannot call the phone or hold routes with a phone key it came by."""
-    agents: Path = Path("/home/Library/LaunchAgents")
-    with_phone: str = sandbox_profile((), (), agents, phone_ports=DEFAULT_PHONE_PORTS, daemon_port=8765)
-    assert '(deny network-outbound (remote tcp "*:8100") (remote tcp "*:8765") (remote tcp "*:9100"))' in with_phone
-    alone: str = sandbox_profile((), (), agents, phone_ports=(), daemon_port=8765)
-    assert '(deny network-outbound (remote tcp "*:8765"))' in alone.splitlines()
-    assert "usbmuxd" not in alone
+def test_the_profile_denies_the_daemons_own_port_and_the_ways_to_an_iphone() -> None:
+    """Item 3514: a sandboxed command cannot call the daemon's routes with a phone key it came by. The daemon's port is
+    the only TCP port refused; usbmuxd's socket and CoreDevice's services are refused beside it (item 2364)."""
+    profile: str = sandbox_profile((), (), Path("/home/Library/LaunchAgents"), daemon_port=8765)
+    assert '(deny network-outbound (remote tcp "*:8765"))' in profile.splitlines()
+    assert profile.count("remote tcp") == 1
+    assert f'(deny network-outbound (remote unix-socket (path-literal "{USBMUXD_SOCKET}")))' in profile.splitlines()
+    assert all(f'"{service}"' in profile for service in COREDEVICE_SERVICES)
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="the sandbox is macOS's")
@@ -992,7 +908,7 @@ def test_a_sandboxed_process_cannot_reach_the_daemons_port_but_reaches_another(t
         daemon_port, other_port = (listener.getsockname()[1] for listener in listeners)
         words: tuple[str, ...] = build_sandbox(
             (), (), (), Path(os.path.realpath(tmp_path)) / "LaunchAgents",
-            phone_ports=DEFAULT_PHONE_PORTS, daemon_port=daemon_port,
+            daemon_port=daemon_port,
         ).commands  # fmt: skip
 
         def inside(port: int) -> str:

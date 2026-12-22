@@ -32,7 +32,6 @@ from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
@@ -150,7 +149,6 @@ async def cast_browser(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterato
     session: BrowserSession = BrowserSession(
         config,
         SERVER,
-        DEFAULT_PHONE_PORTS,
         tmp_path_factory.mktemp("cast-profile"),
         tmp_path_factory.mktemp("cast-downloads"),
         no_runs_at_work,

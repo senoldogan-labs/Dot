@@ -40,8 +40,6 @@ _PREFIX_GROUPS: tuple[tuple[str, str], ...] = (
     # The mail and the calendars of the accounts the owner signed in (item 424).
     ("mail_", ACCOUNTS_GROUP),
     ("calendar_", ACCOUNTS_GROUP),
-    # The owner's iPhone over WebDriverAgent, while [phone] is on.
-    ("phone_", "phone"),
 )
 _GROUP_OF_TOOL: dict[str, str] = {
     "apple_script": "desktop",
@@ -66,8 +64,7 @@ _GROUP_OF_TOOL: dict[str, str] = {
     "track_coding_work": "worktree",
     # The owner's saved contact details (item 621).
     "vault_contacts": "vault",
-    # The Dot Next app on the owner's iPhone (item 2051): its calendars and location, apart from the
-    # WebDriverAgent tools of the phone_ prefix.
+    # The Dot Next app on the owner's iPhone (item 2051): its calendars, location and contacts.
     "phone_calendar_events": PHONE_APP_GROUP,
     "phone_location": PHONE_APP_GROUP,
     "phone_contacts_search": PHONE_APP_GROUP,
@@ -95,7 +92,6 @@ _GROUP_OF_TOOL: dict[str, str] = {
 _PURPOSES: dict[str, str] = {
     "worktree": "link the coding run to its Git worktree and pull request",
     "browser": "Chrome, for pages that need JavaScript, a log-in or clicking",
-    "phone": "the owner's iPhone over WebDriverAgent: its screen, taps, typing and apps, once they hand it over",
     PHONE_APP_GROUP: (
         "the owner's iPhone through the Dot Next app, open on it now: its calendars, with every account the phone "
         "syncs, its place and its contacts"

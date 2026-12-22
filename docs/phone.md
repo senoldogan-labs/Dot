@@ -859,10 +859,10 @@ header itself has no background colour of its own, scrolled or unscrolled, in li
 and dark alike; only the back button, the ⋯ menu and the name's capsule sit in their own glass over the chat,
 and the mascot stands on the chat itself. Dot's own chat draws no scroll-edge band over it either — no lighter bar and no hairline
 (item 3605) — so scrolled text passes under the mascot and its name; the room the transcript keeps under the
-header keeps the row of chat chips clear of the head. A chat with Dot opened from elsewhere, as from Activity, has
-its title as plain text and keeps the band (item 3867), as other chats and the pages of Settings do: the system's
-hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band under the title instead
-of mixing with it, the band covering the whole header and the chips under it. In a truly empty chat with Dot —
+header keeps the row of chat chips clear of the head. A chat without that head, as a task's
+opened from another chat or a helper's, has its title as plain text and keeps the band (item 3867), as the pages of
+Settings do: the system's hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band
+under the title instead of mixing with it, the band covering the whole header and the chips under it. In a truly empty chat with Dot —
 nothing sent, nothing pending, no run starting — the mascot appears above the composer instead, with no
 "Syncing…" over it once the chat has loaded (item 3645; the spinner stands only while it loads); in every other
 state it stands in the header, so a chat that holds a message never shows no mascot anywhere (item 3605). Tap the header to open Dot's
@@ -1012,9 +1012,8 @@ claim it was used up. Repeated wrong tries leave the code good, back off the sou
 daemon after ten tries, and tell the owner on the Mac; 429 says to wait. The trade: whoever reaches the pair route
 can keep pairing at 429 by repeating ten wrong tries a minute, but can never burn the owner's code. The source is the
 last `X-Forwarded-For` hop, the one `tailscale serve` writes, so the per-source limit is sound only behind it; a
-client on the loopback address picks its own source, and the daemon-wide limit still holds it. A held phone cannot redeem a code while Dot
-is using the iPhone. When pairing fails, Dot Next says which way it failed (item 3123): a wrong or no-longer-good
-code, too many tries, paused while Dot is using the iPhone, no network on this iPhone, a fault in Dot on the Mac, a
+client on the loopback address picks its own source, and the daemon-wide limit still holds it. When pairing fails, Dot Next says which way it failed (item 3123): a wrong or no-longer-good
+code, too many tries, no network on this iPhone, a fault in Dot on the Mac, a
 Mac that cannot be reached, or a Dot too old for the app. Pairing finishes or leaves nothing behind (item 3658): Dot
 Next keeps the key and the address as soon as it has them, then reads the chats once. When the key cannot be kept, or
 that read fails, it asks the Mac to remove the phone (`DELETE /api/phone/self`), up to three times, and says what
@@ -1262,8 +1261,6 @@ on the same Mac when the browser reports that the network is down.
   It floats under the bar without moving the conversation. A phone without a network link shows *Offline* with
   the number of waiting messages or the age of the saved chats. A refused key shows **Pair again** beside its
   message on the sign-in screen.
-
-Dot keeping a link to the phone from the Mac is another thing: see [Dot and your iPhone](phone-control.md).
 
 ## Reporting a problem from the iPhone
 
@@ -1580,22 +1577,6 @@ the app's own `open_min`, `dot_in_mb`, `dot_out_mb`, `requests`, `reconnects` (t
 Errors: 403 for the Mac's token (a record is a phone's own; one phone never reads another's); 404 for a phone removed
 while its `POST` was on its way. Removing a phone drops its record.
 
-### Handing the iPhone over (item 2334)
-
-Experimental, as [Dot and your iPhone](phone-control.md) is: the sheet's section and This Mac's handover section wear
-the Experimental badge.
-
-When a task asks to use this iPhone (its screen, over WebDriverAgent: [Dot and your iPhone](phone-control.md)), Dot
-Next shows the question as a sheet when it comes to the front (`GET /api/phone/lease`): the task's chat, how long, and
-whether it read outside content. Allow asks Face ID, biometrics only, before `POST /api/phone/lease/{id}`
-`{"allow": true}`; Deny sends `false`. This Mac's page has the rule (`PUT /api/phone/take`, Face ID before a rule
-that hands the phone over unasked) and Take back (`DELETE /api/phone/lease`). Only a paired phone's key answers or sets
-the rule: 403 for the Mac's token. While a task holds the iPhone, every write made with any paired phone's
-key but Take back's `DELETE /api/phone/lease` is refused with 403 (items 2338, 2344, 2499): Take back first. Dot
-Next's own plumbing is served too (item 2393): `POST` and `DELETE` of `/api/phone/apns`, `/api/phone/apns/activity` and
-`/api/phone/live-start-token`, and `POST /api/phone/asks/{id}`, the answer to an ask Dot put to the phone. The
-notification choices, a pairing and the payment key stay refused.
-
 ### A payment's yes (item 2339)
 
 Dot Next keeps a Secure Enclave key that iOS uses only after Face ID (`PaymentFace`), and registers its public key at
@@ -1608,8 +1589,7 @@ each confirmed with Face ID (`POST /api/payments/passkeys/{id}/confirm`), and sh
 when. Only the first Face ID key ever is trusted on first use (item 2342): a later one, from a new device or after a
 change of Face ID, answers `"sent": "pending"` and waits; This Mac's page of a phone that approves payments lists it,
 and Face ID approves it there (`POST /api/payments/phone-keys/{id}/approve`, a signature over
-`dot-payment-key:<id>:<sha256 of the key>`). Allow on the handover's question carries the same key's signature
-(`dot-handover:<ask id>`); no handover is offered while `[phone]` is ignored (item 3331). See [Safety](safety.md).
+`dot-payment-key:<id>:<sha256 of the key>`). See [Safety](safety.md).
 
 ### Dot's asks to the phone (item 2051)
 
@@ -1627,8 +1607,7 @@ readable after the first unlock. The ask waits 25 s for the woken phone, then sa
 such pushes an hour, later in Low Power Mode, and none to an app swiped away. The location is never asked of a woken
 phone: served unseen it would be the owner's live location given silently (roadmap item 2333, O5), so it stays an ask
 of Dot Next on the screen. Nor are the contacts (item 2621): Dot Next answers a contacts search only while it is in
-front, and refuses one it is handed while it is not, so a locked phone gives no contact silently. An App Intent, "Take My Phone Back from Dot", ends a task's hold of the phone from Siri,
-the Action button or a Shortcut ([Dot and your iPhone](phone-control.md)). The group is off at a
+front, and refuses one it is handed while it is not, so a locked phone gives no contact silently. The group is off at a
 run's first step, as every group but core, and is turned on with `use_tools`.
 
 For the owner's events a run reads one source, the first it has (item 2127, the run's instructions under Calendars):
@@ -1729,8 +1708,7 @@ Dot Next tells what iOS lets it reach at `PUT /api/phone/access` when it comes t
 the owner answers a permission question: `{"calendars", "contacts", "location"}`, each `allowed`,
 `not_asked`, `denied` or `restricted`, besides `write_only` for the calendars (EventKit's write-only access), `limited`
 for the contacts (the owner picked some) and `approximate` for the location (reduced accuracy). 204; 403 for the Mac's
-token (a report is one phone's) and while a task holds the phone (item 2338: the guard refuses that phone's writes, and
-the next coming to the front tells it again); 422 for a state a thing does not have. The body names no phone and no
+token (a report is one phone's); 422 for a state a thing does not have. The body names no phone and no
 time: the phone is the key's, the time the daemon's. The daemon keeps each phone's newest report in
 `<home>/phone_access.json` (nothing of the owner's in it), shows the newest of a phone still paired, and drops a removed
 phone's at the next report. A Dot Next of before item 2713 also tells `reminders`: it is taken and never kept, and a
@@ -1943,7 +1921,8 @@ open is this one call, made beside the stream's.
 
 **`GET /api/threads/view`** answers the chats as the list shows them (`ThreadsView`): `revision`, the shared counter every
 chat's revision is taken from (it moves on a deleted chat too, so it may be above every chat's), and for each chat its `summary`, `revision` and `asks` (how many wait in it, those a run left among them, a helper's counted in its
-parent's chat), plus `ask` when one waits (item 3590): `kind` `question` or `approval`, and for a question its short `topic` from the newest ask's header, empty when it has none. The list reads it in one query beside the counts.
+parent's chat), plus `ask` when one waits (item 3590): `kind` `question` or `approval`, and for a question its short `topic` from the newest ask's header, empty when it has none. The list reads it in one query beside the counts. The page reads helper counts and switched-on loops together, without loading each
+helper's latest event or each chat's schedule panel. Opening an individual chat still shows the full details.
 
 **`GET /api/threads/{id}/stream?cursors=<run id>:<event id>,...`** is the chat's event stream. `cursors` names, for
 each run the client shows, the newest event id it holds of that run (take it from `newest_events` for the newest run);
@@ -2042,9 +2021,8 @@ key (a pending key or passkey is refused): turning control on and starting a hol
 on and input needs the phone's own signed hold; turning off and the stop need only the key, so stopping stays easy. A
 refused target is 409, and so are a start and an input while macOS asks for a permission, a password, Touch ID or
 whether to open a downloaded program on the screen, while an application takes keys in secret (secure event input, as a
-password field does), and when Dot cannot read either (item 3771); all but the first also end a hold that is live. The stop stays reachable while a run
-holds the phone; a lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason,
-never the input.
+password field does), and when Dot cannot read either (item 3771); all but the first also end a hold that is live. A
+lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason, never the input.
 
 **Your own hand ends a hold (item 3774).** While a hold is live, Dot listens to the Mac's input: a key, a button, a
 pointer move or a scroll of the Mac's own keyboard, mouse or trackpad ends it at once, and the phone's next call of it is
@@ -2172,8 +2150,7 @@ An **alert** (`alert_payload`):
 
 - `aps.badge` (item 1422) is how many things wait on you at that moment, a number and nothing of what they are.
   It is left out when the daemon cannot count: an alert is not held back for its badge.
-- `title` is one of: "Dot asks for approval", "Dot asks to use your iPhone" (a task asks to hold the phone, item 2334),
-  "Dot has a question", "Dot needs your help" (a hand-off, item 1423), "A task
+- `title` is one of: "Dot asks for approval", "Dot has a question", "Dot needs your help" (a hand-off, item 1423), "A task
   is done", "A task failed", "A task is blocked", "Dot is waiting for you" (a run that ended waiting on you, item 2070, or failed having said what it needs), "Dot drafted an email",
   "Dot drafted a message", "A schedule did not run", "A schedule was switched off", "Dot
   restarted after an unexpected stop" and, for a message Dot wrote to you, "Dot has a message for you" (never its own

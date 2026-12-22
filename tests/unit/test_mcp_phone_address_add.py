@@ -39,7 +39,7 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespa
     keys = {"phones": {owner.id: _point(face)}, "passkeys": [], "established": True, "pending": []}
     (tmp_path / "dot_home" / "payment_keys.json").write_text(json.dumps(keys), encoding="utf-8")
     runtime = MagicMock()
-    runtime.config.server.reach, runtime.config.voice.live, runtime.phone = (), False, None
+    runtime.config.server.reach, runtime.config.voice.live = (), False
     runtime.accounts.come_back = AsyncMock(return_value=None)
     runtime.mcp.attempt, runtime.mcp.connect = AsyncMock(), AsyncMock()  # the try answers; no network is touched
     ctx = ServerContext(runtime=runtime, manager=MagicMock(), scheduler=None, token=TOKEN, host="127.0.0.1",

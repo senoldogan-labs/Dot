@@ -115,8 +115,6 @@ public enum PairingFailure: Error, Equatable, Sendable {
     /// An older daemon said the code no longer works (403 with `tries_left` zero): used up by wrong tries, already used,
     /// or out of date.
     case codeGone
-    /// A run holds the iPhone; the Mac did not check or spend the code.
-    case pairingPaused
     /// The Mac holds keys for as many phones as it takes (422 from `check_room`): one is removed on the Mac first.
     case tooManyPhones
     /// Too many wrong tries for now (429): the source or the daemon is backed off for a short while, and the code stays
@@ -143,8 +141,8 @@ public func normalizedPairingCode(_ typed: String) -> String? {
 
 /// What a failed `POST /api/phone/pair` means, from what the daemon answers today (`routes_phone.py`): 403 without
 /// `context.tries_left` is the one uniform refusal (wrong, used or out of date), 403 with `tries_left` is an older
-/// daemon, 422 when the Mac holds as many phones as it takes (the code stays good), 423 on the pair route while a run
-/// holds the iPhone, 429 when wrong tries backed off the source or the daemon, 404 from a Dot too old to have the route.
+/// daemon, 422 when the Mac holds as many phones as it takes (the code stays good), 429 when wrong tries backed off the
+/// source or the daemon, 404 from a Dot too old to have the route.
 /// Anything else keeps its own sentence: a 5xx or unreadable answer a fault on the Mac, no network on this phone, and
 /// the rest unreachable (the caller probes which hop failed). Pure.
 public func pairingFailure(_ error: DaemonRequestError) -> PairingFailure {
@@ -154,7 +152,6 @@ public func pairingFailure(_ error: DaemonRequestError) -> PairingFailure {
             return triesLeft > 0 ? .codeRefused(triesLeft: triesLeft) : .codeGone
         }
         return .codeWrong
-    case .status("/api/phone/pair", 423, _): return .pairingPaused
     case .status(_, 422, _): return .tooManyPhones
     case .status(_, 429, _): return .tooManyTries
     case .status(_, 404, _): return .daemonTooOld

@@ -21,7 +21,7 @@ from dotagent.agent.manager import RunManager
 from dotagent.agent.parking import KEPT_SEND_KEY
 from dotagent.core.errors import PaymentNotProven, RunConflict
 from dotagent.evals.runner import SCRIPTED_MODEL
-from dotagent.payments.keys import key_message, take_message
+from dotagent.payments.keys import key_message
 from dotagent.payments.proof import PaymentProof, b64url, passkey_message, payment_challenge, payment_message
 from dotagent.runtime import Runtime
 from dotagent.store.models import ApprovalRecord, EventRecord, RunRecord
@@ -166,9 +166,9 @@ async def test_a_phone_paired_with_the_token_alone_approves_nothing_until_the_ow
     own_home: Path,
 ) -> None:
     """Item 2342, the independent security review's probe of item 2339: the installation's token pairs a phone; that
-    phone's key sends a Face ID key of the run's own, signs a payment, confirms a passkey, answers a handover and sets
-    the rule. Every step is refused while the owner's phone's Face ID has not approved its key, and the trust on first
-    use does not open again when the owner's phone is removed."""
+    phone's key sends a Face ID key of the run's own, signs a payment and confirms a passkey. Every step is refused
+    while the owner's phone's Face ID has not approved its key, and the trust on first use does not open again when the
+    owner's phone is removed."""
     async with served(own_home) as (client, _, runtime):
         _, owners = await pair_phone(client)
         owners_face = ec.generate_private_key(ec.SECP256R1())
@@ -205,14 +205,6 @@ async def test_a_phone_paired_with_the_token_alone_approves_nothing_until_the_ow
         confirm: dict[str, str] = {"signature": _sign(runs_face, passkey_message(added.json()["id"]))}
         confirmed = await client.post(f"/payments/passkeys/{added.json()['id']}/confirm", json=confirm, headers=fake)
         assert confirmed.status_code == 422, confirmed.text
-        # The rule: refused.
-        now: int = int(time.time())
-        rule: dict[str, object] = {
-            "take": "idle_only",
-            "at": now,
-            "signature": _sign(runs_face, take_message("idle_only", now)),
-        }
-        assert (await client.put("/phone/take", json=rule, headers=fake)).status_code in (403, 404)
         # The fake phone approves its own key: refused; only a registered key's Face ID does.
         own: dict[str, str] = {"signature": _sign(runs_face, key_message(fake_id, _point(runs_face)))}
         assert (await client.post(f"/payments/phone-keys/{fake_id}/approve", json=own, headers=fake)).status_code == 422

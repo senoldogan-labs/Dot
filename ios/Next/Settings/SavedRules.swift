@@ -143,11 +143,20 @@ private struct SavedRulePage: View {
         await changed()
     }
 
+    /// Deletes the rule. One that is gone already, deleted on the Mac or by another phone, is what was asked for.
     private func delete() async {
+        guard !busy else { return }
         busy = true
         defer { busy = false }
         let id: String = rule.id
-        switch await model.write({ api throws(DaemonRequestError) in try await api.deleteRule(id) }) {
+        let deleted = await model.write { api throws(DaemonRequestError) in
+            do throws(DaemonRequestError) {
+                _ = try await api.deleteRule(id)
+            } catch {
+                guard case .status(_, 404, _) = error, error.detail != "Not Found" else { throw error }
+            }
+        }
+        switch deleted {
         case .success:
             dismiss()
             await changed()

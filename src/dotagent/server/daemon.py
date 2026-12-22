@@ -53,8 +53,6 @@ from dotagent.notify.private_preview import PreviewKeys
 from dotagent.notify.push import PUSH_KINDS, watch_pushes
 from dotagent.notify.tell_ledger import TELL_SOURCE_KINDS, watch_tells
 from dotagent.oauth.accounts import keep_revoking
-from dotagent.phone.desk import give_back_when_runs_end
-from dotagent.phone.keeper import keep_phone
 from dotagent.proactive.defaults import give_defaults_safely
 from dotagent.proactive.watching import emergency_stop_engaged, watch_loop, watcher_due_by
 from dotagent.runtime import Runtime, build_runtime, close_runtime, reconcile_shell_startup
@@ -245,18 +243,6 @@ def _log_push_end(health: NotifyHealth, channel: str, pusher: asyncio.Task[None]
     else:
         health.mark_down("push")
     log.error("push_watch_ended", channel=channel, error=repr(pusher.exception()))
-
-
-async def _tell_phone_owner(bus: EventBus, title: str, text: str) -> None:
-    """Tell the owner the iPhone needs them; a tap opens Settings › Devices, which shows the link's state."""
-    await tell_owner(bus, title, text, "#/settings/phone", "system", "")
-
-
-def _log_phone_end(task: asyncio.Task[None]) -> None:
-    """A keeper of the phone that stops before the daemon does is logged: the phone is not kept up after it."""
-    if task.cancelled() or task.exception() is None:
-        return
-    log.error("phone_keeper_ended", error=repr(task.exception()))
 
 
 def _log_watch_end(watcher: asyncio.Task[None]) -> None:
@@ -498,33 +484,10 @@ async def _recover_and_seed(runtime: Runtime, manager: RunManager, same_chat: bo
     return recovered
 
 
-def _start_state_watches(
-    cleanup: AsyncExitStack,
-    runtime: Runtime,
-    manager: RunManager,
-    config: AppConfig,
-    stopping: asyncio.Event,
-) -> None:
-    """Watch external dotx commands, the paired iPhone runner, chat revisions, backups, and free disk space."""
+def _start_state_watches(cleanup: AsyncExitStack, runtime: Runtime, manager: RunManager, config: AppConfig) -> None:
+    """Watch external dotx commands, chat revisions, backups, and free disk space."""
     watcher: asyncio.Task[None] = asyncio.create_task(manager.watch_commands(), name="dead-commands")
     _keep_task(cleanup, watcher, _log_watch_end)
-    if runtime.phone is not None:
-        phone_task: asyncio.Task[None] = asyncio.create_task(
-            keep_phone(
-                runtime.phone,
-                partial(_tell_phone_owner, runtime.bus),
-                config.phone.check_every_s,
-                config.phone.notify_after_s,
-                stopping,
-            ),
-            name="phone-keeper",
-        )
-        _keep_task(cleanup, phone_task, _log_phone_end)
-        give_back: asyncio.Task[None] = asyncio.create_task(
-            give_back_when_runs_end(runtime.phone, runtime.bus, stopping),
-            name="phone-give-back",
-        )
-        _keep_task(cleanup, give_back, _log_phone_end)
     relay: asyncio.Task[None] = asyncio.create_task(manager.relay_elsewhere(), name="relay")
     _keep_task(cleanup, relay, _log_relay_end)
     watch: asyncio.Task[None] = asyncio.create_task(
@@ -650,7 +613,7 @@ async def run_daemon(config: AppConfig) -> int:
             # start: it would otherwise still close admissions while the runs below resume and the queues drain.
             await runtime.store.clear_restart_fence()
             recovered: int = await _recover_and_seed(runtime, manager, config.scheduler.same_chat, unclean)
-            _start_state_watches(cleanup, runtime, manager, config, stopping)
+            _start_state_watches(cleanup, runtime, manager, config)
             # Before the scheduler and the server start: a resumed run takes its place before any new run, and no new
             # message reaches its thread before it.
             resumed: tuple[RunRecord, ...] = await manager.resume_safe() if config.agent.resume == "safe" else ()

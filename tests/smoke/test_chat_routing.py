@@ -19,7 +19,7 @@ from dotagent.agent.busy import ROUTE_TOOL
 from dotagent.agent.lanes import RoutedMessage
 from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig, load_default_config
-from dotagent.core.errors import InvalidValueError, ProviderProtocolError
+from dotagent.core.errors import InvalidValueError, ProviderProtocolError, StoreError
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
@@ -28,11 +28,11 @@ from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelReply
 from dotagent.runtime import Runtime, close_runtime, open_runtime
-from dotagent.server import UI_SOURCE
+from dotagent.server import UI_SOURCE, sending
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.store.models import RunRecord
+from dotagent.store.models import RunRecord, SentClaim
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -815,3 +815,133 @@ async def test_a_steer_is_routed_an_unrelated_one_starts_its_own_task_and_a_rela
             if event.kind == "steer"
         ]
         assert steers == ["Use the March figures too.", "And the April ones."], steers
+
+
+async def _keyed(client: httpx.AsyncClient, thread_id: str, text: str, key: str, steer: bool) -> httpx.Response:
+    return await client.post(
+        f"/api/threads/{thread_id}/queue",
+        json={"text": text, "mode": "task", "model": SCRIPTED_MODEL, "key": key, "steer": steer},
+    )
+
+
+async def test_a_routed_message_sent_again_after_a_failure_is_done_once(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3642: the message reached its task, then the write that keeps where it went failed, as a daemon that dies
+    there leaves it. Its sending is old by the time the phone sends it again: it was taken for one that came to nothing,
+    and the run, the steer, the queued message or the stop was made a second time."""
+    gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event(), "XCOM": asyncio.Event(), "DENTIST": asyncio.Event()}
+    model: _Model = _Model(gates, {})
+    async with _served(login_env, model, 5) as (runtime, manager, client):
+        store = runtime.store
+        chat: RunRecord = await manager.start(
+            "Write the REPORT.",
+            "task",
+            SCRIPTED_MODEL,
+            None,
+            UI_SOURCE,
+            None,
+            None,
+            "standard",
+            None,
+            "yolo",
+            False,
+            (),
+        )
+        # A sending that came to nothing is old at once, not after two minutes.
+        monkeypatch.setattr(sending, "_STALE_S", -1.0)
+        settle: Callable[[SentClaim, str], Awaitable[None]] = store.settle_sent
+
+        async def fails_at_the_end(claim: SentClaim, target: str) -> None:
+            if target.startswith(("routed:", "steered:")):
+                raise StoreError("the disk is full", {})
+            await settle(claim, target)
+
+        async def lost_then_again(thread_id: str, text: str, key: str, steer: bool) -> JsonObject:
+            with monkeypatch.context() as failing:
+                failing.setattr(store, "settle_sent", fails_at_the_end)
+                assert (await _keyed(client, thread_id, text, key, steer)).status_code >= 500
+            again: httpx.Response = await _keyed(client, thread_id, text, key, steer)
+            assert again.status_code == 201, again.text
+            view: JsonObject = again.json()
+            return view
+
+        new: JsonObject = await lost_then_again(chat.thread_id, f"/new {X_GOAL}", "routed-new-000001", False)
+        (x_thread,) = await store.lanes_of(chat.thread_id)
+        assert new["beside_thread_id"] == x_thread
+        assert [run.goal for run in await store.list_runs(5, x_thread)] == [X_GOAL]
+        # A quote steers the task it names; a steer the router leaves here goes into the chat's own run.
+        await lost_then_again(chat.thread_id, f"> {X_GOAL}\n\nAlso fix the avatar.", "routed-quote-0001", False)
+        model.route = 1
+        await lost_then_again(chat.thread_id, "Use the March figures too.", "routed-steer-0001", True)
+        # The verdict names a task at work in another thread: its queue.
+        await lost_then_again(x_thread, "And the totals.", "routed-carry-0001", False)
+        assert [message.text for message in await store.list_queued(chat.thread_id)] == ["And the totals."]
+        # A stop too: the task it named has stopped, though the sending failed after it.
+        with monkeypatch.context() as failing:
+            failing.setattr(store, "settle_sent", fails_at_the_end)
+            assert (await _keyed(client, x_thread, f"> {X_GOAL}\n\ndur", "routed-stop-00001", False)).status_code >= 500
+        x_run: RunRecord = await _ended(runtime, (await _newest(runtime, x_thread)).id)
+        assert x_run.status == "cancelled"
+        gates["REPORT"].set()
+        assert (await _ended(runtime, chat.id)).status == "done"
+        for run_id, said in ((x_run.id, "Also fix the avatar."), (chat.id, "Use the March figures too.")):
+            events = [event for event in await store.list_events(run_id, 0, 500) if event.kind == "steer"]
+            assert sum(said in str(event.data["text"]) for event in events) <= 1, events
+        steers: list[str] = [
+            str(event.data["text"]) for event in await store.list_events(chat.id, 0, 500) if event.kind == "steer"
+        ]
+        assert steers == ["Use the March figures too."], steers
+
+
+async def test_a_stop_said_again_stops_what_a_failed_one_left_and_nothing_started_since(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3642: a stop that failed before it stopped anything is done when it is sent again; one that stopped the chat
+    and lost its answer is not, so that a task started since goes on."""
+    gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event()}
+    async with _served(login_env, _Model(gates, {}), 5) as (runtime, manager, client):
+
+        async def report(thread_id: str | None) -> RunRecord:
+            return await manager.start(
+                "Write the REPORT.",
+                "task",
+                SCRIPTED_MODEL,
+                thread_id,
+                UI_SOURCE,
+                None,
+                None,
+                "standard",
+                None,
+                "yolo",
+                False,
+                (),
+            )
+
+        async def fails(*_: str) -> list[str]:
+            raise StoreError("the disk is full", {})
+
+        first: RunRecord = await report(None)
+        with monkeypatch.context() as failing:
+            failing.setattr(manager, "stop_chat", fails)
+            assert (await _keyed(client, first.thread_id, "dur", "stop-failed-000001", False)).status_code >= 500
+        assert (await _newest(runtime, first.thread_id)).status not in ("done", "failed", "cancelled")
+        assert (await _keyed(client, first.thread_id, "dur", "stop-failed-000001", False)).status_code == 201
+        assert (await _ended(runtime, first.id)).status == "cancelled"
+
+        second: RunRecord = await report(first.thread_id)
+        settle: Callable[[SentClaim, str], Awaitable[None]] = runtime.store.settle_sent
+
+        async def fails_at_the_end(claim: SentClaim, target: str) -> None:
+            if target.startswith("routed:"):
+                raise StoreError("the disk is full", {})
+            await settle(claim, target)
+
+        with monkeypatch.context() as failing:
+            failing.setattr(runtime.store, "settle_sent", fails_at_the_end)
+            assert (await _keyed(client, first.thread_id, "dur", "stop-lost-00000001", False)).status_code >= 500
+        assert (await _ended(runtime, second.id)).status == "cancelled"
+        third: RunRecord = await report(first.thread_id)
+        assert (await _keyed(client, first.thread_id, "dur", "stop-lost-00000001", False)).status_code == 201
+        gates["REPORT"].set()
+        assert (await _ended(runtime, third.id)).status == "done"

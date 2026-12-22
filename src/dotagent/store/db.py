@@ -135,6 +135,7 @@ from dotagent.store.models import (
     FollowUpOf,
     GalleryAsset,
     GalleryEvent,
+    ListedHelper,
     LiveActivity,
     MemoryOrder,
     MemoryOrigin,
@@ -4975,10 +4976,43 @@ class Store:
         among them: a delegated run delegates no further."""
         rows = await self._all(
             "SELECT * FROM runs WHERE parent_run_id IN (SELECT id FROM runs WHERE thread_id = ? AND rewound_at IS NULL)"
-            " ORDER BY created_at DESC LIMIT ?",
+            " ORDER BY created_at DESC, rowid DESC LIMIT ?",
             (thread_id, limit),
         )
         return [_run(row) for row in rows]
+
+    async def listed_helpers_in_chats(self, thread_ids: Sequence[str], limit: int) -> dict[str, list[ListedHelper]]:
+        """The newest helpers per selected chat, capped before leaving out helpers started in the same chat, as in
+        the full view. No child outside its own parent's newest limit can qualify for the chat's newest limit.
+        Seek that indexed prefix before ranking across parents; never rank all historical children."""
+        if not thread_ids:
+            return {}
+        marks: str = ", ".join("?" for _ in thread_ids)
+        rows = await self._all(
+            "WITH ranked AS (SELECT p.thread_id AS owner, h.id, ROW_NUMBER() OVER ("
+            " PARTITION BY p.thread_id ORDER BY h.created_at DESC, h.rowid DESC) AS place"
+            " FROM runs AS p CROSS JOIN runs AS h"
+            f" WHERE p.thread_id IN ({marks}) AND p.rewound_at IS NULL AND h.rowid IN ("
+            " SELECT c.rowid FROM runs AS c WHERE c.parent_run_id = p.id"
+            " ORDER BY c.created_at DESC, c.rowid DESC LIMIT ?))"
+            " SELECT r.owner, h.id, h.thread_id, h.parent_run_id, h.status, h.goal, h.created_at"
+            " FROM ranked AS r JOIN runs AS h ON h.id = r.id WHERE r.place <= ? AND h.thread_id != r.owner"
+            " ORDER BY r.owner, r.place",
+            (*thread_ids, limit, limit),
+        )
+        by_chat: dict[str, list[ListedHelper]] = {}
+        for row in rows:
+            by_chat.setdefault(row["owner"], []).append(
+                ListedHelper(
+                    id=row["id"],
+                    thread_id=row["thread_id"],
+                    parent_run_id=row["parent_run_id"],
+                    status=row["status"],
+                    goal=row["goal"],
+                    created_at=row["created_at"],
+                )
+            )
+        return by_chat
 
     async def queued_agent_names(self, run_ids: Sequence[str]) -> dict[str, str]:
         """The name of the bot each of ``run_ids`` was a message to, from its ``run_queued`` event's ``agent_name``
@@ -5190,8 +5224,22 @@ class Store:
 
     @_writing
     async def settle_sent(self, claim: SentClaim, target: str) -> None:
-        """Keep a result that was not already recorded by the run or queue insertion."""
-        await self._commit_admission(claim, target)
+        """Keep what this attempt came to, in place of the bare id its run or queue insertion recorded."""
+        cursor = await self._db.execute(
+            "UPDATE sent_messages SET target = ? WHERE key = ? AND sent_at = ?", (target, claim.key, claim.sent_at)
+        )
+        if cursor.rowcount != 1:
+            raise RunConflict("the message is no longer claimed by this sender", {})
+        await self._db.commit()
+
+    @_writing
+    async def retract_sent(self, claim: SentClaim) -> None:
+        """Take back what :meth:`settle_sent` kept before the message was handed over, as it was not: this attempt goes
+        on, or lets its key go (:meth:`release_sent`)."""
+        await self._db.execute(
+            "UPDATE sent_messages SET target = NULL WHERE key = ? AND sent_at = ?", (claim.key, claim.sent_at)
+        )
+        await self._db.commit()
 
     @_writing
     async def release_sent(self, claim: SentClaim) -> str | None:
@@ -7265,7 +7313,7 @@ class Store:
 
     async def list_queued(self, thread_id: str) -> list[QueuedMessage]:
         """The messages waiting in a chat's queue, the next one first."""
-        rows = await self._all(f"{_QUEUED_ROWS} WHERE thread_id = ? ORDER BY position", (thread_id,))
+        rows = await self._all(f"{_QUEUED_ROWS} WHERE thread_id = ? ORDER BY position, created_at, id", (thread_id,))
         return [_queued(row, row["mode_audit"]) for row in rows]
 
     async def get_queued(self, message_id: str) -> QueuedMessage:
@@ -7306,13 +7354,11 @@ class Store:
     ) -> QueuedMessage:
         """Put a message at the end of a chat's queue; ``follow_up`` is what it follows up when a reaction made it (item
         586)."""
-        row = await self._one(
-            "SELECT COALESCE(MAX(position), 0) AS top FROM queued_messages WHERE thread_id = ?", (thread_id,)
-        )
+        position: int = await self._last_queue_place(thread_id)
         record: QueuedMessage = QueuedMessage(
             id=new_id("que"),
             thread_id=thread_id,
-            position=(0 if row is None else int(row["top"])) + 1,
+            position=position,
             text=text,
             attachments=tuple(attachments),
             mode=mode,
@@ -7339,13 +7385,11 @@ class Store:
         queue (item 1984), with the choices of the run that asked: another run works there now, and the answer starts
         the continuation of the task that asked once that run has ended, as the queue's next message. The card is a
         question the run left or a step kept for the owner (item 2298), whose answer is their note."""
-        row = await self._one(
-            "SELECT COALESCE(MAX(position), 0) AS top FROM queued_messages WHERE thread_id = ?", (asked.thread_id,)
-        )
+        position: int = await self._last_queue_place(asked.thread_id)
         record: QueuedMessage = QueuedMessage(
             id=new_id("que"),
             thread_id=asked.thread_id,
-            position=(0 if row is None else int(row["top"])) + 1,
+            position=position,
             text=answer,
             attachments=(),
             mode=asked.mode,
@@ -7382,16 +7426,15 @@ class Store:
         carried_from: str,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> QueuedMessage:
         """Put a message the router sent to a task (item 2012) at the end of that task's queue, carried from the run
         ``carried_from``: it starts the task's next run as carried words, not as the owner's own message."""
-        row = await self._one(
-            "SELECT COALESCE(MAX(position), 0) AS top FROM queued_messages WHERE thread_id = ?", (thread_id,)
-        )
+        position: int = await self._last_queue_place(thread_id)
         record: QueuedMessage = QueuedMessage(
             id=new_id("que"),
             thread_id=thread_id,
-            position=(0 if row is None else int(row["top"])) + 1,
+            position=position,
             text=text,
             attachments=tuple(attachments),
             mode=mode,
@@ -7411,8 +7454,19 @@ class Store:
             mode_audit=mode_audit,
         )
         await self._insert_queued(record)
-        await self._db.commit()
+        await self._commit_admission(sent_claim, record.id)
         return record
+
+    async def _last_queue_place(self, thread_id: str) -> int:
+        """The place after the last message of a chat's queue. It begins the write that stores a message there, so that
+        no other process takes the same place meanwhile; the caller stores and commits. A write unit that is already
+        open on the connection (``BEGIN IMMEDIATE`` holds the write lock) is the one this joins."""
+        if not self._db.in_transaction:
+            await self._db.execute("BEGIN IMMEDIATE")
+        row = await self._one(
+            "SELECT COALESCE(MAX(position), 0) AS top FROM queued_messages WHERE thread_id = ?", (thread_id,)
+        )
+        return (0 if row is None else int(row["top"])) + 1
 
     async def _insert_queued(self, record: QueuedMessage) -> None:
         """Store ``record`` in its chat's queue; the caller commits."""
@@ -7559,7 +7613,7 @@ class Store:
             " AND NOT EXISTS (SELECT 1 FROM queue_holds WHERE thread_id = ?)"
             " AND NOT EXISTS (SELECT 1 FROM queue_claims WHERE thread_id = ?)"
             f" AND NOT EXISTS (SELECT 1 FROM runs WHERE thread_id = ? AND status IN ({','.join('?' * len(working))}))"
-            " ORDER BY position LIMIT 1 RETURNING message_id",
+            " ORDER BY position, created_at, id LIMIT 1 RETURNING message_id",
             (owner, time.time(), thread_id, thread_id, thread_id, thread_id, *working),
         ) as cursor:
             claimed: aiosqlite.Row | None = await cursor.fetchone()
@@ -9605,6 +9659,19 @@ class Store:
     async def list_schedules(self) -> list[ScheduleRecord]:
         rows = await self._all("SELECT * FROM schedules ORDER BY created_at", ())
         return [_schedule(row) for row in rows]
+
+    async def enabled_repeating_schedules_in_chats(self, thread_ids: Sequence[str]) -> list[ScheduleRecord]:
+        """Enabled repeating schedules of the listed chats only. Read in creation order, like the full schedule
+        listing, so equal due times keep their order. A malformed command still reads as switched off."""
+        if not thread_ids:
+            return []
+        marks: str = ", ".join("?" for _ in thread_ids)
+        rows = await self._all(
+            f"SELECT * FROM schedules WHERE thread_id IN ({marks}) AND enabled = 1 AND cron IS NOT NULL"
+            " ORDER BY created_at",
+            tuple(thread_ids),
+        )
+        return [record for row in rows if (record := _schedule(row)).enabled]
 
     @_writing
     async def due_schedules(self, now: float) -> list[ScheduleRecord]:

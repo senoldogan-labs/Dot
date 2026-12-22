@@ -15,7 +15,6 @@ from dotagent.browser.session import BrowserSession, no_runs_at_work, sending_do
 from dotagent.browser.types import HeldValue
 from dotagent.config import load_config, load_default_config
 from dotagent.core.errors import BrowserError, ForbiddenUrlError
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.policy.engine import decide, route_for
 from dotagent.policy.shell import assess_shell
 from dotagent.policy.types import ActionInfo, Decision, Flag
@@ -226,7 +225,6 @@ def _session(tmp_path: Path) -> BrowserSession:
     return BrowserSession(
         load_config(settings).browser,
         load_default_config().server,
-        DEFAULT_PHONE_PORTS,
         tmp_path / "p",
         tmp_path / "d",
         no_runs_at_work,

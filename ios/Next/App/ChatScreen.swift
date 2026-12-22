@@ -1304,9 +1304,11 @@ struct ChatScreen: View {
         }
     }
 
-    /// Puts a message's words in the composer as the quote of the next message.
+    /// Puts a message's words in the composer as the quote of the next message. One with no words of its own (a quote
+    /// sent alone) leaves the quote that waits there.
     private func quoteMessage(_ words: String) {
-        quoted = quoteOf(words)
+        guard let quote: String = quoteOf(words) else { return }
+        quoted = quote
     }
 
     /// The name and the colour a quote of `side` wears in this chat.

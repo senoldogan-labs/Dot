@@ -25,7 +25,6 @@ from dotagent.llm.types import (
     custom_provider_name,
     split_model_ref,
 )
-from dotagent.phone.types import TakeRule
 from dotagent.policy.types import ApprovalMode, Preset, QuestionMode
 from dotagent.store.models import BrowserMode, NotifyLevel
 from dotagent.web.ladder import SearchEngine
@@ -1455,43 +1454,6 @@ class JudgeConfig(FrozenModel):
         return value
 
 
-class PhoneConfig(FrozenModel):
-    """The owner's iPhone, reached over WebDriverAgent (``[phone]``, item 1196, docs/phone-control.md). Its default is
-    off: item 3331 ignores the ``[phone]`` table, and the default stays until slice 3 removes this model."""
-
-    enabled: bool = False
-    # The addresses of WebDriverAgent's server on the phone, tried in order (Tailscale first, then the home network).
-    wda_urls: list[str] = Field(default_factory=list)
-    # The phone's UDID for ``xcrun devicectl``; empty leaves the keeper to relaunch nothing.
-    udid: str = ""
-    # The bundle id of the WebDriverAgent runner app that opening starts the server.
-    runner_bundle: str = "dev.dotagent.wda.xctrunner"
-    check_every_s: float = Field(default=30.0, gt=0, allow_inf_nan=False)
-    # How long the phone stays out of reach (or unclear) before the owner is told, once until it is up again.
-    notify_after_s: float = Field(default=300.0, ge=0, allow_inf_nan=False)
-    request_timeout_s: float = Field(default=20.0, gt=0, allow_inf_nan=False)
-    # How a run comes to hold the phone (item 2334, docs/phone-control.md): ``ask`` the owner, take it unasked while
-    # it charges and is idle else ask (``idle_then_ask``), or only then and never ask (``idle_only``).
-    take: TakeRule = "idle_then_ask"
-    # How long a call waits for the owner's answer before it goes on without the phone.
-    take_wait_s: float = Field(default=120.0, gt=0, allow_inf_nan=False)
-    # How long the phone's screen stays unchanged on its charger before it counts as idle.
-    idle_s: float = Field(default=120.0, gt=0, allow_inf_nan=False)
-    # How long one hold lasts at most, in minutes.
-    lease_minutes: int = Field(default=10, ge=1, le=30)
-    # The steps of one phone_act at most, and how long a step waits for the screen to settle before the next.
-    max_batch_steps: int = Field(default=20, ge=1)
-    settle_ms: int = Field(default=500, ge=0)
-
-    @field_validator("wda_urls")
-    @classmethod
-    def _http_urls(cls, urls: list[str]) -> list[str]:
-        wrong: list[str] = [url for url in urls if not url.startswith(("http://", "https://"))]
-        if wrong:
-            raise ValueError("[phone] wda_urls are http(s) addresses, as http://100.64.0.1:8100: " + ", ".join(wrong))
-        return urls
-
-
 class CodeConfig(FrozenModel):
     """Code mode (``[code]``, items 1500 to 1507, docs/code-mode.md): whether ``code_run`` is offered, how long the code
     itself may run (``max_seconds``: its own time, a ``time.sleep`` included, not the time of the tool calls it waits
@@ -1634,7 +1596,6 @@ class AppConfig(FrozenModel):
     health: HealthConfig
     recon: ReconConfig
     voice: VoiceConfig
-    phone: PhoneConfig = Field(default_factory=PhoneConfig)
     code: CodeConfig
     code_review: CodeReviewConfig
     updates: UpdatesConfig

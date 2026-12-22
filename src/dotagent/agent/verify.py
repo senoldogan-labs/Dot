@@ -31,7 +31,6 @@ from dotagent.tools.cards import SHOW_CARDS_TOOL
 from dotagent.tools.images import GENERATE_IMAGE_TOOL
 from dotagent.tools.meta import ASK_USER_TOOL, NOTIFY_TOOL
 from dotagent.tools.pages import SHOW_PAGE_TOOL
-from dotagent.tools.phone import PHONE_ACT_TOOL, PHONE_SCREENSHOT_TOOL, PHONE_SNAPSHOT_TOOL
 from dotagent.tools.scope import SCOPE_ADD_TOOL
 from dotagent.tools.team import CREATE_AGENT_TOOL, CREATE_TEAM_TOOL
 
@@ -129,9 +128,6 @@ _WORK_META: frozenset[str] = frozenset(
         SCOPE_ADD_TOOL,
     }
 )
-# The tools that look at and act on the owner's iPhone (item 2493): the policy gives them the screen's kinds, yet a look
-# at the Mac's screen shows nothing of the phone's, nor the phone's of the Mac's.
-_PHONE_TOOLS: frozenset[str] = frozenset({PHONE_SNAPSHOT_TOOL, PHONE_SCREENSHOT_TOOL, PHONE_ACT_TOOL})
 _SPACED_WORD: re.Pattern[str] = re.compile(r" [\w.@+\-]+(?:/[\w.@+\-]+)*")
 
 
@@ -147,7 +143,7 @@ class CallFact(FrozenModel):
 
 # What an act that only a later look can prove acted on (item 2096): a file the file tools wrote, a page a run typed
 # into or clicked on, the screen a run typed into or clicked on.
-type OpenActKind = Literal["file", "page", "screen", "phone"]
+type OpenActKind = Literal["file", "page", "screen"]
 
 
 class OpenAct(FrozenModel):
@@ -351,8 +347,8 @@ def _closes(act: OpenAct, action: ActionInfo, tool: str, result: ToolResult, che
     """Whether a successful call of ``tool`` classified as ``action``, which returned ``result``, is the look that shows
     ``act`` held: a read of the file, a write of it that its tool read back (item 2568), a command that names it or
     prints lines of it, a check that ran as a command and passed; a read of a page of the same site, a script there
-    that only reads (:func:`script_reads`), or a later act there whose own tally saw each step hold; a look at the same
-    screen, the Mac's or the iPhone's, or such an act on it."""
+    that only reads (:func:`script_reads`), or a later act there whose own tally saw each step hold; a look at the
+    screen, or such an act on it."""
     match act.kind:
         case "file":
             same_file: bool = os.path.normpath(action.target) == os.path.normpath(act.target)
@@ -375,13 +371,7 @@ def _closes(act: OpenAct, action: ActionInfo, tool: str, result: ToolResult, che
                 or (action.kind in ("browser_input", "browser_click") and _act_held(result.tally))
             )
         case "screen":
-            return tool not in _PHONE_TOOLS and _looks_at_screen(action, result)
-        case "phone":
-            # A batch's own tally says it showed the iPhone's screen after its steps, whatever kind the policy gave it:
-            # one of only ``home`` and ``open_app`` is ``app_control``, and it shows the screen as any other.
-            return tool in _PHONE_TOOLS and (
-                action.kind == "desktop_observe" or (tool == PHONE_ACT_TOOL and _act_held(result.tally))
-            )
+            return _looks_at_screen(action, result)
 
 
 def _opened(action: ActionInfo, tool: str, result: ToolResult) -> OpenAct | None:
@@ -405,7 +395,7 @@ def _opened(action: ActionInfo, tool: str, result: ToolResult) -> OpenAct | None
     if action.kind in ("browser_input", "browser_click") and not _act_held(tally) and not script_reads(action):
         return OpenAct(kind="page", tool=tool, target=_whole(action.target))
     if action.kind == "desktop_input" and not _act_held(tally):
-        return OpenAct(kind="phone" if tool in _PHONE_TOOLS else "screen", tool=tool, target=_whole(action.target))
+        return OpenAct(kind="screen", tool=tool, target=_whole(action.target))
     return None
 
 
@@ -654,7 +644,6 @@ _ACT_WORDS: dict[OpenActKind, str] = {
     "file": "file written, not read back since",
     "page": "page acted on, not read since",
     "screen": "screen acted on, not looked at since",
-    "phone": "iPhone acted on, not looked at since",
 }
 
 

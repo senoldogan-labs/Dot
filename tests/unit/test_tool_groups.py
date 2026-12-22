@@ -84,7 +84,6 @@ AUTO: AgentConfig = DEFAULTS.model_copy(update={"tool_surface": "auto"})
         ("phone_calendar_events", "phone_app"),
         ("phone_location", "phone_app"),
         ("phone_contacts_search", "phone_app"),
-        ("phone_status", "phone"),
         ("mcp__github__create_issue", "mcp__github"),
         ("mcp__team-wiki__search__all", "mcp__team-wiki"),
     ],

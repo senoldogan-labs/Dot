@@ -699,7 +699,6 @@ def test_every_kind_of_push_is_told_as_one_of_three_kinds_the_owner_switches() -
             "schedule_missed",
             "schedule_stopped",
             "daemon_restarted",
-            "phone_take_asked",
         },
         "ready": {"draft_created", "owner_told"},
         "done": {"run_finished", "schedule_run_ended"},

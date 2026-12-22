@@ -154,10 +154,6 @@ final class AppModel {
     @ObservationIgnored private(set) var engine: Engine?
     /// Dot's asks to this phone (item 2051): its calendars, place and contacts, taken while the app is in front.
     @ObservationIgnored private var asks: PhoneAskLoop?
-    /// The handover of this iPhone to a task (item 2334), as the daemon last said it; `nil` before the first look.
-    var phoneLease: PhoneLease?
-    /// The question of a task that asks for this iPhone, shown as a sheet until it is answered.
-    var phoneQuestion: PhoneAsked?
     @ObservationIgnored private var push: PhonePush?
     private(set) var runNavigation: RunNavigation?
     var requestedRun: RunRequest? {
@@ -880,8 +876,6 @@ final class AppModel {
         steeringQueued = []
         madeLoops = [:]
         helperParents = [:]
-        phoneLease = nil
-        phoneQuestion = nil
         homeFilter = .all
         pinnedBots = []
         mutedBots = []
@@ -988,7 +982,6 @@ final class AppModel {
                 push?.foreground()
                 push?.show(list)
                 Task { await tellAccess() }
-                Task { await lookAtPhoneLease() }
                 await engine.supervisor.enterForeground()
                 await recoverAllRewinds()
                 // The record of the times away goes now, with the app open: nothing is sent from the background.
@@ -1004,8 +997,8 @@ final class AppModel {
         }
     }
 
-    /// Tells the Mac what iOS lets Dot Next reach now (item 2622), for the web's Access page. A refusal (a task holds the
-    /// phone, an older Mac) is logged and the next coming to the front tells it again: the page only shows it.
+    /// Tells the Mac what iOS lets Dot Next reach now (item 2622), for the web's Access page. A refusal (an older Mac) is
+    /// logged and the next coming to the front tells it again: the page only shows it.
     func tellAccess() async {
         guard let api: DaemonAPI = engine?.api else { return }
         let report: AccessReport = AccessPermissions.now()
@@ -1031,14 +1024,6 @@ final class AppModel {
             return nil
         }
         return DaemonAPI(host: host, key: key, session: DaemonAPI.makeSession(), streamSession: DaemonAPI.makeStreamSession())
-    }
-
-    /// Reads the handover of this iPhone (item 2334): a question that waits opens its sheet. An older daemon, or one with
-    /// `[phone]` off, leaves nothing to show.
-    func lookAtPhoneLease() async {
-        guard case .loaded(let lease) = await readPaired({ api throws(DaemonRequestError) in try await api.phoneLease() }) else { return }
-        phoneLease = lease
-        phoneQuestion = lease.asked
     }
 
     /// Takes what the share sheet kept and could not send into the outbox (item 2143): it goes when the link is up, as

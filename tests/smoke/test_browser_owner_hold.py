@@ -20,7 +20,6 @@ from dotagent.browser.types import ActOutcome, PageView, SecretField, Step, Vaul
 from dotagent.config import BrowserConfig, load_config, load_default_config
 from dotagent.core.errors import ForbiddenUrlError
 from dotagent.desktop.remote_hold import DesktopInputPaused, HoldRefused, RemoteHold
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
@@ -44,7 +43,6 @@ async def held(tmp_path: Path, config: BrowserConfig) -> AsyncIterator[tuple[Bro
     session = BrowserSession(
         config,
         load_default_config().server,
-        DEFAULT_PHONE_PORTS,
         tmp_path / "profile",
         tmp_path / "downloads",
         no_runs_at_work,

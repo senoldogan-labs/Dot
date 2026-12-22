@@ -18,7 +18,6 @@ from dotagent.browser.types import PageView, ScriptRun, TextView
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError
 from dotagent.core.secret_forms import held_forms
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
@@ -90,7 +89,6 @@ async def browser(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Bro
     session: BrowserSession = BrowserSession(
         config,
         SERVER,
-        DEFAULT_PHONE_PORTS,
         tmp_path_factory.mktemp("profile"),
         tmp_path_factory.mktemp("downloads"),
         no_runs_at_work,

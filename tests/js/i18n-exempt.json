@@ -120,7 +120,6 @@
   "grow page-sub": "a class name or a selector, for the program",
   "hint scout-line": "a class name or a selector, for the program",
   "iMessage": "a product's or a person's name, written the same in every language",
-  "iPhone": "a product's or a person's name, written the same in every language",
   "icon-btn side-tool ${extra}": "a class name or a selector, for the program",
   "input, textarea, select": "a class name or a selector, for the program",
   "input, textarea, select, [role='switch'], [aria-pressed]": "a selector",

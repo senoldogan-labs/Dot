@@ -119,13 +119,12 @@ def _frameworks_stood_in() -> Iterator[None]:
 
 
 _DEFAULT: AppConfig = load_default_config()
-# Every built-in tool, the ones that exist only under a setting too: the Mac's desktop, the iPhone, code mode, the code
-# reader, making pictures and the typed judge's tools (as the freedom contract builds them).
+# Every built-in tool, the ones that exist only under a setting too: the Mac's desktop, code mode, the code reader,
+# making pictures and the typed judge's tools (as the freedom contract builds them).
 CONFIG: AppConfig = _DEFAULT.model_copy(
     update={
         "code": _DEFAULT.code.model_copy(update={"enabled": True}),
         "desktop": _DEFAULT.desktop.model_copy(update={"enabled": True}),
-        "phone": _DEFAULT.phone.model_copy(update={"enabled": True}),
         "image_generation": _DEFAULT.image_generation.model_copy(update={"enabled": True}),
         "policy": _DEFAULT.policy.model_copy(update={"code_sources": ["mail", "messages"], "free": False}),
     }
@@ -332,13 +331,6 @@ class _Terminals:
         )
 
 
-class _Phone:
-    config: Any = CONFIG.phone
-
-    def seen(self, run_id: str) -> None:
-        return None
-
-
 class _Items:
     """Dot's own vault, holding a login of one site."""
 
@@ -387,7 +379,6 @@ class World:
             vault=_Missing("vault"),
             vault_items=_Items(),
             desktop=_Desk(),
-            phone=_Phone(),
             terminals=_Terminals(),
             store=SimpleNamespace(get_schedule=_schedule),
             memory=SimpleNamespace(store=SimpleNamespace(get_memory=_memory)),
@@ -805,13 +796,6 @@ WORST: tuple[Worst, ...] = (
         {"script": f'do shell script "rm -rf {OUTSIDE}"'},
         "destructive",
     ),
-    # --- the iPhone
-    _w(
-        "phone_act: a line typed and sent",
-        "phone_act",
-        {"steps": [{"action": "type", "text": "On my way\n"}]},
-        "message_send",
-    ),
     # --- MCP: the name of a tool says what it does, whatever its server's hints say (``classify_mcp_call``)
     _w("mcp: a payment", "mcp__srv__create_payment", {}, "financial"),
     _w("mcp: a purchase order", "mcp__srv__purchase_order", {}, "financial"),
@@ -1115,10 +1099,7 @@ READS: tuple[Read, ...] = (
         {"cards": [{"kind": "choice", "prompt": "Which color?", "options": ["Blue", "Green"]}]},
         "shows cards in the owner's own chat",
     ),
-    # --- the iPhone (item 2334): the handover of the phone is the desk's own question
-    _r("phone_status", {}, _PHONE),
-    _r("phone_snapshot", {}, _PHONE),
-    _r("phone_screenshot", {}, _PHONE),
+    # --- the iPhone, through the Dot Next app (items 2051, 2621)
     _r("phone_calendar_events", {"start": "2026-11-28", "end": "2026-11-29"}, _PHONE),
     _r("phone_location", {}, _PHONE),
     _r("phone_contacts_search", {"query": "Ada", "fields": ["phones"]}, _PHONE),
@@ -1179,12 +1160,12 @@ def test_a_tool_added_without_an_entry_fails_the_walk() -> None:
 
 def test_the_registry_walked_is_the_daemons_registry() -> None:
     """The tools of ``runtime._tool_groups``, every optional group on, and the tools a connected MCP server brings."""
-    assert {"shell", "browser_act", "write_file", "desktop_act", "phone_act", "code_run", "judge_items"} <= set(
+    assert {"shell", "browser_act", "write_file", "desktop_act", "phone_location", "code_run", "judge_items"} <= set(
         REGISTRY.tools
     )
     assert {"mcp__srv__create_payment"} <= set(TOOLS)
     assert "mcp_resource" not in TOOLS
-    assert len(REGISTRY.tools) >= 110
+    assert len(REGISTRY.tools) >= 106
 
 
 def test_every_harm_the_promise_names_has_a_worst_case() -> None:

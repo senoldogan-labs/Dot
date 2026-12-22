@@ -37,7 +37,6 @@ from dotagent.browser.types import PageView, ScriptRun, Step
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError, ForbiddenUrlError
 from dotagent.core.paths import workspace_dir
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.policy.engine import preset_verdict
 from dotagent.policy.types import ActionInfo, ApprovalMode, Preset
 from dotagent.runtime import Runtime, build_runtime, close_runtime
@@ -146,7 +145,6 @@ async def browser(
     session: BrowserSession = BrowserSession(
         browser_config,
         SERVER,
-        DEFAULT_PHONE_PORTS,
         tmp_path_factory.mktemp("profile"),
         tmp_path_factory.mktemp("downloads"),
         no_runs_at_work,
@@ -250,9 +248,7 @@ async def test_a_script_runs_in_the_agents_own_tab_of_the_chrome_of_the_user(
     site: str, data_dir: Path, attach_config: BrowserConfig, tmp_path: Path
 ) -> None:
     chrome: ScratchChrome = await start_chrome(data_dir, f"{site}/mine")
-    session: BrowserSession = BrowserSession(
-        attach_config, SERVER, DEFAULT_PHONE_PORTS, data_dir, tmp_path / "downloads", no_runs_at_work
-    )
+    session: BrowserSession = BrowserSession(attach_config, SERVER, data_dir, tmp_path / "downloads", no_runs_at_work)
     try:
         await session.open_url("agent", f"{site}/", True)
         run: ScriptRun = await session.run_script("agent", _LIST, 10.0, False)
@@ -572,7 +568,6 @@ async def test_two_chats_first_scripts_at_once_bind_the_guard_once(
     session: BrowserSession = BrowserSession(
         browser_config,
         SERVER,
-        DEFAULT_PHONE_PORTS,
         tmp_path_factory.mktemp("profile"),
         tmp_path_factory.mktemp("downloads"),
         no_runs_at_work,

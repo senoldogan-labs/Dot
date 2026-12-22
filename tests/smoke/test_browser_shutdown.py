@@ -16,7 +16,6 @@ import pytest_asyncio
 from dotagent.browser.pool import BrowserPool
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.config import BrowserConfig, load_default_config
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
@@ -77,7 +76,6 @@ async def session(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Bro
     opened: BrowserSession = BrowserSession(
         _headless(),
         load_default_config().server,
-        DEFAULT_PHONE_PORTS,
         tmp_path_factory.mktemp("profile"),
         tmp_path_factory.mktemp("downloads"),
         no_runs_at_work,
@@ -125,7 +123,6 @@ async def test_the_daemon_stopping_leaves_no_chrome_process_of_dot_running(
     pool: BrowserPool = BrowserPool(
         _headless(),
         load_default_config().server,
-        DEFAULT_PHONE_PORTS,
         tmp_path_factory.mktemp("downloads"),
         no_runs_at_work,
     )

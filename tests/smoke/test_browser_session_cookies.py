@@ -14,7 +14,6 @@ from dotagent.browser import session as session_module
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.browser.types import PageView
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio]
 
@@ -59,12 +58,12 @@ def _browser_config(tmp_path: Path) -> BrowserConfig:
 async def _sent_after_a_restart(config: BrowserConfig, profile: Path, downloads: Path, site: str) -> str:
     """What the site is sent once Dot's Chrome, which got its cookies, has closed and started again."""
     server: ServerConfig = load_default_config().server
-    first: BrowserSession = BrowserSession(config, server, DEFAULT_PHONE_PORTS, profile, downloads, no_runs_at_work)
+    first: BrowserSession = BrowserSession(config, server, profile, downloads, no_runs_at_work)
     try:
         await first.open_url("set", f"{site}/set", True)
     finally:
         await first.aclose()
-    again: BrowserSession = BrowserSession(config, server, DEFAULT_PHONE_PORTS, profile, downloads, no_runs_at_work)
+    again: BrowserSession = BrowserSession(config, server, profile, downloads, no_runs_at_work)
     try:
         view: PageView = await again.open_url("check", f"{site}/check", True)
     finally:

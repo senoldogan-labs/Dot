@@ -444,7 +444,6 @@ export const EN_APP = {
   "computer.workingElsewhere": "Working elsewhere",
   "computer.thisTaskWasStartedFrom": "This task was started from Terminal, whose browser is not shown here.",
   "computer.thePageOfDotS": "The page of Dot's browser",
-  "computer.iphone": "iPhone · {app}",
   "payments.noPasskeysHere": "This browser makes no passkeys here: approve the payment in Dot Next on your iPhone, with Face ID.",
   "payments.noConfirmedPasskey": "No passkey of this device approves payments yet: add one in Settings › Devices and confirm it on your iPhone, or approve the payment in Dot Next.",
   "payments.passkeyUser": "Dot payments",

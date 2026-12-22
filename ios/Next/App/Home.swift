@@ -1363,7 +1363,7 @@ struct HiddenBotsSheet: View {
                         }
                         .buttonStyle(.plain)
                         UnhideButton(name: bot.record.name) { unhide(bot) }
-                            .accessibilityIdentifier("hidden.unhide")
+                            .accessibilityIdentifier("hidden.unhide." + bot.id)
                     }
                     .listRowBackground(Tone.ground)
                     .listRowSeparator(.hidden)
@@ -1382,7 +1382,7 @@ struct HiddenBotsSheet: View {
                         }
                         .buttonStyle(.plain)
                         UnhideButton(name: group.team.record.name) { unhide(group) }
-                            .accessibilityIdentifier("hidden.unhide")
+                            .accessibilityIdentifier("hidden.unhide." + group.id)
                     }
                     .listRowBackground(Tone.ground)
                     .listRowSeparator(.hidden)

@@ -31,7 +31,6 @@ from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
@@ -147,7 +146,6 @@ async def session(tmp_path: Path) -> AsyncIterator[BrowserSession]:
     built: BrowserSession = BrowserSession(
         _headless(tmp_path, {}),
         SERVER,
-        DEFAULT_PHONE_PORTS,
         tmp_path / "profile",
         tmp_path / "downloads",
         no_runs_at_work,
@@ -212,7 +210,6 @@ async def test_the_screens_taps_scrolls_and_keys_reach_the_page_whatever_its_zoo
     browser: BrowserSession = BrowserSession(
         _headless(tmp_path, {"zoom": zoom, "fit_window": fit_window}),
         SERVER,
-        DEFAULT_PHONE_PORTS,
         tmp_path / "profile",
         tmp_path / "downloads",
         no_runs_at_work,

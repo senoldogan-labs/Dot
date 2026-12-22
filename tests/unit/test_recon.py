@@ -22,7 +22,6 @@ from pydantic import ValidationError
 from dotagent import scopes as dot_scopes
 from dotagent.config import ReconAuthority, ReconConfig, ReconScope, load_default_config
 from dotagent.core.errors import WebError
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.tools import recon as dot_recon
 from dotagent.tools.context import ToolContext
 from dotagent.tools.recon import (
@@ -273,7 +272,7 @@ def _context(
             "browser": base.browser.model_copy(update={"blocked_hosts": blocked}),
         }
     )
-    web = WebClient(config.web, config.browser.allowed_hosts, config.browser.blocked_hosts, DEFAULT_PHONE_PORTS)
+    web = WebClient(config.web, config.browser.allowed_hosts, config.browser.blocked_hosts)
     return cast(ToolContext, SimpleNamespace(runtime=SimpleNamespace(config=config, web=web), output_chars=8000))
 
 
@@ -343,8 +342,8 @@ async def test_a_name_with_one_private_address_is_not_connected_to(monkeypatch: 
 
     monkeypatch.setattr(type(asyncio.get_running_loop()), "getaddrinfo", fake)
     with pytest.raises(WebError):
-        await checked_addresses("dual.test", 443, allow_private_hosts=False, phone_ports=DEFAULT_PHONE_PORTS)
-    found = await checked_addresses("dual.test", 443, allow_private_hosts=True, phone_ports=DEFAULT_PHONE_PORTS)
+        await checked_addresses("dual.test", 443, allow_private_hosts=False)
+    found = await checked_addresses("dual.test", 443, allow_private_hosts=True)
     assert set(found) == {"93.184.216.34", "10.0.0.5"}
 
 
@@ -399,7 +398,7 @@ async def test_the_tls_handshake_goes_to_the_address_the_check_read(monkeypatch:
 
 async def test_the_audit_reads_a_site_over_a_real_request() -> None:
     config = load_default_config().web.model_copy(update={"allow_private_hosts": True})
-    client = WebClient(config, (), (), DEFAULT_PHONE_PORTS)
+    client = WebClient(config, (), ())
     try:
         with _site() as port:
             answer = await _http(client, Target(url=f"http://127.0.0.1:{port}/", host="127.0.0.1", port=port))

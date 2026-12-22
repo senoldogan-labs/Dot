@@ -21,7 +21,6 @@ from dotagent.desktop.remote_hold import RemoteHold, TargetFacts
 from dotagent.desktop.types import AppInfo, Rect, WindowInfo
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
-from dotagent.server.guard import held_phone_refusal
 from dotagent.server.phones import PairedPhones
 
 TOKEN: str = "test-installation-token"
@@ -53,7 +52,7 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespa
     (tmp_path / "dot_home" / "payment_keys.json").write_text(json.dumps(keys_file), encoding="utf-8")
     runtime = MagicMock()
     runtime.desktop.remote_hold = RemoteHold(lambda *_: False)
-    runtime.config.server.reach, runtime.config.voice.live, runtime.phone = (), False, None
+    runtime.config.server.reach, runtime.config.voice.live = (), False
     runtime.accounts.come_back = AsyncMock(return_value=None)
     for name in ("kv_delete", "delete_apns_device", "delete_phone_push_subscriptions"):
         setattr(runtime.store, name, AsyncMock())
@@ -274,15 +273,6 @@ def test_an_unreadable_secure_input_is_an_error_and_never_no(monkeypatch: pytest
     monkeypatch.setattr(screen, "_CARBON", "/usr/lib/libSystem.B.dylib")
     with pytest.raises(DesktopError):
         screen.secure_event_input()
-
-
-def test_a_held_phone_may_only_end_its_hold() -> None:
-    assert held_phone_refusal("DELETE", f"/api/desktop/hold/{HOLD_ID}", True) is None
-    assert held_phone_refusal("POST", "/api/desktop/hold/challenge", False) is None
-    for path in ("/api/desktop/hold/challenge", "/api/desktop/hold", f"/api/desktop/hold/{HOLD_ID}/input"):
-        refusal = held_phone_refusal("POST", path, True)
-        assert refusal is not None and refusal.status == 403, path
-    assert held_phone_refusal("DELETE", f"/api/desktop/hold/{HOLD_ID}/input", True) is not None
 
 
 async def test_unpairing_the_phone_ends_its_lease(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

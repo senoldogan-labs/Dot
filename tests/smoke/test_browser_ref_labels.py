@@ -22,7 +22,6 @@ from dotagent.browser.driver import capture_page, screenshot_jpeg
 from dotagent.browser.labels import MARK_CAP, mark_screenshot
 from dotagent.browser.snapshot import SnapshotLine
 from dotagent.core.images import jpeg_of_size
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio]
 
@@ -268,7 +267,7 @@ async def test_the_session_sends_the_marks_and_keeps_the_raw_shot(site: str, tmp
     config: BrowserConfig = _headless_browser(tmp_path)
     server: ServerConfig = load_default_config().server
     session: BrowserSession = BrowserSession(
-        config, server, DEFAULT_PHONE_PORTS, tmp_path / "profile", tmp_path / "downloads", no_runs_at_work
+        config, server, tmp_path / "profile", tmp_path / "downloads", no_runs_at_work
     )
     try:
         await session.open_url("marks", f"{site}/", True)

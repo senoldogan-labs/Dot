@@ -45,7 +45,7 @@ NOT_CALLABLE: dict[str, str] = {
 # A family of tools by the start of its names: a terminal session, the owner's iPhone.
 NOT_CALLABLE_PREFIXES: dict[str, str] = {
     "terminal_": "a terminal session stays open and waits for what it is sent: use it yourself, outside the code",
-    "phone_": "it drives the owner's phone: do it yourself, outside the code",
+    "phone_": "it asks the owner's iPhone through Dot Next and waits for its answer: do it yourself, outside the code",
 }
 
 

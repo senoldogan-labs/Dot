@@ -1257,7 +1257,6 @@ def _require_read_landing(
     refused: _Refusal | None,
     config: BrowserConfig,
     server: ServerConfig,
-    phone_ports: tuple[int, ...],
 ) -> None:
     """Raise :class:`ForbiddenUrlError` when a scratch read ended on Chrome's error page for a ``refused`` request or
     on an address ``landed`` that the browser URL rules forbid."""
@@ -1268,7 +1267,7 @@ def _require_read_landing(
             refused.reason,
             "document",
         )
-    verdict: UrlVerdict = check_browser_url(landed, config.allowed_hosts, config.blocked_hosts, server, phone_ports)
+    verdict: UrlVerdict = check_browser_url(landed, config.allowed_hosts, config.blocked_hosts, server)
     if not verdict.allowed:
         raise ForbiddenUrlError(
             "the page ended up on a URL that may not be opened",
@@ -1353,7 +1352,6 @@ class BrowserSession:
         self,
         config: BrowserConfig,
         server: ServerConfig,
-        phone_ports: tuple[int, ...],
         profile_dir: Path,
         downloads_dir: Path,
         kept: Callable[[], frozenset[str]],
@@ -1362,8 +1360,6 @@ class BrowserSession:
     ) -> None:
         self._owner_hold = owner_hold if owner_hold is not None else RemoteHold(lambda *_: False)
         self._config: BrowserConfig = config
-        # The ports of WebDriverAgent on the owner's iPhone, which the browser never reaches (item 2343).
-        self._phone_ports: tuple[int, ...] = phone_ports
         # The chats whose tabs the idle reaper keeps: those of the runs at work (:func:`threads_to_release`).
         self._kept: Callable[[], frozenset[str]] = kept
         # Whose interface the browser never opens (:func:`check_browser_url`).
@@ -2772,9 +2768,7 @@ class BrowserSession:
         if url.startswith(_ERROR_PAGE) or url in _BLANK_URLS:
             return True
         config: BrowserConfig = self._config
-        return check_browser_url(
-            url, config.allowed_hosts, config.blocked_hosts, self._server, self._phone_ports
-        ).allowed
+        return check_browser_url(url, config.allowed_hosts, config.blocked_hosts, self._server).allowed
 
     async def _summaries(self, thread: ThreadTabs) -> tuple[TabSummary, ...]:
         tabs: list[Tab] = list(thread.tabs)
@@ -2831,9 +2825,7 @@ class BrowserSession:
     def _require_allowed(self, url: str) -> None:
         """The rules on an address before the browser is sent to it, as the model wrote it: a refusal this early costs
         no request. Chrome reads the address again on the way (:meth:`_on_request`), in its own spelling."""
-        verdict = check_browser_url(
-            url, self._config.allowed_hosts, self._config.blocked_hosts, self._server, self._phone_ports
-        )
+        verdict = check_browser_url(url, self._config.allowed_hosts, self._config.blocked_hosts, self._server)
         if not verdict.allowed:
             raise ForbiddenUrlError(_FORBIDDEN_MESSAGE, url, verdict.reason, "document")
 
@@ -2874,7 +2866,6 @@ class BrowserSession:
                     self._config.allowed_hosts,
                     self._config.blocked_hosts,
                     self._server,
-                    self._phone_ports,
                 )
             except Exception:  # noqa: BLE001 - logged with its traceback, and the request is refused
                 _log.exception("browser_request_unjudged", url=truncate_middle(url, _LAUNCH_ERROR_CHARS))
@@ -3180,7 +3171,7 @@ class BrowserSession:
                 refused.reason,
                 "document",
             )
-        verdict = check_browser_url(landed, config.allowed_hosts, config.blocked_hosts, self._server, self._phone_ports)
+        verdict = check_browser_url(landed, config.allowed_hosts, config.blocked_hosts, self._server)
         if verdict.allowed:
             # The page is where it may be: a refusal on the way there, which it then left, is over.
             self._refusals.pop(tab.page, None)
@@ -3209,9 +3200,7 @@ class BrowserSession:
             url: str = frame.url
             if not _judged_in_frame(url):
                 continue
-            verdict: UrlVerdict = check_browser_url(
-                url, config.allowed_hosts, config.blocked_hosts, self._server, self._phone_ports
-            )
+            verdict: UrlVerdict = check_browser_url(url, config.allowed_hosts, config.blocked_hosts, self._server)
             if verdict.allowed:
                 continue
             try:
@@ -3572,7 +3561,7 @@ class BrowserSession:
             first: int | None = _first_read_status(navigation, url)
             await _settle_read_page(page, config, first, ready)
             landed: str = page.url
-            _require_read_landing(landed, self._refusals.pop(page, None), config, self._server, self._phone_ports)
+            _require_read_landing(landed, self._refusals.pop(page, None), config, self._server)
             if public_only:
                 await self._require_public(landed, documents)
             html: str = await _read_page_html(page, url)

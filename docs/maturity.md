@@ -61,7 +61,6 @@ content of a run is copied here, only counts and dates.
 | Notices to the owner over iMessage | 2026-11-25 | 20 notices sent, the newest on 2026-11-25 | Messages the owner sends to Dot over iMessage are not in this record |
 | Morning brief | unproven | Last proven 2026-11-09, when its schedule's last firing ended done; not proven again since (item 3133) | **Experimental.** Switched off by the owner since |
 | Evening check-in | unproven | Last proven 2026-11-08, when its schedule's last firing ended done; not proven again since (item 3133) | **Experimental.** Switched off by the owner since |
-| The owner's iPhone (`phone_*` tools) | unproven | Only `phone_status` answered (2026-11-24); notices since say WebDriverAgent cannot be reached | **Experimental.** No tap, type or screen of the phone on record |
 | Watchers | 2026-12-03 | 4 tells by the owner's 2 mail and 2 calendar watchers, 2026-12-01 to 03 (notice runs `run_mx4r1c2c_bfd2af`, `run_mx61ja2k_195431`, `run_mx62jx6v_62c38e`, `run_mx76qvqe_4a77b4`); the calendar's came 15 minutes before its event | The GitHub kind and the run action are not on record |
 | Dot's own initiative | 2026-12-03 | 11 initiative runs, 2026-12-01 to 03: 9 finished their work (`run_mx43rgxd_8f740b` the first, `run_mx774b5k_132e02` the newest search for work) and 2 ended waiting for the owner's word (`run_mx50rrqm_e52e2f`, `run_mx78as9z_495cec`); none failed | |
 | The iPhone app (DotNext) | unproven | Being rewritten; not yet passed its parity list on the real phone, though paired and used daily | **Experimental** |
@@ -102,5 +101,5 @@ model and without writing anything to the service: Dot's own sign-in client open
 no token, follows the sign-in's metadata by GET through the MCP library's own discovery and checks, and stops before
 the registration. "May be possible now" is a lead, not a proof: only a Sign in in Settings › Connect apps proves it, and
 the change that adds the service takes its entry out. An entry that needs the owner, a model or a sign-in in a browser
-(a Meet call, the iPhone) is skipped and says what it needs. `tests/smoke/test_impossible_reachable.py` (marked
+(a Meet call) is skipped and says what it needs. `tests/smoke/test_impossible_reachable.py` (marked
 `internet`) runs the check of every server against the real services.

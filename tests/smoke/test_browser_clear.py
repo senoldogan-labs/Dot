@@ -15,7 +15,6 @@ from dotagent.browser.profiles import clear_site_data
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.browser.types import ScriptRun
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio]
 
@@ -94,14 +93,14 @@ async def _stored_then_found_again(
 ) -> object:
     """What a page finds of the storage it filled once Chrome has closed, ``clear`` has been applied to the profile (or
     not), and a Chrome starts on it again."""
-    first: BrowserSession = BrowserSession(config, SERVER, DEFAULT_PHONE_PORTS, profile, downloads, no_runs_at_work)
+    first: BrowserSession = BrowserSession(config, SERVER, profile, downloads, no_runs_at_work)
     try:
         assert await _script(first, "fill", site, _FILL) == "filled"
     finally:
         await first.aclose()
     if clear:
         clear_site_data(profile)
-    again: BrowserSession = BrowserSession(config, SERVER, DEFAULT_PHONE_PORTS, profile, downloads, no_runs_at_work)
+    again: BrowserSession = BrowserSession(config, SERVER, profile, downloads, no_runs_at_work)
     try:
         return await _script(again, "read", site, _READ)
     finally:

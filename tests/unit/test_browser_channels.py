@@ -15,7 +15,6 @@ from dotagent.browser.login import chrome_arguments, open_profile_for_login
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.config import BrowserConfig, load_default_config
 from dotagent.core.errors import BrowserError
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 _NAMES: dict[str, str] = {
     "chrome": "Google Chrome",
@@ -137,7 +136,6 @@ async def _launched_with(tmp_path: Path, config: BrowserConfig, keychain: Keycha
     session: BrowserSession = BrowserSession(
         config,
         load_default_config().server,
-        DEFAULT_PHONE_PORTS,
         tmp_path / "profile",
         tmp_path / "downloads",
         no_runs_at_work,

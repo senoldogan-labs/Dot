@@ -81,11 +81,13 @@ test("tools and connectors from the unproven inventory wear the Experimental bad
   }
 });
 
-test("the iPhone's unproven tools wear the Experimental badge and its proven reads do not (issue 1959, item 3072)", () => {
-  for (const tool of ["phone_status", "phone_snapshot", "phone_screenshot", "phone_act", "phone_contacts_search"]) {
-    assert.equal(isExperimentalTool(tool), true, tool);
-  }
+test("the iPhone's unproven contacts search wears the Experimental badge and its proven reads do not (issue 1959, item 3072)", () => {
+  assert.equal(isExperimentalTool("phone_contacts_search"), true);
   for (const tool of ["phone_calendar_events", "phone_location"]) {
+    assert.equal(isExperimentalTool(tool), false, tool);
+  }
+  // The tools that drove the iPhone's screen are gone (item 3860): no badge for a name no run is offered.
+  for (const tool of ["phone_status", "phone_snapshot", "phone_screenshot", "phone_act"]) {
     assert.equal(isExperimentalTool(tool), false, tool);
   }
 });

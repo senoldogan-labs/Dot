@@ -22,7 +22,6 @@ from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.browser.types import FindResult, Screenshot, ScriptRun, Viewport
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.policy.engine import preset_verdict
 from dotagent.policy.types import ActionInfo
 from dotagent.runtime import Runtime, build_runtime, close_runtime
@@ -94,7 +93,6 @@ async def browser(
     session: BrowserSession = BrowserSession(
         browser_config,
         SERVER,
-        DEFAULT_PHONE_PORTS,
         tmp_path_factory.mktemp("profile"),
         tmp_path_factory.mktemp("downloads"),
         no_runs_at_work,
@@ -199,7 +197,6 @@ async def test_a_tab_that_fitted_its_window_fits_it_again_after_a_phones_width(s
     session: BrowserSession = BrowserSession(
         load_config(settings).browser,
         SERVER,
-        DEFAULT_PHONE_PORTS,
         tmp_path / "profile",
         tmp_path / "downloads",
         no_runs_at_work,
@@ -238,9 +235,7 @@ async def test_the_open_chrome_of_the_owner_is_never_resized(
     site: str, data_dir: Path, attach_config: BrowserConfig, tmp_path: Path
 ) -> None:
     chrome: ScratchChrome = await start_chrome(data_dir, f"{site}/other")
-    session: BrowserSession = BrowserSession(
-        attach_config, SERVER, DEFAULT_PHONE_PORTS, data_dir, tmp_path / "downloads", no_runs_at_work
-    )
+    session: BrowserSession = BrowserSession(attach_config, SERVER, data_dir, tmp_path / "downloads", no_runs_at_work)
     try:
         await session.open_url("agent", f"{site}/fit", True)
         with pytest.raises(BrowserError, match="the open Chrome of the owner"):

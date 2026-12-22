@@ -9,7 +9,6 @@ import pytest
 from dotagent.config import load_default_config
 from dotagent.core.errors import WebError, WebTransportError
 from dotagent.core.retry import RetryPolicy
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.web import client as web_client
 from dotagent.web.client import WebClient
 
@@ -41,7 +40,7 @@ async def test_a_post_the_server_may_have_got_is_sent_once_and_a_get_is_tried_ag
 
     monkeypatch.setattr(web_client, "_CheckedTransport", fake_transport)
     monkeypatch.setattr(web_client, "_RETRY", RetryPolicy(attempts=2, base_delay_s=0.0, max_delay_s=0.0))
-    client: WebClient = WebClient(load_default_config().web, (), (), DEFAULT_PHONE_PORTS)
+    client: WebClient = WebClient(load_default_config().web, (), ())
     try:
         with pytest.raises(WebTransportError) as raised:
             if method == "POST":
@@ -74,7 +73,7 @@ async def test_a_certificate_that_does_not_verify_is_not_tried_again_nor_told_as
 
     monkeypatch.setattr(web_client, "_CheckedTransport", fake_transport)
     monkeypatch.setattr(web_client, "_RETRY", RetryPolicy(attempts=2, base_delay_s=0.0, max_delay_s=0.0))
-    client: WebClient = WebClient(load_default_config().web, (), (), DEFAULT_PHONE_PORTS)
+    client: WebClient = WebClient(load_default_config().web, (), ())
     try:
         with pytest.raises(WebError) as raised:
             await client.get(_URL, _MAX_BYTES)

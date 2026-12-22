@@ -6,7 +6,6 @@ import mimetypes
 import os
 import traceback
 from contextlib import suppress
-from functools import partial
 from pathlib import Path, PurePath
 
 from fastapi import FastAPI, Request
@@ -31,7 +30,6 @@ from dotagent.core.errors import (
     InvalidValueError,
     McpError,
     NotFoundError,
-    PairingPaused,
     PairingRefused,
     PaymentNotProven,
     PhoneOnly,
@@ -62,7 +60,6 @@ from dotagent.core.text import redact_json, truncate_middle
 from dotagent.core.types import JsonObject
 from dotagent.mcp.masking import masked_context
 from dotagent.phone.access import AccessReports
-from dotagent.phone.desk import PhoneDesk
 from dotagent.previews.quicklook import QuickLook, open_quick_look
 from dotagent.secrets import diagnostic_mask
 from dotagent.server.bodylimit import BODY_DEADLINE_S, BODY_FLOOR_BYTES_PER_S, BodyLimit
@@ -91,7 +88,6 @@ from dotagent.server.routes_doctor import doctor_router
 from dotagent.server.routes_drafts import drafts_router
 from dotagent.server.routes_files import files_router, looks_router
 from dotagent.server.routes_gallery import gallery_router
-from dotagent.server.routes_iphone import iphone_router
 from dotagent.server.routes_keys import keys_router
 from dotagent.server.routes_macstats import mac_stats_router
 from dotagent.server.routes_mcp import mcp_router
@@ -99,7 +95,6 @@ from dotagent.server.routes_pages import pages_router
 from dotagent.server.routes_payments import payments_router
 from dotagent.server.routes_phone import phone_router
 from dotagent.server.routes_phone_asks import phone_asks_router
-from dotagent.server.routes_phone_lease import phone_lease_router
 from dotagent.server.routes_phone_metrics import phone_metrics_router
 from dotagent.server.routes_proactive import proactive_router, standing_orders_router
 from dotagent.server.routes_prompt import prompt_router
@@ -150,7 +145,6 @@ _FAULT_CHARS: int = 500
 # logged.
 _STATUS_BY_ERROR: tuple[tuple[type[DotError], int], ...] = (
     (PairingRefused, 403),
-    (PairingPaused, 423),
     (PhoneRefused, 403),
     (PaymentNotProven, 403),
     (PhoneOnly, 403),
@@ -298,12 +292,6 @@ class _CadenceFiles(StaticFiles):
         return super().lookup_path(path)
 
 
-def _phone_held(ctx: ServerContext, phone_id: str) -> bool:
-    """Whether a run holds the paired phone ``phone_id`` now (item 2338), for the guard."""
-    desk: PhoneDesk | None = ctx.runtime.phone
-    return desk is not None and desk.handover.leased_phone(phone_id)
-
-
 class _FirstWordRequest:
     """Start the first-word timing trace of a run request (item 3257)."""
 
@@ -344,10 +332,8 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(unscheduled_router(ctx))
     app.include_router(branch_router(ctx))
     app.include_router(agenda_router(ctx))
-    app.include_router(iphone_router(ctx))
     app.include_router(phone_asks_router(ctx))
     app.include_router(access_router(ctx, phones, AccessReports.load(phone_access_path())))
-    app.include_router(phone_lease_router(ctx))
     app.include_router(desktop_hold_router(ctx))
     app.include_router(payments_router(ctx))
     app.include_router(threads_router(ctx))
@@ -440,7 +426,6 @@ def create_app(ctx: ServerContext) -> FastAPI:
         port=ctx.port,
         reach=frozenset(ctx.runtime.config.server.reach),
         phones=phones,
-        held=partial(_phone_held, ctx),
         routes=app.routes,
     )
     # Added last to be the outermost layer, so that the pages' answers go through gzip as much as the API's (item 381).

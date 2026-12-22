@@ -359,7 +359,7 @@ of that step, once, within ten minutes, the question whose yes needs your proof,
 and checked at the click as the card's. Any other sentence stays an instruction for Dot and is no yes.
 
 A yes without a proof that holds is refused (403) and the card stays open; a no needs none, and so does a hand-off's **I
-did it**, which says you paid yourself. No click in Dot's window, no tap WebDriverAgent makes, no "don't ask again", no
+did it**, which says you paid yourself. No click in Dot's window, no "don't ask again", no
 phone's key and no token answers a payment. On the Mac that closes one path in particular: a click on the payment's card
 in Dot's own window, which the desktop tools let a yolo run make (Dot's window is refused in every mode but yolo),
 approves nothing without your Touch ID or Face ID. The terminal of a `dotx` command cannot give a proof, so a payment is
@@ -374,8 +374,7 @@ that first one: Dot Next registers its key each time it starts, so open it once 
 lists the phones that approve payments, where one you do not know stands out); every later one, from a new device or a phone whose Face ID changed, waits until a phone that already
 approves payments approves it with Face ID in Dot Next › This Mac, and the phones that approve payments are told. The
 trust on first use never opens again, a removed phone's key included; if you lose every phone, remove
-`payment_keys.json` from Dot's home by hand, and the next phone's key is trusted. Allowing a handover of the phone needed
-the same Face ID signature; no handover is offered while `[phone]` is ignored (item 3331). The proof is kept with the
+`payment_keys.json` from Dot's home by hand, and the next phone's key is trusted. The proof is kept with the
 yes and judged again where the yes
 is used (the waiting run, a yes decided in another process, a kept step's permit), so a row written as approved without
 it is not used.
@@ -1531,18 +1530,13 @@ checks hold for such a run, and neither asks you:
   database they would hand the work to, whatever program asks, creates no job of launchd, and writes nothing into
   `~/Library/LaunchAgents`, where launchd finds the jobs it starts at a login. Nor can it look up the clipboard's
   service (item 534: no `pbpaste`, no `the clipboard` of an AppleScript, no `NSPasteboard`, whatever the line says;
-  `pbcopy` fails too, `desktop_clipboard_write` puts text there from Dot's own process). Nor can it reach any address at
-  the ports of WebDriverAgent on your iPhone, 8100 and 9100 (items 2337 and 2345; the ports `[phone] wda_urls` once
-  added are gone while `[phone]` is ignored, item 3331), nor usbmuxd's socket, which forwards an iPhone's ports over a
-  cable or Wi-Fi sync, nor
-  CoreDevice's services, through which `devicectl` launches an app on a phone over its tunnel (item 2364; a command in
-  the sandbox cannot reach or install on a phone through either, Xcode's or `devicectl`'s among them): WebDriverAgent
-  asks for no password, and only
-  the phone tools, with their handover and rules, drove the phone; they are off while `[phone]` is ignored (item 3331)
-  ([Dot and your iPhone](phone-control.md)). Nor can it reach any address at the daemon's own port (`[server] port`,
-  item 3514): a command that came by a phone key would otherwise call the phone and hold routes as that phone, around
-  the run it is part of; this holds in free mode too. These
-  rules are best-effort, as the guard's are. An application that is open is still driven (Mail, Calendar), with its own powers; `desktop_open_app`
+  `pbcopy` fails too, `desktop_clipboard_write` puts text there from Dot's own process). Nor can it reach usbmuxd's
+  socket, which forwards an iPhone's ports over a cable or Wi-Fi sync, nor CoreDevice's services, through which
+  `devicectl` installs and launches apps on a phone over its tunnel (item 2364; a command in the sandbox cannot reach or
+  install on a phone through either, Xcode's or `devicectl`'s among them). Nor can it reach any address at the daemon's
+  own port (`[server] port`, item 3514): a command that came by a phone key would otherwise call the phone and hold routes as
+  that phone, around the run it is part of; this holds in free mode too. These rules are best-effort, as the guard's
+  are. An application that is open is still driven (Mail, Calendar), with its own powers; `desktop_open_app`
   opens one from Dot's own process, and asks first for one whose bundle is not on the sealed system volume, however it
   names it: by the bundle's path, or by a name or a bundle id Launch Services resolves to one, which a run that
   registered a bundle it made can give it too. Settings › Rules switches it while the daemon runs (under Advanced, "Keep

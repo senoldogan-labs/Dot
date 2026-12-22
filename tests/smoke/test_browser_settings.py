@@ -43,7 +43,6 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
 from dotagent.server.app import create_app
@@ -186,7 +185,7 @@ async def test_a_page_has_the_size_and_the_colour_scheme_chosen(
 ) -> None:
     server: ServerConfig = load_default_config().server
     session: BrowserSession = BrowserSession(
-        headless, server, DEFAULT_PHONE_PORTS, tmp_path / "profile", tmp_path / "downloads", no_runs_at_work
+        headless, server, tmp_path / "profile", tmp_path / "downloads", no_runs_at_work
     )
     try:
         await session.set_look(
@@ -502,7 +501,6 @@ async def test_dots_chrome_works_on_the_profile_in_use_and_incognito_keeps_nothi
         session: BrowserSession = BrowserSession(
             headless,
             server,
-            DEFAULT_PHONE_PORTS,
             browser_data_dir("own", DEFAULT_PROFILE),
             home / "downloads",
             no_runs_at_work,
@@ -537,7 +535,6 @@ async def test_incognito_is_emptied_when_its_chrome_ended_before_dot_let_go(site
         session: BrowserSession = BrowserSession(
             headless,
             server,
-            DEFAULT_PHONE_PORTS,
             browser_data_dir("own", DEFAULT_PROFILE),
             home / "downloads",
             no_runs_at_work,
