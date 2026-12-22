@@ -55,7 +55,9 @@ When it was made, not when it began: a run started again (`gh run rerun`) begins
 pull request into `main` that its first attempt made. And a margin before it: GitHub makes that merge when the push's
 event fires and the run some time after, seconds or, with the runners all busy, minutes; a merge into `main` in
 between was not checked. The margin errs one way only, toward bringing a branch up to `main` that did not need it.
-A head that holds `main` as it is now was checked on all of it, the margin aside: it is merged (item 1078).
+A commit of `main` the head holds was checked, whatever its date: it never counts (item 3821), and a head that holds
+`main` as it is now is merged (item 1078). Until 2026-12-22 the margin counted those too, so a branch just brought up
+to `main` for a merge was sent back by that same merge as soon as `main` moved again.
 
 A pull request that changes only prose has a run of the gate to wait for too, since the gate starts for every pull
 request and its `prose` job skips the heavy work and reports `ci` for a change that is prose alone: it is merged once
@@ -580,11 +582,12 @@ def _holds(head: str, commit: str) -> bool:
     return done.returncode == 0
 
 
-def _moved_since(run: GateRun) -> list[str]:
-    """The files `main`'s commits changed from :data:`MARGIN` before ``run`` was made."""
+def _moved_since(run: GateRun, head: str) -> list[str]:
+    """The files `main`'s commits changed from :data:`MARGIN` before ``run`` was made, but for the commits ``head``
+    holds: its checks ran on those (item 3821)."""
     argv: list[str] = [
         "git", "log", "--first-parent", f"--since={counted_since(run.created_at, MARGIN)}", "--name-only",
-        "--no-renames", "--format=", "origin/main",
+        "--no-renames", "--format=", "origin/main", f"^{head}",
     ]  # fmt: skip
     return [line for line in _run(argv).splitlines() if line]
 
@@ -801,7 +804,7 @@ def merge(number: int, method: str) -> int:
         if lane is not None:
             raise MergeRefused(skipped_checks_refusal(lane))
     # A head brought up to main since (item 1078): its checks ran on main as it is, every file of it.
-    moved: list[str] = [] if _holds(head, "origin/main") else _moved_since(run)
+    moved: list[str] = [] if _holds(head, "origin/main") else _moved_since(run, head)
     shared: list[str] = [
         path
         for path in shared_files(changed, moved)
