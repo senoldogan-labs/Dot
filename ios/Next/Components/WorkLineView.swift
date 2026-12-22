@@ -26,6 +26,7 @@ func workLineWords(_ now: WorkNow) -> String? {
     case .waitingForYou: String(localized: "Waiting for you", comment: "Work line: an approval or a question waits for the owner")
     case .waitingAway: String(localized: "Waiting for you to step away from the Mac", comment: "Work line: a step needs the Mac's own pointer or keyboard and waits until the owner leaves the Mac")
     case .modelWait(let reason, let retryAt): modelWaitWords(reason, retryAt: retryAt)
+    case .compacting: String(localized: "Summarising earlier messages", comment: "Work line: the chat grew long, and its older part is summarised before the next step (item 3762)")
     case .stopping: String(localized: "Stopping", comment: "Work line: Stop was pressed and the run has not ended")
     }
 }
@@ -146,7 +147,7 @@ enum ChatWorkLine: Equatable, Sendable {
 }
 
 /// An ask or Stop wins over a waiting command. Open steps can say the work themselves (item 2240); queued and typing
-/// always need the live line, even with steps visible (item 1919). The answer in sight speaks for itself.
+/// always need the live line, even with steps visible (item 1919), as a summary under way does, which has no row (item 3762). The answer in sight speaks for itself.
 func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, stepsOpen: Bool) -> ChatWorkLine {
     if case .modelWait(let reason, let retryAt) = now { return .modelWait(words: modelWaitWords(reason, retryAt: retryAt)) }
     if now != .stopping, now != .waitingForYou, case .tool(let step)? = activity, let words = waitingWords(step) {
@@ -154,7 +155,7 @@ func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, st
     }
     if linesTheWork, stepsOpen, streamDrawsTheWork(now) { return .fold }
     if now == .writing { return .none }
-    return linesTheWork || now == .queued || now == .typing ? .live : .none
+    return linesTheWork || now == .queued || now == .typing || now == .compacting ? .live : .none
 }
 
 /// The live line: the bot's face, the words shimmering with "…", a soft fade when the words change.
@@ -232,7 +233,7 @@ struct WorkLineView: View {
 func streamDrawsTheWork(_ now: WorkNow) -> Bool {
     switch now {
     case .thinking, .tool, .handoff, .told, .waitingAway: true
-    case .queued, .typing, .writing, .waitingForYou, .modelWait, .stopping: false
+    case .queued, .typing, .writing, .waitingForYou, .modelWait, .compacting, .stopping: false
     }
 }
 

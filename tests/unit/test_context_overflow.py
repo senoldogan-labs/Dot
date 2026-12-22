@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import Callable, Sequence
 from types import SimpleNamespace
@@ -10,9 +11,11 @@ from typing import Any, cast
 import pytest
 
 from dotagent.agent import loop
+from dotagent.agent.attachments import RunInbox, UserInput
 from dotagent.agent.continuity import SUMMARY_SECTIONS, RunLedger, new_ledger
 from dotagent.agent.loop import (
     Compaction,
+    CompactionSteeredError,
     ContextTooSmallError,
     _context_overflow,
     _effective_context_tokens,
@@ -146,6 +149,14 @@ async def test_shrunk_for_overflow_does_not_guess_ceiling_when_error_names_none(
     assert learned == {}
 
 
+async def test_a_cut_a_message_ended_asks_the_step_again_without_spending_its_one_retry() -> None:
+    async def fit(_target: int, _offered: tuple[ToolSpec, ...]) -> int:
+        raise CompactionSteeredError("a message arrived", {})
+
+    error = ProviderHttpError("provider answered HTTP 400: prompt is too long", 400, {})
+    assert await _shrunk_for_overflow(error, False, CONTEXT_TOKENS, 100_000, (), fit, {}, "anthropic:sonnet") == 100_000
+
+
 def test_effective_context_tokens_uses_learned_ceiling_for_cloud_model() -> None:
     config = load_default_config()
     ref = ModelRef(provider="anthropic", model="claude-sonnet-4-5")
@@ -192,6 +203,7 @@ def _fit_agent(note_tokens: int, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, 
         ),
         run=SimpleNamespace(id="run-1", thread_id="thread-1"),
         gate=SimpleNamespace(rewrite_from_outside=lambda: None),
+        inbox=RunInbox(),
     )
     return cast(Any, agent), events, written
 
@@ -216,7 +228,7 @@ async def test_a_compaction_above_the_summary_point_but_inside_the_window_is_kep
     assert 8_500 < estimated <= _FIT_WINDOW
     assert current[0].content.startswith("nnn")
     assert ledger.compactions == 1
-    assert events == ["compacted"]
+    assert events == ["compacting", "compacted"]
     assert written == [current]
 
 
@@ -224,7 +236,7 @@ async def test_a_compaction_still_over_the_window_stops_the_run(monkeypatch: pyt
     agent, events, written = _fit_agent(11_000, monkeypatch)
     with pytest.raises(ContextTooSmallError, match="does not fit"):
         await _fit_context(agent, _fit_history(), system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW)
-    assert events == []
+    assert events == ["compacting"]
     assert written == []
 
 
@@ -251,7 +263,7 @@ async def test_a_compaction_kept_above_the_summary_point_is_not_followed_by_anot
     assert 8_500 < again <= _FIT_WINDOW
     assert kept == same
     assert ledger.compactions == 1
-    assert events == ["compacted"]
+    assert events == ["compacting", "compacted"]
     assert len(written) == 1
 
     agent, events, written = _fit_agent(4_000, monkeypatch)
@@ -265,7 +277,34 @@ async def test_a_compaction_kept_above_the_summary_point_is_not_followed_by_anot
     assert after[0].content.startswith("nnn")
     assert ledger.compactions == 2
     assert ledger.compacted_at == smaller
-    assert events == ["compacted"]
+    assert events == ["compacting", "compacted"]
+
+
+async def test_a_message_to_the_run_ends_a_summary_under_way_and_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent, events, written = _fit_agent(4_000, monkeypatch)
+    writing, given_up = asyncio.Event(), asyncio.Event()
+
+    async def compact(*_args: object) -> Compaction:
+        writing.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            given_up.set()
+        raise AssertionError("the summary never ends")
+
+    monkeypatch.setattr(loop, "_compact", compact)
+    fitting = asyncio.create_task(
+        _fit_context(agent, _fit_history(), system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW)
+    )
+    await writing.wait()
+    agent.inbox.put_nowait(UserInput(text="Leave it.", files=(), question_id=None, vouches=True, said="Leave it."))
+    with pytest.raises(CompactionSteeredError):
+        await asyncio.wait_for(fitting, 5)
+    assert given_up.is_set()
+    assert (events, written) == (["compacting"], [])
+    assert agent.inbox.first().text == "Leave it."
 
 
 # A cloud model with the usual budget writes the summary of a run whose own window is 16,000 tokens.
@@ -292,8 +331,9 @@ def _compacting_agent(
         limits.append(int(asked.group(1).replace(",", "")))
         return ModelReply.model_construct(text=writes(limits[-1]), thinking="", finish="stop", raw_finish="stop")
 
-    async def emit(_run_id: str, _kind: str, data: JsonObject, _durable: bool) -> None:
-        events.append(data)
+    async def emit(_run_id: str, kind: str, data: JsonObject, _durable: bool) -> None:
+        if kind == "compacted":
+            events.append(data)
 
     async def rewrite(_thread_id: str, _before: Sequence[Message], _after: Sequence[Message]) -> None:
         return None
@@ -314,6 +354,7 @@ def _compacting_agent(
         ),
         run=SimpleNamespace(id="run-1", thread_id="thread-1", model="anthropic:claude-sonnet-4-5"),
         gate=SimpleNamespace(rewrite_from_outside=lambda: None),
+        inbox=RunInbox(),
     )
     return cast(Any, agent), events, limits
 
@@ -407,7 +448,7 @@ async def test_a_long_message_after_a_long_answer_is_kept_and_the_answer_summari
     )
     assert current[1:] == [said]
     assert estimated < _FIT_WINDOW
-    assert events == ["compacted"]
+    assert events == ["compacting", "compacted"]
 
 
 @pytest.mark.parametrize(("tokens", "window", "refused"), [(14_000, 10_000, True), (11_000, 10_000, False)])

@@ -484,6 +484,9 @@ async def delegated_specs(store: Store, run: RunRecord, specs: tuple[ToolSpec, .
 # BACKGROUND_SOURCE, which imports this module.
 _UNASKED_SOURCES: frozenset[str] = UNWATCHED_SOURCES | {NOTICE_SOURCE, RESUME_SOURCE, "background"}
 
+# The older part of the run is being summarised (item 3762): writing that can take minutes, and the phone says so until
+# the ``compacted`` event, the message that cut it short or the next step.
+COMPACTING_EVENT: str = "compacting"
 _SUMMARY_ATTEMPTS: int = 3
 # The most skills named under a message (item 404), and how many of the best fitting are named though the instructions
 # list them too (item 2436): the owner's last week called the skill tool in 7 % of 199 runs with the skills listed in
@@ -1245,6 +1248,11 @@ class ContextTooSmallError(ConfigError):
     results shortened: another summary would not make the prompt smaller, so the run stops instead."""
 
 
+class CompactionSteeredError(DotError):
+    """A message to the run arrived while its older part was summarised (item 3762): the summary was given up, nothing
+    of the history changed, and the message is read before the step is fitted again."""
+
+
 # The least a tool result in the newest messages is shortened to when they are cut down to fit a window.
 _TAIL_RESULT_FLOOR: int = 2_000
 
@@ -1417,7 +1425,8 @@ async def _fit_context(
 ) -> tuple[list[Message], int, RunLedger]:
     """Fit the prompt to the step's window: drop stale screenshots, shorten
     old output, then compact. The messages a compaction keeps and the parts of its note are sized to the context, so
-    that a compaction leaves room for the steps after it."""
+    that a compaction leaves room for the steps after it. :class:`CompactionSteeredError` when a message to the run
+    arrived while the summary was written: the history, stored and given, is then as it was."""
     config: AgentConfig = agent.runtime.config.agent
     current: list[Message] = drop_old_images(history, config.keep_recent_screenshots)
     estimated: int = round(estimate_tokens([system, *current], specs) * ratio)
@@ -1443,7 +1452,10 @@ async def _fit_context(
             room_tokens: int = int(context_tokens / ratio) - fixed - kept_tokens
             ledger = with_compaction(ledger)
             part_chars: int = round(context_tokens / ratio * _SUMMARY_SHARE * CHARS_PER_TOKEN)
-            compaction: Compaction = await _compact(agent, head, ledger, part_chars, room_tokens)
+            await agent.runtime.bus.emit(agent.run.id, COMPACTING_EVENT, {"summarised_messages": len(head)}, True)
+            compaction: Compaction = await _compaction_unless_steered(
+                agent.inbox, _compact(agent, head, ledger, part_chars, room_tokens)
+            )
             # The note is written by a model out of what tools returned: from here on a yolo run puts the steps that
             # reach outside the Mac, read a secret, install, change Dot's own files or fill a login to the main model
             # first, as it does after a page read (item 1219).
@@ -3449,22 +3461,39 @@ async def _lost_while_silent(
         await asyncio.sleep(_CHECK_EVERY_S)
 
 
+async def _raced_with_a_message[T](inbox: RunInbox, work: Awaitable[T]) -> asyncio.Future[T]:
+    """``work``, ended: it came to its end, or was cancelled because a message to the run (a steer, a hold, the answer
+    to a question) arrived first."""
+    task: asyncio.Future[T] = asyncio.ensure_future(work)
+    heard: asyncio.Task[None] = asyncio.ensure_future(inbox.arrival())
+    racing: set[asyncio.Future[T] | asyncio.Task[None]] = {task, heard}
+    try:
+        await asyncio.wait(racing, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        heard.cancel()
+        if not task.done():
+            task.cancel()
+        await asyncio.wait(racing)
+    return task
+
+
+async def _compaction_unless_steered(inbox: RunInbox, work: Awaitable[Compaction]) -> Compaction:
+    """The compaction ``work`` writes, unless a message to the run arrives first (item 3762): the summary is then given
+    up, which :class:`CompactionSteeredError` says, and the loop reads the message before it fits the step again. A
+    summary that is ready is kept, whatever arrived with it: it is paid for, and the step after it gives way."""
+    task: asyncio.Future[Compaction] = await _raced_with_a_message(inbox, work)
+    if task.cancelled():
+        raise CompactionSteeredError("a message to the run arrived while its older part was summarised", {})
+    return task.result()
+
+
 async def _complete_unless_steered(inbox: RunInbox, call: Awaitable[ModelReply]) -> ModelReply | None:
     """Await the model's reply to a step, unless a message to the run (a steer, the answer to a question) arrives
     first: the call is then cancelled and ``None`` returned, and the loop reads the message, which stays in the inbox,
     before it asks again (item 509). When the reply and a waiting message are both ready, the reply is superseded
     too: ``None`` is returned and the reply, failed or not, is dropped with its token usage (item 3632). Otherwise an
     error of the call is raised as it was."""
-    reply_task: asyncio.Future[ModelReply] = asyncio.ensure_future(call)
-    heard: asyncio.Task[None] = asyncio.ensure_future(inbox.arrival())
-    racing: set[asyncio.Future[ModelReply] | asyncio.Future[None]] = {reply_task, heard}
-    try:
-        await asyncio.wait(racing, return_when=asyncio.FIRST_COMPLETED)
-    finally:
-        heard.cancel()
-        if not reply_task.done():
-            reply_task.cancel()
-        await asyncio.wait(racing)
+    reply_task: asyncio.Future[ModelReply] = await _raced_with_a_message(inbox, call)
     if reply_task.cancelled():
         return None
     if inbox.asks():
@@ -3564,6 +3593,14 @@ async def _until_reached(cancel: asyncio.Event, runtime: Runtime, ref: ModelRef,
             return False
         if await runtime.router.reaches(ref):
             return True
+
+
+async def _notes_of_ended_commands(agent: AgentRun) -> tuple[Message, ...]:
+    """The stored note of the commands in the background of the run's chat that ended since the last step, told once
+    (item 437); none when none did. A system note, not a message of the owner: it clears no taint and is no
+    instruction."""
+    ended: list[TerminalSession] = agent.runtime.terminals.take_ended(agent.run.thread_id)
+    return (await _stored_note(agent, f"[system note] {ended_notices(ended)}"),) if ended else ()
 
 
 async def _mind_hold(agent: AgentRun, sent: UserInput, held_since: float | None, steps: int) -> float | None:
@@ -4151,7 +4188,9 @@ async def _shrunk_for_overflow(
     the estimate, or gentler cuts when half squeezes below the fixed prompt floor (item 2925). Records the learned
     ceiling in ``learned`` for ``model_label`` so later steps of the run compact proactively instead of overflowing
     again. ``None`` for any other error, and when nothing more could be cut: the provider's own rejection is then the
-    answer, handled as any other. A step already asked again so (``retried``) is not again."""
+    answer, handled as any other. A step already asked again so (``retried``) is not again. ``estimated`` itself when a
+    message to the run ended the cut (:class:`CompactionSteeredError`): nothing was cut, and the step is asked again
+    with the message."""
     if retried or not _context_overflow(error):
         return None
     reported: int | None = _reported_context_limit(error)
@@ -4162,6 +4201,8 @@ async def _shrunk_for_overflow(
             reduced: int = await fit(target, offered)
         except ContextTooSmallError:
             continue
+        except CompactionSteeredError:
+            return estimated
         if reduced < estimated:
             return reduced
     return None
@@ -4992,11 +5033,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             if newcomers:
                 known_agents.update(member.id for member in newcomers)
                 history.append(await _stored_note(agent, _new_teammates_note(newcomers)))
-        # The commands in the background of this chat that ended since the last step, told once (item 437). A system
-        # note, not a message of the owner: it clears no taint and is no instruction.
-        commands_ended: list[TerminalSession] = runtime.terminals.take_ended(run.thread_id)
-        if commands_ended:
-            history.append(await _stored_note(agent, f"[system note] {ended_notices(commands_ended)}"))
+        history.extend(await _notes_of_ended_commands(agent))
         # The other runs at work and what they hold, said again whenever that changes (item 301).
         others: str = peers_note(runtime.peers.others(run.id), runtime.workspace)
         if others and others != peers_said:
@@ -5039,11 +5076,15 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             already_retried,
             retry_routed,
         )
-        route_skip = False
-        retry_after_compaction = False
         step_ref: ModelRef = ref if routed is None else routed.ref
         step_window: int = _effective_context_tokens(runtime.config, step_ref, learned_windows)
-        estimated: int = await fit_step_context(step_window, offered)
+        try:
+            estimated: int = await fit_step_context(step_window, offered)
+        except CompactionSteeredError:
+            # What the step was to be asked with stands (``route_skip``, ``retry_after_compaction``).
+            log.info("compaction_steered", run_id=run.id, step=steps + 1)
+            continue
+        route_skip = retry_after_compaction = False
         effort: Effort = run.effort if run.effort is not None else runtime.config.models.effort
         # The routed model's level nearest to the run's; the run's own where the model offers no choice.
         routed_effort: Effort | None = None if routed is None else effective_effort(routed.info.efforts, effort)
@@ -5155,7 +5196,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                     after=reduced,
                 )
                 await sink(_RESET)
-                retry_after_compaction = True
+                retry_after_compaction = reduced < estimated
                 retry_routed = routed
                 steps -= 1
                 continue

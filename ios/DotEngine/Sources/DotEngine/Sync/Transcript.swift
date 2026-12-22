@@ -315,6 +315,9 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
     /// chosen, the one that answers now and why, as the daemon says it ("quota exhausted"). The web says it in the
     /// steps; without it the chat named the model chosen while another did the work.
     case modelSwitched(id: String, from: String, to: String, reason: String)
+    /// The older part of the chat was summarised and not cleanly (a `compacted` event, item 3762): Dot may have lost some
+    /// of it. A clean summary says nothing.
+    case condensed(id: String, flaw: SummaryFlaw)
     /// One of the owner's bots, run on a part this chat handed it, ended other than done (item 2719, the web's "<bot>
     /// failed" and "<bot> was stopped"): `status` is `failed` or `cancelled`. The helper's row is no line of the chat,
     /// and such a run has no answer of its own to show.
@@ -368,7 +371,7 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
     public var id: String {
         switch self {
         case .owner(let id, _, _, _), .note(let id, _), .helperReport(let id, _), .workReport(let id, _), .taskResult(let id, _), .answer(let id, _, _, _), .thought(let id, _, _), .plan(let id, _), .ended(let id, _, _),
-            .limit(let id, _), .modelSwitched(let id, _, _, _), .agentEnded(let id, _, _), .jobReplay(let id, _, _, _, _), .automation(let id, _, _), .page(let id, _), .chart(let id, _), .products(let id, _), .posts(let id, _), .action(let id, _), .firstWords(let id, _), .scopeAdded(let id, _),
+            .limit(let id, _), .modelSwitched(let id, _, _, _), .condensed(let id, _), .agentEnded(let id, _, _), .jobReplay(let id, _, _, _, _), .automation(let id, _, _), .page(let id, _), .chart(let id, _), .products(let id, _), .posts(let id, _), .action(let id, _), .firstWords(let id, _), .scopeAdded(let id, _),
             .images(let id, _):
             id
         case .tool(let entry): entry.id
@@ -722,6 +725,25 @@ public func reactionsOn(_ held: [ReactionRecord], run: String, message: String, 
 // MARK: Building one run
 
 /// What a row is, for the filter (the table above).
+/// What is wrong with a summary of the older part of a chat (item 3762).
+public enum SummaryFlaw: Sendable, Equatable {
+    /// No model wrote one: only the newest part of those messages was kept, as it was.
+    case unwritten
+    /// The check of the summary found a part missing, or a name the chat never had.
+    case unsure
+
+    /// The flaw a `compacted` event tells of; `nil` for a clean summary.
+    init?(_ event: EventRecord) {
+        if event.data["method"]?.string == "mechanical" {
+            self = .unwritten
+        } else if event.data["check"]?["ok"]?.bool == false {
+            self = .unsure
+        } else {
+            return nil
+        }
+    }
+}
+
 enum Category: Equatable {
     case owner
     case note
@@ -884,6 +906,9 @@ private func runItems(
                 Built(
                     item: .modelSwitched(id: "ms:\(event.id)", from: from, to: to, reason: event.data["reason"]?.string ?? ""), category: .note,
                     start: event.ts, end: event.ts))
+        case "compacted":
+            guard let flaw: SummaryFlaw = SummaryFlaw(event) else { continue }
+            items.append(Built(item: .condensed(id: "cp:\(event.id)", flaw: flaw), category: .note, start: event.ts, end: event.ts))
         case "job_replay":
             guard let steps: Int = event.data["steps"]?.int else { continue }
             let stoppedAt: Int? = event.data["done"]?.bool == true ? nil : event.data["stopped_at"]?.int

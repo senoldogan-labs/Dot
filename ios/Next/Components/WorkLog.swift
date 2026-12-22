@@ -617,6 +617,16 @@ func jobReplayReason(_ reason: String) -> String {
     }
 }
 
+/// The line of a summary of the older messages that may have lost some of them (item 3762).
+func summaryFlawWords(_ flaw: SummaryFlaw) -> String {
+    switch flaw {
+    case .unwritten:
+        String(localized: "Dot could not summarise the earlier messages and kept only the newest of them", comment: "Chat: the chat grew long and no model could write a summary of its older part")
+    case .unsure:
+        String(localized: "Earlier messages were summarised; something in the summary may be missing or wrong", comment: "Chat: the chat grew long and the check of the summary of its older part found a problem")
+    }
+}
+
 /// The line of a run whose model could not answer (item 2317, the web's `timeline.modelSwitched`): the model chosen, why,
 /// and the one Dot went on with, so that the chat never names the model chosen while another does the work.
 func modelSwitchWords(from: String, to: String, reason: String, label: (String) -> String) -> String {

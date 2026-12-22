@@ -9,7 +9,7 @@ reports as the size of each prompt the size the loop estimates for it.
 import asyncio
 import re
 import secrets
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from itertools import pairwise
 
 import pytest
@@ -217,6 +217,20 @@ class RunawayMainProvider(SummarisingProvider):
         return reply
 
 
+class HangingSummaryProvider(SummarisingProvider):
+    """The scripted model whose first summary never ends."""
+
+    def __init__(self, script: ScriptedProvider) -> None:
+        super().__init__(script)
+        self.summarising: asyncio.Event = asyncio.Event()
+
+    async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
+        if request.session_key.endswith(_SUMMARY_KEY) and not self.summarising.is_set():
+            self.summarising.set()
+            await asyncio.Event().wait()
+        return await super().complete(request, sink)
+
+
 class StubbornMainProvider(SummarisingProvider):
     """The scripted model next to the main model that leaves PROBLEMS out of every summary, asked for it or not."""
 
@@ -235,6 +249,20 @@ async def _play(config: AppConfig, login_env: dict[str, str], turns: Sequence[Sc
 async def _play_with(config: AppConfig, login_env: dict[str, str], model: SummarisingProvider) -> Played:
     """``GOAL`` as an unattended run of ``model``, registered as the provider of the scripted model, in a throw-away
     home."""
+
+    async def nothing(_manager: RunManager, _run_id: str) -> None:
+        return None
+
+    return await _play_beside(config, login_env, model, nothing)
+
+
+async def _play_beside(
+    config: AppConfig,
+    login_env: dict[str, str],
+    model: SummarisingProvider,
+    beside: Callable[[RunManager, str], Awaitable[None]],
+) -> Played:
+    """:func:`_play_with`, with ``beside`` done while the run works."""
     with scratch_home() as home, eval_environment(home, {}):
         runtime: Runtime = await open_runtime(config, login_env)
         try:
@@ -246,6 +274,7 @@ async def _play_with(config: AppConfig, login_env: dict[str, str], model: Summar
                     GOAL, "task", SCRIPTED_MODEL, None, EVAL_SOURCE, None, None, "standard", None, "ask", False, ()
                 )
                 async with asyncio.timeout(_TIME_LIMIT_S):
+                    await beside(manager, run.id)
                     record: RunRecord = await manager.wait(run.id)
             finally:
                 await manager.shutdown()
@@ -386,6 +415,27 @@ async def test_a_run_that_passes_the_point_of_summary_compacts_to_stay_inside_th
     ]
     assert len(gaps) == len(played.compactions) - 1
     assert min(gaps) > 1
+
+
+async def test_a_message_sent_while_a_summary_is_written_is_read_before_the_next_step(
+    login_env: dict[str, str],
+) -> None:
+    """Item 3762: the summary under way, which can take minutes, is given up for it and written again after it."""
+    model: HangingSummaryProvider = HangingSummaryProvider(ScriptedProvider(_PROVIDER, _reading(20)))
+    said: str = "Only the last hour matters."
+
+    async def steer(manager: RunManager, run_id: str) -> None:
+        await model.summarising.wait()
+        manager.steer(run_id, said, ())
+
+    played: Played = await _play_beside(_compacting(20), login_env, model, steer)
+    assert played.record.status == "done"
+    assert played.compactions[0]["method"] == "model"
+    asked: list[bool] = [said in _said(step) for step in played.steps]
+    first: int = asked.index(True)
+    # The step after the first summary is the first that holds the message, in its own words and not in a summary's.
+    assert any(message.role == "user" and message.content == said for message in played.steps[first].messages)
+    assert _SUMMARY not in _said(played.steps[first - 1]) and _SUMMARY in _said(played.steps[first])
 
 
 async def test_a_main_model_that_fails_leaves_the_summary_to_the_runs_own_model_and_is_named(

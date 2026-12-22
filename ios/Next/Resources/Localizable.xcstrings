@@ -7493,6 +7493,17 @@
         }
       }
     },
+    "Dot could not summarise the earlier messages and kept only the newest of them": {
+      "comment": "Chat: the chat grew long and no model could write a summary of its older part",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot önceki mesajları özetleyemedi, yalnızca en yenilerini tuttu"
+          }
+        }
+      }
+    },
     "Dot could not turn off private previews. Try again, or set Show Previews to Never in iPhone Settings.": {
       "comment": "Notifications: unable to remove the private preview key",
       "localizations": {
@@ -8552,6 +8563,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Önceki etkinlik yüklenemedi. Yeniden dene"
+          }
+        }
+      }
+    },
+    "Earlier messages were summarised; something in the summary may be missing or wrong": {
+      "comment": "Chat: the chat grew long and the check of the summary of its older part found a problem",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önceki mesajlar özetlendi; özette eksik ya da yanlış bir şey olabilir"
           }
         }
       }
@@ -22730,6 +22752,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Önerilen modeller"
+          }
+        }
+      }
+    },
+    "Summarising earlier messages": {
+      "comment": "Work line: the chat grew long, and its older part is summarised before the next step (item 3762)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önceki mesajları özetliyor"
           }
         }
       }

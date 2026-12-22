@@ -87,6 +87,14 @@ final class MascotTests: XCTestCase {
         }
     }
 
+    /// Item 3762: a summary under way has no row in the work log, so the live line says it with the steps open too.
+    func testASummaryUnderWayHasTheLiveLineWithTheStepsOpen() {
+        let line = chatWorkLine(.compacting, activity: nil, linesTheWork: true, stepsOpen: true)
+        XCTAssertEqual(line, .live)
+        XCTAssertTrue(workLineMoves(.compacting))
+        XCTAssertFalse(MascotAtWork(.compacting, line: line, allowsWords: true).showsWords)
+    }
+
     func testModelWaitIsStillAndCannotBeReplacedByWorkWordsOrAnOlderTool() {
         let now: WorkNow = .modelWait(.rateLimit, retryAt: 1234)
         let tool = HelperStep(tool: "wait_until", target: "", line: "Checking", at: 0)
