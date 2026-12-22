@@ -425,7 +425,9 @@ final class FakeDaemon: @unchecked Sendable {
 
     /// The fate of a request before it reaches the routes: offline, a failure the test asked for.
     func fate(method: String, path: String, query: [String: String], body: Data?, authorization: String?) -> Reply? {
-        lock.withLock {
+        // A failure the test asked for never reaches `reply`, so a test waiting on the request is told here.
+        defer { told() }
+        return lock.withLock {
             log.append(Seen(method: method, path: path, query: query, body: body, authorization: authorization))
             if isOffline { return Reply(status: 0, body: Data(), stream: false, lost: true) }
             if let at: Int = failures.firstIndex(where: { $0.matches(method, path) }) {

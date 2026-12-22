@@ -352,6 +352,11 @@ class OpenCodeMissing(OpenCodeError):
     """The ``opencode`` program that runs Zen's free models (item 283) is not installed."""
 
 
+class OpenCodeUnsupported(OpenCodeError):
+    """The installed ``opencode`` program is one Dot cannot work with: older than the oldest it speaks to (item
+    3824)."""
+
+
 class OpenCodeStartTimedOut(OpenCodeError):
     """OpenCode's server did not answer within ``[providers.opencode] start_timeout_s`` of its start (item 1092)."""
 

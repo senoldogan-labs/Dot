@@ -10,8 +10,13 @@ row of the store (:data:`SCHEDULE_RETRIES_KEY`), each change one write: the try 
 and the last one started, which a try's claim writes before its run starts, so a crash loses a try rather than
 repeating it. Every function here is pure but :func:`end_facts` and the ``*_stored`` ones, which read or write the
 store.
+
+A try is of the task as it ran (item 3685): the run of each firing keeps what its schedule ran
+(:data:`SCHEDULE_FIRING_EVENT`), the try keeps it with it, and one whose schedule was switched off, removed or changed
+in what it runs since then is not started.
 """
 
+import hashlib
 from collections import Counter
 from collections.abc import Sequence
 from typing import Literal
@@ -21,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
 from dotagent.agent.resume import SENT_OUT_FLAGS, InterruptedCall, interrupted_calls
 from dotagent.core.errors import FailureKind, StoreError
+from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.types import FrozenModel
 from dotagent.policy.types import Flag
 from dotagent.runtime import Runtime
@@ -29,11 +35,13 @@ from dotagent.scheduler.records import read_record
 from dotagent.scheduler.timing import format_local
 from dotagent.store.db import Store
 from dotagent.store.endings import Ending, classify_ending
-from dotagent.store.models import EventRecord, ResultStep, RunRecord
+from dotagent.store.models import EventRecord, ResultStep, RunRecord, ScheduleRecord
 from dotagent.tools.delegate import DELEGATE_TOOL
 
 # The event of a try's run, which says what it tries again and why: its run page shows it, and a try is never tried.
 SCHEDULE_RETRY_EVENT: str = "schedule_retry"
+# The event of a firing's run that keeps what its schedule ran (:class:`FiredAs`), for a try of it.
+SCHEDULE_FIRING_EVENT: str = "schedule_firing"
 # How long after its end a cut, failed or stalled task is tried again (OpenMausBot waits as long).
 RETRY_AFTER_S: float = 15.0
 # How long after the Claude plan's reset a task its limit stopped starts again.
@@ -57,13 +65,26 @@ _HAPPENED: dict[RetryWhy, str] = {
 }
 
 
+class FiredAs(FrozenModel):
+    """What a firing ran of its schedule: the schedule's name, the fingerprint of what it runs (:func:`what_runs`),
+    whether that firing left it switched on (a one-time schedule that fired at its time is switched off by it) and
+    whether the owner started it by hand, whose end is told whatever the schedule's level of notices."""
+
+    name: str
+    what: str
+    stays_on: bool
+    by_hand: bool = False
+
+
 class PendingRetry(FrozenModel):
-    """A try waiting for its time: the task it tries again, why, when it is due and when that task ended."""
+    """A try waiting for its time: the task it tries again, why, when it is due, when that task ended and what its
+    firing ran (``None`` for a try kept before item 3685)."""
 
     from_run_id: str
     why: RetryWhy
     due_at: float
     ended_at: float
+    fired: FiredAs | None = None
 
 
 class StartedRetry(FrozenModel):
@@ -220,6 +241,32 @@ def decide(facts: EndFacts, now: float) -> Retry | NoRetry | None:
     return Retry(pending=PendingRetry(from_run_id=facts.run_id, why=why, due_at=due, ended_at=facts.ended_at))
 
 
+def what_runs(record: ScheduleRecord) -> str:
+    """A fingerprint of what a firing of ``record`` runs: its goal, mode, command, skills and bot. Its name, its times
+    and how it runs (model, reasoning level, approvals) are not in it: a try takes those as they are when it starts."""
+    command: JsonValue = None if record.options.command is None else record.options.command.model_dump(mode="json")
+    said: list[JsonValue] = [record.goal, record.mode, command, list(record.options.skills), record.options.agent_id]
+    return hashlib.sha256(dumps_compact(said).encode("utf-8")).hexdigest()
+
+
+def fired_as(record: ScheduleRecord, stays_on: bool, by_hand: bool) -> FiredAs:
+    """What a firing of ``record`` runs, which leaves it switched on or not (``stays_on``) and was started by the
+    owner's hand or not (``by_hand``)."""
+    return FiredAs(name=record.name, what=what_runs(record), stays_on=stays_on, by_hand=by_hand)
+
+
+def edited_since(fired: FiredAs | None, record: ScheduleRecord) -> str | None:
+    """Why the task of a firing (``fired``) is not tried again for what was done to its schedule ``record`` since, or
+    ``None``: it was switched off, or what it runs was changed. A one-time schedule that fired at its time is off by
+    that firing, not by the owner."""
+    was_on: bool = record.cron is not None or (fired is not None and fired.stays_on)
+    if was_on and not record.enabled:
+        return "its schedule was switched off"
+    if fired is not None and fired.what != what_runs(record):
+        return "what its schedule runs was changed"
+    return None
+
+
 def happened(why: RetryWhy) -> str:
     """What happened to a task that is tried again for ``why``, after "the task" or "its task"."""
     return _HAPPENED[why]
@@ -258,6 +305,27 @@ def without_pending(retries: ScheduleRetries, schedule_id: str, from_run_id: str
         return retries
     return ScheduleRetries(
         pending={key: value for key, value in retries.pending.items() if key != schedule_id}, started=retries.started
+    )
+
+
+def postponed(retries: ScheduleRetries, schedule_id: str, from_run_id: str, due_at: float) -> ScheduleRetries:
+    """``retries`` with the try of ``from_run_id`` waiting for ``schedule_id`` due at ``due_at``; unchanged when that
+    try no longer waits."""
+    waiting: PendingRetry | None = retries.pending.get(schedule_id)
+    if waiting is None or waiting.from_run_id != from_run_id:
+        return retries
+    return with_pending(retries, schedule_id, waiting.model_copy(update={"due_at": due_at}))
+
+
+def unclaimed(retries: ScheduleRetries, schedule_id: str, pending: PendingRetry) -> ScheduleRetries:
+    """``retries`` once the claim of the try ``pending`` is taken back, as its run did not start: it waits again. Only
+    while the claim stands: a firing since superseded it, and nothing changes."""
+    started: StartedRetry | None = retries.started.get(schedule_id)
+    if started is None or started.from_run_id != pending.from_run_id:
+        return retries
+    return ScheduleRetries(
+        pending={**retries.pending, schedule_id: pending},
+        started={key: value for key, value in retries.started.items() if key != schedule_id},
     )
 
 
@@ -327,6 +395,35 @@ async def drop_stored(store: Store, schedule_id: str, from_run_id: str) -> None:
         SCHEDULE_RETRIES_KEY,
         lambda raw: without_pending(parse_retries(raw), schedule_id, from_run_id).model_dump_json(),
     )
+
+
+async def postpone_stored(store: Store, schedule_id: str, from_run_id: str, due_at: float) -> None:
+    """Move the try of ``from_run_id`` waiting for ``schedule_id`` to ``due_at`` (:func:`postponed`)."""
+    await retries_stored(store)
+    await store.kv_update(
+        SCHEDULE_RETRIES_KEY,
+        lambda raw: postponed(parse_retries(raw), schedule_id, from_run_id, due_at).model_dump_json(),
+    )
+
+
+async def unclaim_stored(store: Store, schedule_id: str, pending: PendingRetry) -> None:
+    """Take back the claim of the try ``pending`` of ``schedule_id`` (:func:`unclaimed`)."""
+    await retries_stored(store)
+    await store.kv_update(
+        SCHEDULE_RETRIES_KEY, lambda raw: unclaimed(parse_retries(raw), schedule_id, pending).model_dump_json()
+    )
+
+
+async def fired_stored(store: Store, run_id: str) -> FiredAs | None:
+    """What the firing that started ``run_id`` ran (:data:`SCHEDULE_FIRING_EVENT`), ``None`` for a run without that
+    record: one from before item 3685, or one a crash cut before it was written."""
+    event: EventRecord | None = await store.last_event(run_id, SCHEDULE_FIRING_EVENT)
+    if event is None:
+        return None
+    try:
+        return FiredAs.model_validate(event.data)
+    except ValidationError as exc:
+        raise StoreError("what a schedule's firing ran cannot be read", {"run_id": run_id, "error": str(exc)}) from exc
 
 
 async def supersede_stored(store: Store, schedule_id: str) -> None:

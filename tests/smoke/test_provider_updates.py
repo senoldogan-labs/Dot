@@ -95,7 +95,7 @@ class Mac:
 
 @pytest.fixture
 def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
-    """A Mac with Claude Code 2.1.332 and OpenCode 1.19.5 from npm, Firecrawl Local 0.1.0 from cargo, and the
+    """A Mac with Claude Code 2.1.332 and OpenCode 2.6.4 from npm, Firecrawl Local 0.1.0 from cargo, and the
     configuration that names them."""
     monkeypatch.delenv("DOT_CLAUDE", raising=False)
     monkeypatch.delenv("DOT_OPENCODE", raising=False)
@@ -105,7 +105,7 @@ def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
     claude: Path = _npm_package(
         tmp_path / "homebrew", "@anthropic-ai/claude-code", "claude", "2.1.332", "$version (Claude Code)"
     )
-    opencode: Path = _npm_package(tmp_path / "opencode", "opencode-ai", "opencode", "1.19.5", "opencode v$version")
+    opencode: Path = _npm_package(tmp_path / "opencode", "@opencode/cli", "opencode", "2.6.4", "opencode v$version")
     cargo_root: Path = tmp_path / "cargo"
     _executable(cargo_root / "bin" / "firecrawl-local", "#!/bin/sh\necho firecrawl-local 0.1.0\n")
     (cargo_root / ".crates.toml").write_text('[v1]\n"firecrawl-local 0.1.0" = ["firecrawl-local"]\n', encoding="utf-8")
@@ -167,7 +167,7 @@ def _registry(
     return httpx.AsyncClient(transport=httpx.MockTransport(answer))
 
 
-NEWER: dict[str, str] = {"@anthropic-ai/claude-code": "2.1.340", "opencode-ai": "1.19.6", "firecrawl-local": "0.2.0"}
+NEWER: dict[str, str] = {"@anthropic-ai/claude-code": "2.1.340", "@opencode/cli": "2.6.5", "firecrawl-local": "0.2.0"}
 
 
 async def _check(mac: Mac, newest: Mapping[str, str], before: UpdatesState | None) -> UpdatesState:
@@ -222,7 +222,8 @@ async def test_each_newer_version_is_installed_its_own_way_checked_and_told(mac:
         f"install --global --prefix {mac.claude.parents[1]} --no-audit --no-fund --ignore-scripts "
         "@anthropic-ai/claude-code@2.1.340",
         f"--prefix {claude_package} --ignore-scripts --if-present --workspaces=false run postinstall",
-        f"install --global --prefix {mac.opencode.parents[1]} --no-audit --no-fund --ignore-scripts opencode-ai@1.19.6",
+        f"install --global --prefix {mac.opencode.parents[1]} --no-audit --no-fund --ignore-scripts "
+        "@opencode/cli@2.6.5",
         f"--prefix {opencode_package} --ignore-scripts --if-present --workspaces=false run postinstall",
         f"install --locked --force --jobs 2 --root {mac.firecrawl.parents[1]} --version 0.2.0 firecrawl-local",
     ]
@@ -231,40 +232,40 @@ async def test_each_newer_version_is_installed_its_own_way_checked_and_told(mac:
 
 
 async def test_a_version_that_fails_its_check_is_put_back_and_not_tried_again(mac: Mac) -> None:
-    broken: dict[str, str] = {**mac.env, "BROKEN": "2.1.340 1.19.6 0.2.0"}
+    broken: dict[str, str] = {**mac.env, "BROKEN": "2.1.340 2.6.5 0.2.0"}
     state: UpdatesState = await _check(mac, NEWER, None)
     after, told = await _install(Mac(**{**mac.__dict__, "env": broken}), state, True)
     assert [outcome.result for outcome in told] == ["went_back", "went_back", "went_back"]
-    assert told[1].line == "OpenCode 1.19.6 failed its check, so Dot put 1.19.5 back."
+    assert told[1].line == "OpenCode 2.6.5 failed its check, so Dot put 2.6.4 back."
     assert "Segmentation fault" in told[1].detail
     # npm put the old version back from its cache, and cargo's program was copied back.
     assert any(
-        line.endswith("--ignore-scripts opencode-ai@1.19.5 --prefer-offline")
+        line.endswith("--ignore-scripts @opencode/cli@2.6.4 --prefer-offline")
         for line in mac.log.read_text(encoding="utf-8").splitlines()
     )
-    assert (mac.opencode.resolve().parents[1] / "version").read_text(encoding="utf-8") == "1.19.5"
+    assert (mac.opencode.resolve().parents[1] / "version").read_text(encoding="utf-8") == "2.6.4"
     assert "firecrawl-local 0.1.0" in mac.firecrawl.read_text(encoding="utf-8")
-    assert [record.failed_version for record in after.programs] == ["2.1.340", "1.19.6", "0.2.0"]
+    assert [record.failed_version for record in after.programs] == ["2.1.340", "2.6.5", "0.2.0"]
     again: UpdatesState = await _check(mac, NEWER, after)
     assert set(_states(again).values()) == {"failed_before"}
     assert not due(again)
     # A newer release than the one that failed is tried.
-    assert _states(await _check(mac, {**NEWER, "opencode-ai": "1.19.7"}, after))["opencode"] == "newer"
+    assert _states(await _check(mac, {**NEWER, "@opencode/cli": "2.6.6"}, after))["opencode"] == "newer"
 
 
 async def test_an_install_that_fails_leaves_the_old_version_and_says_the_command_and_its_output(mac: Mac) -> None:
-    failing: Mac = Mac(**{**mac.__dict__, "env": {**mac.env, "NPM_FAILS": "1.19.6"}})
+    failing: Mac = Mac(**{**mac.__dict__, "env": {**mac.env, "NPM_FAILS": "2.6.5"}})
     newest: dict[str, str] = {
         "@anthropic-ai/claude-code": "2.1.332",
-        "opencode-ai": "1.19.6",
+        "@opencode/cli": "2.6.5",
         "firecrawl-local": "0.1.0",
     }
     state: UpdatesState = await _check(mac, newest, None)
     after, told = await _install(failing, state, True)
     assert [(outcome.program, outcome.result) for outcome in told] == [("opencode", "failed")]
-    assert told[0].line == "OpenCode could not be updated to 1.19.6; 1.19.5 still runs."
-    assert "ended with 1: npm error 404 opencode-ai@1.19.6 is not in this registry" in told[0].detail
-    assert after.programs[1].failed_version == "1.19.6"
+    assert told[0].line == "OpenCode could not be updated to 2.6.5; 2.6.4 still runs."
+    assert "ended with 1: npm error 404 @opencode/cli@2.6.5 is not in this registry" in told[0].detail
+    assert after.programs[1].failed_version == "2.6.5"
 
 
 async def test_a_busy_dot_installs_nothing_and_the_update_stays_due(mac: Mac) -> None:
@@ -276,17 +277,17 @@ async def test_a_busy_dot_installs_nothing_and_the_update_stays_due(mac: Mac) ->
     assert not mac.log.exists()
 
 
-async def test_opencode_2_is_held_back_a_skipped_program_left_and_an_unknown_install_untouched(mac: Mac) -> None:
+async def test_the_next_major_opencode_is_held_back_a_skipped_one_left_and_an_unknown_one_untouched(mac: Mac) -> None:
     (mac.firecrawl.parents[1] / ".crates.toml").unlink()
     skipping: AppConfig = mac.config.model_copy(
         update={"updates": mac.config.updates.model_copy(update={"skip": ["claude_code"]})}
     )
-    async with _registry({**NEWER, "opencode-ai": "2.4.2"}, {}) as client:
+    async with _registry({**NEWER, "@opencode/cli": "3.0.0"}, {}) as client:
         state: UpdatesState = await check_all(skipping, mac.env, client, None, 1_000.0)
     assert _states(state) == {"claude_code": "skipped", "opencode": "held", "firecrawl_local": "unmanaged"}
     assert not due(state)
     by_program = {record.check.program: record.check for record in state.programs}
-    assert "OpenCode 2 drops the API Dot speaks" in by_program["opencode"].why
+    assert "another major version of OpenCode may change the API" in by_program["opencode"].why
     assert by_program["firecrawl_local"].installed == "0.1.0"
     # The pinned packages are read too: the catalogue's npx and uvx ones and web-research.
     assert any(row.name == "dotagent-web-research" for row in state.pinned)
@@ -296,7 +297,7 @@ async def test_opencode_2_is_held_back_a_skipped_program_left_and_an_unknown_ins
 async def test_a_program_changed_since_the_check_or_a_version_that_is_no_release_installs_nothing(mac: Mac) -> None:
     state: UpdatesState = await _check(mac, NEWER, None)
     # The owner updated OpenCode by hand after the check; someone wrote a version that is no release for Claude Code.
-    (mac.opencode.resolve().parents[1] / "version").write_text("1.19.6", encoding="utf-8")
+    (mac.opencode.resolve().parents[1] / "version").write_text("2.6.5", encoding="utf-8")
     claude, opencode, firecrawl = state.programs
     forged = claude.model_copy(update={"check": claude.check.model_copy(update={"newest": "2.1.340 --registry=x"})})
     after, told = await _install(mac, state.model_copy(update={"programs": [forged, opencode, firecrawl]}), True)
@@ -313,7 +314,7 @@ async def test_a_program_changed_since_the_check_or_a_version_that_is_no_release
 async def test_an_unapproved_npm_lifecycle_script_holds_the_release(mac: Mac) -> None:
     scripts: dict[str, dict[str, str]] = {
         "@anthropic-ai/claude-code/2.1.340": {"postinstall": "node install.cjs", "install": "node unexpected.js"},
-        "opencode-ai/1.19.6": {"postinstall": "node postinstall.mjs", "preinstall": "node check.js"},
+        "@opencode/cli/2.6.5": {"postinstall": "node postinstall.mjs", "preinstall": "node check.js"},
     }
     async with _registry(NEWER, scripts) as client:
         state: UpdatesState = await check_all(mac.config, mac.env, client, None, 1_000.0)
@@ -325,21 +326,21 @@ async def test_an_unapproved_npm_lifecycle_script_holds_the_release(mac: Mac) ->
 
 async def test_a_failed_postinstall_puts_the_previous_package_back(mac: Mac) -> None:
     state: UpdatesState = await _check(mac, NEWER, None)
-    failing: Mac = Mac(**{**mac.__dict__, "env": {**mac.env, "POSTINSTALL_FAILS": "1.19.6"}})
+    failing: Mac = Mac(**{**mac.__dict__, "env": {**mac.env, "POSTINSTALL_FAILS": "2.6.5"}})
     after, told = await _install(failing, state, True)
     assert told[1].result == "went_back"
-    assert "postinstall failed for 1.19.6" in told[1].detail
-    assert after.programs[1].failed_version == "1.19.6"
-    commands: list[str] = [line for line in mac.log.read_text(encoding="utf-8").splitlines() if "opencode-ai" in line]
+    assert "postinstall failed for 2.6.5" in told[1].detail
+    assert after.programs[1].failed_version == "2.6.5"
+    commands: list[str] = [line for line in mac.log.read_text(encoding="utf-8").splitlines() if "@opencode/cli" in line]
     install, postinstall, rollback, restore_postinstall = commands
-    assert install.endswith("opencode-ai@1.19.6")
+    assert install.endswith("@opencode/cli@2.6.5")
     assert postinstall.endswith("run postinstall")
-    assert rollback.endswith("opencode-ai@1.19.5 --prefer-offline")
+    assert rollback.endswith("@opencode/cli@2.6.4 --prefer-offline")
     assert restore_postinstall == postinstall
 
 
 async def test_a_saved_update_is_held_if_the_latest_script_check_finds_a_new_hook(mac: Mac) -> None:
-    newest: dict[str, str] = {**NEWER, "opencode-ai": "1.19.5", "firecrawl-local": "0.1.0"}
+    newest: dict[str, str] = {**NEWER, "@opencode/cli": "2.6.4", "firecrawl-local": "0.1.0"}
     state: UpdatesState = await _check(mac, newest, None)
     scripts: dict[str, dict[str, str]] = {
         "@anthropic-ai/claude-code/2.1.340": {"postinstall": "node install.cjs", "prepostinstall": "node unexpected.js"}

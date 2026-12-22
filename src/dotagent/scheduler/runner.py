@@ -27,6 +27,7 @@ from dotagent.core.errors import (
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path, workspace_dir
 from dotagent.core.types import FrozenModel
+from dotagent.desktop.remote_hold import DesktopInputPaused
 from dotagent.events import SYSTEM_RUN_ID
 from dotagent.health.night import last_report_at, nightly_report, report_due
 from dotagent.llm.router import ModelRef, parse_model_ref
@@ -84,8 +85,9 @@ from dotagent.scheduler.random_cron import stabilize_crons
 from dotagent.scheduler.records import drop_gone_entries
 from dotagent.scheduler.recovery import (
     OUTSIDE_OPENING_REASON,
+    SCHEDULE_FIRING_EVENT,
     SCHEDULE_RETRY_EVENT,
-    EndFacts,
+    FiredAs,
     NoRetry,
     PendingRetry,
     Retry,
@@ -93,15 +95,20 @@ from dotagent.scheduler.recovery import (
     claim_stored,
     decide,
     drop_stored,
+    edited_since,
     end_facts,
+    fired_as,
+    fired_stored,
     not_retried_status,
     opened_with_outside_content,
+    postpone_stored,
     queue_stored,
     retries_stored,
     retry_goal,
     retrying_status,
     started_stored,
     supersede_stored,
+    unclaim_stored,
 )
 from dotagent.scheduler.timing import (
     DAILY_OFF,
@@ -292,6 +299,12 @@ def _following(record: ScheduleRecord, now: float, zone: ZoneInfo) -> float | No
     return None if record.cron is None else next_firing(record.cron, now, zone)
 
 
+def read_again(now: float) -> float:
+    """The time of the next thing weighed by a tick that read ``now``: the clock's, never one before ``now``. A check of
+    one schedule can take minutes, and each firing is judged at its own time (item 3685)."""
+    return max(now, time.time())
+
+
 async def _emergency_stop_engaged() -> bool:
     """Whether the owner's emergency stop is engaged: its STOP file exists."""
     return await asyncio.to_thread(failsafe_path().exists)
@@ -440,7 +453,8 @@ class Scheduler:
         run, whose watch went with that process) is marked as interrupted and logged. A run that was under way counts
         as a failure in the schedule's row (item 1105): a schedule whose run brings the daemon down is switched off as
         one whose runs fail is. That run is tried once more when it may be (item 1206, :meth:`_recover`). What is kept
-        of failed firings and tries of schedules that no longer exist is dropped first (:func:`drop_gone_entries`).
+        of failed firings and started tries of schedules that no longer exist is dropped first
+        (:func:`drop_gone_entries`).
 
         Returns the task of the loop, so the caller can notice when it ends.
         """
@@ -465,25 +479,33 @@ class Scheduler:
     async def _settle_or_interrupt(self, record: ScheduleRecord) -> None:
         """The schedule ``record`` says ``running`` as this process starts: its last firing's run (item 3074) is looked
         at before anything is recorded of an interruption. A run that ended on its own, durably (done, failed,
-        cancelled), whose watch went with the process before it wrote the end, is settled from that end, once, as its
-        watch would have settled it; a run still at work, one the daemon's end cut, or one the schedule does not know
-        counts as an interruption, as before (item 1105). The task is then tried once more when it may be."""
+        cancelled), whose watch went with the process before it wrote the end, is settled from that end, once, and
+        told as its watch would have told it. A run still at work, one the daemon's end cut, or one the schedule does
+        not know counts as an interruption, as before (item 1105). The task is then tried once more when it may be."""
         store: Store = self._runtime.store
         ended: RunRecord | None = await self._ended_firing(record)
+        # The try is kept before the end is written, so that a restart between the two loses none (item 3685).
         if ended is None:
+            cut: RunRecord | None = await self._cut_run(record)
+            verdict: Retry | NoRetry | None = None if cut is None else await self._keep_try(record.id, cut)
             failed_in_row: int | None = await store.record_schedule_outcome(record.id, "interrupted", None)
             if failed_in_row is not None:
                 await self._stop_if_failing(record.id, failed_in_row)
-            await self._recover_cut(record)
+            if cut is not None:
+                await self._say_try(record.id, cut.id, verdict)
             return
+        kept: Retry | NoRetry | None = await self._keep_try(record.id, ended)
         partial: bool = classify_ending(ended.status, ended.result, ended.end_reason) == PARTIAL
         written: int | None = await store.record_schedule_outcome(
             record.id, PARTIAL if partial else ended.status, ended.id
         )
         log.info("schedule_firing_settled", schedule_id=record.id, run_id=ended.id, status=ended.status)
-        if ended.status == "failed" and not partial and written is not None:
-            await self._stop_if_failing(record.id, written)
-        await self._recover(record.id, ended)
+        if written is not None:
+            fired: FiredAs | None = await fired_stored(store, ended.id)
+            by_hand: bool = fired is not None and fired.by_hand
+            level: NotifyLevel = BY_HAND_LEVEL if by_hand else self._level(record)
+            await self._stop_and_tell(record.id, ended, level, written, by_hand)
+        await self._say_try(record.id, ended.id, kept)
 
     async def _ended_firing(self, record: ScheduleRecord) -> RunRecord | None:
         """The run of the last firing of ``record`` when it ended on its own (item 3074): ``None`` when the schedule has
@@ -773,9 +795,10 @@ class Scheduler:
                 log.info("memory_backfilled", notes=embedded)
 
     async def _fire_due(self, now: float) -> None:
-        """Fire every switched-on schedule that is due at ``now``, each on its own (:meth:`_fire_alone`)."""
+        """Fire every switched-on schedule that is due at ``now``, each on its own (:meth:`_fire_alone`) and at the time
+        its turn comes (:func:`read_again`)."""
         for record in await self._runtime.store.due_schedules(now):
-            await self._fire_alone(record, now)
+            await self._fire_alone(record, read_again(now))
 
     def night_work(self) -> tuple[NightWork, ...]:
         """The night's work under way now (item 815), which a restart would cut off: its jobs
@@ -1035,24 +1058,33 @@ class Scheduler:
     async def _fire_alone(self, record: ScheduleRecord, now: float) -> None:
         """Fire one schedule as the store has it now: one deleted, switched off or moved since the tick listed it does
         not fire. One that cannot fire (its time zone or its times cannot be read, the store failed for it) keeps the
-        reason as its status, counts it (:func:`dotagent.scheduler.failures.record_firing_failure`) and is tried again
-        at the next tick, and the other schedules and the daemon go on (item 116)."""
+        reason as its status, is counted and told (:meth:`_fire_failed`) and is tried again later, and the other
+        schedules and the daemon go on (item 116)."""
+        current: ScheduleRecord | None = None
         try:
-            current: ScheduleRecord | None = await self._still_due(record.id, now)
+            current = await self._still_due(record.id, now)
             if current is not None and await self._waits_after_failure(current, now):
                 return
             if current is not None:
                 await self._fire(current, now)
+        except DesktopInputPaused:  # its check waits for the hold's end (item 3774): still due, no failure
+            log.debug("schedule_waits_for_hold", schedule_id=record.id)
         except DotError as exc:
             log.error("schedule_fire_failed", schedule_id=record.id, error=exc.message, context=exc.context)
             failed: str = f"failed to fire: {mask_filled(exc.message)}"
-            await self._runtime.store.set_schedule_status(record.id, failed)
-            await record_firing_failure(self._runtime.store, record.id, now, failed)
+            await self._fire_failed(record if current is None else current, now, failed)
         except Exception as exc:
             log.exception("schedule_fire_crashed", schedule_id=record.id)
             crashed: str = f"failed to fire: {type(exc).__name__}"
-            await self._runtime.store.set_schedule_status(record.id, crashed)
-            await record_firing_failure(self._runtime.store, record.id, now, crashed)
+            await self._fire_failed(record if current is None else current, now, crashed)
+
+    async def _fire_failed(self, record: ScheduleRecord, now: float, status: str) -> None:
+        """Keep ``status`` as why the firing of ``record`` failed, count it
+        (:func:`dotagent.scheduler.failures.record_firing_failure`) and tell it as a missed firing
+        (:meth:`_tell_missed`). ``record`` is the schedule as it was read before the firing."""
+        await self._runtime.store.set_schedule_status(record.id, status)
+        await record_firing_failure(self._runtime.store, record.id, read_again(now), status)
+        await self._tell_missed(record, status)
 
     async def _waits_after_failure(self, record: ScheduleRecord, now: float) -> bool:
         """Whether a schedule whose firings of this time failed waits before it is tried again (:func:`retry_after`): a
@@ -1092,26 +1124,29 @@ class Scheduler:
         emergency stop is engaged, its agent is paused, or a run of it started by hand works, it waits, still due, and
         one overdue fires late, its opening saying when it was due (:func:`caught_up_goal`). An emergency stop engaged
         while the run was being started ends it as one. A firing missed where nobody saw it, one overdue, one whose run
-        could not start or the older ones a late firing leaves behind, is told (:meth:`_tell_missed`)."""
+        could not start or the older ones a late firing leaves behind, is told (:meth:`_tell_missed`). The checks can
+        take minutes, so the firing is weighed again once they are done (item 3685)."""
         due: float = due_at(record)
         zone: ZoneInfo = await schedule_zone(record.options, self._zone)
         window: FiringWindow = firing_window(record, due, now, zone, self._runtime.config.scheduler)
         if await self._blocked_before_start(record, window, now) or not self._claim_late_slot(window.late, now):
             return
         try:
-            gates: tuple[CheckVerdict | None, str] | None = await self._firing_gates(record, window, now)
+            gates: tuple[CheckVerdict | None, str] | None = await self._firing_gates(record, window, now, zone)
             if gates is None:
                 return
             woken, watched = gates
+            now = read_again(now)
+            starting: FiringWindow = firing_window(record, due, now, zone, self._runtime.config.scheduler)
             await self._start_due(
                 record,
-                window.missed.newest,
-                window.missed.older,
+                starting.missed.newest,
+                starting.missed.older,
                 now,
                 zone,
-                window.following,
-                window.late,
-                window.overdue_s,
+                starting.following,
+                starting.late,
+                starting.overdue_s,
                 woken,
                 watched,
             )
@@ -1215,17 +1250,17 @@ class Scheduler:
         return True
 
     async def _firing_gates(
-        self, record: ScheduleRecord, window: FiringWindow, now: float
+        self, record: ScheduleRecord, window: FiringWindow, now: float, zone: ZoneInfo
     ) -> tuple[CheckVerdict | None, str] | None:
         """Run ``record``'s precheck and watched-sources look; ``None`` when either moved the firing on."""
         woken: CheckVerdict | None = None
         if record.options.precheck is not None:
-            woken = await self._woken(record, record.options.precheck, window.due, window.following, window.missed)
+            woken = await self._woken(record, record.options.precheck, window.due, window.missed, now, zone)
             if woken is None:
                 return None
         watched: str = ""
         if record.options.watch:
-            said: str | None = await self._watched(record, window.due, window.following, now)
+            said: str | None = await self._watched(record, window.due, now, zone)
             if said is None:
                 return None
             watched = said
@@ -1254,10 +1289,17 @@ class Scheduler:
             workspace_dir(),
             self._runtime.shell_env,
             CHECK_TIMEOUT_S,
+            self._runtime.desktop.remote_hold,
         )
 
     async def _woken(
-        self, record: ScheduleRecord, name: str, due: float, following: float | None, missed: MissedFirings
+        self,
+        record: ScheduleRecord,
+        name: str,
+        due: float,
+        missed: MissedFirings,
+        now: float,
+        zone: ZoneInfo,
     ) -> CheckVerdict | None:
         """What the check ``name`` of ``record`` said when it said to wake; ``None`` when it did not, the firing moved
         on to the schedule's next time with its status saying why: quiet when the check said there is nothing to wake
@@ -1272,16 +1314,16 @@ class Scheduler:
             )
             failed: str = f"skipped: its check failed: {failure_line(error)}"
             _log_missed(record, missed.older + 1, due, missed.newest, "check_failed")
-            await store.record_schedule_skip(record.id, due, following, failed)
+            await store.record_schedule_skip(record.id, due, _following(record, read_again(now), zone), failed)
             await self._tell_missed(record, failed)
             return None
         if verdict.wake:
             return verdict
         log.info("schedule_check_quiet", schedule_id=record.id, check=name)
-        await store.record_schedule_quiet(record.id, due, following, QUIET_STATUS)
+        await store.record_schedule_quiet(record.id, due, _following(record, read_again(now), zone), QUIET_STATUS)
         return None
 
-    async def _watched(self, record: ScheduleRecord, due: float, following: float | None, now: float) -> str | None:
+    async def _watched(self, record: ScheduleRecord, due: float, now: float, zone: ZoneInfo) -> str | None:
         """What the run of a firing of ``record`` is told of its watched sources (item 2138) when the look at them
         wakes it; ``None`` when every source looks as it did after the schedule's last run that ended done, the firing
         moved on to its next time as quiet, with no model call. A source that could not be read wakes the run."""
@@ -1293,8 +1335,9 @@ class Scheduler:
         )
         if not decision.wake:
             log.info("schedule_watch_quiet", schedule_id=record.id, sources=len(record.options.watch))
-            await write_watch_state(store, record.id, after_quiet(state, now))
-            await store.record_schedule_quiet(record.id, due, following, WATCH_QUIET_STATUS)
+            looked_at: float = read_again(now)
+            await write_watch_state(store, record.id, after_quiet(state, looked_at))
+            await store.record_schedule_quiet(record.id, due, _following(record, looked_at, zone), WATCH_QUIET_STATUS)
             return None
         log.info("schedule_watch_woke", schedule_id=record.id, why=decision.why, sources=list(decision.sources))
         await write_watch_state(store, record.id, after_wake(state, record.options.watch, looked))
@@ -1324,55 +1367,29 @@ class Scheduler:
         log.info("schedule_resumed_run_followed", schedule_id=record.id, run_id=newest[0].id)
         await self._track(record.id, newest[0], self._level(record))
 
-    async def _recover_cut(self, record: ScheduleRecord) -> None:
+    async def _cut_run(self, record: ScheduleRecord) -> RunRecord | None:
         """The task of ``record`` that an earlier process left running, which its end cut (item 1206): the newest run
-        of the schedule's chat; it is tried once more when it may be (:meth:`_recover`)."""
+        of the schedule's chat, if any."""
         if record.thread_id is None:
-            return
+            return None
         newest: list[RunRecord] = await self._runtime.store.list_runs(1, record.thread_id)
-        if newest:
-            await self._recover(record.id, newest[0])
+        return newest[0] if newest else None
 
     async def _recover(self, schedule_id: str, run: RunRecord) -> None:
-        """Try the ended task ``run`` of ``schedule_id`` once more when its end calls for it (item 1206,
-        :func:`~dotagent.scheduler.recovery.decide`): the try is kept, due 15 s on or a minute after the Claude plan's
-        reset, and the schedule's status says when; a task that would be tried and is not is told to the owner. Only a
-        run of the schedule's own source is tried, never a delegated run nor one the owner resumed. A schedule deleted
-        meanwhile, or a repeating one switched off, tries nothing. What the store fails is logged, and the end
-        stands."""
+        """Try the ended task ``run`` of ``schedule_id`` once more when its end calls for it (:meth:`_keep_try`,
+        :meth:`_say_try`)."""
+        await self._say_try(schedule_id, run.id, await self._keep_try(schedule_id, run))
+
+    async def _keep_try(self, schedule_id: str, run: RunRecord) -> Retry | NoRetry | None:
+        """Decide whether the ended task ``run`` of ``schedule_id`` is tried again (item 1206,
+        :func:`~dotagent.scheduler.recovery.decide`) and keep the try in the store, before anything else of its end is
+        written, so that nothing between the two loses it (item 3685); what :meth:`_say_try` then says. Only a run of
+        the schedule's own source is tried, never a delegated run nor one the owner resumed. What the store fails is
+        logged, and the end stands."""
         if run.source != SCHEDULE_SOURCE or run.parent_run_id is not None:
-            return
-        store: Store = self._runtime.store
+            return None
         try:
-            now: float = time.time()
-            facts: EndFacts = await end_facts(self._runtime, run, schedule_id, now)
-            verdict: Retry | NoRetry | None = decide(facts, now)
-            if verdict is None:
-                return
-            record: ScheduleRecord = await store.get_schedule(schedule_id)
-            if isinstance(verdict, NoRetry):
-                await self._not_retried(record, run.id, verdict)
-                return
-            # Nor for a schedule whose try _retry would drop (item 2381): queued, its "retrying" status would write over
-            # "its agent was deleted", and the try would then run as Dot, with every tool.
-            if (record.cron is not None and not record.enabled) or retry_dropped(record):
-                log.info("schedule_retry_not_queued_off", schedule_id=schedule_id, run_id=run.id)
-                return
-            if await opened_with_outside_content(store, run.id):
-                await self._not_retried(record, run.id, NoRetry(why=verdict.pending.why, reason=OUTSIDE_OPENING_REASON))
-                return
-            zone: ZoneInfo = await schedule_zone(record.options, self._zone)
-            await queue_stored(store, schedule_id, verdict.pending)
-            await store.set_schedule_status(schedule_id, retrying_status(verdict.pending, zone))
-            log.warning(
-                "schedule_retry_queued",
-                schedule_id=schedule_id,
-                run_id=run.id,
-                why=verdict.pending.why,
-                due_at=verdict.pending.due_at,
-            )
-        except NotFoundError:
-            log.info("schedule_retry_schedule_gone", schedule_id=schedule_id, run_id=run.id)
+            return await self._kept_try(schedule_id, run)
         except DotError as exc:
             log.error(
                 "schedule_retry_not_decided",
@@ -1381,30 +1398,113 @@ class Scheduler:
                 error=exc.message,
                 context=exc.context,
             )
+            return None
+        except Exception:
+            # It comes before the run's end is written: a crash of it must not keep that from being written.
+            log.exception("schedule_retry_decision_crashed", schedule_id=schedule_id, run_id=run.id)
+            return None
+
+    async def _kept_try(self, schedule_id: str, run: RunRecord) -> Retry | NoRetry | None:
+        """:meth:`_keep_try` of a run of the schedule's own. The try of a schedule removed meanwhile is kept, so that
+        the owner is told at its time; one switched off or changed in what it runs since the firing is not."""
+        store: Store = self._runtime.store
+        now: float = time.time()
+        verdict: Retry | NoRetry | None = decide(await end_facts(self._runtime, run, schedule_id, now), now)
+        if not isinstance(verdict, Retry):
+            return verdict
+        record: ScheduleRecord | None = await self._found(schedule_id)
+        fired: FiredAs | None = await fired_stored(store, run.id)
+        if fired is None:
+            if record is None:
+                log.info("schedule_retry_schedule_gone", schedule_id=schedule_id, run_id=run.id)
+                return None
+            fired = fired_as(record, record.enabled, False)
+        if record is not None:
+            # Nor for a schedule whose try _retry would drop (item 2381): queued, its "retrying" status would write over
+            # "its agent was deleted", and the try would then run as Dot, with every tool.
+            # Nor one the owner started by hand from a schedule that was off already, which nobody switched off since.
+            was_off: bool = record.cron is not None and not record.enabled and not fired.stays_on
+            if was_off or retry_dropped(record):
+                log.info("schedule_retry_not_queued_off", schedule_id=schedule_id, run_id=run.id)
+                return None
+            edited: str | None = edited_since(fired, record)
+            if edited is not None:
+                return NoRetry(why=verdict.pending.why, reason=edited)
+        if await opened_with_outside_content(store, run.id):
+            return NoRetry(why=verdict.pending.why, reason=OUTSIDE_OPENING_REASON)
+        pending: PendingRetry = verdict.pending.model_copy(update={"fired": fired})
+        try:
+            await queue_stored(store, schedule_id, pending)
+        except StoreError as exc:
+            log.error("schedule_retry_not_kept", schedule_id=schedule_id, run_id=run.id, error=exc.message)
+            return NoRetry(why=pending.why, reason=f"Dot could not keep the try: {exc.message}")
+        log.warning(
+            "schedule_retry_queued", schedule_id=schedule_id, run_id=run.id, why=pending.why, due_at=pending.due_at
+        )
+        return Retry(pending=pending)
+
+    async def _say_try(self, schedule_id: str, run_id: str, verdict: Retry | NoRetry | None) -> None:
+        """Say what :meth:`_keep_try` decided, once the run's end is written: the schedule's status says when the try
+        is due, and a task that would be tried and is not is told to the owner. A schedule just switched off for its
+        failures keeps saying that, and its try is dropped."""
+        if verdict is None:
+            return
+        try:
+            record: ScheduleRecord = await self._runtime.store.get_schedule(schedule_id)
+            if isinstance(verdict, NoRetry):
+                await self._not_retried(record, run_id, verdict)
+            elif record.last_status.startswith("switched off:"):
+                # Its failures just switched it off, and the owner was told that: the try goes without a second notice.
+                await drop_stored(self._runtime.store, schedule_id, verdict.pending.from_run_id)
+            else:
+                zone: ZoneInfo = await schedule_zone(record.options, self._zone)
+                await self._runtime.store.set_schedule_status(schedule_id, retrying_status(verdict.pending, zone))
+        except NotFoundError:
+            log.info("schedule_retry_schedule_gone", schedule_id=schedule_id, run_id=run_id)
+        except DotError as exc:
+            log.error(
+                "schedule_retry_not_said",
+                schedule_id=schedule_id,
+                run_id=run_id,
+                error=exc.message,
+                context=exc.context,
+            )
 
     async def _not_retried(self, record: ScheduleRecord, run_id: str, refused: NoRetry) -> None:
-        """Tell the owner that the task ``run_id`` of ``record`` is not tried again and why, whatever the schedule's
-        level of notices (item 1206: the owner asked to be told), its tap opening that task; the schedule's status says
-        so unless it says the schedule was switched off."""
+        """Tell the owner that the task ``run_id`` of ``record`` is not tried again and why (:meth:`_tell_not_retried`);
+        the schedule's status says so unless it says the schedule was switched off."""
         status: str = not_retried_status(refused)
         log.warning("schedule_task_not_retried", schedule_id=record.id, run_id=run_id, why=refused.why)
         if not record.last_status.startswith("switched off:"):
             await self._runtime.store.set_schedule_status(record.id, status)
+        await self._tell_not_retried(record.id, record.name, run_id, status)
+
+    async def _tell_not_retried(self, schedule_id: str, name: str, run_id: str, status: str) -> None:
+        """Tell the owner ``status`` of the schedule ``name``, whatever its level of notices (item 1206: the owner asked
+        to be told), its tap opening the task ``run_id``."""
         await tell_owner(
             self._runtime.bus,
             "A schedule's task was not tried again",
-            f"{record.name}: {status}",
+            f"{name}: {status}",
             f"#/runs/{run_id}",
             "schedule_end",
-            record.id,
+            schedule_id,
         )
 
+    async def _found(self, schedule_id: str) -> ScheduleRecord | None:
+        """The schedule as the store has it now, ``None`` when it was removed."""
+        try:
+            return await self._runtime.store.get_schedule(schedule_id)
+        except NotFoundError:
+            return None
+
     async def _retry_due(self, now: float) -> None:
-        """Start every try of a schedule's task that is due at ``now``, each on its own (:meth:`_retry_alone`)."""
+        """Start every try of a schedule's task that is due at ``now``, each on its own (:meth:`_retry_alone`) and at
+        the time its turn comes (:func:`read_again`)."""
         retries: ScheduleRetries = await retries_stored(self._runtime.store)
         for schedule_id, pending in retries.pending.items():
             if pending.due_at <= now:
-                await self._retry_alone(schedule_id, pending, now)
+                await self._retry_alone(schedule_id, pending, read_again(now))
 
     async def _retry_alone(self, schedule_id: str, pending: PendingRetry, now: float) -> None:
         """Start one try (:meth:`_retry`). One that cannot start, for whatever error, is dropped, so that it is not
@@ -1432,25 +1532,19 @@ class Scheduler:
         await self._not_retried(record, pending.from_run_id, refused)
 
     async def _retry(self, schedule_id: str, pending: PendingRetry, now: float) -> None:
-        """Start the try ``pending`` of a task of ``schedule_id`` (item 1206) unless something drops it: the schedule
-        deleted or (a repeating one) switched off, its agent deleted or paused, its command unreadable, or a run of it
-        at work, which does the task; one
-        Dot was off for longer than ``catch_up_s`` past its time, or that comes while the emergency stop is engaged, is
-        dropped and told."""
+        """Start the try ``pending`` of a task of ``schedule_id`` (item 1206). It is not started, and the owner told,
+        when its schedule was removed, switched off or changed in what it runs since the firing (item 3685), when Dot
+        was off for longer than ``catch_up_s`` past its time, or while the emergency stop is engaged. It is dropped
+        unsaid when the schedule's agent is deleted or paused, its command unreadable, or another run of it is at work,
+        which does the task. It waits while a firing of the schedule is being started (which supersedes it), while the
+        run it tries again is still being written, and while a run works in the chat it goes on in."""
         store: Store = self._runtime.store
-        try:
-            record: ScheduleRecord = await store.get_schedule(schedule_id)
-        except NotFoundError:
-            log.info("schedule_retry_dropped_gone", schedule_id=schedule_id, run_id=pending.from_run_id)
-            await drop_stored(store, schedule_id, pending.from_run_id)
+        record: ScheduleRecord | None = await self._found(schedule_id)
+        if record is None:
+            await self._drop_removed_retry(schedule_id, pending)
             return
-        if record.cron is not None and not record.enabled:
-            log.info("schedule_retry_dropped_off", schedule_id=schedule_id, run_id=pending.from_run_id)
-            await drop_stored(store, schedule_id, pending.from_run_id)
-            return
-        # A one-time schedule is switched off once it fired, so its switch says nothing; one whose agent was deleted
-        # since names no agent, and its try would run as Dot, with every tool; one whose command cannot be read would
-        # hand its goal to a model (item 2381).
+        # One whose agent was deleted since names no agent, and its try would run as Dot, with every tool; one whose
+        # command cannot be read would hand its goal to a model (item 2381).
         if retry_dropped(record):
             log.info(
                 "schedule_retry_dropped_off",
@@ -1460,13 +1554,7 @@ class Scheduler:
             )
             await drop_stored(store, schedule_id, pending.from_run_id)
             return
-        refused: str | None = None
-        if now - pending.due_at > self._runtime.config.scheduler.catch_up_s:
-            refused = "Dot was off when it was due, for longer than a schedule waits to start late"
-        elif await _emergency_stop_engaged():
-            refused = "the emergency stop is engaged"
-        elif await opened_with_outside_content(store, pending.from_run_id):
-            refused = OUTSIDE_OPENING_REASON
+        refused: str | None = edited_since(pending.fired, record) or await self._refused_retry(pending, now)
         if refused is not None:
             await drop_stored(store, schedule_id, pending.from_run_id)
             await self._not_retried(record, pending.from_run_id, NoRetry(why=pending.why, reason=refused))
@@ -1479,9 +1567,15 @@ class Scheduler:
             await store.set_schedule_status(schedule_id, f"not tried again: {paused.name} is paused")
             return
         await self._adopt_resumed(record)
-        if schedule_id in self._in_flight or schedule_id in self._starting:
+        if schedule_id in self._starting or self._in_flight.get(schedule_id) == pending.from_run_id:
+            return
+        if schedule_id in self._in_flight:
             log.info("schedule_retry_dropped_running", schedule_id=schedule_id, run_id=self._in_flight.get(schedule_id))
             await drop_stored(store, schedule_id, pending.from_run_id)
+            return
+        if await self._waits_for_chat(record):
+            await postpone_stored(store, schedule_id, pending.from_run_id, now)
+            await self._say_retry_waits(record)
             return
         self._starting.add(schedule_id)
         try:
@@ -1489,11 +1583,39 @@ class Scheduler:
         finally:
             self._starting.discard(schedule_id)
 
+    async def _drop_removed_retry(self, schedule_id: str, pending: PendingRetry) -> None:
+        """Drop the try of a removed schedule's task and tell the owner of it (item 3685). One kept before that item
+        does not say the schedule's name and is dropped with a log line."""
+        await drop_stored(self._runtime.store, schedule_id, pending.from_run_id)
+        if pending.fired is None:
+            log.info("schedule_retry_dropped_gone", schedule_id=schedule_id, run_id=pending.from_run_id)
+            return
+        refused: NoRetry = NoRetry(why=pending.why, reason="its schedule was removed")
+        log.warning("schedule_task_not_retried", schedule_id=schedule_id, run_id=pending.from_run_id, why=pending.why)
+        await self._tell_not_retried(schedule_id, pending.fired.name, pending.from_run_id, not_retried_status(refused))
+
+    async def _refused_retry(self, pending: PendingRetry, now: float) -> str | None:
+        """Why the try ``pending`` cannot be started at ``now`` whatever its schedule says, or ``None``."""
+        if now - pending.due_at > self._runtime.config.scheduler.catch_up_s:
+            return "Dot was off when it was due, for longer than a schedule waits to start late"
+        if await _emergency_stop_engaged():
+            return "the emergency stop is engaged"
+        if await opened_with_outside_content(self._runtime.store, pending.from_run_id):
+            return OUTSIDE_OPENING_REASON
+        return None
+
+    async def _say_retry_waits(self, record: ScheduleRecord) -> None:
+        """Say once that the try of ``record`` waits for the chat it goes on in."""
+        if record.last_status != BUSY_STATUS:
+            log.info("schedule_retry_waits_chat_busy", schedule_id=record.id, thread_id=record.thread_id)
+            await self._runtime.store.set_schedule_status(record.id, BUSY_STATUS)
+
     async def _start_retry(self, record: ScheduleRecord, pending: PendingRetry, now: float) -> None:
         """Start the run of the try ``pending`` as a firing starts its run: the schedule's own choices and source, the
         chat a firing goes in (one made for it titled ``... · retry``), its first message saying what it tries again
         and why. The try is claimed in the store before its run starts, so that a crash loses it rather than repeating
-        it, and its run is marked with a ``schedule_retry`` event, so that it is never tried itself."""
+        it, and its run is marked with a ``schedule_retry`` event, so that it is never tried itself. A run that
+        started in the chat meanwhile takes the claim back: the try waits (item 3685)."""
         store: Store = self._runtime.store
         zone: ZoneInfo = await schedule_zone(record.options, self._zone)
         same_chat, digest = await self._history(record, zone)
@@ -1512,6 +1634,12 @@ class Scheduler:
             carried: tuple[str, ...] = await self._carried(digest, made, thread_id)
             opening: str = firing_opening(retry_goal(record.goal, pending, zone), digest)
             started = await self._start(record, opening, thread_id, carried)
+        except DotError as exc:
+            if not _chat_busy(exc):
+                raise
+            await unclaim_stored(store, record.id, pending.model_copy(update={"due_at": now}))
+            await self._say_retry_waits(record)
+            return
         finally:
             if started is None and made:
                 await self._drop_chat(record.id, thread_id)
@@ -1644,6 +1772,7 @@ class Scheduler:
             if started is None and one_time:
                 await store.keep_schedule_due(record.id, due, now, "interrupted")
         run: RunRecord = started
+        await self._note_fired(run.id, fired_as(found, following is not None, False))
         await self._track(record.id, run, self._level(record))
         _log_missed(record, missed, due, occurrence, "collapsed_into_newest")
         if told:
@@ -1715,6 +1844,7 @@ class Scheduler:
             if record.options.precheck is not None:
                 woken = await self._check(record.options.precheck)
             zone: ZoneInfo = await schedule_zone(record.options, self._zone)
+            fired: FiredAs = fired_as(record, record.enabled, True)
             same_chat, digest = await self._history(record, zone)
             out_of_time: str = thread_title(f"{record.name} · {format_local(now, zone)} · by hand")
             record, digest, title = await self._briefed(record, digest, now, zone, out_of_time)
@@ -1730,6 +1860,7 @@ class Scheduler:
                 if started is None and made:
                     await self._drop_chat(record.id, thread_id)
             run: RunRecord = started
+            await self._note_fired(run.id, fired)
             await self._track(record.id, run, BY_HAND_LEVEL, by_hand=True)
             try:
                 await store.record_schedule_hand_run(record.id, now, thread_id, run.id)
@@ -1918,6 +2049,14 @@ class Scheduler:
             spoken=firing_spoken(record),
         )
 
+    async def _note_fired(self, run_id: str, fired: FiredAs) -> None:
+        """Keep on the run ``run_id`` what its firing ran, for a try of it (item 3685). A run whose record the store
+        refuses started all the same: its try is judged by the schedule as it is when the run ends."""
+        try:
+            await self._runtime.bus.emit(run_id, SCHEDULE_FIRING_EVENT, fired.model_dump(), True)
+        except StoreError as exc:
+            log.error("schedule_firing_not_noted", run_id=run_id, error=exc.message, context=exc.context)
+
     def _level(self, record: ScheduleRecord) -> NotifyLevel:
         """How the ends of ``record``'s runs are told (item 461): its own level, else the configured one."""
         return notify_level(record.options.notify, self._runtime.config.scheduler.notify)
@@ -1974,10 +2113,12 @@ class Scheduler:
     async def _watch(self, schedule_id: str, run_id: str, level: NotifyLevel, by_hand: bool = False) -> None:
         """Write the outcome of a run to its schedule once the run is over, with its row of failed runs (item 458); a
         repeating schedule whose runs failed so many times in a row is switched off, and the owner told once. The end
-        is told at ``level`` (item 461) even when the write or the switch-off failed. Then the task is tried once more
-        when its end calls for it (item 1206, :meth:`_recover`)."""
+        is told at ``level`` (item 461) even when the write or the switch-off failed. A task whose end calls for it is
+        tried once more (item 1206): the try is kept first (:meth:`_keep_try`), so that a failure or a restart in the
+        writes that follow loses none, and said once they are done (:meth:`_say_try`)."""
         try:
             finished: RunRecord = await self._manager.wait(run_id)
+            verdict: Retry | NoRetry | None = await self._keep_try(schedule_id, finished)
             # A run that ended partly done (item 2581) is no failure of the schedule's: its row of failures stays, and
             # the schedule is not switched off for it.
             partial: bool = classify_ending(finished.status, finished.result, finished.end_reason) == PARTIAL
@@ -2009,16 +2150,24 @@ class Scheduler:
                         error=exc.message,
                         context=exc.context,
                     )
-            try:
-                if finished.status == "failed" and not partial and failed_in_row is not None:
-                    await self._stop_if_failing(schedule_id, failed_in_row)
-            finally:
-                await self._tell_end(schedule_id, finished, level, failed_in_row, by_hand)
-            await self._recover(schedule_id, finished)
+            await self._stop_and_tell(schedule_id, finished, level, failed_in_row, by_hand)
+            await self._say_try(schedule_id, finished.id, verdict)
         finally:
             # Only its own entry: a later run of the schedule may be the one at work now.
             if self._in_flight.get(schedule_id) == run_id:
                 del self._in_flight[schedule_id]
+
+    async def _stop_and_tell(
+        self, schedule_id: str, finished: RunRecord, level: NotifyLevel, failed_in_row: int | None, by_hand: bool
+    ) -> None:
+        """Switch the schedule off when the end of ``finished`` calls for it (:meth:`_stop_if_failing`), and tell that
+        end (:meth:`_tell_end`), even when the switch-off failed."""
+        partial: bool = classify_ending(finished.status, finished.result, finished.end_reason) == PARTIAL
+        try:
+            if finished.status == "failed" and not partial and failed_in_row is not None:
+                await self._stop_if_failing(schedule_id, failed_in_row)
+        finally:
+            await self._tell_end(schedule_id, finished, level, failed_in_row, by_hand)
 
     async def _tell_end(
         self, schedule_id: str, finished: RunRecord, level: NotifyLevel, failed_in_row: int | None, by_hand: bool

@@ -1136,10 +1136,11 @@ checks hold for such a run, and neither asks you:
     itself. From then on its password (a one-time code too) is among the secrets Dot holds (`known_secrets`), so that
     everywhere a secret is masked it is masked: what the model says and thinks, an approval, an event, a log line, a
     note a run saves, and the results of the browser tools (how short a value is masked, above). The daemon keeps the
-    value for this for 24 hours from its last fill, far past the run that filled it, or until it stops, and then lets it
-    go (item 3776); the browser keeps what a chat's page was filled with until the daemon stops. Log lines, events and
-    notes are masked as they are written, so that forgetting a value shows it in none of them; a text that is masked
-    only as it is shown (a file's changes, read from the disk each time) shows it again then. It is a mask and no
+    value for this for 24 hours from its last fill, far past the run that filled it, or until it stops, and then lets
+    it go (item 3776); the browser lets go of it at the same time, or once the last tab of the chat a login was filled
+    into closes, whichever is later (item 3829). Log lines, events and notes are masked as they are written, so that
+    forgetting a value shows it in none of them; a text that is masked only as it is shown (a file's changes, read from
+    the disk each time) shows it again then. It is a mask and no
     more: nothing refuses, blocks or answers differently because a text holds it, since the run never saw it, and an
     answer that differs by whether a guess is the password would tell the run the password (a tainted run found one in
     13 calls from a list of 1,640 words; the review found one in *memory save*). So the check of item 525, which refuses a step of a run that read outside content when it

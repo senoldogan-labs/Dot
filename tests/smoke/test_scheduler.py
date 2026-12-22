@@ -48,15 +48,17 @@ from dotagent.pr_review.job import PassReport
 from dotagent.proactive.watchers import WatcherRecord, WatcherRequest, add_watcher, remove_watcher, update_state
 from dotagent.repair.problems import BOOK_KEY, Book
 from dotagent.runtime import Runtime, build_runtime, close_runtime
-from dotagent.scheduler import SCHEDULE_MISSED_EVENT, SCHEDULE_SOURCE
+from dotagent.scheduler import SCHEDULE_MISSED_EVENT, SCHEDULE_RUN_ENDED_EVENT, SCHEDULE_SOURCE
 from dotagent.scheduler import runner as scheduler_runner
 from dotagent.scheduler.failures import (
     SCHEDULE_FAILURES_KEY,
+    FiringFailure,
     FiringFailures,
     firing_failure,
     parse_failures,
     record_firing_failure,
 )
+from dotagent.scheduler.history import Digest
 from dotagent.scheduler.metrics import metrics_path
 from dotagent.scheduler.plans import (
     UNSET_OPTIONS,
@@ -68,6 +70,7 @@ from dotagent.scheduler.plans import (
     enable_schedule,
     remove_schedule,
 )
+from dotagent.scheduler.precheck import CheckVerdict
 from dotagent.scheduler.recovery import (
     SCHEDULE_RETRIES_KEY,
     PendingRetry,
@@ -1072,6 +1075,83 @@ async def test_a_restart_counts_a_failed_firing_once_and_a_cut_one_as_interrupte
     # An interruption counts once, and the task is queued to be tried again (item 1206), as it was.
     assert cut_after.last_status.startswith("retrying at"), cut_after
     assert cut_after.runs_failed_in_row == 1, cut_after
+
+
+@pytest.mark.parametrize("error", [StoreError("the store is locked", {}), RuntimeError("boom")])
+async def test_a_firing_that_fails_to_fire_is_told_once_and_never_at_the_level_never(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    """Item 3720: a firing that fails before its run starts, with Dot's error or with a crash, is told as a missed
+    firing at "problems" and "always", once while it fails the same way, and not at "never"."""
+    records: dict[str, ScheduleRecord] = {}
+    for level in ("problems", "always", "never"):
+        request: ScheduleRequest = _cron(f"Breaks, {level}, {type(error).__name__}", "0 9 * * *")
+        options: ScheduleOptions = UNSET_OPTIONS.model_copy(update={"notify": level})
+        records[level] = await _schedule(runtime, request.model_copy(update={"options": options}))
+    broken: frozenset[str] = frozenset(record.id for record in records.values())
+    scheduler: Scheduler = Scheduler(runtime, _Starts(runtime))
+    history: Callable[[ScheduleRecord, ZoneInfo], Awaitable[tuple[bool, Digest]]] = scheduler._history
+
+    async def breaks(record: ScheduleRecord, zone: ZoneInfo) -> tuple[bool, Digest]:
+        if record.id in broken:
+            raise error
+        return await history(record, zone)
+
+    monkeypatch.setattr(scheduler, "_history", breaks)
+    first: float = max(_planned(record) for record in records.values()) + 5
+    async with runtime.bus.subscribe_kinds(frozenset({SCHEDULE_MISSED_EVENT})) as feed:
+        try:
+            await scheduler.tick(first)
+            # Past the wait after a first failure, so that each is tried again and fails the same way.
+            await scheduler.tick(first + 120)
+        finally:
+            await scheduler.drain()
+        told: list[tuple[str, str, str]] = [
+            entry for entry in _missed(feed) if entry[1] in {record.name for record in records.values()}
+        ]
+    status: str = f"failed to fire: {'the store is locked' if isinstance(error, StoreError) else 'RuntimeError'}"
+    assert sorted(told) == sorted((SYSTEM_RUN_ID, records[level].name, status) for level in ("problems", "always"))
+    for record in records.values():
+        failed: FiringFailure | None = await firing_failure(runtime.store, record.id)
+        assert failed is not None and failed.failures_in_row == 2
+        assert (await runtime.store.get_schedule(record.id)).last_status == status
+
+
+async def _ends_told_by_two_restarts(runtime: Runtime, schedule_id: str) -> list[tuple[object, object]]:
+    """The ends ``(run, status)`` of ``schedule_id`` told while the scheduler starts twice."""
+    async with runtime.bus.subscribe_kinds(frozenset({SCHEDULE_RUN_ENDED_EVENT})) as feed:
+        for _ in range(2):
+            scheduler: Scheduler = Scheduler(runtime, RunManager(runtime))
+            await scheduler.start()
+            await scheduler.stop()
+        events: list[EventRecord] = [feed.queue.get_nowait() for _ in range(feed.queue.qsize())]
+    return [
+        (event.data["run_id"], event.data["status"]) for event in events if event.data["schedule_id"] == schedule_id
+    ]
+
+
+async def test_a_failed_end_settled_as_the_scheduler_starts_is_told_once(runtime: Runtime) -> None:
+    """Item 3720: a run that failed while the daemon was down is told as its watch would have told it, once, over two
+    starts."""
+    failed, run_id = await _fired_then_the_process_is_gone(runtime, "Failed while down", failed_before=0)
+    await runtime.store.finish_run(run_id, "failed", "the tool broke")
+    assert await _ends_told_by_two_restarts(runtime, failed.id) == [(run_id, "failed")]
+
+
+async def test_a_run_by_hand_settled_as_the_scheduler_starts_is_told_whatever_the_level(runtime: Runtime) -> None:
+    """Item 3720: a run the owner started by hand is told at its end at any level, also when the daemon's start settles
+    it."""
+    request: ScheduleRequest = _cron("Quiet, by hand", "0 9 * * *")
+    options: ScheduleOptions = UNSET_OPTIONS.model_copy(update={"notify": "never"})
+    quiet: ScheduleRecord = await _schedule(runtime, request.model_copy(update={"options": options}))
+    scheduler: Scheduler = Scheduler(runtime, _StartsAndEnds(runtime))
+    run: RunRecord = await scheduler.fire_by_hand(quiet.id, time.time())
+    watchers: list[asyncio.Task[None]] = list(scheduler._watchers)
+    for watcher in watchers:
+        watcher.cancel()
+    await asyncio.wait(watchers)
+    await runtime.store.finish_run(run.id, "done", "pong")
+    assert await _ends_told_by_two_restarts(runtime, quiet.id) == [(run.id, "done")]
 
 
 async def test_a_one_time_firing_a_crash_cut_before_its_run_is_due_again_unless_its_run_was_made(
@@ -2348,7 +2428,8 @@ async def test_unreadable_records_of_failures_and_tries_are_set_aside_and_every_
 
 async def test_the_failures_and_tries_of_a_schedule_go_with_it(runtime: Runtime) -> None:
     """Item 3660: what was kept of a deleted schedule stayed for good. Removing one drops it, and a start drops what an
-    earlier process left of schedules that are gone."""
+    earlier process left of schedules that are gone. A try still waiting stays for the scheduler to tell of at its time
+    (item 3685), which then drops it."""
     removed: ScheduleRecord = await _schedule(runtime, _cron("Removed", "0 9 * * *"))
     stays: ScheduleRecord = await _schedule(runtime, _cron("Stays", "0 10 * * *"))
     waiting: PendingRetry = PendingRetry(from_run_id="run_1", why="stalled", due_at=time.time() + 3600, ended_at=0.0)
@@ -2366,9 +2447,58 @@ async def test_the_failures_and_tries_of_a_schedule_go_with_it(runtime: Runtime)
     for schedule_id in (removed.id, stays.id):
         await keep(schedule_id)
     await remove_schedule(runtime.store, removed.id)
-    assert await kept() == ({stays.id}, {stays.id})
+    assert await kept() == ({stays.id}, {stays.id, removed.id})
     await keep("sch_gone")
     scheduler: Scheduler = Scheduler(runtime, _Starts(runtime))
     await scheduler.start()
     await scheduler.stop()
-    assert await kept() == ({stays.id}, {stays.id})
+    assert await kept() == ({stays.id}, {stays.id, removed.id, "sch_gone"})
+    await scheduler.tick(time.time() + 3601)
+    assert removed.id not in (await kept())[1] and "sch_gone" not in (await kept())[1]
+
+
+async def test_a_firing_after_a_slow_check_is_judged_at_its_own_time(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3685: the due schedules fired one after another with the tick's time read once, so one behind a slow check
+    took an old time: its next run was already past, and it fired again at once."""
+    slow: ScheduleRecord = await _schedule(runtime, _cron("Slow check", "*/5 * * * *"))
+    behind: ScheduleRecord = await _schedule(runtime, _cron("Behind it", "*/5 * * * *"))
+    checked: ScheduleOptions = slow.options.model_copy(update={"precheck": "slow.sh"})
+    await runtime.store.update_schedule(slow.id, slow.name, slow.cron, None, slow.goal, slow.mode, checked, True, None)
+    real: Callable[[], float] = time.time
+    passed: list[float] = [0.0]
+    monkeypatch.setattr(time, "time", lambda: real() + passed[0])
+
+    async def takes_ten_minutes(*args: object) -> CheckVerdict:
+        passed[0] += 600.0
+        return CheckVerdict(wake=True, output="", took_s=600.0)
+
+    monkeypatch.setattr("dotagent.scheduler.runner.run_check", takes_ten_minutes)
+    began: float = real()
+    await runtime.store.set_schedule_enabled(slow.id, True, began - 2)
+    await runtime.store.set_schedule_enabled(behind.id, True, began - 1)
+    manager: _Starts = _Starts(runtime)
+    scheduler: Scheduler = Scheduler(runtime, manager)
+    try:
+        with capture_logs() as logs:
+            await scheduler.tick(began)
+        for record in (slow, behind):
+            fired: ScheduleRecord = await runtime.store.get_schedule(record.id)
+            assert fired.last_run_at is not None and fired.last_run_at >= began + 600, fired
+            assert _planned(fired) > began + 600, fired
+        # The second one's window is of the later time too: it takes the newest slot due by then, not the one the tick
+        # found due.
+        taken: list[float] = [
+            entry["newest_due_at"]
+            for entry in logs
+            if entry["event"] == "schedule_missed" and entry["schedule_id"] == behind.id
+        ]
+        assert len(taken) == 1 and taken[0] > began, logs
+        await _until_over(runtime, slow.id)
+        await _until_over(runtime, behind.id)
+        await scheduler.drain()
+        await scheduler.tick(time.time())
+        assert len(manager.started) == 2, manager.started
+    finally:
+        await scheduler.drain()

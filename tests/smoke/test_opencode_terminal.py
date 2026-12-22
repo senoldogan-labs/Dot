@@ -10,56 +10,75 @@ import httpx
 import pytest
 from test_queue import TOKEN, _served
 
+from dotagent.core.types import JsonObject
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.opencode.server import FreeModel, OpenCodeServer
 
+# Recorded from OpenCode 2.6.4 with a stand-in model (item 3824).
 TAPE = Path(__file__).parents[1] / "fixtures" / "opencode_events.jsonl"
-SESSION = "ses_ec014f256ffeJqrkLkfivVnEKB"
-ANSWER = "It printed 3 entries (alpha.txt, beta.txt, gamma.md)."
+SESSION = "ses_d63f79f86ffebMDDdSrzCf0yy0"
+PROMPT = "msg_29c086137001eMzJPL4fBnnHBT"
+ANSWER = "All done."
 
 
 class _Tape(httpx.AsyncByteStream):
     """The recorded service cannot reply to a prompt or approve a tool before the corresponding request."""
 
-    def __init__(self, replay: bool, legacy_idle: bool) -> None:
+    def __init__(self, replay: bool) -> None:
         self.replay = replay
-        self.legacy_idle = legacy_idle
         self.prompted = asyncio.Event()
         self.answered = asyncio.Event()
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b'data: {"type": "server.connected", "data": {}}\n\n'
         await self.prompted.wait()
         for line in TAPE.read_text(encoding="utf-8").splitlines():
             event = json.loads(line)
             if event["type"] == "permission.replied":
                 await self.answered.wait()
-            if event["type"] == "session.idle" and not self.legacy_idle:
-                continue
-            part = event["properties"].get("part", {})
-            repeats = 8 if self.replay and part.get("type") == "step-finish" and part.get("reason") == "stop" else 1
+            repeats = 8 if self.replay and event["type"] == "session.step.ended" else 1
             for _ in range(repeats):
                 yield f"data: {line}\n\n".encode()
         # EOF stands for a server going away after it confirmed there was no more work.
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("replay", "legacy_idle"), [(True, True), (False, False), (True, False)])
-async def test_one_final_and_one_finished_run(replay: bool, legacy_idle: bool, monkeypatch: pytest.MonkeyPatch) -> None:
-    tape = _Tape(replay, legacy_idle)
+@pytest.mark.parametrize("replay", [True, False])
+async def test_one_final_and_one_finished_run(replay: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    tape = _Tape(replay)
     prompts: list[str] = []
+    chosen: list[str] = []
+    tools: list[str] = []
+    listed: JsonObject = {
+        "providerID": "opencode",
+        "id": "big-pickle",
+        "name": "Big Pickle",
+        "cost": [{"input": 0, "output": 0}],
+        "capabilities": {"input": ["text"], "tools": True},
+    }
 
     def serve(request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path == "/event":
+        if path == "/api/event":
             return httpx.Response(200, stream=tape)
-        if path.startswith("/permission/") and path.endswith("/reply"):
+        if path == "/api/model":
+            return httpx.Response(200, json={"data": [listed]})
+        if path == f"/api/session/{SESSION}/model":
+            chosen.append(json.loads(request.content)["model"]["id"])
+        if path.endswith("/reply"):
+            assert json.loads(request.content) == {"decision": "once"}
             tape.answered.set()
-        if path.endswith("/prompt_async"):
-            prompts.append(json.loads(request.content)["model"]["modelID"])
+        if path == f"/api/session/{SESSION}/prompt":
+            prompts.append(json.loads(request.content)["text"])
             tape.prompted.set()
-        if path == "/mcp":
-            return httpx.Response(200, json={json.loads(request.content)["name"]: {"status": "connected"}})
-        return httpx.Response(200, json={"id": SESSION})
+            return httpx.Response(200, json={"data": {"id": PROMPT}})
+        if path.startswith("/api/experimental/mcp/") and request.method == "PUT":
+            tools.append(path.rsplit("/", 1)[1])
+        if path == "/api/mcp":
+            return httpx.Response(200, json={"data": [{"name": tools[-1], "status": {"status": "connected"}}]})
+        if path == "/api/session":
+            return httpx.Response(200, json={"data": {"id": SESSION}})
+        return httpx.Response(200, json={"data": []})
 
     async def catalog(self: OpenCodeServer) -> tuple[FreeModel, ...]:
         return (FreeModel(id="big-pickle", name="Big Pickle", vision=False, tools=True, thinking=False, efforts=()),)
@@ -85,6 +104,8 @@ async def test_one_final_and_one_finished_run(replay: bool, legacy_idle: bool, m
             history = await runtime.store.load_messages(run.thread_id, 0)
             assert (run.status, run.result, len(closing), run.steps) == ("done", ANSWER, 1, 2)
             assert [m.content for m in history if m.role == "assistant"] == [ANSWER]
-            assert prompts == ["big-pickle"]
-            assert (run.input_tokens, run.output_tokens) == (8084 + 8149, 49 + 21)
+            assert chosen == ["big-pickle"]
+            assert len(prompts) == 1 and "Count the entries." in prompts[0]
+            # Two recorded steps, each 7 tokens in beside 4 read from the cache, and 7 out.
+            assert (run.input_tokens, run.output_tokens) == (22, 14)
             assert len(await runtime.store.events_of_kind(run.id, "run_finished", 10)) == 1

@@ -1,5 +1,6 @@
 """Live Mac control from the phone, slice 2 (item 3501): five inert routes over remote_hold. A paired phone signs
-its enable and each hold with its registered Face ID key; input batches are receipts only, nothing posts input."""
+its enable and each hold with its registered Face ID key; input batches are receipts only, nothing posts input. A hold
+is given only with the Mac's own input watched, which ends it (item 3774)."""
 
 import asyncio
 import time
@@ -14,6 +15,7 @@ from dotagent.core.errors import DesktopError, DotError, InvalidValueError, NotF
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path, payment_keys_path
 from dotagent.core.types import FrozenModel
+from dotagent.desktop.hand import watch_the_mac
 from dotagent.desktop.remote_hold import Challenge, HoldRefused, InputClass, Lease, RemoteHold, Scope, TargetFacts
 from dotagent.desktop.safety import system_prompt_shown
 from dotagent.desktop.types import AppInfo, WindowInfo
@@ -120,6 +122,23 @@ class _HoldDeps:  # the hold, its lock and the registered keys as last read; a p
     async def facts(self) -> TargetFacts:
         return self.hold.facts() if self.hold.facts is not None else await asyncio.to_thread(_real_facts)
 
+    def watch_hand(self, lease: Lease) -> None:
+        """Have the owner's own mouse or keyboard end ``lease`` (item 3774): a Mac that cannot be watched gives none."""
+        watched: bool = False
+        try:
+            if self.hold.watch is not None:
+                self.hold.watch(lease)
+            else:
+                watch_the_mac(self.hold, lease)
+            watched = True
+        except (DesktopError, ImportError, OSError) as error:
+            log.warning("desktop_hold_unwatched", error_type=type(error).__name__, error=str(error))
+            reason: str = error.message if isinstance(error, DesktopError) else str(error)
+            raise RunConflict(f"no hold starts: {reason}", {}) from error
+        finally:
+            if not watched:  # whatever failed, a lease nobody watches does not stay
+                self.hold.unwatched(lease)
+
     def refuse_failsafe(self) -> None:
         if failsafe_path().exists():
             raise RunConflict("the failsafe is engaged, so no hold starts or takes input", {})
@@ -164,7 +183,9 @@ def _hold_routes(router: APIRouter, deps: _HoldDeps) -> None:
             await deps.refresh()
             facts = await deps.facts()
             deps.refuse_failsafe()
-            lease: Lease = deps.hold.start(phone, body.hold_id, scope, body.signature, facts, time.time())
+            with deps.hold.mutex:  # what the watch sees waits for this lock, so it ends the lease just given
+                lease: Lease = deps.hold.start(phone, body.hold_id, scope, body.signature, facts, time.time())
+                deps.watch_hand(lease)
             return HoldView(hold_id=lease.hold_id, expires_at=int(lease.expires_at),
                             warning=deps.hold.shell_restart_warning)  # fmt: skip
 

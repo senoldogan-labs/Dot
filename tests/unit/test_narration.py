@@ -91,15 +91,13 @@ async def test_the_calls_of_one_step_that_run_at_once_are_one_line(tmp_path: Pat
 
 
 def test_opencodes_own_tools_are_told_as_the_dot_tool_that_does_the_same() -> None:
-    assert opencode_call("read", {"filePath": "/w/notes.md"}) == SameCall(
-        tool="read_file", args={"path": "/w/notes.md"}
-    )
-    assert opencode_call("bash", {"command": "ls"}) == SameCall(tool="shell", args={})
+    assert opencode_call("read", {"path": "/w/notes.md"}) == SameCall(tool="read_file", args={"path": "/w/notes.md"})
+    assert opencode_call("shell", {"command": "ls"}) == SameCall(tool="shell", args={})
     assert opencode_call("webfetch", {"url": "https://a.org/x"}) == SameCall(
         tool="web_fetch", args={"url": "https://a.org/x"}
     )
-    assert opencode_call("todowrite", {}) is None
-    same: SameCall | None = opencode_call("read", {"filePath": "/w/notes.md"})
+    assert opencode_call("skill", {"id": "report"}) is None
+    same: SameCall | None = opencode_call("read", {"path": "/w/notes.md"})
     assert same is not None
     assert narration_of("c1", same.tool, same.args, [], ()) == Narration(
         call_id="c1", tool="read_file", args={"path": "notes.md"}

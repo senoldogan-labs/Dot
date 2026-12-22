@@ -635,11 +635,13 @@ with no tool but its answer's, and proposes a change for the findings a change h
 
 - **move work orders** of one bot to another bot whose role fits (not Dot): accepted, each order goes on as the lead's
   `reassign` sends it, an attempt of the run that handed it out; only orders still the first bot's and waiting for a
-  review move, or none does;
+  review move, or none does. When one of them could not be started, the card stays, and accepting it again moves only
+  those that have not moved;
 - **split a bot** into two or three new bots, each with a name of its own, one narrower role and the routines of the
   split bot that fit it: accepted, each new bot is made with the split bot's instructions, reasoning level,
   approvals, tools and what it never does, and its routines move to it; the split bot stays with what is left (Dot is
-  never split);
+  never split). The split happens whole or not at all: a routine that is no longer the split bot's refuses it and no
+  bot is made. Moving a routine changes only which bot it runs as;
 - **switch a routine off**: accepted, it is off, saying "switched off: the owner accepted the manager review's
   proposal".
 

@@ -289,7 +289,8 @@ func firingSummary(_ result: String) -> String? {
 }
 
 /// Scheduled tasks › a schedule › History: its last runs, at its time and by hand, newest first, each with how it went,
-/// when, and the first line of its answer; a run opens its chat.
+/// when, and the first line of its answer; a run opens its chat. Above them, why the newest time started no task, or
+/// that it was cut off (`historyFailureWords`).
 struct ScheduleHistoryPage: View {
     let schedule: ScheduleView
     @Environment(AppModel.self) private var model: AppModel
@@ -302,11 +303,17 @@ struct ScheduleHistoryPage: View {
     var body: some View {
         SettingsScroll(title: String(localized: "History", comment: "Schedule: its last runs")) {
             LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { firings in
+                let failure: String? = historyFailureWords(schedule.record.lastStatus)
+                if let failure {
+                    Notice(tone: .failure, message: failure, dismiss: nil).accessibilityIdentifier("scheduleHistory.failed")
+                }
                 if firings.isEmpty {
-                    EmptyState(
-                        title: String(localized: "Not started yet", comment: "Schedule history: empty"), systemImage: "clock",
-                        detail: String(localized: "Its tasks show here once one starts.", comment: "Schedule history: what fills it"), actionTitle: nil, action: {}
-                    ).fillsScrollPage()
+                    if failure == nil {
+                        EmptyState(
+                            title: String(localized: "Not started yet", comment: "Schedule history: empty"), systemImage: "clock",
+                            detail: String(localized: "Its tasks show here once one starts.", comment: "Schedule history: what fills it"), actionTitle: nil, action: {}
+                        ).fillsScrollPage()
+                    }
                 } else {
                     GroupedSection(header: schedule.record.name, footer: nil) {
                         ForEach(firings) { firing in row(firing) }

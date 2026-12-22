@@ -13,17 +13,21 @@ too, so a session that hangs mid-step ends :data:`_LIMIT_GRACE_S` after it was t
 
 The agent has Dot's own tools besides its own (item 284): every one a run on Claude Code gets but those of what
 OpenCode's own tools do (:data:`OPENCODE_OWN`, item 1720), served by Dot's bridge (:mod:`dotagent.opencode.bridge`) at
-the chat's door while the run works. A call of one runs as a call of Dot's own loop
-(:func:`dotagent.agent.executor.execute_calls`: the run's gate, the tool's time limit, the run's timeline under the
-tool's own name), and the session keeps to its own chat's door.
+the chat's door while the run works. Its commands run with Dot's ``shell`` there, as OpenCode's own shell is not given
+to it (item 3824). A call of one runs as a call of Dot's own loop (:func:`dotagent.agent.executor.execute_calls`: the
+run's gate, the tool's time limit, the run's timeline under the tool's own name), and the session keeps to its own
+chat's door.
 
-Since item 1695 the agent is told Dot's own system prompt, with each prompt's ``system`` (after OpenCode's own; Zen's
-free tier answered with it, measured on 2026-11-24), then which of OpenCode's tools stand for Dot's; its first message
-carries how the run was started, the notes recalled for it and the skills that fit its goal; it keeps Dot's plan and
-ends with Dot's finish, which the run ends as. A run here has none of the rest of what Dot's own runs bring (the goal
-check of a finish, the lessons drawn from a record of the run, and playbooks)."""
+Since item 1695 the agent is told Dot's own system prompt, as instructions of its session after OpenCode's own
+(:func:`instruction_entries`; Zen's free tier answered with them, measured 2026-12-22, OpenCode 2.6.4), then which of
+OpenCode's tools stand for Dot's; its first message carries how the run was started, the notes recalled for it and the
+skills that fit its goal; it keeps Dot's plan and ends with Dot's finish, which the run ends as. A run here has none of
+the rest of what Dot's own runs bring (the goal check of a finish, the lessons drawn from a record of the run, and
+playbooks).
+"""
 
 import asyncio
+import json
 import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
@@ -31,8 +35,6 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
-
-from pydantic import JsonValue
 
 from dotagent.agent.attachments import (
     ATTACHMENTS_EVENT,
@@ -83,7 +85,7 @@ from dotagent.agent.loop import (
     turn_skills,
 )
 from dotagent.agent.narration import SameCall, opencode_call, tell_call
-from dotagent.agent.prompt import PromptInputs, build_system_prompt
+from dotagent.agent.prompt import PromptInputs, PromptSection, prompt_sections
 from dotagent.agent.streammask import STREAM_WINDOW_S, StreamMask, delta_event, said_in_harness
 from dotagent.browser.safety import UrlVerdict, browser_host, check_url, host_matches, url_flags
 from dotagent.core.errors import (
@@ -107,7 +109,8 @@ from dotagent.llm.types import ChatProvider, Message, ModelInfo, StreamDelta, To
 from dotagent.llm.wire import get_obj, get_str
 from dotagent.opencode.bridge import CallRunner, Door, ToolBridge, door_name, new_door, server_config, session_rules
 from dotagent.opencode.events import (
-    MessageSeen,
+    Compacted,
+    Delivered,
     PartSeen,
     PermissionAsked,
     Piece,
@@ -118,13 +121,15 @@ from dotagent.opencode.events import (
     SessionIdle,
     StepEnded,
     StepEvent,
+    StepFailed,
     StepStarted,
     ToolSeen,
     read_event,
+    session_of,
 )
-from dotagent.opencode.server import OpenCodeServer, PromptFile
+from dotagent.opencode.searches import SEARCH_GLOBS, search_reads
+from dotagent.opencode.server import INSTRUCTION_PREFIX, OpenCodeServer, PromptFile
 from dotagent.policy.paths import expand_path
-from dotagent.policy.shell import ShellAssessment, assess_shell
 from dotagent.policy.types import ActionInfo, Flag, Risk
 from dotagent.runtime import Runtime
 from dotagent.secrets import known_secrets
@@ -140,7 +145,7 @@ from dotagent.web.addresses import is_public_address
 
 log = get_logger(__name__)
 
-# The names of OpenCode's tools in Dot's timeline: ``opencode_bash``, ``opencode_edit``, ...
+# The names of OpenCode's tools in Dot's timeline: ``opencode_shell``, ``opencode_edit``, ...
 TOOL_PREFIX: str = "opencode_"
 _EVENT_TEXT_CHARS: int = 4000
 _RISK_RANK: dict[Risk, int] = {"safe": 0, "low": 1, "medium": 2, "high": 3}
@@ -150,12 +155,12 @@ _PREVIEW_CHARS: int = 200
 _MEANWHILE_MESSAGES: int = 20
 _MEANWHILE_CHARS: int = 2000
 _TITLE_CHARS: int = 80
-# How a step of the agent ended, in OpenCode's words (the ``reason`` of its ``step-finish``): the agent goes on after a
-# step that ended with a call of a tool, and stops after any other. A reply that stopped at the model's output limit
-# sets no error in OpenCode, which goes idle with the half of an answer; Dot's own loop counts it as cut short (item
-# 552), as it does a reply that ended for a reason of the service's own.
+# How a step of the agent ended, in OpenCode's words (the ``finish`` of its ``session.step.ended``): the agent goes on
+# after a step that ended with a call of a tool, and stops after any other. A reply that stopped at the model's output
+# limit is followed by another step in which OpenCode tells the agent to go on; a run whose last step ended so, or for a
+# reason of the service's own, has only the half of an answer, as Dot's own loop counts it (item 552).
 _GOES_ON: frozenset[str] = frozenset({"tool-calls", "unknown"})
-_CUT_SHORT: frozenset[str] = frozenset({"length", "other"})
+_CUT_SHORT: frozenset[str] = frozenset({"length", "content-filter", "error"})
 # The steps that end after the agent was told that the run's limit is reached before one that goes on ends the run:
 # the step that was under way when the note arrived has not read it.
 _LIMIT_GRACE_STEPS: int = 2
@@ -172,22 +177,27 @@ _LIMIT_FINISH: str = "call finish with success false and your final answer"
 _LIMIT_REPLY: str = "write your final answer"
 # What the agent is told when it asks for a subagent: the subagent's session would not be the run's, which Dot follows.
 NO_SUBAGENT_NOTE: str = "Subagents are not available here: do this part of the work yourself, with your own tools."
-# What the agent is told when it makes the same call a third time in a row (OpenCode asks ``doom_loop`` then): Dot's own
-# runs get a nudge of the kind for a streak of one action.
+# What the agent is told when it makes the same call a third time in a row: Dot's own runs get a nudge of the kind for a
+# streak of one action.
+_REPEATS: int = 3
 DOOM_LOOP_NOTE: str = (
     "You made the same call with the same input three times in a row; it will not give anything new. Try another way,"
     " or say what stops you."
 )
+# What the agent is told when one of OpenCode's own tools besides the listed ones asks to act (its removal of a
+# worktree).
+NO_OPENCODE_NOTE: str = "OpenCode's worktrees are not available here: work in the folder you are in."
 # What the agent is told when its webfetch names this Mac or its network, which Dot's own web tools do not reach either.
 LOCAL_TARGET_NOTE: str = (
     "That address is on this Mac or its local network, which the web tools do not open ([web] allow_private_hosts)."
 )
-_WEB_TOOLS: frozenset[str] = frozenset({"webfetch", "websearch", "codesearch"})
+_WEB_TOOLS: frozenset[str] = frozenset({"webfetch", "websearch"})
 # Dot's tools the agent does not get although a run on Claude Code does (:func:`dotagent.agent.handover.door_tool`):
-# those of what the agent's own tools do (read, write, edit, list, glob and grep for the files, bash for a command,
-# webfetch and websearch for the web; item 284). Every other tool of Dot's is the agent's, as a run on Claude Code has
-# it (item 1720): Dot's look, a video, a draft, a wait, a skill saved, the team, the mail and calendars, the office and
-# the rest, and since item 1695 finish and the plan's, which Dot's prompt tells it to use.
+# those of what the agent's own tools do (read, write, edit, glob and grep for the files, webfetch and websearch for
+# the web; item 284). Every other tool of Dot's is the agent's, as a run on Claude Code has it (item 1720): ``shell``,
+# which OpenCode's own does not stand for (item 3824), Dot's look, a video, a draft, a wait, a skill saved, the team,
+# the mail and calendars, the office and the rest, and since item 1695 finish and the plan's, which Dot's prompt tells
+# it to use.
 OPENCODE_OWN: frozenset[str] = frozenset(
     {
         "read_file",
@@ -196,7 +206,6 @@ OPENCODE_OWN: frozenset[str] = frozenset(
         "list_dir",
         "find_files",
         "search_files",
-        "shell",
         "web_fetch",
         "web_search",
     }
@@ -206,13 +215,15 @@ OPENCODE_OWN: frozenset[str] = frozenset(
 _HARNESS: str = (
     "# This run's harness\n"
     "This run works as OpenCode's agent on one of Zen's free models. OpenCode's own tools do what the instructions "
-    "above name Dot's shell, file and web tools for: bash for shell, read, edit and write for read_file, edit_file and "
-    "write_file, glob, grep and list for finding and searching files, webfetch and websearch for web_fetch and "
-    "web_search. Dot's other tools are those of the MCP server {door} ({door}_<tool>): {tools}. Each call goes through "
-    "Dot's rules and, where they say so, the owner's approval; a refused call says why, and you go on another way. "
-    "Subagents are not available. {ending} Write every message in the language the owner writes in. Files you make go "
-    "in Dot's workspace, {workspace}, unless the owner names another place."
+    "above name Dot's file and web tools for: read, edit and write for read_file, edit_file and write_file, glob and "
+    "grep for finding and searching files, webfetch and websearch for web_fetch and web_search. "
+    "Dot's other tools are those of the MCP server {door} ({door}_<tool>): {tools}. Each call goes through Dot's "
+    "rules and, where they say so, the owner's approval; a refused call says why, and you go on another way. "
+    "Subagents are not available. {commands} {ending} Write every message in the language the owner writes in. Files "
+    "you make go in Dot's workspace, {workspace}, unless the owner names another place."
 )
+_COMMANDS_WITH_SHELL: str = "What the instructions above name the shell tool for is done with {door}_shell."
+_NO_COMMANDS: str = "This run has no shell: do not try to run commands."
 _ENDS_WITH_FINISH: str = (
     "When the work is done, or cannot be done, call finish with your final answer, success true only if the goal was "
     "achieved and verified, questions for the decisions only the owner can make (asked on one card, never listed in "
@@ -221,12 +232,26 @@ _ENDS_WITH_FINISH: str = (
 _ENDS_WITH_REPLY: str = "When the work is done, write your answer as your last reply: it is what the owner reads."
 
 
-def harness_prompt(dot_prompt: str, door: str, tools: Sequence[str], workspace: Path) -> str:
-    """What OpenCode's agent is told after OpenCode's own prompt (item 1695): ``dot_prompt``, the system prompt Dot's
-    own loop builds for the run with the door's ``tools``, then :data:`_HARNESS`."""
+def harness_text(door: str, tools: Sequence[str], workspace: Path) -> str:
+    """:data:`_HARNESS` for a run with the door's ``tools`` in ``workspace``."""
     ending: str = _ENDS_WITH_FINISH if FINISH_TOOL in tools else _ENDS_WITH_REPLY
-    harness: str = _HARNESS.format(door=door, tools=", ".join(tools), workspace=workspace, ending=ending)
-    return f"{dot_prompt}\n\n{harness}"
+    commands: str = _COMMANDS_WITH_SHELL.format(door=door) if "shell" in tools else _NO_COMMANDS
+    return _HARNESS.format(door=door, tools=", ".join(tools), commands=commands, workspace=workspace, ending=ending)
+
+
+def instruction_entries(sections: Sequence[PromptSection], free_line: str, harness: str) -> dict[str, str]:
+    """What OpenCode's agent is told after OpenCode's own prompt (item 1695), one instruction entry for each part that
+    says something: the parts of the system prompt Dot's own loop builds (``sections``), the line of free mode, then
+    the harness. Their keys keep that order, and a part of its own entry is told again only when it changed."""
+    entries: dict[str, str] = {
+        f"{INSTRUCTION_PREFIX}{index:02d}-{section.key}": section.text
+        for index, section in enumerate(sections)
+        if section.text
+    }
+    if free_line.strip():
+        entries[f"{INSTRUCTION_PREFIX}98-free"] = free_line.strip()
+    entries[f"{INSTRUCTION_PREFIX}99-harness"] = harness
+    return entries
 
 
 # What a run says when Zen's free tier turns a request down. Its own words say that the free tier serves OpenCode alone,
@@ -265,7 +290,7 @@ def meanwhile(text: str, messages: list[Message]) -> str:
 def free_tier_refused(error: JsonObject) -> bool:
     """Whether an error of OpenCode's is Zen's free tier turning the request down: the answer it carries is a
     ``FreeTierError``."""
-    body: str = get_str(get_obj(error, "data"), "responseBody")
+    body: str = get_str(get_obj(error, "response"), "body")
     if not body.startswith("{"):
         return False
     try:
@@ -302,43 +327,25 @@ def bridged_tools(registry: ToolRegistry, run: RunRecord, agent_tools: frozenset
     )
 
 
-def _patterns(asked: PermissionAsked) -> str:
-    return " ".join(asked.patterns)
+def _resources(asked: PermissionAsked) -> str:
+    return " ".join(asked.resources)
 
 
-def opencode_worktree(directory: Path) -> Path:
-    """The root OpenCode 1.19.5 writes the patterns of its read and edit permissions relative to
-    (``path.relative(worktree, file)``): the folder of the nearest ``.git`` at or above ``directory``, else ``/``, as
-    its ``Git.repo.discover`` finds it. A run's workspace in no repository has ``/`` as its root, so a file in it is
-    asked for as ``Users/<name>/.../workspace/notes.md`` (item 2586)."""
-    for folder in (directory, *directory.parents):
-        if (folder / ".git").exists():
-            return folder
-    return Path("/")
+def _named(asked: PermissionAsked) -> tuple[str, ...]:
+    """What the permission is about; one that names nothing cannot be weighed."""
+    if not all(asked.resources or ("",)):
+        raise ToolInputError(f"OpenCode asked for {asked.action} and named nothing", {"action": asked.action})
+    return asked.resources
 
 
-def _target_path(asked: PermissionAsked, worktree: Path) -> Path:
-    """The path a permission of OpenCode's is about: the file or folder it names, else its first pattern, which is
-    relative to OpenCode's ``worktree`` (:func:`opencode_worktree`)."""
-    raw: str = (
-        get_str(asked.metadata, "filepath")
-        or get_str(asked.metadata, "path")
-        or (asked.patterns[0] if asked.patterns else "")
-    )
-    return expand_path(raw.removesuffix("/*").removesuffix("*") or ".", worktree)
+def _read_targets(asked: PermissionAsked, workspace: Path) -> tuple[Path, ...]:
+    """The paths a read of OpenCode's is about: every file, or folder outside the session's, its permission names."""
+    return tuple(expand_path(named.removesuffix("*") or ".", workspace) for named in _named(asked))
 
 
-def _written_paths(asked: PermissionAsked, worktree: Path) -> tuple[Path, ...]:
-    """Every file an edit OpenCode asks for writes: each of its patterns, one per file, relative to OpenCode's
-    ``worktree`` (a patch of several files names them all there, and its ``filepath`` is their names joined by commas,
-    item 677), else the file it names."""
-    raw: tuple[str, ...] = asked.patterns or (get_str(asked.metadata, "filepath") or get_str(asked.metadata, "path"),)
-    return tuple(expand_path(pattern or ".", worktree) for pattern in raw)
-
-
-def _worst(actions: Sequence[ActionInfo]) -> ActionInfo:
-    """The action of the file the policy weighs most, with the flags of all of them: a patch is as much as its worst
-    file asks for."""
+def _worst(actions: Sequence[ActionInfo], verb: str) -> ActionInfo:
+    """The action of the file the policy weighs most, with the flags of all of them: a patch or a read of several files
+    is as much as its worst file asks for."""
     ranked: list[ActionInfo] = sorted(actions, key=lambda action: (_RISK_RANK[action.risk], len(action.flags)))
     worst: ActionInfo = ranked[-1]
     flags: tuple[Flag, ...] = tuple(dict.fromkeys(flag for action in actions for flag in action.flags))
@@ -348,7 +355,7 @@ def _worst(actions: Sequence[ActionInfo]) -> ActionInfo:
     # Every file in the target, one a line, so that a rule of the owner's and the main model read each of them, not
     # the worst alone (the code review of item 677).
     targets: str = "\n".join(action.target for action in actions)
-    summary: str = f"Write {len(actions)} files: {shown}"
+    summary: str = f"{verb} {len(actions)} files: {shown}"
     return worst.model_copy(update={"flags": flags, "summary": summary, "target": targets})
 
 
@@ -370,70 +377,79 @@ def local_target(url: str) -> bool:
 
 def permission_action(
     asked: PermissionAsked,
+    arguments: JsonObject,
     workspace: Path,
-    worktree: Path,
     protected: tuple[Path, ...],
     dot_paths: tuple[Path, ...],
-    workdir: str | None = None,
 ) -> ActionInfo:
-    """A permission OpenCode's agent asks for, as Dot's policy weighs the same action of one of its own tools: a command
-    as the shell tool's, in the folder it runs in (``workdir``, the call's own, item 677: the workspace when it names
-    none), an edit as a write of each file it writes, a read, a search or a folder outside the run's as a read, a fetch
-    or a search of the web as reading the web. A permission of a kind Dot does not know is high risk. The paths of a
-    read or an edit are relative to OpenCode's ``worktree`` (:func:`opencode_worktree`), not to the workspace."""
-    tool: str = f"{TOOL_PREFIX}{asked.permission}"
-    match asked.permission:
-        case "bash":
-            command: str = get_str(asked.metadata, "command") or _patterns(asked)
-            folder: str | None = workdir or get_str(asked.metadata, "workdir") or None
-            cwd: Path = workspace if folder is None else expand_path(folder, workspace)
-            assessment: ShellAssessment = assess_shell(command, cwd, workspace, protected, dot_paths)
-            preview: str = truncate_middle(" ".join(command.split()), _PREVIEW_CHARS)
-            return ActionInfo(
-                tool=tool,
-                kind="shell",
-                risk=assessment.risk,
-                summary=f"Run: {preview} ({'; '.join(assessment.reasons)})",
-                target=command,
-                flags=assessment.flags,
-                carried=assessment.carried,
-            )
+    """A permission OpenCode's agent asks for, as Dot's policy weighs the same action of one of its own tools:
+    ``arguments`` is what the asking call was made with. An edit is weighed as a write of each file it writes, a read, a
+    search or a folder outside the run's as a read of each, a fetch or a search of the web as reading the web, a load of
+    one of OpenCode's own skills as a safe read. OpenCode's paths are relative to the session's folder, the run's
+    ``workspace``. Raises :class:`ToolInputError` for one that does not say what it is about, and for one of a kind that
+    is not in :data:`ASKED_ACTIONS`, which the agent is not given."""
+    tool: str = f"{TOOL_PREFIX}{asked.action}"
+    if not arguments:
+        raise ToolInputError(f"OpenCode's call for {asked.action} could not be read", {"action": asked.action})
+    match asked.action:
         case "edit":
             edit: ActionInfo = _worst(
                 [
-                    write_action(tool, path, workspace, protected, dot_paths, "Write")
-                    for path in _written_paths(asked, worktree)
-                ]
+                    write_action(tool, expand_path(path, workspace), workspace, protected, dot_paths, "Write")
+                    for path in _named(asked)
+                ],
+                "Write",
             )
             # OpenCode's agent writes outside Dot's file tools and their undo journal: a change of Dot's own files,
             # which those tools make once the user agrees (item 398), stays refused to it outside yolo (item 433).
             return edit.model_copy(update={"flags": ("secret_access",)}) if "self_change" in edit.flags else edit
-        case "read" | "list" | "glob" | "grep" | "external_directory":
-            return read_action(tool, _target_path(asked, worktree), workspace, protected, dot_paths, "Read")
+        case "glob" | "grep":
+            # The folder is the call's ``path``, else the session's: what the permission names is the pattern.
+            folder: Path = expand_path(get_str(arguments, "path") or ".", workspace)
+            glob: str = get_str(arguments, SEARCH_GLOBS[asked.action])
+            greps: bool = asked.action == "grep"
+            return _worst(search_reads(tool, folder, glob, greps, workspace, protected, dot_paths), "Read")
+        case "read" | "external_directory":
+            return _worst(
+                [
+                    read_action(tool, target, workspace, protected, dot_paths, "Read")
+                    for target in _read_targets(asked, workspace)
+                ],
+                "Read",
+            )
         case "webfetch":
-            url: str = get_str(asked.metadata, "url") or _patterns(asked)
+            url: str = get_str(arguments, "url") or _resources(asked)
             return ActionInfo(
                 tool=tool, kind="network", risk="low", summary=f"Fetch {url}", target=url, flags=url_flags(url)
             )
-        case "websearch" | "codesearch":
-            query: str = get_str(asked.metadata, "query") or _patterns(asked)
+        case "websearch":
+            query: str = get_str(arguments, "query") or _resources(asked)
             return ActionInfo(
                 tool=tool, kind="network", risk="low", summary=f"Search the web for {query}", target=query, flags=()
             )
-        case _:
-            patterns: str = truncate_middle(_patterns(asked), _PREVIEW_CHARS)
+        case "skill":
+            skill: str = " ".join(_named(asked))
             return ActionInfo(
-                tool=tool,
-                kind="shell",
-                risk="high",
-                summary=f"OpenCode's agent asks for {asked.permission}: {patterns}",
-                target=patterns,
-                flags=(),
+                tool=tool, kind="read", risk="safe", summary=f"Load OpenCode's skill {skill}", target=skill, flags=()
+            )
+        case _:
+            raise ToolInputError(
+                f"Dot does not give OpenCode's agent {asked.action}: go on without it", {"action": asked.action}
             )
 
 
+def turned_down(action: str, tool: str, arguments: JsonObject, repeats: int) -> str | None:
+    """Why a permission of OpenCode's is refused before anything weighs it, else ``None``: a subagent, a tool of
+    OpenCode's Dot does not offer, and a call made the same way :data:`_REPEATS` times in a row."""
+    if action == "subagent":
+        return NO_SUBAGENT_NOTE
+    if tool.startswith("opencode_"):
+        return NO_OPENCODE_NOTE
+    return DOOM_LOOP_NOTE if repeats >= _REPEATS else None
+
+
 def _channel(tool: str) -> Channel:
-    if tool == "bash":
+    if tool == "shell":
         return "command"
     return "web" if tool in _WEB_TOOLS else "agent"
 
@@ -445,8 +461,12 @@ class _Call:
 
     announced: bool = False
     ended: bool = False
-    # What the agent called the tool with, once OpenCode showed the call (the folder a command runs in, item 677).
+    # The tool and what the agent called it with, once OpenCode showed them (the folder a command runs in, item 677),
+    # when it started, and how many calls in a row, this one included, were made the same way.
+    tool: str = ""
     arguments: JsonObject = field(default_factory=dict)
+    started_ms: int | None = None
+    repeats: int = 1
     action: ActionInfo | None = None
     waited_s: float = 0.0
     decision: StepDecision | None = None
@@ -464,7 +484,7 @@ def step_result(
 ) -> JsonObject:
     """The ``tool_result`` event of one of OpenCode's calls, as the executor writes one of Dot's own: a call that asked
     the gate keeps its action, its flags and what decided it (item 474: ``None`` for one the gate did not let through);
-    one that never asked keeps OpenCode's title as its summary, and no action. The secrets Dot holds (``known``) are
+    one that never asked has no summary and no action. The secrets Dot holds (``known``) are
     masked in what it says of the call, as they are in the executor's (item 551)."""
     action: ActionInfo | None = None if call.action is None else masked_action(call.action, known)
     return {
@@ -475,7 +495,7 @@ def step_result(
         "images": [],
         "seconds": round(seconds, 2),
         "waited_s": round(call.waited_s, 2),
-        "summary": action.summary if action is not None else redact_known(event.title, known),
+        "summary": action.summary if action is not None else "",
         "kind": action.kind if action is not None else "",
         "risk": action.risk if action is not None else "",
         "target": action.target if action is not None else "",
@@ -500,19 +520,6 @@ class _Step:
 
     def text(self, kind: PieceKind) -> str:
         return "".join(text for part, text in self.texts.items() if self.parts.get(part) == kind)
-
-
-def message_error(event: MessageSeen) -> OpenCodeError | None:
-    """The error an assistant ``event`` ended with, or ``None`` when the message carries none."""
-    if event.role == "assistant" and event.error is not None:
-        return agent_failed(event.error, event.error_detail)
-    return None
-
-
-def step_answer(step: _Step, current: str) -> str:
-    """The run's latest answer after ``step``: ``step``'s trimmed text when non-empty, else ``current``."""
-    answer: str = step.text("text").strip()
-    return answer or current
 
 
 @dataclass(frozen=True)
@@ -546,8 +553,6 @@ class _Follow:
     server: OpenCodeServer
     session_id: str
     directory: Path
-    model: str
-    variant: str | None
     vision: bool
     queue: asyncio.Queue[_Item]
     # What the names of Dot's own tools start with in the session (``dot_1a2b3c4d_``): their calls show as Dot's.
@@ -564,9 +569,7 @@ class _Follow:
     told_at: float | None = None
     since_told: int = 0
     over: LimitReached | None = None
-    # Dot's system prompt for the run (item 1695), sent with every prompt: OpenCode keeps a prompt's system to its turn;
-    # and whether the agent has Dot's finish (a mode that ends with one).
-    system: str = ""
+    # Whether the agent has Dot's finish (a mode that ends with one).
     finishes: bool = False
     # The agent's finishes since its last other call (item 1695): the run ends as the newest says.
     finished_calls: list[FinishArgs] = field(default_factory=list)
@@ -578,20 +581,24 @@ class _Follow:
     # How the newest step ended, in OpenCode's words.
     finish: str = ""
     steps: int = 0
+    # The prompts the run sent, the ids OpenCode gave them and the ids of those the session took into its work.
     prompts: int = 0
-    users: set[str] = field(default_factory=set)
+    sent: set[str] = field(default_factory=set)
+    delivered: set[str] = field(default_factory=set)
     assistants: dict[str, _Step] = field(default_factory=dict)
     open_steps: set[str] = field(default_factory=set)
     started_parts: set[tuple[str, str]] = field(default_factory=set)
     ended_parts: set[tuple[str, str]] = field(default_factory=set)
-    # The summaries OpenCode writes of the conversation when its context fills (item 2586): its own notes, which neither
-    # stream, nor count as a step, nor stand as the answer; what they cost is counted.
-    compactions: set[str] = field(default_factory=set)
+    # The tool and input of the last call, and how many calls in a row were made so.
+    last_call: tuple[str, str] = ("", "")
+    streak: int = 0
     calls: dict[tuple[str, str], _Call] = field(default_factory=dict)
     answer: str = ""
     added: int = 0
     unread_inputs: int = 0
     asks: set[asyncio.Task[None]] = field(default_factory=set)
+    # Set as the run ends: nothing is allowed from then on.
+    closing: bool = False
     idle: bool = False
     # When the run last heard from the session or the owner (monotonic seconds), and the calls of tools at work, which
     # a long command keeps silent (item 1940).
@@ -626,25 +633,20 @@ class _Follow:
         self.idle = False
         self.finish = ""
         self.prompts += 1
-        await self.server.prompt(self.session_id, self.directory, self.model, self.variant, text, files, self.system)
+        self.sent.add(await self.server.prompt(self.session_id, text, files))
 
     async def emit(self, kind: str, data: JsonObject, persisted: bool) -> None:
         await self.runtime.bus.emit(self.agent.run.id, kind, data, persisted)
 
     def step_of(self, message_id: str) -> _Step | None:
-        if message_id in self.compactions:
-            return None
         return self.assistants.get(message_id)
-
-    def final_step(self) -> bool:
-        return bool(self.finish) and self.finish not in _GOES_ON
 
     def settled(self) -> bool:
         """Whether the session took every prompt the run sent and no permission it asked for is still being answered:
         an idle session then has nothing left to do, while a prompt it has not taken yet starts it again."""
         return (
             self.idle
-            and len(self.users) >= self.prompts
+            and len(self.sent & self.delivered) >= self.prompts
             and not self.working()
             and not self.open_steps
             and not self.pending
@@ -708,13 +710,15 @@ class _Follow:
         return max(0.0, min(waits)) if waits else None
 
     async def next_item(self) -> _Item | None:
-        """The next item of the run's queue, or ``None`` when :meth:`wake_in` passed without one."""
+        """The next item of the run's queue, or ``None`` when :meth:`wake_in` passed without one. OpenCode's stream
+        carries every session's events: only the run's own session breaks its silence."""
         try:
             async with asyncio.timeout(self.wake_in(time.monotonic())):
                 item: _Item = await self.queue.get()
         except TimeoutError:
             return None
-        self.heard = time.monotonic()
+        if not isinstance(item, dict) or session_of(item) == self.session_id:
+            self.heard = time.monotonic()
         return item
 
     async def quiet(self) -> bool:
@@ -746,8 +750,10 @@ class _Follow:
     async def seen(self, event: SessionEvent) -> bool:
         """Show ``event``; whether the agent has nothing left to do after it."""
         match event:
-            case MessageSeen():
-                self._message_seen(event)
+            case Delivered():
+                self.delivered.add(event.inbox_id)
+            case Compacted():
+                await self.runtime.store.add_run_tokens(self.agent.run.id, event.input_tokens, event.output_tokens)
             case PermissionAsked():
                 self.ask(event)
             case SessionFailed():
@@ -755,27 +761,11 @@ class _Follow:
             case SessionBusy():
                 self.idle = False
             case SessionIdle():
-                self.idle = not event.status_only or bool(self.open_steps) or self.final_step()
+                self.idle = True
                 return self.settled()
             case _:
                 return await self._step_event(event)
         return False
-
-    def _ensure_step(self, message_id: str) -> _Step:
-        return self.assistants.setdefault(message_id, _Step(started=time.monotonic()))
-
-    def _message_seen(self, event: MessageSeen) -> None:
-        if event.role == "user":
-            self.users.add(event.message_id)
-            return
-        step: _Step | None = None if event.compaction else self._ensure_step(event.message_id)
-        if (error := message_error(event)) is not None:
-            raise error
-        if step is None:
-            self.compactions.add(event.message_id)
-            self.assistants.pop(event.message_id, None)
-            return
-        self.answer = step_answer(step, self.answer)
 
     async def _step_event(self, event: StepEvent) -> bool:
         match event:
@@ -786,12 +776,11 @@ class _Follow:
             case Piece():
                 await self.piece(event)
             case ToolSeen():
-                key = (event.message_id, event.call_id)
-                outstanding = key in self.running or key in self.pending
                 await self.tool(event)
-                return outstanding and self.final_step() and self.settled()
             case StepEnded():
                 return await self.step_ended(event)
+            case StepFailed():
+                self.open_steps.discard(event.message_id)
         return False
 
     async def _step_started(self, event: StepStarted) -> None:
@@ -800,11 +789,9 @@ class _Follow:
             return
         self.started_parts.add(key)
         self.idle = False
-        if event.message_id in self.compactions:
-            return
         self.open_steps.add(event.message_id)
         self.stream.begin(await asyncio.to_thread(known_secrets, filled=True))
-        self._ensure_step(event.message_id).started = time.monotonic()
+        self.assistants.setdefault(event.message_id, _Step(started=time.monotonic()))
 
     async def part(self, event: PartSeen) -> None:
         step: _Step | None = self.step_of(event.message_id)
@@ -826,8 +813,8 @@ class _Follow:
         key = (event.message_id, event.call_id)
         if call.ended:
             return False
-        if event.input:
-            call.arguments = event.input
+        call.tool = event.tool or call.tool
+        call.arguments = event.input or call.arguments
         if event.status == "pending":
             if not call.announced:
                 self.pending.add(key)
@@ -835,6 +822,11 @@ class _Follow:
         self.pending.discard(key)
         if event.status == "running":
             self.running.add(key)
+            call.started_ms = event.started_ms
+            made: tuple[str, str] = (call.tool, json.dumps(call.arguments, sort_keys=True))
+            self.streak = self.streak + 1 if made == self.last_call else 1
+            self.last_call = made
+            call.repeats = self.streak
         else:
             call.ended = True
             self.running.discard(key)
@@ -849,6 +841,7 @@ class _Follow:
         call: _Call = self.calls.setdefault((event.message_id, event.call_id), _Call())
         if not self._take_tool(call, event):
             return
+        event = event.model_copy(update={"tool": call.tool, "input": call.arguments})
         if event.tool.startswith(self.door):
             # A tool of Dot's: the call runs as Dot's loop runs one, which shows it in the timeline under its own name.
             if not call.announced:
@@ -883,8 +876,8 @@ class _Follow:
             self.agent.gate.observe(call.action)
             self.runtime.peers.saw(self.agent.run.id, name, call.action)
         seconds: float = (
-            (event.ended_ms - event.started_ms) / 1000
-            if event.ended_ms is not None and event.started_ms is not None
+            (event.ended_ms - call.started_ms) / 1000
+            if event.ended_ms is not None and call.started_ms is not None
             else 0.0
         )
         result: JsonObject = step_result(
@@ -893,17 +886,12 @@ class _Follow:
         await self.emit("tool_result", result, True)
 
     async def step_ended(self, event: StepEnded) -> bool:
-        # Part updates are snapshots: the same finishing part must not publish the step or charge its tokens twice.
+        # The same end told twice must not publish the step or charge its tokens twice.
         key = (event.message_id, event.part_id)
-        if key in self.ended_parts or (
-            event.message_id not in self.assistants and event.message_id not in self.compactions
-        ):
+        if key in self.ended_parts:
             return False
         self.ended_parts.add(key)
         self.open_steps.discard(event.message_id)
-        if event.message_id in self.compactions:
-            await self.runtime.store.add_run_tokens(self.agent.run.id, event.input_tokens, event.output_tokens)
-            return False
         step: _Step | None = self.step_of(event.message_id)
         if step is None:
             return False
@@ -1000,65 +988,70 @@ class _Follow:
                 key = live[0]
         return self.calls.setdefault(key, _Call())
 
+    async def refuse(self, request_id: str, message: str) -> None:
+        await self.server.refuse(self.session_id, request_id, message)
+
     async def decide(self, event: PermissionAsked) -> None:
         runtime: Runtime = self.runtime
         call: _Call = self._asking_call(event)
-        if event.permission == "doom_loop":
-            await self.server.reply(event.request_id, self.directory, "reject", DOOM_LOOP_NOTE)
+        refusal: str | None = turned_down(event.action, call.tool, call.arguments, call.repeats)
+        if refusal is not None:
+            await self.refuse(event.request_id, refusal)
             return
-        if event.permission == "task":
-            await self.server.reply(event.request_id, self.directory, "reject", NO_SUBAGENT_NOTE)
-            return
-        workdir: JsonValue = call.arguments.get("workdir")
         try:
             action: ActionInfo = permission_action(
-                event,
-                self.directory,
-                await asyncio.to_thread(opencode_worktree, self.directory),
-                runtime.protected,
-                runtime.dot_paths,
-                workdir if isinstance(workdir, str) and workdir else None,
+                event, call.arguments, self.directory, runtime.protected, runtime.dot_paths
             )
         except ToolInputError as refused:
             # A step that cannot be told (a path or a line with a NUL character, item 727) is refused, the run goes on.
-            await self.server.reply(event.request_id, self.directory, "reject", refused.message)
+            await self.refuse(event.request_id, refused.message)
             return
         call.asked(action)
         # An edit that would step on another run at work is refused, as a call of Dot's own tools is (item 301).
         held: str | None = runtime.peers.conflict(self.agent.run.id, action.tool, action)
         if held is not None:
-            await self.server.reply(event.request_id, self.directory, "reject", held)
+            await self.refuse(event.request_id, held)
             return
-        if action.kind == "network" and event.permission == "webfetch":
+        if event.action == "webfetch":
             verdict: UrlVerdict = check_url(
                 action.target, runtime.config.browser.allowed_hosts, runtime.config.browser.blocked_hosts
             )
             if not verdict.allowed:
-                await self.server.reply(event.request_id, self.directory, "reject", verdict.reason)
+                await self.refuse(event.request_id, verdict.reason)
                 return
             if not runtime.config.web.allow_private_hosts and local_target(action.target):
-                await self.server.reply(event.request_id, self.directory, "reject", LOCAL_TARGET_NOTE)
+                await self.refuse(event.request_id, LOCAL_TARGET_NOTE)
                 return
         asked_at: float = time.monotonic()
         try:
             # What OpenCode asks for, whole: an action's target may show it cut (item 525).
-            asked: JsonObject = {"patterns": list(event.patterns), "metadata": event.metadata}
+            asked: JsonObject = {
+                "patterns": list(event.resources),
+                "metadata": event.metadata,
+                "input": call.arguments,
+            }
             authorized: Authorization = await self.agent.gate.authorize_recorded(action, asked)
             call.decision = authorized.decision
             note: str = authorized.note
             await self.agent.gate.wait_free()
         except (ApprovalRejected, PolicyDenied) as refused:
-            await self.server.reply(event.request_id, self.directory, "reject", refused.message)
+            await self.refuse(event.request_id, refused.message)
             return
         except HandedOff as handed:
-            await self.server.reply(
-                event.request_id, self.directory, "reject", f"The owner did this step themselves: {handed.message}"
-            )
+            await self.refuse(event.request_id, f"The owner did this step themselves: {handed.message}")
             return
         finally:
             call.waited_s += time.monotonic() - asked_at
-        await self.server.reply(event.request_id, self.directory, "once", None)
-        if note:
+        await self.let_run(event.request_id, action, note)
+
+    async def let_run(self, request_id: str, action: ActionInfo, note: str) -> None:
+        """Allow the step the gate let through, and pass on what the owner wrote with it; nothing once the run is
+        stopping, as its interrupt ends the question and an allow that came first would run the step (item 3824)."""
+        if self.closing or self.agent.cancel.is_set():
+            return
+        await self.server.allow(self.session_id, request_id)
+        # A stop may have come meanwhile, and a prompt after it would start the agent again, outside any run.
+        if note and not (self.closing or self.agent.cancel.is_set()):
             await self.prompt(f"[The owner approved {action.summary} and wrote: “{note}”]", ())
 
     async def steer(self, sent: UserInput) -> None:
@@ -1083,11 +1076,7 @@ def _prompt_files(files: tuple[StoredAttachment, ...], vision: bool) -> tuple[Pr
     pictures for a model that cannot, is in the message's text already."""
     if not vision:
         return ()
-    return tuple(
-        PromptFile(path=Path(file.path), media_type=file.media_type, name=file.name)
-        for file in files
-        if file.kind == "image"
-    )
+    return tuple(PromptFile(path=Path(file.path), name=file.name) for file in files if file.kind == "image")
 
 
 async def _pump_events(stream: AsyncIterator[JsonObject], queue: asyncio.Queue[_Item]) -> None:
@@ -1105,10 +1094,10 @@ async def _pump_stop(cancel: asyncio.Event, queue: asyncio.Queue[_Item]) -> None
     queue.put_nowait(_Stopped())
 
 
-async def _stop_agent(server: OpenCodeServer, session_id: str, directory: Path) -> None:
+async def _stop_agent(server: OpenCodeServer, session_id: str) -> None:
     """Stop the agent of a run that ends before it did; the run's own error is what is raised."""
     try:
-        await server.abort(session_id, directory)
+        await server.interrupt(session_id)
     except OpenCodeError as error:
         log.warning("opencode_abort_failed", session=session_id, error=error.message, context=error.context)
 
@@ -1240,6 +1229,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
         ),
     )
     async with server.hold():
+        await server.await_model(directory, ref.model)
         chat: ChatSession = await _session_for(
             server, run, directory, truncate_middle(" ".join(agent.opening.text.split()), _TITLE_CHARS)
         )
@@ -1247,7 +1237,8 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
             # The session holds what a tainted run read, and no word of the owner's starts this one (item 2434).
             agent.gate.taint()
         # The session keeps to its own chat's door: the tools of other chats' doors are hidden from its model.
-        await server.keep_to(chat.session_id, directory, session_rules(door.name))
+        await server.keep_to(chat.session_id, session_rules(door.name))
+        await server.use_model(chat.session_id, ref.model, variant)
         goal: Message = await message_with_attachments(
             runtime, run.thread_id, run.id, agent.opening.text, agent.opening.files, info.vision
         )
@@ -1257,11 +1248,13 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
         heard: list[Message] = earlier[: chat.seen]
         carried: str = "\n".join(message.content for message in heard if message.role == "user")
         noted: Message = await store_start(agent, goal, carried, inputs, turn_skills(facts))
-        system: str = harness_prompt(
-            build_system_prompt(inputs) + free_mode_line(runtime),
-            door.name,
-            [spec.name for spec in door.specs],
-            directory,
+        await server.instruct(
+            chat.session_id,
+            instruction_entries(
+                prompt_sections(inputs),
+                free_mode_line(runtime),
+                harness_text(door.name, [spec.name for spec in door.specs], directory),
+            ),
         )
         queue: asyncio.Queue[_Item] = asyncio.Queue()
         follow: _Follow = _Follow(
@@ -1269,19 +1262,16 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
             server=server,
             session_id=chat.session_id,
             directory=directory,
-            model=ref.model,
-            variant=variant,
             vision=info.vision,
             queue=queue,
             door=f"{door.name}_",
             silence_s=runtime.config.providers.opencode.silence_s,
             started=started,
             limits=limits_of(runtime.config.agent, run.mode),
-            system=system,
             finishes=FINISH_TOOL in tools.tools,
             finished_calls=finished,
         )
-        async with _dot_tools(provider.bridge, server, directory, door), server.events(directory) as stream:
+        async with _dot_tools(provider.bridge, server, directory, door), server.events() as stream:
             pumps: tuple[asyncio.Task[None], ...] = (
                 asyncio.create_task(_pump_events(stream, queue), name="opencode-events"),
                 asyncio.create_task(follow.pump_inbox(), name="opencode-inbox"),
@@ -1316,11 +1306,12 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
                     )
                 raise
             finally:
+                follow.closing = True
                 for task in pumps:
                     task.cancel()
                 await asyncio.gather(*pumps, return_exceptions=True)
                 if not ended:
-                    await asyncio.shield(_stop_agent(server, chat.session_id, directory))
+                    await asyncio.shield(_stop_agent(server, chat.session_id))
                 await let_go(runtime, run.id, tuple(follow.asks))
         # The chat keeps the answer of the agent's finish when it called one, as a run on the plan's does: a line it
         # wrote after it is often empty, and a later run would read nothing of the answer (the pre-push review).

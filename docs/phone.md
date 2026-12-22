@@ -94,7 +94,8 @@ app, and **Channels** wears an envelope, so no two rows share a glyph and none r
 
 On iPhone and iPad, open **Settings › Scheduled tasks** for **Standing orders**, **Next 7 days** and **Unscheduled**.
 Each view is also in Settings search. Back from a search result takes you to Scheduled tasks. A bot's own routines
-still show only its tasks.
+still show only its tasks. The row of a schedule whose last attempt failed, could not start or was cut off says so,
+and its **History** says above the list why one that could not start did not, or that one was cut off (item 3720).
 
 **Connect apps** (items 1861, 1862 and 2998) is the place to find and manage connections. On the web,
 it is the former **Connectors** page; existing bookmarks still open it. In Dot Next it is available from Settings, the
@@ -1289,7 +1290,7 @@ with a message.
 
 The composer is a messenger's (item 3802): a round **+**, the box, and one round button beside it. The button is the
 microphone while there is nothing to send, **Send** as soon as there is, and **Stop** while a task works and the box is
-empty; the microphone then stands in the box. The empty box also has the camera, one tap away.
+empty; the microphone then stands in the box. While nothing works, the empty box has the camera there, one tap away.
 
 In the composer a photo or a video stands as a tile: the picture (a video's first frame), its length at the foot, a play
 glyph over a video and a × at the corner; while a video is re-encoded its tile is already there with a ring that fills
@@ -1933,13 +1934,20 @@ snapshots a run needs to resume are kept in the store, not sent to clients.
 asked or decided, a queue changed...) and `thread_changed` of every chat, a deleted one with `deleted: true`; never a
 run's own steps; `resync` when it fell behind (read the list again).
 
+A run's stream and a chat's stream that fell so far behind that words being written were lost send a `delta` of `kind`
+`reset` for each run that lost some before they write on, so a client never joins words across a hole; the step's stored
+event brings them whole.
+
 **Freshness.** The two thread streams keep their 5 s keepalive by default. A paired phone can send `X-Dot-Heartbeat: 30`; a
 daemon that echoes `X-Dot-Heartbeat: 30` sends idle keepalives every 30 s, and Dot Next reconnects after 45 s
 of silence (12 s without the header). Failed connections and a return to the foreground still read a fresh view.
 A client is live once it read the view after its stream opened and the stream said
 `synchronized`; any break, a `resync` or a `revision` other than the one it holds means reading the view again. The
 daemon tells a moved revision within half a second of the write (it reads the moved revisions every 0.5 s, as it relays
-`dotx` runs). A daemon from before these calls answers them 404: the app says to update Dot on the Mac.
+`dotx` runs). A daemon from before these calls answers them 404: the app says to update Dot on the Mac, and needs no
+relaunch once that is done. It asks the Mac again each time it comes back to the front or back online, and every minute
+while it stays on the screen. A refused key is asked again only on coming to the front or back online, never by a
+clock.
 
 ### Watching from the phone (items 1837-1840)
 
@@ -2001,6 +2009,15 @@ whether to open a downloaded program on the screen, while an application takes k
 password field does), and when Dot cannot read either (item 3771); all but the first also end a hold that is live. The stop stays reachable while a run
 holds the phone; a lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason,
 never the input.
+
+**Your own hand ends a hold (item 3774).** While a hold is live, Dot listens to the Mac's input: a key, a button, a
+pointer move or a scroll of the Mac's own keyboard, mouse or trackpad ends it at once, and the phone's next call of it is
+404. Dot reads of an event only which process posted it (the Mac's own devices are no process), never which key or
+where, and keeps nothing. So nothing Dot posts, itself or through a program it runs, ends a hold, and nor does anything
+another program posts, a screen-sharing viewer's input among it. Not seen: the media and brightness keys, and keys while a
+password field has secure input on (the pointer still is). Watching needs **Input Monitoring** for the app that runs Dot;
+without it, or if macOS makes no event tap, a start is 409 and says so, and a watch that
+macOS switches off ends the hold.
 A sandboxed run cannot reach the daemon's own port (`[server] port`), in free mode too, so a command holding a phone
 key cannot call these routes (item 3514).
 

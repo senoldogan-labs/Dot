@@ -6,11 +6,11 @@ by (``dot_`` and eight hex digits of the chat, so a tool reads ``dot_1a2b3c4d_br
 carry, the tools of Dot's the run may use, and how a call of one runs, through the run's gate as a call of Dot's own
 loop does (:mod:`dotagent.opencode.run`). OpenCode hands every session the tools of every MCP server it has, so the
 session of a chat keeps to its own door's by its permission rules (:func:`session_rules`): the doors of other chats are
-hidden from its model, and their instructions with them (measured with OpenCode 1.19.1 and a Zen free model, 2026-10-16:
-the model listed only its own door's tool and called it, and Zen's free tier answered as without the server).
+hidden from its model, and their instructions with them (measured with OpenCode 2.6.4, 2026-12-22).
 
 A call waits as long as its tool does, the owner's answer to an approval included: OpenCode waits ``CALL_TIMEOUT_MS``
-for an answer, and each call sends it progress every ``_PING_S`` meanwhile, which starts that wait again.
+for an answer, the longest it takes, as OpenCode 2 does not start that wait again on progress (measured 2026-12-22,
+OpenCode 2.6.4). Each call sends progress every ``_PING_S`` meanwhile, for a client that does.
 """
 
 import asyncio
@@ -54,9 +54,10 @@ _DOOR_DIGITS: int = 8
 _HOST: str = "127.0.0.1"
 _PATH: str = "/mcp"
 _BEARER: str = "Bearer "
-# How often a call that is still at work tells OpenCode so, and how long OpenCode waits between two such words.
+# How often a call that is still at work says so, and how long OpenCode waits for a call's answer: the longest its
+# timers take.
 _PING_S: float = 20.0
-CALL_TIMEOUT_MS: int = 120_000
+CALL_TIMEOUT_MS: int = 2**31 - 1
 _START_TIMEOUT_S: float = 10.0
 _STOP_TIMEOUT_S: float = 5.0
 
@@ -114,8 +115,8 @@ def session_rules(name: str) -> list[JsonValue]:
     """The permission rules of a session whose door is ``name``: the tools of every door denied, so hidden from its
     model, then its own allowed. OpenCode reads the last rule that matches a tool, so the second wins for its own."""
     return [
-        {"permission": f"{DOOR_PREFIX}*", "pattern": "*", "action": "deny"},
-        {"permission": f"{name}_*", "pattern": "*", "action": "allow"},
+        {"action": f"{DOOR_PREFIX}*", "resource": "*", "effect": "deny"},
+        {"action": f"{name}_*", "resource": "*", "effect": "allow"},
     ]
 
 
@@ -125,13 +126,15 @@ def authorization(door: Door) -> str:
 
 
 def server_config(url: str, door: Door) -> JsonObject:
-    """The remote MCP server OpenCode adds for ``door``: the bridge's address, the door's secret, no OAuth."""
+    """The remote MCP server OpenCode adds for ``door``: the bridge's address, the door's secret, no OAuth; its tools
+    are tools of the agent's own, not reached through OpenCode's ``execute``."""
     return {
         "type": "remote",
         "url": url,
         "headers": {"Authorization": authorization(door)},
         "oauth": False,
-        "timeout": CALL_TIMEOUT_MS,
+        "codemode": False,
+        "timeout": {"execution": CALL_TIMEOUT_MS},
     }
 
 

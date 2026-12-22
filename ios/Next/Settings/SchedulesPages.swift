@@ -45,6 +45,32 @@ func rhythmWords(cron: String?, runAt: Double?, locale: Locale) -> String? {
     }
 }
 
+/// Why the daemon says a firing of a schedule started no task, from its last status; `nil` for any other status (pure).
+func unstartedReason(_ lastStatus: String) -> String? {
+    for prefix in ["failed to fire: ", "failed to start: "] where lastStatus.hasPrefix(prefix) {
+        return String(lastStatus.dropFirst(prefix.count))
+    }
+    return nil
+}
+
+/// Whether a schedule's last status says that its last attempt failed (pure): its task failed or was cut off, or none
+/// could start.
+func scheduleFailed(_ lastStatus: String) -> Bool {
+    lastStatus == "failed" || lastStatus == "interrupted" || unstartedReason(lastStatus) != nil
+}
+
+/// What a schedule's History says of a last attempt that its list of started tasks may not show (pure): one that started
+/// no task, or one cut off; `nil` otherwise.
+func historyFailureWords(_ lastStatus: String) -> String? {
+    if let reason = unstartedReason(lastStatus) {
+        return String(localized: "Its last attempt could not start: \(reason)", comment: "Schedule history: the newest time started no task; the argument is why, in the Mac's words")
+    }
+    if lastStatus == "interrupted" {
+        return String(localized: "Its last attempt was cut off before it finished.", comment: "Schedule history: the newest task was stopped by Dot's own restart or crash")
+    }
+    return nil
+}
+
 /// The second line of a schedule (PLAN §13 N2 nit: next/last run, paused, failed).
 func scheduleLine(_ schedule: ScheduleView, now: Date, locale: Locale) -> String {
     let relative: RelativeDateTimeFormatter = RelativeDateTimeFormatter()
@@ -61,9 +87,10 @@ func scheduleLine(_ schedule: ScheduleView, now: Date, locale: Locale) -> String
         parts.append(
             String(localized: "Next start: \(ago(next))", comment: "Schedule: when it runs next (relative)"))
     }
-    if record.lastStatus == "failed" {
+    if scheduleFailed(record.lastStatus) {
+        // The count is of tasks that ran: a time that started none does not add to it, and is told alone.
         parts.append(
-            record.runsFailedInRow > 1
+            unstartedReason(record.lastStatus) == nil && record.runsFailedInRow > 1
                 ? String(localized: "Failed \(record.runsFailedInRow) times in a row", comment: "Schedule: its last runs failed")
                 : String(localized: "Last attempt failed", comment: "Schedule: its last run failed"))
     } else if let last = record.lastRunAt {
@@ -350,7 +377,7 @@ struct SchedulesPage: View {
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(schedule.record.name).textRole(.body).foregroundStyle(schedule.record.enabled ? Tone.text : Tone.secondary).multilineTextAlignment(.leading)
                     Text(scheduleLine(schedule, now: .now, locale: locale)).textRole(.footnote)
-                        .foregroundStyle(schedule.record.lastStatus == "failed" ? Tone.failure : Tone.secondary).multilineTextAlignment(.leading)
+                        .foregroundStyle(scheduleFailed(schedule.record.lastStatus) ? Tone.failure : Tone.secondary).multilineTextAlignment(.leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())

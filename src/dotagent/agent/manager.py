@@ -177,6 +177,7 @@ from dotagent.browser.session import BrowserSession
 from dotagent.browser.site_actions import TrailEntry
 from dotagent.claude_code.run import run_in_claude_code
 from dotagent.config import BrowserConfig, ResumeMode
+from dotagent.core.cancel import uncancelled
 from dotagent.core.errors import (
     BrowserError,
     ClaudeCodeMissing,
@@ -823,21 +824,6 @@ def goal_mode_asked(goal: str, mode: RunMode, goal_mode: bool | None) -> bool | 
     if goal_mode is not None:
         return goal_mode
     return True if mode != "chat" and keep_going_ask(goal) is not None else None
-
-
-async def _uncancelled[T](work: Coroutine[object, object, T]) -> T:
-    """Run ``work`` to its end even when the caller is cancelled meanwhile (a second stop of a run while its end is
-    being recorded), then raise the cancellation (item 116); returns what ``work`` returns."""
-    task: asyncio.Task[T] = asyncio.ensure_future(work)
-    cancelled: bool = False
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            cancelled = True
-    if cancelled:
-        raise asyncio.CancelledError
-    return task.result()
 
 
 async def _to_its_end[T](work: Coroutine[object, object, T]) -> T:
@@ -1930,7 +1916,7 @@ class RunManager:
             ended = True
         finally:
             if not ended:
-                await _uncancelled(self._end_unstarted(run))
+                await uncancelled(self._end_unstarted(run))
         runtime.bus.publish(queued)
         return await runtime.store.get_run(run.id)
 
@@ -2001,7 +1987,7 @@ class RunManager:
             opened = True
         finally:
             if not opened:
-                await _uncancelled(self._end_unstarted(run))
+                await uncancelled(self._end_unstarted(run))
         return run
 
     async def end_spoken(self, run: RunRecord, said: str) -> None:
@@ -2242,7 +2228,7 @@ class RunManager:
                 self.cancel(handle.run_id)
             # The page of the run that waits reads its events up to its own end: the delegated run's end is
             # stored first.
-            await _uncancelled(handle.finished.wait())
+            await uncancelled(handle.finished.wait())
             raise
         if released:
             return await self._detach(handle, parent, plan_step, not wait)
@@ -2306,7 +2292,7 @@ class RunManager:
             self._refuse_without_room(parent)
         except RunConflict:
             self.cancel(helper.run_id)
-            await _uncancelled(helper.finished.wait())
+            await uncancelled(helper.finished.wait())
             raise
         entry: DetachedHelper = DetachedHelper(
             helper_run_id=helper.run_id,
@@ -2492,7 +2478,7 @@ class RunManager:
         """Keep nothing more of the helpers whose report a run has, or that left no record to tell of."""
         for helper_run_id in helper_run_ids:
             self._not_resumed.pop(helper_run_id, None)
-        await _uncancelled(forget_detached(self._runtime.store, helper_run_ids))
+        await uncancelled(forget_detached(self._runtime.store, helper_run_ids))
 
     async def _hand_helper_reports(self, thread_id: str, run_id: str) -> None:
         """Hand the reports of the helpers of the chat that ended to the run ``run_id`` at work in it, as notes of
@@ -3655,11 +3641,11 @@ class RunManager:
                 mode_audit=mode_audit,
             )
         except BaseException:
-            await _uncancelled(store.drop_unstarted_lane(lane.id))
+            await uncancelled(store.drop_unstarted_lane(lane.id))
             # Its place may have held a message back (item 2012): one of the chat's is free again. A failure to free
             # it is logged, so that the lane's own failure is what the caller is told.
             try:
-                await _uncancelled(self._free_tasks(chat_id))
+                await uncancelled(self._free_tasks(chat_id))
             except DotError as freeing:
                 log.warning("tasks_not_freed", thread_id=chat_id, error=freeing.message, context=freeing.context)
             raise
@@ -4273,7 +4259,7 @@ class RunManager:
         files: tuple[StoredAttachment, ...] = await load_attachments(self._runtime.workspace, message.attachments)
         taken: QueuedMessage = await store.take_queued(message_id)
         # To its end whatever the request does: a move cut in the middle could not say whether it had delivered.
-        return await _uncancelled(self._move_or_put_back(chat_id, taken, files, to_thread))
+        return await uncancelled(self._move_or_put_back(chat_id, taken, files, to_thread))
 
     async def _move_or_put_back(
         self, chat_id: str, taken: QueuedMessage, files: tuple[StoredAttachment, ...], to_thread: str | None
@@ -4488,7 +4474,7 @@ class RunManager:
                     follow_up=taken.follow_up,
                 )
         except BaseException:
-            await _uncancelled(self._put_back(taken))
+            await uncancelled(self._put_back(taken))
             raise
         # Delivered into the run at work: the typed words answer the chat's open cards now (item 2697), before the
         # pages are told the queue moved, as the run's end closes them before its own queue event.
@@ -4602,7 +4588,7 @@ class RunManager:
                 )
             # A request cancelled between the store and the delivery must not leave the answer with nobody.
             entered: StopMarks = self._entered_marks()
-            return await _uncancelled(self._decide_left(entered, record, approve, source, note, proof))
+            return await uncancelled(self._decide_left(entered, record, approve, source, note, proof))
 
     async def _decide_left(
         self,
@@ -4804,10 +4790,14 @@ class RunManager:
         return held
 
     def cancel(self, run_id: str) -> None:
+        """Stop the run ``run_id``. Its task is cancelled once: a second cancel (another Stop, the emergency stop, the
+        shutdown) would cut or abandon the cleanup the first set going (item 3659)."""
         handle: RunHandle = self._handle(run_id)
+        first: bool = not handle.cancel.is_set()
         handle.cancel.set()
         self._runtime.approvals.release_run(run_id)
-        handle.task.cancel()
+        if first:
+            handle.task.cancel()
 
     async def stop(self, run_id: str) -> None:
         """Stop the run ``run_id``, as the Stop of the pages asks: a run of this process is cancelled (:meth:`cancel`),
@@ -6583,7 +6573,7 @@ class RunManager:
         finally:
             try:
                 if not registered:
-                    await _uncancelled(self._end_unstarted(run))
+                    await uncancelled(self._end_unstarted(run))
             finally:
                 del self._launching[run.id]
                 launched.set()
@@ -7209,8 +7199,8 @@ class RunManager:
         which follows the newest end itself. The message is claimed in the store before its run starts
         (:meth:`Store.claim_queued`), so it starts once whichever process moves the queue, and is not edited, taken
         out or steered meanwhile; it leaves the queue once its run has started. A message that cannot start holds
-        the queue, and the pages are told why. A cancellation waits for the claim to end (:func:`_uncancelled`): a
-        claim left open would keep the chat's queue from moving."""
+        the queue, and the pages are told why. A cancellation waits for the claim to end (:func:`uncancelled`): a claim
+        left open would keep the chat's queue from moving."""
         async with self._draining:
             if drain_blocked(
                 self._stopping,
@@ -7220,7 +7210,7 @@ class RunManager:
                 another_end_waits(thread_id, following, self._ends_to_follow),
             ):
                 return
-            run: RunRecord | None = await _uncancelled(self._start_next(thread_id))
+            run: RunRecord | None = await uncancelled(self._start_next(thread_id))
         if run is not None:
             await self._queue_changed(thread_id, run.id, after_run_id, None)
 

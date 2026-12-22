@@ -16,6 +16,8 @@ from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.store.db import Store
 from dotagent.store.models import EventRecord
 
+# A live-only piece of what a step's model writes: ``kind`` ``text`` or ``thinking``, or ``reset`` to drop both.
+DELTA_EVENT: str = "delta"
 # The run id of the events of Dot itself rather than of a run; they are live only.
 SYSTEM_RUN_ID: str = "_system"
 # A capture of Snapshots was taken (item 405), or could not be: live events for the pages, never stored.
@@ -84,13 +86,15 @@ def joins_family(family: set[str], event: EventRecord) -> bool:
 class Subscription:
     """A bounded queue of events for one listener: those of a single run, or of all runs when ``run_id`` is None, and
     of the kinds in ``kinds``, or of every kind when it is None. A listener that falls behind loses its oldest events
-    first; the first loss is logged."""
+    first; the first loss is logged, and :meth:`without_holes` says which words it lost."""
 
     def __init__(self, run_id: str | None, kinds: frozenset[str] | None) -> None:
         self.run_id: str | None = run_id
         self.kinds: frozenset[str] | None = kinds
         self.queue: asyncio.Queue[EventRecord] = asyncio.Queue(maxsize=_QUEUE_SIZE)
         self.dropped: int = 0
+        # The newest piece of words lost of each run, since :meth:`without_holes` last told of it.
+        self._lost_words: dict[str, EventRecord] = {}
 
     def wants(self, event: EventRecord) -> bool:
         return (self.run_id is None or self.run_id == event.run_id) and (self.kinds is None or event.kind in self.kinds)
@@ -98,7 +102,9 @@ class Subscription:
     def offer(self, event: EventRecord) -> None:
         if self.queue.full():
             with contextlib.suppress(asyncio.QueueEmpty):
-                self.queue.get_nowait()
+                oldest: EventRecord = self.queue.get_nowait()
+                if oldest.kind == DELTA_EVENT:
+                    self._lost_words[oldest.run_id] = oldest
             if self.dropped == 0:
                 log.warning(
                     "event_listener_fell_behind",
@@ -116,6 +122,19 @@ class Subscription:
         while not self.queue.empty():
             taken.append(self.queue.get_nowait())
         return taken
+
+    def without_holes(self, taken: EventRecord) -> list[EventRecord]:
+        """``taken``, for a reader about to write it. After words were lost it comes with all that waits, led by a
+        ``reset`` for each run that lost some and without that run's pieces, so that words are never written on past a
+        hole (item 3640). The step's stored event brings them whole."""
+        if not self._lost_words:
+            return [taken]
+        lost, self._lost_words = self._lost_words, {}
+        resets: list[EventRecord] = [
+            piece.model_copy(update={"data": {**piece.data, "kind": "reset", "text": ""}}) for piece in lost.values()
+        ]
+        heard: list[EventRecord] = [taken, *self.waiting()]
+        return [*resets, *(event for event in heard if event.kind != DELTA_EVENT or event.run_id not in lost)]
 
 
 class FamilySubscription(Subscription):

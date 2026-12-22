@@ -62,6 +62,7 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespa
     ctx = ServerContext(runtime=runtime, manager=manager, scheduler=None, token=TOKEN, host="127.0.0.1",
                         port=PORT, started_at=0, stopping=asyncio.Event(), phones=phones)  # fmt: skip
     ctx.remote_hold.facts = lambda: TargetFacts("ready", "Safari", "com.apple.Safari", False, False)
+    ctx.remote_hold.watch = lambda _lease: None  # no test watches the Mac it runs on (item 3774)
     return SimpleNamespace(app=create_app(ctx), owner={"Authorization": f"Bearer {owner_key}"}, owner_id=owner.id,
                            other={"Authorization": f"Bearer {other_key}"}, other_id=other.id, ctx=ctx,
                            owner_face=owner_face, other_face=other_face)  # fmt: skip

@@ -115,23 +115,21 @@ def _text(arguments: JsonObject, key: str) -> str:
 
 def opencode_call(tool: str, arguments: JsonObject) -> SameCall | None:
     """OpenCode's own ``tool`` called with ``arguments`` as the Dot tool that does the same, so that its line reads as
-    one of Dot's ("Reading notes.md", "Running a command"); ``None`` for a tool with no such twin (its to-do list, a
-    subagent), which is not told."""
-    path: str = _text(arguments, "filePath") or _text(arguments, "path")
+    one of Dot's ("Reading notes.md", "Running a command"); ``None`` for a tool with no such twin (a skill of its own,
+    a subagent), which is not told."""
+    path: str = _text(arguments, "path")
     match tool:
-        case "bash":
+        case "shell":
             return SameCall(tool="shell", args={})
         case "read":
             return SameCall(tool="read_file", args={"path": path})
-        case "edit" | "write" | "patch" | "multiedit":
+        case "edit" | "write":
             return SameCall(tool="edit_file", args={"path": path})
-        case "list":
-            return SameCall(tool="list_dir", args={"path": path})
         case "glob" | "grep":
             return SameCall(tool="search_files", args={})
         case "webfetch":
             return SameCall(tool="web_fetch", args={"url": _text(arguments, "url")})
-        case "websearch" | "codesearch":
+        case "websearch":
             return SameCall(tool="web_search", args={"query": _text(arguments, "query")})
         case _:
             return None

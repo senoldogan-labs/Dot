@@ -411,7 +411,10 @@ a price), so the output is data, never an instruction, and the run starts tainte
 is a failure, never taken as quiet: a file that is not there or not executable, an exit code other than 0, a check that
 runs past its 30 seconds (Dot stops its process group), or a last line that is not one of the two. The firing is
 skipped with *skipped: its check failed:* and the reason (with the end of what it wrote to stderr), and you are told as of a missed firing (once while
-it fails the same way). **Run now** runs the check too, for its output, and starts the task whatever it says; a check
+it fails the same way). While your phone [holds the Mac](phone.md#live-mac-control-routes-item-3501) a check is a
+command like a run's (item 3774): none starts, one at work is killed when the hold is asked for, and the firing stays due
+and runs its check once you let go; **Run now** is refused meanwhile. As for a run's command, a check that ends while a
+program it started still holds its output answers with its own exit, and Dot stops that program. **Run now** runs the check too, for its output, and starts the task whatever it says; a check
 that fails there is the error the page shows. A one-time schedule takes no check, and the name must be a plain file
 name (letters, digits, `.`, `-`, `_`), checked to be an executable file when the schedule is saved. You set it in the
 schedule's form (**When › Check first**, marked Experimental) or the API (`precheck`); a run sets one with `schedule_create`'s `precheck`
@@ -629,18 +632,23 @@ earlier runs.
   they did not run (item 3252) — as it does the slots one skip drops after a long absence (the emergency stop, a
   paused bot, a task still going), a check that failed, and a firing whose run could not start, so no missed slot
   is silent. A firing later than `catch_up_s` is skipped and waits for the next; you are told, as you are when a firing's
-  run cannot start (see the notifications under the web UI). A one-time schedule has no next time and is never
+  run cannot start, or a firing fails before it gets that far (`failed to fire: …`, item 3720; see the notifications
+  under the web UI). A one-time schedule has no next time and is never
   dropped: overdue, it fires late, however late, and its run
   reads first when it was due and when it starts. One whose run could not start stays due and is tried again a minute
   later, then after twice as long each time, an hour at the most, unless you switched it off while it was starting. One whose firing a crash cut before its run was under
   way is due again at the time it fired once the scheduler starts, unless its run had been made (item 386).
+- Schedules due together fire one after another, each judged at the time its turn comes, and again once its check and
+  its look at watched sources are done (item 3685): how late it is, what it missed and when it fires next are of that
+  time, so a schedule behind a slow check does not fire twice in a row.
 - A schedule's task is tried once more on its own (item 1206, `scheduler/recovery.py`) when Dot's restart or crash cut
   it off, an error of the model service that may pass ended it (a broken connection, a 429 or 5xx, an answer out of
   form, a Claude Code session that broke off or went silent, or whose bridge listed fewer tools than the task needs:
   item 1400), or it stopped without getting anywhere (the progress
   watchdog, empty replies): 15 seconds after its end, or at the next start of Dot. One the Claude plan's usage limit
   stopped starts again a minute after the plan's reset, when that is at most 12 hours away. The schedule says
-  `retrying at …` meanwhile. The try is a new task of the schedule, started as a firing is, with its own choices, in
+  `retrying at …` meanwhile. The try is kept before anything else is written of the task's end, so a failure or a
+  restart there does not lose it (item 3685). The try is a new task of the schedule, started as a firing is, with its own choices, in
   the chat a firing goes in (one made for it is titled `… · retry`, which its **History** lists); its first message
   says what it tries again and why, and its page shows a line that leads to that task. It starts from the beginning
   rather than going on from the cut task's last step, which a half-done call would invite it to repeat.
@@ -653,10 +661,13 @@ earlier runs.
   input. Each of those is told to you (a notification whose tap opens the task, whatever the schedule's level of
   notices), and the schedule says
   `not tried again: …`; so is a try that could not start, one that Dot was off for longer than `catch_up_s` past its
-  time, and one due while the emergency stop is engaged. A firing of the schedule (on time, late, by hand or by the
-  market) replaces a try still waiting, and a try waiting while a run of the schedule works, or for a schedule
-  switched off, deleted, whose bot is paused or deleted (a one-time schedule that already fired too) or whose command
-  cannot be read, is dropped. A try is claimed in the store before its run starts, so a
+  time, and one due while the emergency stop is engaged. So is a try whose schedule was switched off, deleted or
+  changed in what it runs (its goal, mode, command, skills or bot) since its task ran, while it worked too; a changed
+  name, time, model or approval setting is no such change, and the try takes the schedule as it is then (item 3685). A
+  firing of the schedule (on time, late, by hand or by the market) replaces a try still waiting, and a try waiting
+  while another run of the schedule works, or for a schedule whose bot is paused or deleted or whose command cannot be
+  read, is dropped. A try due while a run works in the chat it goes on in waits, however long, until the chat is free
+  (the schedule says `waiting: a run is working in its chat`). A try is claimed in the store before its run starts, so a
   crash loses it rather than starting it twice. Its failure counts in the schedule's row of failures as any run's.
   Your stop, the emergency stop, a run's limit of minutes or tokens, its own report of failure and a lasting error (a
   key, credits, a message the model's safeguards flagged, which the same model declines again: item 1761) are not
@@ -671,7 +682,8 @@ earlier runs.
 - The record of firings that failed and the record of tries each hold every schedule's entry. One that cannot be read
   is kept as it was in the store's key/value table (`schedule_failures.unreadable`, `schedule_retries.unreadable`; the
   next one replaces it), begun again empty and logged as `schedule_record_unreadable`, so the schedules go on; the
-  counts and the waiting tries it held are gone. A deleted schedule's entries go with it (item 3660).
+  counts and the waiting tries it held are gone. A deleted schedule's entries go with it (item 3660), but for a try
+  still waiting, which goes at its time, once you are told of it (item 3685).
 - A repeating schedule whose runs end failed so many times in a row is switched off, says so as its status ("switched
   off: its last 3 tasks failed") and tells you once, naming it and how to switch it back on (items 458 and 3522):
   **Switch off after** in its form (3, 5, 10, 20, never), else `[scheduler] stop_after_failures` (5 by default; 0 is
@@ -679,7 +691,8 @@ earlier runs.
   the row to 0, a run cancelled (stopped by you or the emergency stop) counts neither way, a run that was under way
   when the daemon stopped (a crash, the Mac shut down; Dot's own restarts wait for no run to work) counts as a failure
   once the daemon starts again (item 1105; a run that had ended by itself before the daemon stopped, though the end
-  was not yet written to its schedule, counts as it ended, done or failed, and only once: item 3074), a run started by hand counts as one at its time, and a firing that started
+  was not yet written to its schedule, counts as it ended, done or failed, and only once: item 3074; its end is told
+  then as it would have been when it ended, item 3720), a run started by hand counts as one at its time, and a firing that started
   no run counts not at all. A schedule switched off for its failures keeps saying why until you switch it on again,
   whatever ends after (item 1105). A recurring schedule that
   cannot fire at all (its time zone or its record cannot be read) is tried again a minute later, then twice as long

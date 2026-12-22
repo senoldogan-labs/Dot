@@ -28,6 +28,7 @@ from dotagent.core.errors import DotError, MissingSecretError, NotFoundError, Pr
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path
 from dotagent.core.types import FrozenModel
+from dotagent.desktop.remote_hold import DesktopInputPaused
 from dotagent.notify.owner import tell_owner
 from dotagent.proactive import NOTICE_SOURCE, WATCHER_SOURCE
 from dotagent.proactive.judge import Verdict, judge
@@ -145,7 +146,9 @@ async def _gather(runtime: Runtime, watcher: WatcherRecord, now: float) -> Gathe
         case "github":
             return await look_github(runtime.accounts, watcher, now)
         case "check":
-            return await look_check(runtime.sandbox.unattended().commands, runtime.shell_env, watcher, now)
+            return await look_check(
+                runtime.sandbox.unattended().commands, runtime.shell_env, watcher, now, runtime.desktop.remote_hold
+            )
 
 
 async def _verdict(runtime: Runtime, watcher: WatcherRecord, item: Item) -> Chosen | None:
@@ -518,6 +521,8 @@ async def look_at(runtime: Runtime, manager: RunManager, watcher_id: str, now: f
         progress: _Progress = _Progress()
         try:
             return await _look(runtime, manager, watcher, now, progress)
+        except DesktopInputPaused:  # its check waits for the hold's end (item 3774): no failure, and still due
+            return LookOutcome(first=False, found=0, told=0, summary="Waits while you hold the Mac.", error=None)
         except DotError as error:
             log.warning("watcher_look_failed", watcher_id=watcher_id, kind=watcher.kind, error=error.message)
             return await _failed(runtime, manager, watcher, now, error.message, progress)

@@ -28,7 +28,7 @@ from dotagent.agent.team_review import (
     TeamSnapshot,
     team_findings,
 )
-from dotagent.core.errors import InvalidValueError, NotFoundError, RunConflict
+from dotagent.core.errors import NotFoundError, RunConflict
 from dotagent.core.ids import new_id
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path
@@ -41,6 +41,7 @@ from dotagent.store.models import (
     BotLoadRow,
     RunRecord,
     ScheduleRecord,
+    SplitBot,
     WorkOrderRecord,
 )
 
@@ -224,8 +225,8 @@ def _waiting(state: TeamReviewState, proposal_id: str) -> TeamProposal:
     raise NotFoundError("no proposal of the newest review has this id", {"proposal": proposal_id})
 
 
-async def _decided(store: Store, proposal_id: str, accepted: bool, now: float) -> TeamReviewState:
-    state: TeamReviewState = await load(store)
+def _decided(state: TeamReviewState, proposal_id: str, accepted: bool, now: float) -> TeamReviewState:
+    """``state`` with the owner's answer on the proposal's card."""
     assert state.review is not None
     proposals: tuple[TeamProposal, ...] = tuple(
         proposal.model_copy(update={"status": "accepted" if accepted else "skipped", "decided_at": now})
@@ -233,45 +234,57 @@ async def _decided(store: Store, proposal_id: str, accepted: bool, now: float) -
         else proposal
         for proposal in state.review.proposals
     )
-    changed: TeamReviewState = state.model_copy(
-        update={"review": state.review.model_copy(update={"proposals": proposals})}
-    )
-    await _save(store, changed)
-    return changed
+    return state.model_copy(update={"review": state.review.model_copy(update={"proposals": proposals})})
 
 
 async def skip(store: Store, proposal_id: str, now: float) -> TeamReviewState:
     """The owner skips a proposal: nothing changes but its card."""
     async with _lock(_STATES, store):
-        _waiting(await load(store), proposal_id)
-        return await _decided(store, proposal_id, False, now)
+        state: TeamReviewState = await load(store)
+        _waiting(state, proposal_id)
+        skipped: TeamReviewState = _decided(state, proposal_id, False, now)
+        await _save(store, skipped)
+        return skipped
 
 
 async def accept(store: Store, desk: "WorkDesk", proposal_id: str, now: float) -> TeamReviewState:
     """The owner accepts a proposal: its change is made, as the owner's own, and its card says so. A proposal that no
     longer fits the team is refused (:class:`RunConflict`) and left waiting."""
     async with _lock(_STATES, store):
-        proposal: TeamProposal = _waiting(await load(store), proposal_id)
-        if proposal.kind == "move_orders":
+        state: TeamReviewState = await load(store)
+        proposal: TeamProposal = _waiting(state, proposal_id)
+        accepted: TeamReviewState = _decided(state, proposal_id, True, now)
+        if proposal.kind == "split_bot":
+            await _split_bot(store, proposal, accepted)
+        elif proposal.kind == "move_orders":
             await _move_orders(store, desk, proposal)
-        elif proposal.kind == "split_bot":
-            await _split_bot(store, proposal)
+            await _save(store, accepted)
         else:
-            schedule: ScheduleRecord = await store.get_schedule(proposal.routine_id)
-            if not schedule.enabled:
-                raise RunConflict("the routine is off already", {"routine": proposal.routine_id})
-            await store.switch_off_schedule(proposal.routine_id, RETIRED_STATUS)
+            await store.get_schedule(proposal.routine_id)  # one that is gone is said as such
+            await store.retire_schedule(
+                proposal.routine_id, RETIRED_STATUS, TEAM_REVIEW_KEY, accepted.model_dump_json()
+            )
         log.info("team_proposal_accepted", proposal=proposal_id, kind=proposal.kind)
-        return await _decided(store, proposal_id, True, now)
+        return accepted
+
+
+def _went_on(order: WorkOrderRecord, to_agent: str) -> bool:
+    """Whether an earlier try at the proposal has dealt with ``order``: it is the proposal's bot's, or it had every
+    attempt an order gets and the move handed it to the owner."""
+    return order.agent_id == to_agent or (order.status == "escalated" and MOVED_NOTE in order.note)
 
 
 async def _move_orders(store: Store, desk: "WorkDesk", proposal: TeamProposal) -> None:
     """Each order goes to the proposal's bot as the lead's ``reassign`` sends it, as an attempt of the run that handed
-    it out. Every order must still be the first bot's and wait for review, or none moves."""
+    it out. Every order must still be the first bot's and wait for review, or none moves. Each move starts a run, so
+    the moves and the card are no one transaction: a try that ended part way (an order's run that did not start, a card
+    that could not be stored) leaves the card waiting, and accepting it again moves only what is left (item 3834)."""
     target: AgentRecord = await store.get_agent(proposal.to_agent)
     orders: list[tuple[WorkOrderRecord, RunRecord]] = []
     for order_id in proposal.order_ids:
         order: WorkOrderRecord = await store.get_work_order(order_id)
+        if _went_on(order, target.id):
+            continue
         if order.agent_id != proposal.agent_id or order.status != "in_review" or order.lead_run_id is None:
             raise RunConflict(
                 "only an order that is still the bot's and waits for review moves: this one moved on",
@@ -282,41 +295,13 @@ async def _move_orders(store: Store, desk: "WorkDesk", proposal: TeamProposal) -
         await desk.review(lead, "task", order, "reassign", MOVED_NOTE, "", target, order.tainted)
 
 
-async def _split_bot(store: Store, proposal: TeamProposal) -> None:
+async def _split_bot(store: Store, proposal: TeamProposal, accepted: TeamReviewState) -> None:
     """The new bots, each with the split bot's instructions, bounds and edges, its own name and role, and the routines
-    the proposal gave it; the split bot stays, with what is left."""
-    source: AgentRecord = await store.get_agent(proposal.agent_id)
-    taken: set[str] = {agent.name.strip().casefold() for agent in await store.list_agents()} | {"dot"}
-    schedules: dict[str, ScheduleRecord] = {schedule.id: schedule for schedule in await store.list_schedules()}
-    for part in proposal.parts:
-        if part.name.casefold() in taken:
-            raise InvalidValueError("a bot has this name now", {"name": part.name})
-        for routine_id in part.routine_ids:
-            schedule: ScheduleRecord | None = schedules.get(routine_id)
-            if schedule is None or schedule.options.agent_id != source.id:
-                raise RunConflict("the routine is not the bot's any more", {"routine": routine_id})
-    for part in proposal.parts:
-        made: AgentRecord = await store.create_agent(
-            part.name,
-            part.role,
-            source.instructions,
-            source.effort,
-            source.approvals,
-            source.tools,
-            None,
-            None,
-            source.refuses,
-        )
-        for routine_id in part.routine_ids:
-            moved: ScheduleRecord = schedules[routine_id]
-            await store.update_schedule(
-                moved.id,
-                moved.name,
-                moved.cron,
-                moved.run_at,
-                moved.goal,
-                moved.mode,
-                moved.options.model_copy(update={"agent_id": made.id}),
-                moved.enabled,
-                moved.next_run_at,
-            )
+    the proposal gave it; the split bot stays, with what is left. All of it happens or none, with ``accepted``, the
+    review whose card says so (:meth:`Store.split_agent`)."""
+    await store.split_agent(
+        proposal.agent_id,
+        tuple(SplitBot(name=part.name, role=part.role, schedule_ids=part.routine_ids) for part in proposal.parts),
+        TEAM_REVIEW_KEY,
+        accepted.model_dump_json(),
+    )

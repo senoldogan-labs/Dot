@@ -12,14 +12,21 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query
 
-from dotagent.claude_code.versions import CLAUDE_VERSIONS, VersionVerdict, claude_version, parse_version, verdict_of
-from dotagent.core.errors import StoreError
+from dotagent.claude_code.versions import (
+    CLAUDE_VERSIONS,
+    VERSION_TIMEOUT_S,
+    VersionVerdict,
+    claude_version,
+    parse_version,
+    verdict_of,
+)
+from dotagent.core.errors import OpenCodeError, StoreError
 from dotagent.core.paths import claude_code_command, db_path, log_dir, opencode_command
 from dotagent.core.types import FrozenModel
 from dotagent.health.night import summary_of
 from dotagent.health.report import HealthSummary
 from dotagent.loop_watch import STALL_S, LoopStall
-from dotagent.opencode.server import find_program
+from dotagent.opencode.server import MIN_VERSION, find_program, program_version, refusal
 from dotagent.repair.look import LOG_NAME
 from dotagent.server.context import ServerContext
 from dotagent.server.diagnostics import (
@@ -36,6 +43,7 @@ from dotagent.server.diagnostics import (
 from dotagent.server.licences import LicencesView, read_licences
 from dotagent.store.daily import DailyMetric, local_day
 from dotagent.store.perf import PerfTable, PerfWindow
+from dotagent.updates.plan import shown
 
 # How many days the Speed page's daily numbers show at most (item 2304), today among them.
 DAILY_DAYS_MOST: int = 60
@@ -72,10 +80,6 @@ class ProgramsView(FrozenModel):
     programs: list[ProviderProgram]
 
 
-# OpenCode has no table of versions Dot was measured on, as Claude Code has (item 1673).
-_OPENCODE_UNMEASURED: str = "Dot keeps no list of the OpenCode versions it was measured on"
-
-
 async def _claude_program(command: str, env: dict[str, str]) -> ProviderProgram:
     program: Path | None = await asyncio.to_thread(find_program, command, env.get("PATH", ""))
     if program is None:
@@ -100,16 +104,23 @@ async def _opencode_program(command: str, env: dict[str, str]) -> ProviderProgra
         return ProviderProgram(
             name="OpenCode", command=command, path=None, version=None, support="missing", why="not installed"
         )
-    # ``program --version`` the same way as Claude Code's: what it writes, or nothing within its time.
-    found: tuple[int, int, int] | None = parse_version(await claude_version(program, env))
-    version: str | None = None if found is None else ".".join(str(part) for part in found)
+    try:
+        said: str = await program_version(program, env, VERSION_TIMEOUT_S)
+    except OpenCodeError as error:
+        return ProviderProgram(
+            name="OpenCode", command=command, path=str(program), version=None, support="unknown", why=error.message
+        )
+    found: tuple[int, int, int] | None = parse_version(said)
+    version: str | None = None if found is None else shown(found)
+    refused: str | None = refusal(program, said)
+    support: Literal["supported", "broken", "unknown"] = "broken"
+    why: str = refused or ""
+    if refused is None:
+        measured: bool = found == MIN_VERSION
+        support = "supported" if measured else "unknown"
+        why = "Dot was measured on this version" if measured else f"Dot was measured on {shown(MIN_VERSION)}"
     return ProviderProgram(
-        name="OpenCode",
-        command=command,
-        path=str(program),
-        version=version,
-        support="unknown",
-        why=_OPENCODE_UNMEASURED,
+        name="OpenCode", command=command, path=str(program), version=version, support=support, why=why
     )
 
 

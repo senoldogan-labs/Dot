@@ -21,7 +21,7 @@ from dotagent.core.errors import OpenCodeError
 from dotagent.core.types import JsonObject
 from dotagent.events import EventBus
 from dotagent.opencode import events
-from dotagent.opencode.events import MessageSeen, PartSeen, Piece, StepEnded, StepStarted, ToolSeen
+from dotagent.opencode.events import Compacted, Delivered, PartSeen, Piece, StepEnded, StepStarted, ToolSeen
 from dotagent.opencode.run import _Follow, _outcome, _Step
 from dotagent.opencode.server import OpenCodeServer, PromptFile
 from dotagent.store.db import Store
@@ -30,7 +30,7 @@ from dotagent.store.models import EventRecord, RunRecord, ThreadRecord
 from dotagent.tools.meta import FinishArgs
 
 GOAL: str = "Collect the figures of the quarter."
-IDLE_STATUS: JsonObject = {"type": "session.status", "properties": {"sessionID": "ses_1", "status": {"type": "idle"}}}
+IDLE_STATUS: JsonObject = {"type": "session.execution.succeeded", "data": {"sessionID": "ses_1"}}
 
 
 @dataclass
@@ -39,17 +39,9 @@ class _Server:
 
     prompts: list[str] = field(default_factory=list)
 
-    async def prompt(
-        self,
-        session_id: str,
-        directory: Path,
-        model: str,
-        variant: str | None,
-        text: str,
-        files: tuple[PromptFile, ...],
-        system: str,
-    ) -> None:
+    async def prompt(self, session_id: str, text: str, files: tuple[PromptFile, ...]) -> str:
         self.prompts.append(text)
+        return f"in_{len(self.prompts)}"
 
 
 @dataclass(frozen=True)
@@ -85,8 +77,6 @@ def _follow(room: Room, server: _Server, limits: RunLimits | None, worked_s: flo
         server=cast(OpenCodeServer, server),
         session_id="ses_1",
         directory=tmp_path,
-        model="big-pickle",
-        variant=None,
         vision=False,
         queue=asyncio.Queue(),
         door="dot_1a2b3c4d_",
@@ -167,7 +157,7 @@ async def test_a_run_inside_its_limits_or_without_any_is_not_told_anything(room:
     assert (inside.told, unbounded.told, server.prompts) == (None, None, [])
 
 
-@pytest.mark.parametrize("reason", ["length", "other"])
+@pytest.mark.parametrize("reason", ["length", "content-filter"])
 async def test_a_reply_cut_short_ends_the_run_failed_with_what_cut_it(room: Room, tmp_path: Path, reason: str) -> None:
     follow: _Follow = _follow(room, _Server(), None, 1.0, tmp_path)
     assert not await follow.seen(_step(reason))
@@ -231,11 +221,9 @@ async def test_a_step_s_streamed_words_and_their_held_tail_come_under_the_step_t
 async def test_the_summary_opencode_writes_of_a_full_conversation_is_neither_shown_nor_the_answer(
     room: Room, tmp_path: Path
 ) -> None:
-    """Item 2586: when its context filled, OpenCode wrote a summary of the conversation ("## Objective ... Work State
-    ... Next Move", with Dot's own instructions in it) as an assistant message, and the run streamed it into the
-    owner's chat as a reply, four times in one run of Apple-Cracker on a Zen free model; a run that ended after one
-    would have given it as its answer. It is the agent's own note now: nothing of it streams, it is no step and no
-    answer, and what it cost is counted."""
+    """Item 2586: when its context filled, OpenCode wrote a summary of the conversation, and the run streamed it into
+    the owner's chat as a reply. OpenCode 2 tells of it apart from the agent's steps: nothing of it streams, it is no
+    step and no answer, and what it cost is counted."""
     follow: _Follow = _follow(room, _Server(), None, 0.0, tmp_path)
     shown: list[tuple[str, dict[str, object]]] = []
 
@@ -243,17 +231,7 @@ async def test_the_summary_opencode_writes_of_a_full_conversation_is_neither_sho
         shown.append((kind, data))
 
     follow.emit = emit  # type: ignore[method-assign]
-    summary: str = "## Objective\n- Sort the icons.\n## Next Move\n- Call dot_1a2b3c4d_finish."
-    await follow.seen(MessageSeen(message_id="mc", role="assistant", error=None, error_detail={}, compaction=True))
-    await follow.seen(StepStarted(part_id="start", message_id="mc"))
-    await follow.seen(PartSeen(part_id="pc", message_id="mc", kind="text", text=""))
-    await follow.seen(Piece(part_id="pc", message_id="mc", text=summary))
-    await follow.seen(
-        StepEnded(
-            part_id="pc-end", message_id="mc", input_tokens=150_000, output_tokens=2_000, cached_tokens=0, reason="stop"
-        )
-    )
-    await follow.seen(MessageSeen(message_id="mc", role="assistant", error=None, error_detail={}, compaction=True))
+    await follow.seen(Compacted(input_tokens=150_000, output_tokens=2_000))
     assert shown == [] and follow.steps == 0 and follow.answer == ""
     counted: RunRecord | None = await room.store.get_run(room.run.id)
     assert counted is not None and (counted.input_tokens, counted.output_tokens) == (150_000, 2_000)
@@ -275,7 +253,6 @@ def _seen(call_id: str, message_id: str, tool: str) -> ToolSeen:
         input={"command": "echo more"},
         output="",
         error="",
-        title="",
         started_ms=None,
         ended_ms=None,
     )
@@ -283,24 +260,23 @@ def _seen(call_id: str, message_id: str, tool: str) -> ToolSeen:
 
 async def test_a_call_of_opencodes_own_tool_after_a_finish_drops_it(room: Room, tmp_path: Path) -> None:
     """Item 1695's pre-push review: a finish ends the run as it says only while the agent makes no call after it; its
-    own tools (bash, write) do not go through Dot's door, and a call of one drops the finish too."""
+    own tools (shell, write) do not go through Dot's door, and a call of one drops the finish too."""
     follow: _Follow = _follow(room, _Server(), None, 0.0, tmp_path)
     follow.finished_calls.append(FinishArgs(answer="All done.", success=True))
     # A call of the finish's own step ran beside it, not after it: the finish stands (the third review of item 1695).
     follow.finish_step = "m0"
     follow.assistants["m0"] = _Step(started=time.monotonic())
-    await follow.tool(_seen("c0", "m0", "bash"))
+    await follow.tool(_seen("c0", "m0", "shell"))
     assert follow.finished_calls == [FinishArgs(answer="All done.", success=True)]
     await follow.tool(
         ToolSeen(
             call_id="c1",
             message_id="m1",
-            tool="bash",
+            tool="shell",
             status="running",
             input={"command": "echo more"},
             output="",
             error="",
-            title="",
             started_ms=None,
             ended_ms=None,
         )
@@ -310,7 +286,7 @@ async def test_a_call_of_opencodes_own_tool_after_a_finish_drops_it(room: Room, 
 
 def _running(call_id: str, tool: str) -> ToolSeen:
     return ToolSeen(
-        call_id=call_id, message_id="m1", tool=tool, status="running", input={}, output="", error="", title="",
+        call_id=call_id, message_id="m1", tool=tool, status="running", input={}, output="", error="",
         started_ms=None, ended_ms=None,
     )  # fmt: skip
 
@@ -357,11 +333,11 @@ async def test_the_time_limit_is_kept_by_the_clock_when_no_step_ends(
 
 async def test_idle_only_ends_work_after_the_owner_and_service_have_finished(room: Room, tmp_path: Path) -> None:
     follow = _follow(room, _Server(), None, 0.0, tmp_path)
-    follow.prompts = 1
-    idle = events.SessionIdle(session_id="ses_1", status_only=True)
+    await follow.prompt("Count the folder.", ())
+    idle = events.SessionIdle(session_id="ses_1")
     await follow.seen(_step("stop"))
     assert not await follow.seen(idle), "the opening prompt has not reached the service"
-    await follow.seen(MessageSeen(message_id="u1", role="user", error=None, error_detail={}, compaction=False))
+    await follow.seen(Delivered(inbox_id="in_1"))
     task = asyncio.create_task(asyncio.sleep(0))
     follow.asks.add(task)
     assert not await follow.seen(idle), "an owner approval has not settled"
@@ -371,7 +347,7 @@ async def test_idle_only_ends_work_after_the_owner_and_service_have_finished(roo
     assert not follow.settled(), "the older idle cannot beat newer work when an approval returns"
     await follow.prompt("Count the second folder too.", ())
     assert not await follow.seen(idle), "the service has not seen the owner's correction"
-    await follow.seen(MessageSeen(message_id="u2", role="user", error=None, error_detail={}, compaction=False))
+    await follow.seen(Delivered(inbox_id="in_2"))
     await follow.seen(StepStarted(part_id="start", message_id="m2"))
     await follow.seen(PartSeen(part_id="p2", message_id="m2", kind="text", text="All done."))
     assert not await follow.seen(_step("stop").model_copy(update={"message_id": "m2"}))
@@ -380,8 +356,8 @@ async def test_idle_only_ends_work_after_the_owner_and_service_have_finished(roo
 
 async def test_idle_does_not_drop_a_correction_already_moved_to_the_event_queue(room: Room, tmp_path: Path) -> None:
     follow = _follow(room, _Server(), None, 0.0, tmp_path)
-    follow.prompts = 1
-    follow.users.add("u1")
+    await follow.prompt("Count the folder.", ())
+    await follow.seen(Delivered(inbox_id="in_1"))
     sent = UserInput(text="Count again.", files=(), question_id=None, vouches=True, said="Count again.")
     follow.agent.inbox.put_nowait(sent)
     # The idle notification was already waiting to be processed as the owner sent the correction.
@@ -401,8 +377,7 @@ async def test_two_distinct_steps_can_report_the_same_text(room: Room, tmp_path:
     assert [row.data["text"] for row in rows] == ["All done.", "All done."]
 
 
-@pytest.mark.parametrize("tool_last", [False, True], ids=["step-settles-last", "tool-settles-last"])
-async def test_an_early_idle_waits_for_the_actual_final_step(room: Room, tmp_path: Path, tool_last: bool) -> None:
+async def test_an_early_idle_waits_for_the_actual_final_step(room: Room, tmp_path: Path) -> None:
     follow = _follow(room, _Server(), None, 0.0, tmp_path)
     idle = events.SessionIdle(session_id="ses_1")
     call = _running("call", "dot_1a2b3c4d_read_file")
@@ -415,24 +390,16 @@ async def test_an_early_idle_waits_for_the_actual_final_step(room: Room, tmp_pat
     await follow.seen(call)
     assert not follow.pending and not follow.running, "older snapshots cannot revive the settled call"
     assert not await follow.seen(_step("tool-calls")), "a tool result still needs an answer"
-    reported = events.read_event(IDLE_STATUS, "ses_1")
-    assert reported is not None and not await follow.seen(reported), "the following answer is still owed"
     await follow.seen(StepStarted(part_id="start", message_id="m2"))
     other = call.model_copy(update={"message_id": "m2"})
     await follow.seen(other)
     assert follow.working(), "a new message can reuse a provider call ID"
     await follow.seen(call.model_copy(update={"status": "completed"}))
     assert follow.working(), "replaying the old result cannot complete the new call"
-    completed = other.model_copy(update={"status": "completed"})
-    if not tool_last:
-        assert not await follow.seen(completed)
+    assert not await follow.seen(other.model_copy(update={"status": "completed"}))
     await follow.seen(PartSeen(part_id="text", message_id="m2", kind="text", text="The result."))
     assert not await follow.seen(idle), "the step is not yet committed"
-    finished = await follow.seen(_step("stop").model_copy(update={"message_id": "m2"}))
-    assert finished is not tool_last
-    if tool_last:
-        assert not await follow.seen(reported), "the last tool result has not arrived"
-        assert await follow.seen(completed), "no second idle is required after the last result"
+    assert await follow.seen(_step("stop").model_copy(update={"message_id": "m2"}))
     assert follow.answer == "The result."
     await follow.seen(StepStarted(part_id="start", message_id="m2"))
     assert follow.settled(), "a replayed step-start cannot reopen the completed turn"

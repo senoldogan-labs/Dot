@@ -170,6 +170,7 @@ from dotagent.store.models import (
     SentClaim,
     SentMessage,
     ShownPage,
+    SplitBot,
     StepCount,
     StepRow,
     TeamRecord,
@@ -9743,6 +9744,25 @@ class Store:
         await self._db.commit()
         return None if row is None else int(row["runs_failed_in_row"])
 
+    async def retire_schedule(self, schedule_id: str, status: str, decided_key: str, decided: str) -> None:
+        """Switch off the schedule a manager review's card retires, with ``status`` saying why, and store ``decided``,
+        the review with that card answered, in the kv row ``decided_key``: both or neither, so that a card that could
+        not be stored can be accepted again (item 3834). A schedule that is off or gone refuses it."""
+
+        async def statements() -> None:
+            cursor = await self._db.execute(
+                "UPDATE schedules SET enabled = 0, next_run_at = NULL, last_status = ? WHERE id = ? AND enabled = 1",
+                (status, schedule_id),
+            )
+            if cursor.rowcount != 1:
+                raise RunConflict("the routine is off already", {"routine": schedule_id})
+            await self._db.execute(
+                "INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (decided_key, decided),
+            )
+
+        await self._unit(statements)
+
     @_writing
     async def switch_off_schedule(self, schedule_id: str, status: str) -> bool:
         """Switch a schedule that is on off for good, with ``status`` saying why (item 458); whether it was on."""
@@ -9797,6 +9817,13 @@ class Store:
             refuses=refuses,
             source=origin,
         )
+        await self._insert_agent(record)
+        await self._db.commit()
+        return record
+
+    async def _insert_agent(self, record: AgentRecord) -> None:
+        """The row of a new agent, not yet committed; a new one is neither paused nor hidden."""
+        look: AgentLook | None = record.look
         await self._db.execute(
             "INSERT INTO agents(id, name, role, instructions, model, effort, approvals, tools, created_at, updated_at,"
             " made_by, shape, expression, colour, refuses, source)"
@@ -9815,12 +9842,55 @@ class Store:
                 None if look is None else look.shape,
                 None if look is None else look.expression,
                 None if look is None else look.colour,
-                refuses,
-                origin,
+                record.refuses,
+                record.source,
             ),
         )
-        await self._db.commit()
-        return record
+
+    async def split_agent(self, source_id: str, bots: Sequence[SplitBot], decided_key: str, decided: str) -> None:
+        """Make the bots of a split of the agent ``source_id`` (item 3676), each a copy of it as it is now under its own
+        name and role, and hand each the schedules it takes over: all of it is stored or none of it. Of a schedule only
+        the agent it runs as is written, so nothing another writer changed meanwhile is undone and a legacy random cron
+        is not saved again (item 3635). A schedule that is not the source's any more, or a name another bot has, refuses
+        the whole split. ``decided``, the review with the split's card answered, goes to the kv row ``decided_key`` in
+        the same transaction, so that a split that is stored never leaves its card waiting (item 3832)."""
+
+        async def statements() -> None:
+            source: AgentRecord = await self.get_agent(source_id)
+            taken: set[str] = {agent.name.strip().casefold() for agent in await self.list_agents()} | {"dot"}
+            for bot in bots:
+                if bot.name.strip().casefold() in taken:
+                    raise InvalidValueError("a bot has this name now", {"name": bot.name})
+            now: float = time.time()
+            for bot in bots:
+                made: AgentRecord = source.model_copy(
+                    update={
+                        "id": new_id("agt"),
+                        "name": bot.name,
+                        "role": bot.role,
+                        "created_at": now,
+                        "updated_at": now,
+                        "made_by": None,
+                        "look": None,
+                        "paused_at": None,
+                        "hidden_at": None,
+                        "source": OWNER_SOURCE,
+                    }
+                )
+                await self._insert_agent(made)
+                for schedule_id in bot.schedule_ids:
+                    cursor = await self._db.execute(
+                        "UPDATE schedules SET agent_id = ? WHERE id = ? AND agent_id = ?",
+                        (made.id, schedule_id, source_id),
+                    )
+                    if cursor.rowcount != 1:
+                        raise RunConflict("the routine is not the bot's any more", {"routine": schedule_id})
+            await self._db.execute(
+                "INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (decided_key, decided),
+            )
+
+        await self._unit(statements)
 
     @_writing
     async def update_agent(

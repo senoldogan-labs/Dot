@@ -1,8 +1,38 @@
 {
   "$defs": {
+    "FiredAs": {
+      "additionalProperties": false,
+      "description": "What a firing ran of its schedule: the schedule's name, the fingerprint of what it runs (:func:`what_runs`),\nwhether that firing left it switched on (a one-time schedule that fired at its time is switched off by it) and\nwhether the owner started it by hand, whose end is told whatever the schedule's level of notices.",
+      "properties": {
+        "by_hand": {
+          "default": false,
+          "title": "By Hand",
+          "type": "boolean"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "stays_on": {
+          "title": "Stays On",
+          "type": "boolean"
+        },
+        "what": {
+          "title": "What",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "what",
+        "stays_on"
+      ],
+      "title": "FiredAs",
+      "type": "object"
+    },
     "PendingRetry": {
       "additionalProperties": false,
-      "description": "A try waiting for its time: the task it tries again, why, when it is due and when that task ended.",
+      "description": "A try waiting for its time: the task it tries again, why, when it is due, when that task ended and what its\nfiring ran (``None`` for a try kept before item 3685).",
       "properties": {
         "due_at": {
           "title": "Due At",
@@ -11,6 +41,17 @@
         "ended_at": {
           "title": "Ended At",
           "type": "number"
+        },
+        "fired": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FiredAs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "from_run_id": {
           "title": "From Run Id",

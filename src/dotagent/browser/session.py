@@ -216,12 +216,14 @@ from dotagent.core.outcomes import (
     page_reacted,
     url_shows,
 )
+from dotagent.core.secret_forms import forget_forms
 from dotagent.core.text import truncate_middle
 from dotagent.core.types import JsonObject
 from dotagent.desktop.call_stop import WorkerStop
 from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
 from dotagent.desktop.types import AppInfo
 from dotagent.policy.elements import Element
+from dotagent.secrets import FILLED_KEPT_S
 from dotagent.store.models import BrowserMode
 from dotagent.vault.hosts import SameOrigin
 from dotagent.vault.masking import in_address, mask_error, masked
@@ -618,6 +620,18 @@ def sending_tab(request: Request) -> Page | None:
     except PlaywrightError:
         return None
     return frame.page
+
+
+def values_to_keep(
+    values: Mapping[str, Mapping[str, float]], filled: frozenset[str], now: float
+) -> dict[str, dict[str, float]]:
+    """The values filled into each chat's pages that its results still mask at ``now`` (item 3829): those whose time has
+    not run out, and all of a chat that is among ``filled``, which has a tab open that a login was filled into."""
+    kept: dict[str, dict[str, float]] = {
+        thread_id: {value: until for value, until in held.items() if until > now or thread_id in filled}
+        for thread_id, held in values.items()
+    }
+    return {thread_id: held for thread_id, held in kept.items() if held}
 
 
 def threads_in_use(threads: Mapping[str, ThreadTabs], kept: frozenset[str]) -> list[str]:
@@ -1346,14 +1360,14 @@ class BrowserSession:
         self._tab_lock: asyncio.Lock = asyncio.Lock()
         self._threads: dict[str, ThreadTabs] = {}
         # The values filled into each thread's pages from the password manager (item 493), which no result of the
-        # browser tools of the thread shows: kept apart from its tabs, which an idle thread lets go of while its chat
-        # goes on, and for as long as the daemon runs.
-        self._vault_values: dict[str, set[str]] = {}
+        # browser tools of the thread shows, each with the monotonic time it is let go at (:func:`values_to_keep`): kept
+        # apart from its tabs, which an idle thread lets go of while its chat goes on.
+        self._vault_values: dict[str, dict[str, float]] = {}
         # The cookie values of the sites a thread's scripts ran in (item 533), which no result of the browser tools
         # shows either, kept as long as the daemon runs.
         self._cookie_values: dict[str, set[str]] = {}
         # The passwords and one-time codes among them, with the moment each stops being named in a refusal or a log line
-        # (a password's never comes while the daemon runs): the words Dot writes of an address are made without them
+        # (a password's comes when no chat holds it any more): the words Dot writes of an address are made without them
         # (:meth:`_shown`), whatever tab they went into. Nothing is decided by this list.
         self._vault_secrets: dict[str, float] = {}
         # The same values by the tab each was typed into, with the moment each stops being kept out of addresses: no
@@ -2048,6 +2062,7 @@ class BrowserSession:
         released."""
         while True:
             await asyncio.sleep(_REAP_INTERVAL_S)
+            self._let_go_of_values()
             now: float = time.monotonic()
             for thread_id in threads_to_release(self._threads, now - self._config.tab_idle_s, now, self._kept()):
                 await self._tidy(partial(self._release_idle, thread_id), "browser_idle_release_failed")
@@ -2072,6 +2087,21 @@ class BrowserSession:
             return
         except Exception:  # noqa: BLE001 - logged with its traceback
             _log.exception(failed, profile=str(self._profile))
+
+    def _let_go_of_values(self) -> None:
+        """Forget the values filled into pages that nothing masks any more (item 3829), here as the masks of the process
+        do (:data:`dotagent.secrets.FILLED_KEPT_S`)."""
+        now: float = time.monotonic()
+        filled: frozenset[str] = frozenset(
+            thread_id for thread_id, thread in self._threads.items() if any(tab.vault_held for tab in thread.tabs)
+        )
+        kept: dict[str, dict[str, float]] = values_to_keep(self._vault_values, filled, now)
+        if kept == self._vault_values:
+            return
+        self._vault_values = kept
+        held: frozenset[str] = frozenset(value for values in kept.values() for value in values)
+        self._vault_secrets = {one: ends for one, ends in self._vault_secrets.items() if ends > now and one in held}
+        forget_forms()
 
     def _unused(self) -> bool:
         """Whether Dot's own Chrome, or the driver left from one the owner quit, has been unused for ``idle_close_s``:
@@ -4878,10 +4908,10 @@ class BrowserSession:
                     if scope is None:
                         raise BrowserError("the field is in a document that is no site's", {"url": tab.page.url})
                     held: HeldValue = HeldValue(typed, scope)
+                    now: float = time.monotonic()
                     if kind in _MASKED_PARTS:
-                        self._vault_values.setdefault(thread_id, set()).add(typed)
+                        self._vault_values.setdefault(thread_id, {})[typed] = now + FILLED_KEPT_S
                     if kind in _KEPT_OUT_OF_ADDRESSES:
-                        now: float = time.monotonic()
                         until: float = now + _CODE_HELD_S if kind in _KEPT_OUT_FOR_A_WHILE else math.inf
                         # Named in a refusal or a log line as a mask, whatever tab: nothing is decided by this list.
                         self._vault_secrets = {one: ends for one, ends in self._vault_secrets.items() if ends > now}

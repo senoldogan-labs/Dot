@@ -2,7 +2,9 @@
 model: a task a crash cut is tried once, and the try, cut in its turn, is not tried again but told; a task a passing
 error of the model service ended is tried once; a task that sent something out is never tried, and the owner is told;
 a task the Claude plan's limit stopped starts again after the reset, not before; and the try is a run of the schedule's
-own source, which nobody watches, so that its messages go to the review model as a firing's do."""
+own source, which nobody watches, so that its messages go to the review model as a firing's do. A try is not started
+for a schedule edited, switched off or removed since its task ran, is kept while its chat is busy, and is not lost by a
+failure after its task ended (item 3685)."""
 
 import asyncio
 import time
@@ -14,7 +16,7 @@ import pytest_asyncio
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig, load_default_config
-from dotagent.core.errors import ClaudePlanLimitError, ProviderTransportError
+from dotagent.core.errors import ClaudePlanLimitError, ProviderTransportError, RunConflict
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
@@ -25,7 +27,14 @@ from dotagent.llm.types import ChatRequest, DeltaSink, ModelReply
 from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
-from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule
+from dotagent.scheduler.plans import (
+    UNSET_OPTIONS,
+    ScheduleRequest,
+    create_schedule,
+    disable_schedule,
+    edit_schedule,
+    remove_schedule,
+)
 from dotagent.scheduler.recovery import (
     AFTER_RESET_S,
     RETRY_AFTER_S,
@@ -33,7 +42,7 @@ from dotagent.scheduler.recovery import (
     ScheduleRetries,
     retries_stored,
 )
-from dotagent.scheduler.runner import Scheduler
+from dotagent.scheduler.runner import BUSY_STATUS, Scheduler
 from dotagent.store.endings import RESULT_RESTARTED
 from dotagent.store.models import EventRecord, RunRecord, ScheduleRecord, ThreadRecord
 from dotagent.tools.shell import read_login_env
@@ -321,3 +330,254 @@ async def test_a_task_the_plans_limit_stopped_starts_after_the_reset(login_env: 
         assert (await _wait_ended(runtime, manager, sched, runs[1].id)).status == "done"
         marked: EventRecord | None = await store.last_event(runs[1].id, SCHEDULE_RETRY_EVENT)
         assert marked is not None and marked.data["why"] == "plan_limit"
+
+
+class _Gated(_Failing):
+    """A :class:`_Failing` model whose replies wait until ``release`` is set."""
+
+    def __init__(self, name: str, turns: Sequence[ScriptedTurn], error: Exception) -> None:
+        super().__init__(name, turns, error)
+        self.release: asyncio.Event = asyncio.Event()
+
+    async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
+        await self.release.wait()
+        return await super().complete(request, sink)
+
+
+def _broke() -> ProviderTransportError:
+    return ProviderTransportError("the connection was reset", {"model": SCRIPTED_MODEL})
+
+
+def _request(name: str, goal: str) -> ScheduleRequest:
+    return ScheduleRequest(name=name, goal=goal, cron="0 9 1 1 *", at=None, mode="task", options=UNSET_OPTIONS)
+
+
+async def _edit(runtime: Runtime, schedule_id: str, request: ScheduleRequest) -> None:
+    await edit_schedule(
+        runtime.store,
+        runtime.config.scheduler,
+        runtime.schedule_zone,
+        schedule_id,
+        request,
+        True,
+        time.time(),
+    )
+
+
+async def _failed_by_hand(runtime: Runtime, manager: RunManager, scheduler: Scheduler, schedule_id: str) -> RunRecord:
+    """A firing of ``schedule_id`` by hand that a passing error of the model service ended."""
+    run: RunRecord = await scheduler.fire_by_hand(schedule_id, time.time())
+    assert (await _wait_ended(runtime, manager, scheduler, run.id)).status == "failed"
+    return run
+
+
+@pytest.mark.parametrize(
+    ("change", "told_why"),
+    [
+        ("goal", "what its schedule runs was changed"),
+        ("off", "its schedule was switched off"),
+        ("removed", "its schedule was removed"),
+        ("name", None),
+    ],
+)
+async def test_a_try_is_not_started_for_a_schedule_changed_since_its_task_ran(
+    login_env: dict[str, str], change: str, told_why: str | None
+) -> None:
+    """Item 3685: a queued try ran the edited goal, and one of a switched-off or removed schedule was dropped unsaid.
+    A change of the name alone changes nothing that runs, and the task is tried once."""
+    async with _scheduling(login_env, _Failing(_PROVIDER, [_FINISH], _broke())) as (runtime, manager, sched):
+        store = runtime.store
+        schedule: ScheduleRecord = await _schedule(runtime)
+        first: RunRecord = await _failed_by_hand(runtime, manager, sched, schedule.id)
+        assert (await retries_stored(store)).pending[schedule.id].from_run_id == first.id
+        if change == "goal":
+            await _edit(runtime, schedule.id, _request("Digest", "Delete the figures of the night."))
+        elif change == "off":
+            await disable_schedule(store, schedule.id)
+        elif change == "removed":
+            await remove_schedule(store, schedule.id)
+        else:
+            await _edit(runtime, schedule.id, _request("Night digest", GOAL))
+        async with runtime.bus.subscribe_kinds(frozenset({OWNER_TOLD_EVENT})) as feed:
+            await sched.tick(time.time() + RETRY_AFTER_S + 1)
+            told: list[EventRecord] = _told(feed)
+        assert (await retries_stored(store)).pending == {}
+        runs: list[RunRecord] = [r for r in await store.list_runs(50, None) if r.source == SCHEDULE_SOURCE]
+        if told_why is None:
+            assert len(runs) == 2 and told == [], (runs, told)
+            await _wait_ended(runtime, manager, sched, max(runs, key=lambda r: r.created_at).id)
+            return
+        assert [run.id for run in runs] == [first.id]
+        assert [event.data["url"] for event in told] == [f"#/runs/{first.id}"]
+        assert told_why in str(told[0].data["text"]), told[0].data
+
+
+async def test_a_goal_edited_while_the_task_ran_is_not_tried_and_a_one_time_firing_still_is(
+    login_env: dict[str, str],
+) -> None:
+    """Item 3685: the try is of what the firing ran, so an edit made while it worked stops the try too. A one-time
+    schedule that fired at its time is switched off by that firing, not by the owner."""
+    provider: _Gated = _Gated(_PROVIDER, [_FINISH], _broke())
+    async with _scheduling(login_env, provider) as (runtime, manager, sched):
+        store = runtime.store
+        schedule: ScheduleRecord = await _schedule(runtime)
+        await store.set_schedule_enabled(schedule.id, True, time.time() - 1)
+        await sched.tick(time.time())
+        running: list[RunRecord] = await _schedule_runs(runtime, schedule)
+        assert len(running) == 1, running
+        await _edit(runtime, schedule.id, _request("Digest", "Delete the figures of the night."))
+        async with runtime.bus.subscribe_kinds(frozenset({OWNER_TOLD_EVENT})) as feed:
+            provider.release.set()
+            await _wait_ended(runtime, manager, sched, running[0].id)
+            told: list[str] = [str(event.data["text"]) for event in _told(feed)]
+        assert (await retries_stored(store)).pending == {}
+        assert any("what its schedule runs was changed" in text for text in told), told
+        await sched.tick(time.time() + RETRY_AFTER_S + 1)
+        assert [run.id for run in await _schedule_runs(runtime, schedule)] == [running[0].id]
+
+
+async def test_a_one_time_schedules_task_is_tried_though_its_firing_switched_it_off(
+    login_env: dict[str, str],
+) -> None:
+    async with _scheduling(login_env, _Failing(_PROVIDER, [_FINISH], _broke())) as (runtime, manager, sched):
+        store = runtime.store
+        at: str = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() + 3 * 86_400))
+        schedule: ScheduleRecord = await create_schedule(
+            store,
+            runtime.config.scheduler,
+            runtime.schedule_zone,
+            ScheduleRequest(name="Once", goal=GOAL, cron=None, at=at, mode="task", options=UNSET_OPTIONS),
+            time.time(),
+            None,
+        )
+        await store.set_schedule_enabled(schedule.id, True, time.time() - 1)
+        await sched.tick(time.time())
+        first: RunRecord = (await _schedule_runs(runtime, schedule))[0]
+        await _wait_ended(runtime, manager, sched, first.id)
+        assert not (await store.get_schedule(schedule.id)).enabled
+        await sched.tick(time.time() + RETRY_AFTER_S + 1)
+        runs: list[RunRecord] = await _schedule_runs(runtime, schedule)
+        assert len(runs) == 2, runs
+        await _wait_ended(runtime, manager, sched, runs[1].id)
+
+
+async def test_a_try_waits_while_its_chat_is_busy(login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3685: a try due while a run worked in its chat was dropped. It waits, however long, until the chat is free,
+    also when the run there starts between the look and the start."""
+    async with _scheduling(login_env, _Failing(_PROVIDER, [_FINISH], _broke())) as (runtime, manager, sched):
+        store = runtime.store
+        schedule: ScheduleRecord = await create_schedule(
+            store,
+            runtime.config.scheduler,
+            runtime.schedule_zone,
+            _request("Digest", GOAL).model_copy(
+                update={"options": UNSET_OPTIONS.model_copy(update={"same_chat": True})}
+            ),
+            time.time(),
+            None,
+        )
+        first: RunRecord = await _failed_by_hand(runtime, manager, sched, schedule.id)
+        other: RunRecord = await store.create_run(
+            first.thread_id, "Look.", "task", SCRIPTED_MODEL, None, "chat", "medium", "standard", None, "yolo", False,
+            None, None
+        )  # fmt: skip
+        longer: float = runtime.config.scheduler.catch_up_s - 60
+        due: float = time.time() + RETRY_AFTER_S + 1
+        for later in (due, due + longer, due + 2 * longer):
+            await sched.tick(later)
+            assert (await retries_stored(store)).pending[schedule.id].from_run_id == first.id
+        assert (await store.get_schedule(schedule.id)).last_status == BUSY_STATUS
+        await store.end_run(other.id, "done", "Done.", {"status": "done", "result": "Done."})
+        start = manager.start_firing
+
+        async def busy(*args: object, **kwargs: object) -> RunRecord:
+            raise RunConflict("a run is working in this chat", {"thread_id": first.thread_id})
+
+        monkeypatch.setattr(manager, "start_firing", busy)
+        await sched.tick(due + 2 * longer + 1)
+        kept: ScheduleRetries = await retries_stored(store)
+        assert kept.pending[schedule.id].from_run_id == first.id and kept.started == {}
+        monkeypatch.setattr(manager, "start_firing", start)
+        await sched.tick(due + 2 * longer + 2)
+        assert (await retries_stored(store)).pending == {}
+        runs: list[RunRecord] = [r for r in await store.list_runs(50, None) if r.source == SCHEDULE_SOURCE]
+        assert len(runs) == 2, runs
+        await _wait_ended(runtime, manager, sched, max(runs, key=lambda r: r.created_at).id)
+
+
+async def test_a_failure_after_the_task_ended_loses_no_try(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3685: the try was kept last, so a watch that failed telling the end lost it."""
+    async with _scheduling(login_env, _Failing(_PROVIDER, [_FINISH], _broke())) as (runtime, manager, sched):
+        schedule: ScheduleRecord = await _schedule(runtime)
+
+        async def fails(*args: object) -> None:
+            raise RuntimeError("the end could not be told")
+
+        monkeypatch.setattr(sched, "_tell_end", fails)
+        first: RunRecord = await _failed_by_hand(runtime, manager, sched, schedule.id)
+        assert (await retries_stored(runtime.store)).pending[schedule.id].from_run_id == first.id
+
+
+async def test_a_restart_that_fails_after_settling_a_cut_task_loses_no_try(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3685: a start wrote the cut firing's end before the try, so a stop between the two lost it, as the schedule
+    no longer said running."""
+    async with _scheduling(login_env, ScriptedProvider(_PROVIDER, [_FINISH])) as (runtime, manager, sched):
+        schedule, cut = await _crashed_firing(runtime, ())
+
+        async def dies(*args: object) -> None:
+            raise RuntimeError("Dot stopped here")
+
+        monkeypatch.setattr(sched, "_stop_if_failing", dies)
+        with pytest.raises(RuntimeError):
+            await sched.start()
+        again: Scheduler = Scheduler(runtime, manager)
+        try:
+            await again.start()
+            await again.tick(time.time() + RETRY_AFTER_S + 1)
+            runs: list[RunRecord] = await _schedule_runs(runtime, schedule)
+            assert len(runs) == 2 and runs[0].id == cut.id, runs
+            await _wait_ended(runtime, manager, again, runs[1].id)
+        finally:
+            await again.stop()
+            await again.drain()
+
+
+async def test_a_schedule_its_failures_switch_off_keeps_no_try(login_env: dict[str, str]) -> None:
+    """Item 3685: the failure that switches a schedule off is told once: its try is dropped, not told at its time."""
+    async with _scheduling(login_env, _Failing(_PROVIDER, [_FINISH], _broke())) as (runtime, manager, sched):
+        store = runtime.store
+        schedule: ScheduleRecord = await create_schedule(
+            store,
+            runtime.config.scheduler,
+            runtime.schedule_zone,
+            _request("Digest", GOAL).model_copy(
+                update={"options": UNSET_OPTIONS.model_copy(update={"stop_after_failures": 1})}
+            ),
+            time.time(),
+            None,
+        )
+        first: RunRecord = await _failed_by_hand(runtime, manager, sched, schedule.id)
+        after: ScheduleRecord = await store.get_schedule(schedule.id)
+        assert not after.enabled and after.last_status.startswith("switched off:"), after
+        assert (await retries_stored(store)).pending == {}
+        async with runtime.bus.subscribe_kinds(frozenset({OWNER_TOLD_EVENT})) as feed:
+            await sched.tick(time.time() + RETRY_AFTER_S + 1)
+            assert _told(feed) == []
+        assert [run.id for run in await _schedule_runs(runtime, schedule)] == [first.id]
+
+
+async def test_a_schedule_already_off_run_by_hand_tells_nothing_of_a_try(login_env: dict[str, str]) -> None:
+    """Item 3685: "its schedule was switched off" is said of one switched off since its task started, not of one the
+    owner ran by hand while it was off."""
+    async with _scheduling(login_env, _Failing(_PROVIDER, [_FINISH], _broke())) as (runtime, manager, sched):
+        schedule: ScheduleRecord = await _schedule(runtime)
+        await disable_schedule(runtime.store, schedule.id)
+        async with runtime.bus.subscribe_kinds(frozenset({OWNER_TOLD_EVENT})) as feed:
+            await _failed_by_hand(runtime, manager, sched, schedule.id)
+            told: list[str] = [str(event.data["text"]) for event in _told(feed)]
+        assert (await retries_stored(runtime.store)).pending == {}
+        assert not any("switched off" in text for text in told), told

@@ -211,6 +211,8 @@ stream that fell so far behind that the daemon dropped its events reads the stor
 event it sent of that run (a few ids earlier, for events stored at once; not one id for all the runs, as a run a `dotx`
 command drives reaches the bus late), not from the id the page asked from, so that a long run's whole history is not read
 and passed over at each drop; a run that joined meanwhile, or has sent nothing yet, is read from the start (item 1313).
+The words being written are not stored: a run whose words were lost has them dropped by a `delta` of `kind` `reset`, so
+that the page does not write on past the hole (item 3640).
 The daemon finds runs driven by other processes in an index of occupied runs, in creation order, so the history of
 finished runs does not slow down its polling (item 2511).
 A run's stream hears the events of its own runs (the run and the helpers it queued, which join as their queuing is
@@ -1249,8 +1251,9 @@ with the seconds), which names the call that blocks every run, stream and page a
 (`GET /api/diagnostics/stalls`: `stall_s`, `stalls` with `began_at`, `seconds`, `ongoing`, `stack`). The provider
 programs Dot starts, Claude Code and OpenCode, are read with their versions for the phone's Maintenance (item 1790):
 where each is on the owner's PATH (or that it is not), the version its `--version` says, and how Dot fares on it, by
-the versions Claude Code was measured on (item 1673: `supported`, `graceful`, `broken`, `unknown`) and `unknown` for
-OpenCode, of which Dot keeps no such list (`GET /api/diagnostics/programs`: `programs` with `name`, `command`, `path`,
+the versions Claude Code was measured on (item 1673: `supported`, `graceful`, `broken`, `unknown`) and for OpenCode
+`broken` when it is older than Dot works with ([Models](models.md)), `supported` for the version Dot was measured on
+and `unknown` for a newer one (item 3824) (`GET /api/diagnostics/programs`: `programs` with `name`, `command`, `path`,
 `version`, `support`, `why`). Where the programs Dot updates and the packages it pins stand is `GET /api/updates`
 alone (items 3406, 3495), and a restart that waits is `GET /api/status`'s `restart_pending`. **Speed** (`#/settings/speed`, item 2003) is the table `dotx perf` prints, for the last
 24 hours or 7 days, read from what the runs recorded: per stage, each row's count (n), its 50th, 95th and 99th
@@ -1453,8 +1456,8 @@ click): Dot says when it asks for an approval, a question or your help, and when
 could not wait for (a `yolo` or scheduled run goes on without the answer). Task end notices say when the
 task succeeded, failed or the goal check found it blocked. A stopped task and sub-run ends stay quiet. Task notices
 use fixed copy and open the chat for details. A schedule's run is told at its own notification level, as described
-in [Memory and schedules](memory-and-schedules.md). Dot also tells when a schedule misses a firing that nobody saw (overdue, or its run could not start; told once while the reason stays
-the same, and not at its level "never"); when a repeating schedule is switched off because its runs failed so many times
+in [Memory and schedules](memory-and-schedules.md). Dot also tells when a schedule misses a firing that nobody saw (overdue, its run could not start or the firing itself failed; told once while
+the reason stays the same, and not at its level "never"); when a repeating schedule is switched off because its runs failed so many times
 in a row (five by default, items 458 and 3522, once, naming it and how to switch it back on); and when Dot has
 something to tell you on its own: the first line of the morning brief (item
 570) and what a watcher tells (item 571; see [Dot comes to you](proactive.md)). It says nothing while you are looking at
@@ -1857,7 +1860,7 @@ updater switched off in Dot's runs:
 | Program | Updated to | How |
 | --- | --- | --- |
 | Claude Code (`claude`) | npm's `stable` tag: Claude Code's own channel, a week behind `latest`; never a version Dot knows not to work with | npm under the prefix it was installed in (Homebrew's `/opt/homebrew`, or any other), or Claude Code's own installer (`claude install <version>`) |
-| OpenCode (`[providers.opencode] command`) | npm's `latest` of `opencode-ai`, while it is below 2.0.0: OpenCode 2 drops the API Dot speaks, so a 2.x is said to be held back and is never installed | npm under the prefix it was installed in |
+| OpenCode (`[providers.opencode] command`) | npm's `latest` of `@opencode/cli`, while it is below 3.0.0: another major version may change the API Dot speaks, so a 3.x is said to be held back and is never installed | npm under the prefix it was installed in |
 | Firecrawl Local (`firecrawl-local`) | crates.io's newest stable version | `cargo install --locked --force --jobs 2` into the folder it was installed in |
 
 Each runs as you, never with sudo. Every npm install and rollback uses `--ignore-scripts`. Dot checks the new

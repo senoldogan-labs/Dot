@@ -275,6 +275,7 @@ DECIDES_BY_A_VALUE: dict[str, tuple[str, ...]] = {
     "browser/session.py:BrowserSession.__init__": ("_kept_out", "_vault_secrets"),
     "browser/session.py:BrowserSession._forget_tabs": ("_kept_out",),
     "browser/session.py:BrowserSession._let_go": ("_kept_out",),
+    "browser/session.py:BrowserSession._let_go_of_values": ("_vault_secrets",),
     "browser/session.py:BrowserSession._on_page_closed": ("_kept_out",),
     "browser/session.py:BrowserSession.fill_from_vault.typing": ("_kept_out", "_vault_secrets"),
 }
