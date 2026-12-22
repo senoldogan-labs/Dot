@@ -76,7 +76,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   without downloading browsers. Tests that launch a browser carry the `browser` mark and run in `browser.yml`.
   The smoke job runs on Dot's own Mac (runner
   labels `self-hosted, macOS, ARM64, dot-mac`): one job per boot on a fresh single-use runner, as a standard user that
-  holds no credentials and is wiped after the job; no runner is registered while a fork's job asks for it. A
+  holds no credentials and is wiped after the job; no runner is registered while a fork's job asks for it. The iPhone
+  build of a pull request runs there too. A
   branch's whole night before it merges: `gh workflow run ios.yml --ref <branch>` and `gh workflow run smoke-macos.yml
   --ref <branch>` (`gh workflow run browser.yml --ref <branch>` runs every browser test of the branch on GitHub's runners;
   on main it also runs each night); its gate's macOS jobs: `gh workflow run gate.yml
