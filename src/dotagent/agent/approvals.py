@@ -439,10 +439,12 @@ class ApprovalBroker:
     ) -> ApprovalRecord:
         """Store the owner's yes to a payment kept for them that leaves no permit to spend, its delivery being all it
         does, and tell no page yet: they are told once it reached the conversation (:meth:`announce`), or it is taken
-        back (:meth:`reopen`). Raises for a yes without the owner's proof, and when the step was decided meanwhile."""
+        back (:meth:`reopen`). Raises for a yes without the owner's proof, and when the step was decided meanwhile, by
+        the same answer too: only the one that stored it goes on to its delivery (item 3819)."""
         await self._prove(record, decided_by, proof)
-        approved: ApprovalRecord = await self._store.decide_approval(record.id, "approved", decided_by, note)
-        if (approved.status, approved.decided_by, approved.note) != ("approved", decided_by, note):
+        stored: bool = await self._store.approve_kept(record.id, decided_by, note)
+        approved: ApprovalRecord = await self._store.get_approval(record.id)
+        if not stored:
             raise RunConflict("approval was decided meanwhile", {"approval_id": record.id, "status": approved.status})
         return approved
 
