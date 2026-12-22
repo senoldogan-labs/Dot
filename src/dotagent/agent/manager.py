@@ -270,6 +270,7 @@ from dotagent.store.models import (
     ChatChoices,
     EventRecord,
     FollowUpOf,
+    ListedHelper,
     MemoryRecord,
     ModeAudit,
     OwnerWord,
@@ -1330,7 +1331,7 @@ class RunManager:
     def active_run_ids(self) -> list[str]:
         return list(self._handles)
 
-    def as_shown(self, run: RunRecord) -> RunRecord:
+    def as_shown[R: (RunRecord, ListedHelper)](self, run: R) -> R:
         """``run`` as a page shows it: ``ending`` when its end is waiting to be stored, even if the row still says it
         works."""
         status: RunStatus = shown_status(run.status, run.id in self._left_ends)
