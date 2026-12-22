@@ -89,7 +89,7 @@ from dotagent.browser.driver import (
     wait_dom_quiet,
     wait_for_text_or_dialog,
 )
-from dotagent.browser.extract import extract_records, render_records
+from dotagent.browser.extract import ExtractedRecords, extract_records, render_records
 from dotagent.browser.human_check import PressGuard, pass_human_check
 from dotagent.browser.keychain import KeychainMode, keychain_switches, playwright_defaults_to_drop, read_keychain_mode
 from dotagent.browser.labels import mark_screenshot
@@ -173,6 +173,7 @@ from dotagent.browser.types import (
     VaultFieldKind,
     VaultFill,
     Viewport,
+    first_matches,
 )
 from dotagent.browser.upstream import ignore_repeated_frame_detach
 from dotagent.browser.window import (
@@ -3340,7 +3341,8 @@ class BrowserSession:
             tab: Tab = await self._current_tab(thread)
             capture: _Capture = await self._capture(tab, hide_secrets)
             tab.lines = capture.lines
-            return FindResult(url=tab.page.url, hits=find_lines(capture.lines, needle, limit))
+            matches: tuple[str, ...] = find_lines(capture.lines, needle, len(capture.lines))
+            return first_matches(tab.page.url, matches, limit, False)
 
     async def links(self, thread_id: str, needle: str, limit: int, hide_secrets: bool) -> FindResult:
         """The links of the whole page with absolute targets; ``needle`` filters on link text and target."""
@@ -3348,7 +3350,8 @@ class BrowserSession:
             tab: Tab = await self._current_tab(thread)
             capture: _Capture = await self._capture(tab, hide_secrets)
             tab.lines = capture.lines
-            return FindResult(url=tab.page.url, hits=link_lines(capture.lines, tab.page.url, needle, limit))
+            matches: tuple[str, ...] = link_lines(capture.lines, tab.page.url, needle, len(capture.lines))
+            return first_matches(tab.page.url, matches, limit, False)
 
     async def background_calls(self, thread_id: str, needle: str, limit: int, hide_secrets: bool) -> FindResult:
         """The calls the page of the thread's current tab made in the background (XHR and fetch, item 714) whose address
@@ -3360,11 +3363,13 @@ class BrowserSession:
                 return self.held_back(thread_id, hidden_address(url) if hide_secrets else url)
 
             async def read() -> list[str]:
-                return call_lines(list(tab.calls), needle, limit, shown_as)
+                return call_lines(list(tab.calls), needle, len(tab.calls), shown_as)
 
             # Under the URL rules, as every read of a tab is (item 554).
             lines: list[str] = await self._read_held(tab, read)
-            return FindResult(url=self.held_back(thread_id, tab.page.url), hits=tuple(lines))
+            # The calls are numbered from 0 as they come, so a higher first number says older ones are gone.
+            dropped: bool = bool(tab.calls) and tab.calls[0].number > 0
+            return first_matches(self.held_back(thread_id, tab.page.url), lines, limit, dropped)
 
     async def console_messages(self, thread_id: str, level: str | None, limit: int, hide_secrets: bool) -> FindResult:
         """What the page of the thread's current tab wrote to its console since it was loaded, and the errors its
@@ -3377,13 +3382,15 @@ class BrowserSession:
                 return self.held_back(thread_id, url)
 
             async def read() -> list[str]:
-                return console_lines(list(tab.console), level, limit, shown_as, hide_secrets)
+                return console_lines(list(tab.console), level, len(tab.console), shown_as, hide_secrets)
 
             # Under the URL rules, as every read of a tab is (item 554).
             lines: list[str] = await self._read_held(tab, read)
-            return FindResult(
-                url=self.held_back(thread_id, tab.page.url),
-                hits=tuple(self.held_back(thread_id, line) for line in lines),
+            return first_matches(
+                self.held_back(thread_id, tab.page.url),
+                [self.held_back(thread_id, line) for line in lines],
+                limit,
+                len(tab.console) == tab.console.maxlen,
             )
 
     async def set_viewport(self, thread_id: str, width: int | None, height: int | None) -> Viewport:
@@ -3462,7 +3469,7 @@ class BrowserSession:
         holds back taken out."""
         async with self._locked(thread_id) as thread:
             tab: Tab = await self._current_tab(thread)
-            found: list[JsonValue] = await self._read_held(
+            found: ExtractedRecords = await self._read_held(
                 tab, lambda: extract_records(tab.page, records, fields, limit, hide_secrets)
             )
             url: str = self.held_back(thread_id, tab.page.url)

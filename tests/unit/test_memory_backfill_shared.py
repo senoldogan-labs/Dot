@@ -21,10 +21,12 @@ from dotagent.memory.service import (
     _BACKFILL_BATCH,
     MemoryHit,
     MemoryIndex,
+    MemorySearch,
     SavedMemory,
     backfill,
     recall_for,
     save_memory,
+    search_for,
 )
 from dotagent.store.db import Store
 from dotagent.store.models import AwakeNotes, MemoryRecord
@@ -165,14 +167,14 @@ async def test_a_failed_pass_reaches_every_waiting_search_and_the_next_search_tr
     index: MemoryIndex = await _open(tmp_path, monkeypatch, embedder)
     try:
         counted: _Counted = _count(index.store, monkeypatch)
-        by_words = asyncio.create_task(recall_for(index, _QUERY, 5, None, words_when_down=True))
+        by_words = asyncio.create_task(search_for(index, _QUERY, 5, None))
         must_hear = asyncio.create_task(recall_for(index, _QUERY, 5, None))
         await _until(lambda: counted.searched == 2 and embedder.entered.is_set())
         with capture_logs() as logs:
             embedder.release.set()
             words_hits, heard = await asyncio.gather(by_words, must_hear, return_exceptions=True)
         assert embedder.batches == [_BACKFILL_BATCH]
-        assert isinstance(words_hits, list) and _found_by_words(words_hits)
+        assert isinstance(words_hits, MemorySearch) and words_hits.words_only and _found_by_words([*words_hits.hits])
         assert isinstance(heard, ProviderError)
         (said,) = [entry for entry in logs if entry["event"] == "memory_request_backfill_failed"]
         assert (said["error_type"], said["log_level"]) == ("ProviderError", "warning")

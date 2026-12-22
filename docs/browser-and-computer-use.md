@@ -194,7 +194,8 @@ Both modes share what follows.
 - The page is observed as an accessibility snapshot with element refs (`e12`). It covers the viewport
   plus `viewport_margin_px`, and `browser_find`, `browser_links` and `browser_read_text` reach what is outside (`browser_find` reads its `text` by
   the name `query` too, the one other agents' find tools give it; item 2600). A full
-  view previews long paragraphs with refs and omits text repeated immediately as a field's label.
+  view previews long paragraphs with refs and omits text repeated immediately as a field's label. A listing of
+  `browser_find` or `browser_links` that stops at its `limit` is headed "20 of 137" (item 3718).
   `browser_read_text` reads the full text of a paragraph by its ref or of the whole page, up to 2,000,000 characters,
   and says when it cut a longer one (item 3704). Change views keep the
   changed text. A page
@@ -403,7 +404,7 @@ Both modes share what follows.
   before, so a newer call never takes the number of one the run listed), its method, status, type and size; with
   `number` it reads what the server answered to one, JSON written again compactly (after the guard some sites put before
   it, such as Google's `)]}'`, and a line at a time for JSON lines), any other text as it came, cut to the room of a
-  page; an answer over 4,000,000 bytes is refused and none of it shown (item 3704). Outside `yolo` the value of a JSON
+  page, with no offset to go on from, which the result says; an answer over 4,000,000 bytes is refused and none of it shown (item 3704). Outside `yolo` the value of a JSON
   key or of an address's parameter whose name says it is a token, a secret, a
   password, a session, a cookie, a CSRF value, an authorization, an API or private key, a signature or a credential
   reads `[hidden]`, in other text too (`access_token=…`, `api_key: …`), the texts of a JSON answer among it (an address
@@ -414,7 +415,9 @@ Both modes share what follows.
   the text of what its selector finds, or an attribute with `@` (`a@href`), at most 2,000 characters, `null` when it is
   not there; a field that takes a secret (a password, a one-time code, a card) reads `[hidden]` in every mode, and
   outside `yolo` so does an attribute whose name, or whose element's name or id, says it holds a secret (a CSRF token in
-  a meta tag, a session in a hidden field).
+  a meta tag, a session in a hidden field). A part is said to be a part (item 3718): a list that stops at its `limit`
+  is headed "20 of 137" (`50 of 137 record(s)` for records), "at least" when the tab has let older calls or console
+  messages go, and records over the room of a page are cut with no next offset.
 - `browser_console` and `browser_viewport` let a run check a page it built (item 746, as Chrome DevTools' console and
   device size do), in every mode, a research run's too; both are reads that change nothing in the page and run under
   the URL rules every read of a tab holds (item 554). `browser_console` lists what the current tab's page wrote to its

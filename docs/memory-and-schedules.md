@@ -187,7 +187,9 @@ dotx memory reindex      # embed every note again, for example after changing [m
   wrote each note and how often runs used it.
 - Search combines SQLite full-text search (BM25) with cosine similarity of embeddings and fuses both rankings, each
   cut to the best `candidate_pool` (30) notes among the ones that may be found: resting and expired notes, and the
-  notes of a bot in the search of another run, take none of those places (item 557).
+  notes of a bot in the search of another run, take none of those places (item 557). A `memory_search` that may have
+  left notes out, at its `limit` or at the cut of a ranking, says "More may match", and one the embedding service failed
+  says "Meaning search is down; words only", also when nothing matched (item 3718).
   `embed_enabled = false` searches by words only. An answer of Ollama that says its model runner broke off is asked
   again, as a broken connection is; when the embedding service still fails at the start of a run, the run recalls its
   notes and lists its skills by their words alone and goes on, and the terminal and the side panel, under Set

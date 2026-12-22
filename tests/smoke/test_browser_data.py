@@ -8,6 +8,8 @@ import threading
 from collections.abc import AsyncIterator, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 from urllib.parse import urlsplit
 
 import pytest
@@ -17,8 +19,12 @@ from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.browser.types import FindResult, TextView
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError
+from dotagent.core.types import JsonObject
 from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.runtime import Runtime, build_runtime, close_runtime
+from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult
+from dotagent.tools.browser import _console_tool, _extract_tool, _find_tool, _links_tool, _requests_tool
+from dotagent.tools.context import ToolContext
 from dotagent.tools.registry import tools_for_mode
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
@@ -50,6 +56,16 @@ fetch("/api/items?page=1&api_key=k-123").then((answer) => answer.json()).then((d
 </script>""",
     ),
     "/api/items": ("application/json", json.dumps(_ITEMS)),
+    "/many": (
+        "text/html; charset=utf-8",
+        """<!doctype html><title>Many</title>
+<a href="/a">Row one</a> <a href="/b">Row two</a> <a href="/c">Row three</a>
+<script>
+for (let number = 0; number < 105; number += 1) console.log("note " + number);
+const asked = Array.from({length: 55}, (_, number) => fetch("/api/items?n=" + number).then((answer) => answer.text()));
+Promise.all(asked).then(() => document.body.append("all asked"));
+</script>""",
+    ),
 }
 
 
@@ -186,3 +202,48 @@ async def test_an_attribute_whose_name_says_it_holds_a_secret_is_hidden_outside_
     assert json.loads(hidden.text.splitlines()[1]) == {"csrf": "[hidden]", "session": "[hidden]"}
     whole: TextView = await browser.extract("named", "", fields, 50, False)
     assert json.loads(whole.text.splitlines()[1]) == {"csrf": "csrf-value-42", "session": "sess-77"}
+
+
+async def _run(tool: RegisteredTool, browser: BrowserSession, output_chars: int, arguments: JsonObject) -> str:
+    config: SimpleNamespace = SimpleNamespace(browser=load_default_config().browser)
+    ctx: ToolContext = cast(
+        ToolContext,
+        SimpleNamespace(
+            browser=browser,
+            thread_id="many",
+            approvals="ask",
+            output_chars=output_chars,
+            runtime=SimpleNamespace(config=config),
+        ),
+    )
+    prepared: PreparedCall = await tool.prepare(arguments, ctx)
+    result: ToolResult = await prepared.run(ctx)
+    assert not result.is_error, result.text
+    return result.text
+
+
+async def test_a_read_that_lists_or_shows_only_a_part_says_so(browser: BrowserSession, site: str) -> None:
+    """Item 3718: capped counts stood as totals, and a cut records list or answer promised a next offset."""
+    await browser.open_url("many", f"{site}/many", True)
+    await browser.wait_text("many", "all asked", 10.0, True)
+    found: str = await _run(_find_tool(), browser, 12_000, {"text": "Row", "limit": 2})
+    assert found.startswith("2 of 3 matching elements (refs usable right away)"), found
+    links: str = await _run(_links_tool(), browser, 12_000, {"limit": 2})
+    assert links.startswith("2 of 3 links "), links
+    assert (await _run(_links_tool(), browser, 12_000, {"limit": 3})).startswith("3 links (ref")
+    calls: str = await _run(_requests_tool(), browser, 12_000, {"limit": 20})
+    assert calls.startswith("20 of at least 50 background calls (older ones not kept), newest first"), calls
+    none: str = await _run(_requests_tool(), browser, 12_000, {"text": "nothing-like-it"})
+    assert none == "None of the background calls the tab still keeps matches; older ones were not kept."
+    console: str = await _run(_console_tool(), browser, 12_000, {"limit": 30})
+    assert console.startswith("30 of at least 100 console messages (older ones not kept), newest first"), console
+    records: dict[str, str] = {"name": ""}
+    listed: str = await _run(_extract_tool(), browser, 12_000, {"records": "a", "fields": records, "limit": 2})
+    assert "2 of 3 record(s) from " in listed and listed.splitlines()[0].endswith("· end of text"), listed
+    short: str = await _run(_extract_tool(), browser, 200, {"records": "a", "fields": records})
+    assert "the rest is cut and has no offset: ask for fewer records or fields" in short.splitlines()[0]
+    assert "next offset" not in short
+    number: int = int(calls.split("\n#", 1)[1].split()[0])
+    answer: str = await _run(_requests_tool(), browser, 100, {"number": number})
+    assert "the rest is cut and has no offset: read what you need with browser_extract" in answer.splitlines()[0]
+    assert "next offset" not in answer

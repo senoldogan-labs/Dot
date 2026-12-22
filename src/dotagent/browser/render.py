@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dotagent.browser.snapshot import fed_lines, fence_untrusted, fit_to_budget
 from dotagent.browser.types import (
     ActOutcome,
+    FindResult,
     PageView,
     ScriptRun,
     Step,
@@ -225,23 +226,42 @@ def render_text_view(view: TextView, nonce: str) -> str:
     return "\n".join((header, fence_untrusted(view.url, view.text if view.text else "(no text)", nonce)))
 
 
-def render_links(url: str, hits: Sequence[str], nonce: str) -> str:
-    if not hits:
+def render_cut_view(view: TextView, budget: int, instead: str, nonce: str) -> str:
+    """A text that no offset continues (records, a call's answer): all of it, or its first ``budget`` characters with
+    what to do for the rest."""
+    if len(view.text) <= budget:
+        return render_text_view(view, nonce)
+    header: str = (
+        f"Page text: characters 0–{budget} of {view.total_chars} · the rest is cut and has no offset: {instead}"
+    )
+    return "\n".join((header, fence_untrusted(view.url, view.text[:budget], nonce)))
+
+
+def counted(found: FindResult, what: str) -> str:
+    """The count of a listing's heading: "20 of 137 links" when not all are listed, "at least" when the tab let older
+    entries go."""
+    shown: int = len(found.hits)
+    total: str = f"at least {found.total}" if found.older_dropped else str(found.total)
+    older: str = " (older ones not kept)" if found.older_dropped else ""
+    return f"{total if shown == found.total else f'{shown} of {total}'} {what}{older}"
+
+
+def render_links(found: FindResult, nonce: str) -> str:
+    if not found.hits:
         return "No link on the current page matches."
     return "\n".join(
         (
-            f"{len(hits)} links (ref  text -> target; refs usable right away)",
-            fence_untrusted(url, "\n".join(hits), nonce),
+            f"{counted(found, 'links')} (ref  text -> target; refs usable right away)",
+            fence_untrusted(found.url, "\n".join(found.hits), nonce),
         )
     )
 
 
-def render_find(url: str, hits: Sequence[str], nonce: str) -> str:
-    if not hits:
+def render_find(found: FindResult, nonce: str) -> str:
+    if not found.hits:
         return (
             "No element in the current page matches. The text may be in an image, behind a scroll container, "
             "not rendered yet (try browser_wait_text), or in another tab."
         )
-    return "\n".join(
-        (f"{len(hits)} matching elements (refs usable right away)", fence_untrusted(url, "\n".join(hits), nonce))
-    )
+    heading: str = f"{counted(found, 'matching elements')} (refs usable right away)"
+    return "\n".join((heading, fence_untrusted(found.url, "\n".join(found.hits), nonce)))
