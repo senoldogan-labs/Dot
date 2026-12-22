@@ -4728,7 +4728,7 @@ class BrowserSession:
             return await self._assemble(thread, fresh, capture, capture.rendered, "full")
 
     async def fill_from_vault(
-        self, thread_id: str, fills: Sequence[VaultFill], fills_on: Callable[[str], bool], asked: str | None
+        self, thread_id: str, fills: Sequence[VaultFill], fills_on: Callable[[str], bool], asked: str
     ) -> PageView:
         """Fill a login of the owner's password manager or of Dot's vault into the thread's current tab (items 493 and
         621), each part into its field, once the page is one of the login's sites (``fills_on`` of its address) and
@@ -4741,18 +4741,13 @@ class BrowserSession:
         what a value is (keeping it out of the addresses a page sends, marking a field again) is done to the
         documents of the origin of the field it was typed into, in this tab, alone (:class:`HeldValue`): no script of
         a run runs in the tab while it is open, and no other tab is held to the value. ``asked`` is the address the
-        fill was asked for, when it was asked for one: a page that wrote itself another since is not filled, even on
-        the same site (item 3813)."""
+        fill was asked for: a page that wrote itself another since is not filled, even on the same site (item 3813).
+        It is read just before the first value goes in, once its field was waited for and passed, and not again: a
+        sign-in page may change its own address as its first field is typed into (item 3815)."""
         async with self._locked(thread_id) as thread:
             tab: Tab = await self._current_tab(thread)
             await self._enforce_landing(tab)
             self._refuse_fill(tab.page.url, fills_on, [fill.kind for fill in fills])
-            if asked is not None and tab.page.url != asked:
-                raise BrowserError(
-                    "nothing was filled: the page changed since this call was asked for; look at the page and call "
-                    "again",
-                    {"asked": asked, "url": tab.page.url},
-                )
             if thread.scripted:
                 # A script may have left a listener that copies what is typed: in its page, in a tab it opened, in a
                 # page Chrome brings back from its cache.
@@ -4761,10 +4756,18 @@ class BrowserSession:
                     "chat's tabs (browser_close_tab), then open the page again",
                     {"url": tab.page.url, "tabs": len(thread.tabs)},
                 )
-            for fill in fills:
+            for place, fill in enumerate(fills):
                 value: str = fill.value.get_secret_value()
 
-                def typing(document: str, typed: str = value, kind: VaultFieldKind = fill.kind) -> None:
+                def typing(
+                    document: str, typed: str = value, kind: VaultFieldKind = fill.kind, first: bool = place == 0
+                ) -> None:
+                    if first and tab.page.url != asked:
+                        raise BrowserError(
+                            "nothing was filled: the page changed since this call was asked for; look at the page and "
+                            "call again",
+                            {"asked": asked, "url": tab.page.url},
+                        )
                     # From here the value may be in the page: masked, no script runs while the tab is open, and no
                     # request a page sends carries a password or a code in its address. It is scoped to the origin of
                     # the document that holds the field it goes into, not to every site the login names, and to this
