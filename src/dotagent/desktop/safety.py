@@ -127,6 +127,26 @@ _SECRETS_NAME_PARTS: tuple[str, ...] = (
 )
 _SECRETS_NAMES: frozenset[str] = frozenset({"passwords"})
 _SETTINGS_BUNDLES: frozenset[str] = frozenset({"com.apple.systempreferences"})
+# The programs in whose windows macOS asks for a permission, a password or Touch ID. Not every one is registered as an
+# application, so each is known by the name of its process too, which macOS does not translate.
+_PROMPT_BUNDLES: frozenset[str] = frozenset(
+    {
+        "com.apple.usernotificationcenter",
+        "com.apple.accessibility.universalaccessauthwarn",
+        "com.apple.securityagent",
+        "com.apple.localauthentication.uiagent",
+        "com.apple.localauthenticationremoteservice",
+    }
+)
+_PROMPT_NAMES: frozenset[str] = frozenset(
+    {
+        "usernotificationcenter",
+        "universalaccessauthwarn",
+        "securityagent",
+        "coreautha",
+        "localauthenticationremoteservice",
+    }
+)
 # Dot's own desktop shell (``identifier`` of desktop/src-tauri/tauri.conf.json): its window shows the approvals, the
 # rules and the settings that decide what a run may do.
 _DOT_BUNDLE: str = "dev.dot.desktop"
@@ -314,6 +334,20 @@ def hidden_windows(
             is_secrets_app(window.owner, bundles.get(window.pid))
             or (own and window_role(window.owner, bundles.get(window.pid), window.title) == "dot")
         )
+    )
+
+
+def system_prompt_shown(windows: Sequence[WindowInfo], bundles: Mapping[int, str | None]) -> bool:
+    """Whether macOS asks for a permission, a password or Touch ID on the screen now (item 3771). These windows float
+    over the application in front, which need not be theirs."""
+    return any(
+        window.on_screen
+        and window.alpha > 0.0
+        and (
+            (bundles.get(window.pid) or "").casefold() in _PROMPT_BUNDLES
+            or window.owner.strip().casefold() in _PROMPT_NAMES
+        )
+        for window in windows
     )
 
 

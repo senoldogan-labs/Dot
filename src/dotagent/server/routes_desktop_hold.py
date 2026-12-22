@@ -1,6 +1,5 @@
 """Live Mac control from the phone, slice 2 (item 3501): five inert routes over remote_hold. A paired phone signs
-its enable and each hold with its registered Face ID key; input batches are receipts only, nothing posts input.
-Known gap: secure event input and permission prompts read ``False``; screen and frontmost app are real."""
+its enable and each hold with its registered Face ID key; input batches are receipts only, nothing posts input."""
 
 import asyncio
 import time
@@ -16,6 +15,8 @@ from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path, payment_keys_path
 from dotagent.core.types import FrozenModel
 from dotagent.desktop.remote_hold import Challenge, HoldRefused, InputClass, Lease, RemoteHold, Scope, TargetFacts
+from dotagent.desktop.safety import system_prompt_shown
+from dotagent.desktop.types import AppInfo, WindowInfo
 from dotagent.payments.keys import KeysFile, PaymentKeys, phone_signed
 from dotagent.server.context import ServerContext
 from dotagent.server.routes_phone import asking_phone
@@ -81,13 +82,20 @@ def _scope(body: ScopeBody) -> Scope:
 
 
 def _real_facts() -> TargetFacts:
+    """What the Mac shows and takes keys for now (item 3771: secure event input and macOS's own prompts too)."""
     try:
         from dotagent.desktop import apps, screen
 
-        front = next((app for app in apps.list_apps() if app.frontmost), None)
-        name: str = front.name if front is not None else ""
-        bundle: str | None = front.bundle_id if front is not None else None
-        return TargetFacts(screen.screen_state(screen.windows_on_screen()), name, bundle, False, False)
+        listed: tuple[AppInfo, ...] = apps.list_apps()
+        windows: tuple[WindowInfo, ...] = screen.windows_on_screen()
+        front: AppInfo | None = next((app for app in listed if app.frontmost), None)
+        return TargetFacts(
+            screen.screen_state(windows),
+            front.name if front is not None else "",
+            front.bundle_id if front is not None else None,
+            screen.secure_event_input(),
+            system_prompt_shown(windows, {app.pid: app.bundle_id for app in listed}),
+        )
     except (DesktopError, ImportError, OSError) as error:  # a broken probe refuses the hold, never allows it
         log.warning("desktop_hold_facts_unavailable", error_type=type(error).__name__, error=str(error))
         return TargetFacts("unavailable", "", None, False, False)
