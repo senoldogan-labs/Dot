@@ -141,6 +141,15 @@ def pause_for(error: Exception, cooldown_s: float, now: float) -> Pause | None:
     return Pause(reason=reason, until=now + wait)
 
 
+def _hour_writes(ref: ModelRef, request: ChatRequest, reply: ModelReply) -> int:
+    if ref.provider != "anthropic":
+        return 0
+    if reply.usage.cache_write_1h_tokens is not None:
+        return min(reply.usage.cache_write_tokens, reply.usage.cache_write_1h_tokens)
+    # This route uses the request's TTL for every marked block of a conversation.
+    return reply.usage.cache_write_tokens if request.prompt_reuse == "conversation" and request.cache_ttl == "1h" else 0
+
+
 def _answered(
     ref: ModelRef, request: ChatRequest, origin: CallOrigin, seconds: float, first: float | None, reply: ModelReply
 ) -> ModelCall:
@@ -156,6 +165,7 @@ def _answered(
         output_tokens=reply.usage.output_tokens,
         cached_tokens=reply.usage.cached_tokens,
         cache_write_tokens=reply.usage.cache_write_tokens,
+        cache_write_1h_tokens=_hour_writes(ref, request, reply),
         error=None,
     )
 

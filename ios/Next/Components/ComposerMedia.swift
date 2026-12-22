@@ -90,7 +90,7 @@ struct ComposerAttachment: Identifiable, Equatable {
         case .bytes(let data):
             let type: UTType? = UTType(mimeType: file.mediaType)
             let isImage: Bool = type?.conforms(to: .image) == true
-            let preview: UIImage? = isImage ? UIImage(data: data).map { ImageSizing.fitted($0, longest: ImageSizing.preview) } : nil
+            let preview: UIImage? = isImage ? ImageSizing.decoded(data, longest: ImageSizing.preview) : nil
             let icon: String = isImage ? "photo" : type?.conforms(to: .pdf) == true ? "doc.richtext" : "doc"
             return ComposerAttachment(id: UUID(), content: .ready(file), preview: preview, duration: nil, icon: icon)
         case .file(let url):
@@ -160,7 +160,7 @@ struct ComposerAttachment: Identifiable, Equatable {
         try ComposerMediaError.checkSize(data.count, name: name)
         let file: OutgoingAttachment = OutgoingAttachment(name: name, mediaType: type.preferredMIMEType ?? "application/octet-stream", data: data)
         let icon: String = type.conforms(to: .audio) ? "waveform" : type.conforms(to: .pdf) ? "doc.richtext" : "doc"
-        let thumbnail: UIImage? = type.conforms(to: .image) ? UIImage(data: data) : nil
+        let thumbnail: UIImage? = type.conforms(to: .image) ? ImageSizing.decoded(data, longest: ImageSizing.preview) : nil
         return ComposerAttachment(id: UUID(), content: .ready(file), preview: thumbnail, duration: nil, icon: icon)
     }
 

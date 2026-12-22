@@ -19,13 +19,20 @@ enum PluginAction: Sendable {
 final class PluginGalleryStore {
     var state: Loadable<InstalledPlugins> = .loading
     var pending: PluginAction?
-    var problem: SettingsFailure?
+    private(set) var problem: SettingsFailure? {
+        didSet { problemVersion += 1 }
+    }
+    @ObservationIgnored private var problemVersion = 0
     private(set) var busy: Bool = false
     private var readVersion = 0
     func load(_ model: AppModel) async {
         readVersion += 1; let version = readVersion
+        let problemAtStart = problemVersion
         let latest = await model.read { api throws(DaemonRequestError) in try await api.installedPlugins() }
-        if readVersion == version { state = latest }
+        guard readVersion == version else { return }
+        state = latest
+        // A refresh begun before a write failed must not dismiss that newer error.
+        if case .loaded = latest, problem != nil, problemAtStart == problemVersion { problem = nil }
     }
     func install(_ plugin: GalleryPlugin, _ model: AppModel) async {
         guard !busy else { return }
@@ -96,7 +103,7 @@ struct InstalledPluginsPage: View {
     }
 
     @ViewBuilder private func galleryList(_ gallery: InstalledPlugins) -> some View {
-        let plugins: [GalleryPlugin] = galleryPlugins(gallery.plugins, filter: filter, order: .popular, query: query, categoryLabels: [:])
+        let plugins: [GalleryPlugin] = galleryPlugins(gallery.plugins, filter: filter, order: .popular, query: query, categoryLabels: pluginCategoryLabels)
         let others: [OtherPlugin] = filter == .installed ? galleryOthers(gallery.others, query: query) : []
         filterChips
         if plugins.isEmpty && others.isEmpty && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

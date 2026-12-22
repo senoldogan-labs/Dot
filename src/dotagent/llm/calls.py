@@ -113,6 +113,7 @@ class ModelCall(FrozenModel):
     error: str | None
     # What the provider wrote to its cache (item 1742): 0 for a provider that reports none; counted inside the input.
     cache_write_tokens: int = 0
+    cache_write_1h_tokens: int = 0
 
 
 CallRecorder = Callable[[ModelCall], Awaitable[None]]
@@ -129,6 +130,7 @@ def call_event_data(call: ModelCall) -> JsonObject:
         "output_tokens": call.output_tokens,
         "cached_tokens": call.cached_tokens,
         "cache_write_tokens": call.cache_write_tokens,
+        "cache_write_1h_tokens": call.cache_write_1h_tokens,
         "error": call.error,
     }
 

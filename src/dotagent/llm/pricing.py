@@ -83,6 +83,7 @@ class TokenUse(FrozenModel):
     output: int
     cached: int
     cache_write: int
+    cache_write_1h: int = 0
 
 
 class CostEstimate(FrozenModel):
@@ -244,7 +245,14 @@ def use_cost(price: Price, use: TokenUse, sizes: Sequence[int]) -> float:
     cached: int = min(use.cached, use.input)
     written: int = min(use.cache_write, use.input - cached)
     plain: int = use.input - cached - written
-    return (plain * input_rate + cached * read_rate + written * write_rate + use.output * output_rate) / _PER_TOKENS
+    hour: int = min(written, use.cache_write_1h)
+    return (
+        plain * input_rate
+        + cached * read_rate
+        + (written - hour) * write_rate
+        + hour * 2 * input_rate
+        + use.output * output_rate
+    ) / _PER_TOKENS
 
 
 def estimate(book: PriceBook | None, uses: Iterable[TokenUse], sizes: Sequence[int]) -> CostEstimate:
