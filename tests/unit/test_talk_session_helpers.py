@@ -69,6 +69,16 @@ def test_start_failure_line_shows_runtime_refusal_and_hides_transport_errors() -
     assert _start_failure_line(TimeoutError("handshake timed out"), words) == words.unreachable
 
 
+def test_start_failure_line_says_plainly_that_the_voice_services_credit_is_used_up() -> None:
+    depleted = "Your prepayment credits are depleted. Please go to AI Studio at https://ai.studio/projects to manage"
+    for reason in (depleted, "You exceeded your current quota, please check your plan and billing details."):
+        refusal = RuntimeError(f"Gemini Live refused the setup (close 1011: {reason})")
+        for language in ("en", "tr"):
+            line = _start_failure_line(refusal, WORDS[language])
+            assert line == WORDS[language].no_credit
+            assert "1011" not in line and "Google AI Studio" in line
+
+
 def test_ended_fields_combines_duration_lag_and_tally_counts() -> None:
     tally = Tally(10.0)
     tally.mic(b"\x01\x00" * 320, 10.5)

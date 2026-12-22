@@ -1021,6 +1021,8 @@ struct BotNewChat: View {
     @Environment(\.botChat) private var botChat: BotChat?
     @Environment(\.locale) private var locale: Locale
     @State private var text: String = ""
+    /// The composer's dictation: held here so that its notice stands over the box (item 3809).
+    @State private var voice: VoiceInput = VoiceInput()
     @State private var attachments: [ComposerAttachment] = []
     @State private var loadedDraft: String?
     @State private var keepingMessage: Bool = false
@@ -1142,6 +1144,9 @@ struct BotNewChat: View {
                     .frame(maxWidth: .infinity).padding(.horizontal, Space.gutter).padding(.bottom, Space.xs)
                     .accessibilityIdentifier("homeDay.now")
             }
+            ComposerNotices(voice: voice, talk: nil)
+                .padding(.horizontal, Space.s)
+                .padding(.bottom, Space.xs)
             ComposerView(
                 text: $text, attachments: $attachments, quote: .constant(nil),
                 placeholder: team != nil ? String(localized: "Message the team", comment: "Group chat: the placeholder of the new chat's box") : bot.map { messagePlaceholder($0.record.name, locale: locale) }
@@ -1149,7 +1154,7 @@ struct BotNewChat: View {
                 buttons: composerButtons(
                     hasContent: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty, runActive: false, editing: false),
                 perform: { _ in send() }, model: chip, openSettings: { choosing = true }, suggestions: starterSuggestions,
-                focusesOnAppear: focusesComposer)
+                focusesOnAppear: focusesComposer, voice: voice)
             .disabled(keepingMessage)
             .padding(.horizontal, Space.s)
             .padding(.bottom, Space.xs)

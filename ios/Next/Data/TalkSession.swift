@@ -142,6 +142,15 @@ final class TalkSession {
 
     func clearNotice() { notice = nil }
 
+    #if DEBUG
+        /// The refusal as the Mac words it (`talk_words.py`, `no_credit`), for the fixture `n2-talk-refused`.
+        func refuseForFixture() {
+            notice = String(
+                localized: "Talk could not start: the voice service's credit is used up. Add credit in Google AI Studio, then try again. Writing to Dot goes on as before.",
+                comment: "Debug fixture: the Mac's words when the voice service has no credit left")
+        }
+    #endif
+
     /// Show Dot's photo (item 2844), sent as a photo of a message is, through the one upload route of attachments, then
     /// named to the voice's session on the socket: the Mac puts it in the chat as the owner's own tapped photo and tells
     /// the voice, which waits for the owner's spoken question about it. The photo never rides on the socket, whose frame

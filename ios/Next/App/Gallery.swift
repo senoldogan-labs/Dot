@@ -313,6 +313,7 @@ private struct ChoiceGallery: View {
 
 private struct ChromeGallery: View {
     @State private var empty: String = ""
+    @State private var voice: VoiceInput = VoiceInput()
     @State private var long: String =
         String(localized: "Book the dentist for next week, afternoons if you can, and tell me the price before you pay anything.", comment: "Component gallery (debug builds): a heading or sample text")
 
@@ -320,9 +321,9 @@ private struct ChromeGallery: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.groupedGutter) {
                 Text(String(localized: "Composer at rest", comment: "Component gallery (debug builds): a heading or sample text")).textRole(.footnote).foregroundStyle(Tone.secondary)
-                ComposerView(text: $empty, attachments: .constant([]), quote: .constant(nil), placeholder: String(localized: "Message Dot", comment: "Component gallery (debug builds): a heading or sample text"), buttons: composerButtons(hasContent: !empty.isEmpty, runActive: false, editing: false), perform: { _ in }, model: ModelChoice(ref: "default", label: "Opus 5.5", mode: .auto, effort: "medium", once: nil, fast: true), openSettings: {}, suggestions: .none)
+                ComposerView(text: $empty, attachments: .constant([]), quote: .constant(nil), placeholder: String(localized: "Message Dot", comment: "Component gallery (debug builds): a heading or sample text"), buttons: composerButtons(hasContent: !empty.isEmpty, runActive: false, editing: false), perform: { _ in }, model: ModelChoice(ref: "default", label: "Opus 5.5", mode: .auto, effort: "medium", once: nil, fast: true), openSettings: {}, suggestions: .none, voice: voice)
                 Text(String(localized: "Composer expanded", comment: "Component gallery (debug builds): a heading or sample text")).textRole(.footnote).foregroundStyle(Tone.secondary)
-                ComposerView(text: $long, attachments: .constant([]), quote: .constant(nil), placeholder: String(localized: "Message Dot", comment: "Component gallery (debug builds): a heading or sample text"), buttons: composerButtons(hasContent: !long.isEmpty, runActive: false, editing: false), perform: { _ in }, model: ModelChoice(ref: "default", label: "Opus 5.5", mode: .auto, effort: "medium", once: nil, fast: true), openSettings: {}, suggestions: .none)
+                ComposerView(text: $long, attachments: .constant([]), quote: .constant(nil), placeholder: String(localized: "Message Dot", comment: "Component gallery (debug builds): a heading or sample text"), buttons: composerButtons(hasContent: !long.isEmpty, runActive: false, editing: false), perform: { _ in }, model: ModelChoice(ref: "default", label: "Opus 5.5", mode: .auto, effort: "medium", once: nil, fast: true), openSettings: {}, suggestions: .none, voice: voice)
                 Text(String(localized: "Floating control", comment: "Component gallery (debug builds): a heading or sample text")).textRole(.footnote).foregroundStyle(Tone.secondary)
                 FloatingWorkingControl(
                     summary: WorkingSummary(status: nil, helpersWaited: 0, since: nil, queued: 2, helpersDone: 1, helpersTotal: 3, plan: PlanProgress(done: 1, total: 5), link: nil, tasks: 0, unreadTasks: 0, chats: nil),
@@ -363,6 +364,7 @@ private struct HelpersGallery: View {
 struct SampleChatScreen: View {
     let chat: SampleChat
     @State private var draft: String = ""
+    @State private var voice: VoiceInput = VoiceInput()
     @State private var panel: ChatPanel?
 
     init(chat: SampleChat, initialPanel: ChatPanel?) {
@@ -435,7 +437,7 @@ struct SampleChatScreen: View {
                     showsScrollToBottom: true, openStatus: {}, openPlan: {}, openQueue: {}, openHelpers: { panel = .agents },
                     openTasks: {}, openChats: {}, scrollToBottom: {})
                     .frame(maxWidth: .infinity, alignment: .center)
-                ComposerView(text: $draft, attachments: .constant([]), quote: .constant(nil), placeholder: String(localized: "Message Dot", comment: "Placeholder of the composer"), buttons: composerButtons(hasContent: !draft.isEmpty, runActive: false, editing: false), perform: { _ in }, model: ModelChoice(ref: "default", label: "Opus 5.5", mode: .auto, effort: "medium", once: nil, fast: true), openSettings: {}, suggestions: .none)
+                ComposerView(text: $draft, attachments: .constant([]), quote: .constant(nil), placeholder: String(localized: "Message Dot", comment: "Placeholder of the composer"), buttons: composerButtons(hasContent: !draft.isEmpty, runActive: false, editing: false), perform: { _ in }, model: ModelChoice(ref: "default", label: "Opus 5.5", mode: .auto, effort: "medium", once: nil, fast: true), openSettings: {}, suggestions: .none, voice: voice)
             }
             .frame(maxWidth: proseWidth)
             .padding(.horizontal, Space.s)
