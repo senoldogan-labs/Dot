@@ -16,7 +16,14 @@ from pydantic import JsonValue
 from dotagent.core.errors import ProviderFilterError, ProviderProtocolError
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.types import Usage
-from dotagent.llm.wire import get_int, get_obj, get_objects, get_str
+from dotagent.llm.wire import (
+    GEMINI_SAFETY_FINISHES,
+    gemini_block_reason,
+    get_int,
+    get_obj,
+    get_objects,
+    get_str,
+)
 
 # A shape as the API reads it, "16:9": which ones a model serves is Google's to say, and it answers a shape it does not
 # serve with an error that names it.
@@ -44,11 +51,12 @@ class ImageRequest(FrozenModel):
 
 class GeneratedImage(FrozenModel):
     """What came back: the picture's bytes as the API sent them, their media type, any words the model wrote beside
-    the picture and the tokens the call used."""
+    the picture, how many more pictures the answer held, which are not kept, and the tokens the call used."""
 
     data: bytes
     media_type: str
     note: str
+    dropped: int
     usage: Usage
 
 
@@ -69,36 +77,44 @@ def _usage(answer: JsonObject) -> Usage:
     """The tokens the call used: what was sent, and what was written, the model's thinking among it."""
     meta: JsonObject = get_obj(answer, "usageMetadata")
     written: int = get_int(meta, "candidatesTokenCount") + get_int(meta, "thoughtsTokenCount")
-    return Usage(input_tokens=get_int(meta, "promptTokenCount"), output_tokens=written, cached_tokens=0)
+    return Usage(
+        input_tokens=get_int(meta, "promptTokenCount"),
+        output_tokens=written,
+        cached_tokens=get_int(meta, "cachedContentTokenCount"),
+    )
+
+
+def _answer_parts(candidate: JsonObject) -> list[JsonObject]:
+    """The parts of a candidate that are its answer, without the model's thoughts."""
+    return [part for part in get_objects(get_obj(candidate, "content"), "parts") if part.get("thought") is not True]
+
+
+def _pictures(parts: list[JsonObject]) -> list[JsonObject]:
+    return [get_obj(part, "inlineData") for part in parts if get_str(get_obj(part, "inlineData"), "data")]
 
 
 def image_from_answer(answer: JsonObject, context: JsonObject) -> GeneratedImage:
-    """The picture of the answer. A prompt Google blocked, or a reply it stopped for safety, raises the filter error; an
-    answer with no picture raises the protocol error with what the model wrote instead, so the caller can say why."""
-    blocked: str = get_str(get_obj(answer, "promptFeedback"), "blockReason")
+    """The picture of the answer. A prompt Google blocked, or a reply it stopped for safety (even one that holds a
+    picture), raises the filter error; an answer with no picture raises the protocol error with what the model wrote
+    instead, so the caller can say why."""
+    blocked: str = gemini_block_reason(answer)
     if blocked:
         raise ProviderFilterError("Google blocked the prompt", {**context, "block_reason": blocked})
     candidates: list[JsonObject] = get_objects(answer, "candidates")
     first: JsonObject = candidates[0] if candidates else {}
-    parts: list[JsonObject] = get_objects(get_obj(first, "content"), "parts")
-    notes: list[str] = []
-    found: JsonObject | None = None
-    for part in parts:
-        if part.get("thought") is True:
-            continue
-        inline: JsonObject = get_obj(part, "inlineData")
-        if get_str(inline, "data") and found is None:
-            found = inline
-        elif get_str(part, "text"):
-            notes.append(get_str(part, "text"))
     finish: str = get_str(first, "finishReason")
-    if found is None:
-        if finish in ("SAFETY", "IMAGE_SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"):
-            raise ProviderFilterError("Google stopped the picture for safety", {**context, "finish_reason": finish})
+    if finish in GEMINI_SAFETY_FINISHES:
+        raise ProviderFilterError("Google stopped the picture for safety", {**context, "finish_reason": finish})
+    parts: list[JsonObject] = _answer_parts(first)
+    notes: list[str] = [get_str(part, "text") for part in parts if get_str(part, "text")]
+    pictures: list[JsonObject] = _pictures(parts)
+    if not pictures:
         raise ProviderProtocolError(
             "the answer holds no picture",
             {**context, "finish_reason": finish, "said": " ".join(notes)[:500], "parts": len(parts)},
         )
+    found: JsonObject = pictures[0]
+    dropped: int = sum(len(_pictures(_answer_parts(candidate))) for candidate in candidates) - 1
     try:
         data: bytes = base64.b64decode(get_str(found, "data"), validate=True)
     except (binascii.Error, ValueError) as error:
@@ -106,4 +122,4 @@ def image_from_answer(answer: JsonObject, context: JsonObject) -> GeneratedImage
             "the picture in the answer is not base64", {**context, "error": str(error)}
         ) from error
     media_type: str = get_str(found, "mimeType") or "image/png"
-    return GeneratedImage(data=data, media_type=media_type, note=" ".join(notes), usage=_usage(answer))
+    return GeneratedImage(data=data, media_type=media_type, note=" ".join(notes), dropped=dropped, usage=_usage(answer))

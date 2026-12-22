@@ -191,7 +191,7 @@ def _image_call(
         first_token_seconds=None,
         input_tokens=0 if picture is None else picture.usage.input_tokens,
         output_tokens=0 if picture is None else picture.usage.output_tokens,
-        cached_tokens=0,
+        cached_tokens=0 if picture is None else picture.usage.cached_tokens,
         error=error,
     )
 
@@ -594,8 +594,9 @@ class ModelRouter:
 
     def address(self, ref: ModelRef) -> str | None:
         """The address of the server a call of ``ref`` goes to (item 769): its provider's ``base_url``; ``None`` for
-        OpenCode's agent, a server of Dot's own, and for a provider served by a connector given through
-        :meth:`register` (the scripted model of the evals and of the tests), whose calls go nowhere it names."""
+        Claude Code and OpenCode, programs that make their own connections, and for a provider served by a connector
+        given through :meth:`register` (the scripted model of the evals and of the tests), whose calls go nowhere it
+        names."""
         if ref.provider in self._registered:
             return None
         providers = self._config.providers
@@ -612,6 +613,8 @@ class ModelRouter:
                 return providers.openrouter.base_url
             case "google":
                 return providers.google.base_url
+            case "antigravity":
+                return providers.antigravity.base_url
             case _:
                 custom: CustomProviderConfig | None = self._custom.get(ref.provider)
                 return None if custom is None else custom.base_url

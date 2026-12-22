@@ -9,6 +9,20 @@ from dotagent.core.jsonutil import parse_json_value
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData, Message, ToolSpec, invalid_arguments, user_message
 
+# The ``finishReason`` words with which a Gemini route says its safety filters stopped a reply, text or picture.
+GEMINI_SAFETY_FINISHES: frozenset[str] = frozenset(
+    {
+        "SAFETY",
+        "RECITATION",
+        "BLOCKLIST",
+        "PROHIBITED_CONTENT",
+        "SPII",
+        "IMAGE_SAFETY",
+        "IMAGE_RECITATION",
+        "IMAGE_PROHIBITED_CONTENT",
+    }
+)
+
 
 def get_str(obj: JsonObject, key: str) -> str:
     """The string at ``key``; empty when the key is absent or holds something else."""
@@ -24,6 +38,11 @@ def get_scalar_text(obj: JsonObject, key: str) -> str:
     if isinstance(value, int) and not isinstance(value, bool):
         return str(value)
     return ""
+
+
+def gemini_block_reason(response: JsonObject) -> str:
+    """Why a Gemini route blocked the prompt itself, which it answers with no candidate; empty when it did not."""
+    return get_str(get_obj(response, "promptFeedback"), "blockReason")
 
 
 def get_int(obj: JsonObject, key: str) -> int:
