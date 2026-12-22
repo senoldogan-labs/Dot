@@ -792,7 +792,8 @@
         }
 
         /// The rows of `n2-tasks-root` (items 3604 and 3626): two waiting, the newest also among the recent
-        /// chats, one working, a group chat and more recent chats than the cap of three.
+        /// chats, one working, one done with a command still at work (item 3891), a group chat and more recent chats than
+        /// the cap of three.
         private static func todayRowsJSON(now: Double) -> String {
             let topic: String = String(localized: "Pick a day", comment: "Home waiting band: a sample question's short topic (debug builds)")
             // id, title, status, asks, ask preview, actor, source, last line, age
@@ -803,14 +804,17 @@
                 ("thr_today_older", "Train tickets", "done", 0, "null", "ag_scout", "phone", "Two seats by the window", 210),
                 ("thr_today_wait2", "Send the announcement", "blocked", 1, "{\"kind\":\"approval\",\"topic\":\"\"}", "ag_writer", "phone", "May it go out?", 600),
                 ("thr_today_work", "Checking the leads", "running", 0, "null", "ag_scout", "phone", "Checking the new leads", 700),
+                ("thr_today_watch", "Watching the booking page", "done", 0, "null", nil, "phone", "I will keep an eye on it", 800),
             ]
+            let watch: String = #"[{"kind":"command","id":"bg_today","title":"sh watch.sh","started_at":1}]"#
             return "[" + rows.map { row -> String in
                 let at: Double = now - row.8
                 let actor: String = row.5.map { "\"\($0)\"" } ?? "null"
                 return "{\"summary\":{\"id\":\"\(row.0)\",\"title\":\"\(row.1)\",\"source\":\"\(row.6)\",\"created_at\":\(at - 3600),"
                     + "\"updated_at\":\(at),\"pinned_at\":null,\"run_count\":1,\"latest_run_id\":\"run_\(row.0)\","
                     + "\"latest_status\":\"\(row.2)\",\"latest_created_at\":\(at),\"unread\":false,\"actor_id\":\(actor),"
-                    + "\"last_message\":\"\(row.7)\",\"last_role\":\"assistant\"},\"revision\":1,\"asks\":\(row.3),\"ask\":\(row.4)}"
+                    + "\"last_message\":\"\(row.7)\",\"last_role\":\"assistant\"},\"revision\":1,\"asks\":\(row.3),\"ask\":\(row.4),"
+                    + "\"background\":\(row.0 == "thr_today_watch" ? watch : "[]")}"
             }.joined(separator: ",") + "]"
         }
 

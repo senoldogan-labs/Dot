@@ -14,8 +14,8 @@ struct TodayChat: Identifiable, Equatable {
 }
 
 /// The sections from the thread rows (pure, item 3604): waits on you from the one live source
-/// (`waitingChats`, the `needsOwner` rule), Dot at work now from the row state (working or waiting on helpers,
-/// as the Working filter reads it), and recent chats newest first, capped at three, hidden chats aside. A chat
+/// (`waitingChats`, the `needsOwner` rule), Dot at work now as the Working filter lists it (`homeChatsAtWork`,
+/// item 3891), and recent chats newest first, capped at three, hidden chats and those at work aside. A chat
 /// stands once in each section, by id, however many owners hold it; a chat that waits also stands among the
 /// recent ones and is counted once, in the waits alone. A bot's recent chats are its conversations
 /// (`isConversation`); a group's are as they stand, under the group and wearing its name.
@@ -39,15 +39,12 @@ func todayDay(bots: [Bot], groups: [GroupChat]) -> TodayDay {
             .sorted { ($0.row.summary.updatedAt, $0.id) > ($1.row.summary.updatedAt, $1.id) }
     }
     let waiting: [TodayChat] = once(waitingChats(bots: bots, groups: groups).map { named($0, nameBot: false) })
-    let atWork: [UnreadChat] = bots.flatMap { bot in bot.chats.map { UnreadChat(owner: bot.id, row: $0) } }
-        + groups.flatMap { group in group.chats.map { UnreadChat(owner: group.id, row: $0) } }
-    let working: [TodayChat] = once(atWork.filter {
-        $0.row.summary.hiddenAt == nil && rowState($0.row).isLive
-    }.map { named($0, nameBot: true) })
+    let working: [TodayChat] = homeChatsAtWork(bots: bots, groups: groups).map { named($0, nameBot: true) }
+    let atWork: Set<String> = Set(working.map(\.id))
     // A group's chats first, so a chat two owners hold stands recent under its group.
     let conversations: [UnreadChat] = groups.flatMap { group in group.chats.map { UnreadChat(owner: group.id, row: $0) } }
         + bots.flatMap { bot in bot.chats.filter { isConversation($0.summary) }.map { UnreadChat(owner: bot.id, row: $0) } }
-    let recent: [TodayChat] = Array(once(conversations.filter { $0.row.summary.hiddenAt == nil }
+    let recent: [TodayChat] = Array(once(conversations.filter { $0.row.summary.hiddenAt == nil && !atWork.contains($0.id) }
         .map { named($0, nameBot: false) }).prefix(3))
     return TodayDay(waiting: waiting, working: working, recent: recent)
 }
@@ -79,11 +76,11 @@ struct TasksRoot: View {
             if !day.working.isEmpty {
                 section(
                     "working", header: String(localized: "Dot is working now", comment: "Tasks: the heading over the chats at work now"),
-                    chats: day.working) { chat in line(chat, words: rowStateWords(rowState(chat.row))) }
+                    chats: day.working, line: stateLine)
             }
             if !day.recent.isEmpty {
                 GroupedSection(header: String(localized: "Recent chats", comment: "Tasks: the heading over the newest chats"), footer: nil) {
-                    ForEach(day.recent) { chat in row(chat, line: line(chat, words: rowStateWords(rowState(chat.row)) ?? chat.row.summary.lastMessage)) }
+                    ForEach(day.recent) { chat in row(chat, line: stateLine(chat)) }
                 }
             }
         }
@@ -111,9 +108,11 @@ struct TasksRoot: View {
         }
     }
 
-    /// A row's second line with its owner's name before it, where the row wears one.
-    private func line(_ chat: TodayChat, words: String?) -> String {
-        [chat.ownerName, words].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    /// A row's second line: where the chat stands, else its last line, with its owner's name before it where the row
+    /// wears one.
+    private func stateLine(_ chat: TodayChat) -> String {
+        let words: String = rowStateWords(rowState(chat.row)) ?? chat.row.summary.lastMessage
+        return [chat.ownerName, words].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// One chat row: its title, its line and its time as one VoiceOver element, opening the chat under its owner.
