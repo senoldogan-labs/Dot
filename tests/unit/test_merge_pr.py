@@ -512,7 +512,7 @@ def test_the_docstring_says_the_rule() -> None:
             ["ios/DotEngine/Sources/Engine.swift"],
             [
                 merge_pr.NativeJob("ci", "completed", "success", 151030448480),
-                merge_pr.NativeJob("desktop / desktop", "completed", "success", 151030448481),
+                merge_pr.NativeJob("checks", "completed", "success", 151030448481),
                 merge_pr.NativeJob("engine", "completed", "skipped", 151030448482),
             ],
             "",
@@ -527,11 +527,12 @@ def test_the_docstring_says_the_rule() -> None:
         ),
         (
             "gate.yml",
-            ["desktop/Package.swift"],
-            [merge_pr.NativeJob("desktop / desktop", "queued", None, 151030448480)],
+            ["ios/DotEngine/Package.swift"],
+            [merge_pr.NativeJob("engine", "queued", None, 151030448480)],
             "",
-            ("desktop / desktop (queued status)",),
+            ("engine (queued status)",),
         ),
+        ("gate.yml", ["desktop/Package.swift"], [], "", ()),
         (
             "gate.yml",
             ["ios/DotLook/Package.swift"],
@@ -648,14 +649,13 @@ def test_a_successful_run_still_needs_its_selected_native_jobs(
 
 
 def test_native_gate_paths_match_the_workflow_selector() -> None:
-    """Fail if the desktop or engine path rule moves away from the workflow's `changes` job."""
+    """Fail if the engine path rule moves away from the workflow's `changes` job."""
     gate = (_SCRIPT.parents[1] / ".github/workflows/gate.yml").read_text(encoding="utf-8")
     selector = re.search(r"(?ms)^  changes:\n(.*?)(?=^  \w[\w-]*:\n)", gate)
     assert selector is not None
-    for job, paths in (("desktop", merge_pr.GATE_DESKTOP_PATHS), ("engine", merge_pr.GATE_ENGINE_PATHS)):
-        selected = re.search(rf"{job}=false\s+if [^\n]*\| grep -qE\s*(?:\\\s*)?'([^']+)'", selector[1])
-        assert selected is not None, job
-        assert selected[1] == paths, job
+    selected = re.search(r"engine=false\s+if [^\n]*\| grep -qE\s*(?:\\\s*)?'([^']+)'", selector[1])
+    assert selected is not None
+    assert selected[1] == merge_pr.GATE_ENGINE_PATHS
 
 
 def test_the_selectors_log_is_read_with_its_colours_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
