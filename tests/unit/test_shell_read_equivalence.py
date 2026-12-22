@@ -102,7 +102,8 @@ def _old_read(command: str) -> shell._Reading:
             values: shell._Reading = _old_read(command[index + 1 : end])
             substituted.extend(values.substituted)
             hidden.extend(values.hidden)
-            out.append(shell._SUBSTITUTED)
+            # An array may be several words, and says so (item 3833).
+            out.append(shell._SEVERAL)
             unclosed = unclosed or values.unclosed or end == len(command)
             index = end + 1
         elif char == "(" and attached and out[-1][-1:] not in "$=" and shell._CODE_QUALIFIER.match(command, index):

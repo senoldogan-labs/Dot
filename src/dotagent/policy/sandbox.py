@@ -55,10 +55,17 @@ was not running). A run's AppleScript can therefore still have another applicati
 application; the Automation permission the owner grants (TCC) and the policy's reading of the script
 (:mod:`dotagent.tools.apple`) are what stand in its way.
 
+The environment of another process is the second exception: any process of the user's account may read it
+(``KERN_PROCARGS2``, what ``ps -E`` prints), and macOS does not ask the sandbox about it (measured on macOS 26.6, item
+3833: a throwaway process's variable was read under this profile, with ``sysctl-read`` and ``process-info*`` denied,
+and under ``(deny default)``). Only a program signed with the ``restrict`` flag, as Apple's own are, has its variables
+left out. So what Dot hands a program in its environment is open to a command of a run while that program runs.
+
 What the sandbox costs: macOS starts no program that runs as root from inside it (``ps``, ``top``, ``sudo``,
 ``crontab``), a run's command opens nothing (``open``), and it neither reads nor writes the clipboard (``pbcopy`` fails:
-``desktop_clipboard_write`` is the way to put text there). What it does not cover: Apple Events, as above; a program
-that speaks to a service through its own interface, not through the programs above; and the programs Dot starts itself
+``desktop_clipboard_write`` is the way to put text there). What it does not cover: Apple Events and
+environments, as above; a program that speaks to a service through its own interface, not through the programs above;
+and the programs Dot starts itself
 (its browser, the MCP servers), which run from where they are installed, which a process of a run may change when the
 user's account may; Dot's own code is among what it loads and runs.
 """
