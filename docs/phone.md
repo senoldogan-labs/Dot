@@ -94,7 +94,8 @@ app, and **Channels** wears an envelope, so no two rows share a glyph and none r
 
 On iPhone and iPad, open **Settings › Scheduled tasks** for **Standing orders**, **Next 7 days** and **Unscheduled**.
 Each view is also in Settings search. Back from a search result takes you to Scheduled tasks. A bot's own routines
-still show only its tasks.
+still show only its tasks. The row of a schedule whose last attempt failed, could not start or was cut off says so,
+and its **History** says above the list why one that could not start did not, or that one was cut off (item 3720).
 
 **Connect apps** (items 1861, 1862 and 2998) is the place to find and manage connections. On the web,
 it is the former **Connectors** page; existing bookmarks still open it. In Dot Next it is available from Settings, the

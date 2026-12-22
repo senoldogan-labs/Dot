@@ -479,9 +479,9 @@ class Scheduler:
     async def _settle_or_interrupt(self, record: ScheduleRecord) -> None:
         """The schedule ``record`` says ``running`` as this process starts: its last firing's run (item 3074) is looked
         at before anything is recorded of an interruption. A run that ended on its own, durably (done, failed,
-        cancelled), whose watch went with the process before it wrote the end, is settled from that end, once, as its
-        watch would have settled it; a run still at work, one the daemon's end cut, or one the schedule does not know
-        counts as an interruption, as before (item 1105). The task is then tried once more when it may be."""
+        cancelled), whose watch went with the process before it wrote the end, is settled from that end, once, and
+        told as its watch would have told it. A run still at work, one the daemon's end cut, or one the schedule does
+        not know counts as an interruption, as before (item 1105). The task is then tried once more when it may be."""
         store: Store = self._runtime.store
         ended: RunRecord | None = await self._ended_firing(record)
         # The try is kept before the end is written, so that a restart between the two loses none (item 3685).
@@ -500,8 +500,11 @@ class Scheduler:
             record.id, PARTIAL if partial else ended.status, ended.id
         )
         log.info("schedule_firing_settled", schedule_id=record.id, run_id=ended.id, status=ended.status)
-        if ended.status == "failed" and not partial and written is not None:
-            await self._stop_if_failing(record.id, written)
+        if written is not None:
+            fired: FiredAs | None = await fired_stored(store, ended.id)
+            by_hand: bool = fired is not None and fired.by_hand
+            level: NotifyLevel = BY_HAND_LEVEL if by_hand else self._level(record)
+            await self._stop_and_tell(record.id, ended, level, written, by_hand)
         await self._say_try(record.id, ended.id, kept)
 
     async def _ended_firing(self, record: ScheduleRecord) -> RunRecord | None:
@@ -1055,10 +1058,11 @@ class Scheduler:
     async def _fire_alone(self, record: ScheduleRecord, now: float) -> None:
         """Fire one schedule as the store has it now: one deleted, switched off or moved since the tick listed it does
         not fire. One that cannot fire (its time zone or its times cannot be read, the store failed for it) keeps the
-        reason as its status, counts it (:func:`dotagent.scheduler.failures.record_firing_failure`) and is tried again
-        at the next tick, and the other schedules and the daemon go on (item 116)."""
+        reason as its status, is counted and told (:meth:`_fire_failed`) and is tried again later, and the other
+        schedules and the daemon go on (item 116)."""
+        current: ScheduleRecord | None = None
         try:
-            current: ScheduleRecord | None = await self._still_due(record.id, now)
+            current = await self._still_due(record.id, now)
             if current is not None and await self._waits_after_failure(current, now):
                 return
             if current is not None:
@@ -1068,13 +1072,19 @@ class Scheduler:
         except DotError as exc:
             log.error("schedule_fire_failed", schedule_id=record.id, error=exc.message, context=exc.context)
             failed: str = f"failed to fire: {mask_filled(exc.message)}"
-            await self._runtime.store.set_schedule_status(record.id, failed)
-            await record_firing_failure(self._runtime.store, record.id, read_again(now), failed)
+            await self._fire_failed(record if current is None else current, now, failed)
         except Exception as exc:
             log.exception("schedule_fire_crashed", schedule_id=record.id)
             crashed: str = f"failed to fire: {type(exc).__name__}"
-            await self._runtime.store.set_schedule_status(record.id, crashed)
-            await record_firing_failure(self._runtime.store, record.id, read_again(now), crashed)
+            await self._fire_failed(record if current is None else current, now, crashed)
+
+    async def _fire_failed(self, record: ScheduleRecord, now: float, status: str) -> None:
+        """Keep ``status`` as why the firing of ``record`` failed, count it
+        (:func:`dotagent.scheduler.failures.record_firing_failure`) and tell it as a missed firing
+        (:meth:`_tell_missed`). ``record`` is the schedule as it was read before the firing."""
+        await self._runtime.store.set_schedule_status(record.id, status)
+        await record_firing_failure(self._runtime.store, record.id, read_again(now), status)
+        await self._tell_missed(record, status)
 
     async def _waits_after_failure(self, record: ScheduleRecord, now: float) -> bool:
         """Whether a schedule whose firings of this time failed waits before it is tried again (:func:`retry_after`): a
@@ -1408,7 +1418,7 @@ class Scheduler:
             if record is None:
                 log.info("schedule_retry_schedule_gone", schedule_id=schedule_id, run_id=run.id)
                 return None
-            fired = fired_as(record, record.enabled)
+            fired = fired_as(record, record.enabled, False)
         if record is not None:
             # Nor for a schedule whose try _retry would drop (item 2381): queued, its "retrying" status would write over
             # "its agent was deleted", and the try would then run as Dot, with every tool.
@@ -1762,7 +1772,7 @@ class Scheduler:
             if started is None and one_time:
                 await store.keep_schedule_due(record.id, due, now, "interrupted")
         run: RunRecord = started
-        await self._note_fired(run.id, fired_as(found, following is not None))
+        await self._note_fired(run.id, fired_as(found, following is not None, False))
         await self._track(record.id, run, self._level(record))
         _log_missed(record, missed, due, occurrence, "collapsed_into_newest")
         if told:
@@ -1834,7 +1844,7 @@ class Scheduler:
             if record.options.precheck is not None:
                 woken = await self._check(record.options.precheck)
             zone: ZoneInfo = await schedule_zone(record.options, self._zone)
-            fired: FiredAs = fired_as(record, record.enabled)
+            fired: FiredAs = fired_as(record, record.enabled, True)
             same_chat, digest = await self._history(record, zone)
             out_of_time: str = thread_title(f"{record.name} · {format_local(now, zone)} · by hand")
             record, digest, title = await self._briefed(record, digest, now, zone, out_of_time)
@@ -2140,16 +2150,24 @@ class Scheduler:
                         error=exc.message,
                         context=exc.context,
                     )
-            try:
-                if finished.status == "failed" and not partial and failed_in_row is not None:
-                    await self._stop_if_failing(schedule_id, failed_in_row)
-            finally:
-                await self._tell_end(schedule_id, finished, level, failed_in_row, by_hand)
+            await self._stop_and_tell(schedule_id, finished, level, failed_in_row, by_hand)
             await self._say_try(schedule_id, finished.id, verdict)
         finally:
             # Only its own entry: a later run of the schedule may be the one at work now.
             if self._in_flight.get(schedule_id) == run_id:
                 del self._in_flight[schedule_id]
+
+    async def _stop_and_tell(
+        self, schedule_id: str, finished: RunRecord, level: NotifyLevel, failed_in_row: int | None, by_hand: bool
+    ) -> None:
+        """Switch the schedule off when the end of ``finished`` calls for it (:meth:`_stop_if_failing`), and tell that
+        end (:meth:`_tell_end`), even when the switch-off failed."""
+        partial: bool = classify_ending(finished.status, finished.result, finished.end_reason) == PARTIAL
+        try:
+            if finished.status == "failed" and not partial and failed_in_row is not None:
+                await self._stop_if_failing(schedule_id, failed_in_row)
+        finally:
+            await self._tell_end(schedule_id, finished, level, failed_in_row, by_hand)
 
     async def _tell_end(
         self, schedule_id: str, finished: RunRecord, level: NotifyLevel, failed_in_row: int | None, by_hand: bool
