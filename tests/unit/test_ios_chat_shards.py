@@ -138,7 +138,9 @@ def test_the_night_s_run_holds_every_part_and_every_chat_shard() -> None:
     assert set(part) == {"controls", "rows", "settings", "chat-detail", "settings-detail", *shards.SHARDS}
     assert strategy["max-parallel"] == 2 and strategy["fail-fast"] is False
     assert walks["strategy"]["max-parallel"] == 2
-    assert "dot-mac" in walks["runs-on"]
+    assert " ".join(walks["runs-on"].split()) == (
+        """${{ vars.DOT_MACS == 'true' && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}"""
+    )
     assert walks["steps"] == loaded["jobs"]["tests"]["steps"]
     batch = loaded["jobs"]["batch"]
     assert batch["strategy"]["matrix"]["part"] == ["chat1", "settings"]

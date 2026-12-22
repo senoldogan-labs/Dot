@@ -11,8 +11,8 @@
 #
 # Native pull requests compile only. A push checks the engine and build. After ten merges a repository
 # dispatch runs chat1 and settings with two focused navigation checks. Only scheduled and manual runs
-# cover all eight parts and e2e. Those use two hosted slots plus a separate Settings matrix on Dot's Macs
-# when enabled on main. The runner hook accepts scheduled and manual events, never repository dispatch.
+# cover all eight parts and e2e. Those use two hosted slots plus a separate Settings matrix when enabled on main, on
+# Dot's Macs while DOT_MACS is `true`. The runner hook accepts scheduled and manual events, never repository dispatch.
 # A pull request starts this workflow whatever it changes (the selector reads the files). A
 # push starts it for the paths below: ios/, this file, the daemon's sync contract the engine's tests read
 # (docs/schemas/thread-sync.schema.json, made from dotagent.server.thread_sync; the app's other calls of the daemon have
@@ -175,8 +175,10 @@ jobs:
     # A pull request of this repository builds on Dot's own Macs (item 3845): GitHub at times gives this job no runner
     # for a quarter of an hour, and the merge waits. Item 3448 had moved it to GitHub's as the two Macs were full, but
     # of the long test parts, which no pull request runs any more. Every other event keeps GitHub's runner.
+    # It asks for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise.
     runs-on: >-
-      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      ${{ vars.DOT_MACS == 'true' && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
       && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
     timeout-minutes: 30
     steps:
@@ -360,7 +362,9 @@ jobs:
   walks:
     needs: [select, build, engine]
     if: ${{ success() && needs.select.outputs.walks == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    runs-on: [self-hosted, macOS, ARM64, dot-mac]
+    # The walks run on Dot's Macs while the repository variable DOT_MACS is `true`, and on GitHub's runners otherwise.
+    runs-on: >-
+      ${{ vars.DOT_MACS == 'true' && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
     timeout-minutes: 65
     strategy:
       fail-fast: false

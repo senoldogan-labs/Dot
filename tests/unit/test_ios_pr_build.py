@@ -111,7 +111,8 @@ def test_a_pull_request_builds_on_dots_mac_and_the_long_parts_on_githubs_runner(
     made fit for Dot's Mac: the Xcode step only on GitHub's runner, XcodeGen from brew only where none is."""
     jobs = _workflow()["jobs"]
     assert " ".join(jobs["build"]["runs-on"].split()) == (
-        "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository "
+        "${{ vars.DOT_MACS == 'true' && github.event_name == 'pull_request' "
+        "&& github.event.pull_request.head.repo.full_name == github.repository "
         """&& fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}"""
     )
     assert jobs["e2e"]["runs-on"] == "macos-26"

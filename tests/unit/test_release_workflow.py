@@ -60,7 +60,7 @@ def test_nothing_is_published_unless_the_tag_and_the_gate_passed() -> None:
     assert gate_jobs["checks"]["runs-on"] == "ubuntu-latest"
     # The first macOS part is Dot's own Mac on main alone and GitHub's runner for a release and a branch (item 3838).
     assert " ".join(gate_jobs["gate"]["runs-on"].split()) == (
-        "${{ github.ref == 'refs/heads/main' "
+        "${{ vars.DOT_MACS == 'true' && github.ref == 'refs/heads/main' "
         """&& fromJSON('["self-hosted","macOS","ARM64","dot-mac-main"]') || 'macos-latest' }}"""
     )
     assert gate_jobs["ci"]["runs-on"] == "ubuntu-latest"
