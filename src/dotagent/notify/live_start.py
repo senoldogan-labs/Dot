@@ -23,7 +23,7 @@ async def keep_live_start_token(store: Store, phone_id: str, token: str) -> None
     await store.kv_set(_key(phone_id), token)
 
 
-async def forget_live_start_token(store: Store, phone_id: str) -> None:
+async def forget_live_start_token(store: Store, phone_id: str) -> bool:
     """Forget the push-to-start token of ``phone_id``: the phone was removed, the app said it has none, or APNs said it
     is of no use any more."""
-    await store.kv_delete(_key(phone_id))
+    return await store.kv_delete(_key(phone_id))

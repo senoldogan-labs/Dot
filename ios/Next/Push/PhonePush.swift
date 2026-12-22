@@ -22,6 +22,11 @@ final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         return true
     }
 
+    /// The phone was unlocked: a key the Keychain would not give before it is read again (item 3658).
+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+        model.readAgain()
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
         push.receivedDeviceToken(token)
     }

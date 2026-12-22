@@ -2895,9 +2895,11 @@ class Store:
         return await self._unit(statements)
 
     @_writing
-    async def kv_delete(self, key: str) -> None:
-        await self._db.execute("DELETE FROM kv WHERE key = ?", (key,))
+    async def kv_delete(self, key: str) -> bool:
+        """Delete ``key``; whether it was there."""
+        cursor = await self._db.execute("DELETE FROM kv WHERE key = ?", (key,))
         await self._db.commit()
+        return cursor.rowcount > 0
 
     # ----- threads and messages ------------------------------------------------------------
 
@@ -7953,12 +7955,13 @@ class Store:
         return [ApnsDevice.model_validate(dict(row)) for row in rows]
 
     @_writing
-    async def delete_apns_device(self, phone_id: str) -> None:
+    async def delete_apns_device(self, phone_id: str) -> bool:
         """Forget the app of the phone ``phone_id`` and its Live Activities: the phone was removed, or APNs said its
-        token is gone."""
-        await self._db.execute("DELETE FROM apns_devices WHERE phone_id = ?", (phone_id,))
-        await self._db.execute("DELETE FROM live_activities WHERE phone_id = ?", (phone_id,))
+        token is gone. Whether anything of it was kept."""
+        device = await self._db.execute("DELETE FROM apns_devices WHERE phone_id = ?", (phone_id,))
+        activities = await self._db.execute("DELETE FROM live_activities WHERE phone_id = ?", (phone_id,))
         await self._db.commit()
+        return device.rowcount + activities.rowcount > 0
 
     @_writing
     async def set_live_activity(self, run_id: str, phone_id: str, token: str, now: float) -> LiveActivity:

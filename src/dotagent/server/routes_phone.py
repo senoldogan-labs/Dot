@@ -1,14 +1,15 @@
 """Routes for a phone (item 267): the addresses it reaches Dot at, and pairing an app added to its home screen, which
 trades a short code for a key of the phone's own (item 670, :mod:`dotagent.server.phones`), and the list of the phones
 that hold one, with their removal (the installation's token alone reaches these, never a phone's key: the guard's
-``needs_main_token``). The code and the keys are never logged.
+``needs_main_token``; a phone's key removes itself alone, ``DELETE /phone/self``, item 3658). The code and the keys are
+never logged.
 Setting up Tailscale for it, and keeping the Mac awake while it charges (item 271); Tailscale opened for its install or
 its sign-in, and the QR codes a phone's camera opens (item 421), among them the one that opens Dot Next and pairs it
 with the code on screen."""
 
 import asyncio
 import time
-from collections.abc import Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from functools import partial
 from typing import Any, Literal
 from urllib.parse import urlencode
@@ -23,6 +24,7 @@ from dotagent.core.errors import (
     NotFoundError,
     PairingRefused,
     PhoneOnly,
+    PhoneRemovalFailed,
     PhoneSetupError,
     TooManyRequests,
 )
@@ -252,19 +254,73 @@ def _still_paired(phones: PairedPhones, phone_id: str) -> bool:
     return any(phone.id == phone_id for phone in phones.listed())
 
 
-async def _remove_phone(ctx: ServerContext, phones: PairedPhones, phone_id: str) -> Response:
-    if not is_phone_id(phone_id) or not await phones.remove(phone_id):
-        raise NotFoundError("that phone is not paired", {})
+async def _forget_in_memory(ctx: ServerContext, phone_id: str) -> bool:
     ctx.remote_hold.unpair(phone_id)
     ctx.preview_keys.forget(phone_id)
-    await forget_opt_in(ctx.runtime.store, phone_id)
-    await ctx.runtime.store.delete_apns_device(phone_id)
-    await ctx.runtime.store.delete_phone_push_subscriptions(phone_id)
-    await forget_push_settings(ctx.runtime.store, phone_id)
-    await forget_live_start_token(ctx.runtime.store, phone_id)
-    await forget_reports(ctx.runtime.store, phone_id)
-    # Its Face ID key and the passkeys it confirmed answer no payment any more (item 2339).
-    await asyncio.to_thread(PaymentKeys(payment_keys_path()).forget_phone, phone_id)
+    # Held for a paired phone only: nothing here counts as something left of one that is gone.
+    return False
+
+
+type _RemovalStep = tuple[str, Callable[[], Awaitable[int]]]
+
+
+def _key_step(phones: PairedPhones, phone_id: str) -> _RemovalStep:
+    return ("key", partial(phones.remove, phone_id))
+
+
+def _kept_steps(ctx: ServerContext, phone_id: str) -> tuple[_RemovalStep, ...]:
+    """What removes all that is kept of a phone but its key, what gives it rights first: each step is safe to repeat
+    and answers whether, or how much, it found of the phone."""
+    store = ctx.runtime.store
+    return (
+        # Its Face ID key and the passkeys it confirmed answer no payment any more (item 2339).
+        ("payment_keys", partial(asyncio.to_thread, PaymentKeys(payment_keys_path()).forget_phone, phone_id)),
+        ("remote_input", partial(_forget_in_memory, ctx, phone_id)),
+        ("apns_device", partial(store.delete_apns_device, phone_id)),
+        ("push_subscriptions", partial(store.delete_phone_push_subscriptions, phone_id)),
+        ("live_start_token", partial(forget_live_start_token, store, phone_id)),
+        ("preview_opt_in", partial(forget_opt_in, store, phone_id)),
+        ("push_settings", partial(forget_push_settings, store, phone_id)),
+        ("performance_reports", partial(forget_reports, store, phone_id)),
+    )
+
+
+async def _run_removal(phone_id: str, steps: tuple[_RemovalStep, ...]) -> bool:
+    """Run every one of ``steps``, those after a failed one too (item 3658); whether there was anything of the phone.
+    :class:`PhoneRemovalFailed` names the steps that failed."""
+    found: bool = False
+    failed: dict[str, Exception] = {}
+    for step, forget in steps:
+        try:
+            found = bool(await forget()) or found
+        except Exception as error:  # noqa: BLE001 - the steps after it must still run; raised together below
+            failed[step] = error
+    if failed:
+        raise PhoneRemovalFailed(
+            "removing that phone did not finish: remove it again",
+            {
+                "phone": phone_id,
+                "failed": list(failed),
+                "errors": [f"{type(error).__name__}: {error}" for error in failed.values()],
+            },
+        ) from next(iter(failed.values()))
+    return found
+
+
+async def _remove_phone(ctx: ServerContext, phones: PairedPhones, phone_id: str) -> Response:
+    """The owner removes a phone: its key goes first, so that it can do nothing more whatever fails after it."""
+    if not is_phone_id(phone_id) or not await _run_removal(
+        phone_id, (_key_step(phones, phone_id), *_kept_steps(ctx, phone_id))
+    ):
+        raise NotFoundError("that phone is not paired", {})
+    return Response(status_code=204)
+
+
+async def _remove_self(ctx: ServerContext, phones: PairedPhones, phone_id: str) -> Response:
+    """A phone removes itself: its key goes last and only when all else is gone, as it is what the phone asks again
+    with after a step that failed."""
+    await _run_removal(phone_id, _kept_steps(ctx, phone_id))
+    await _run_removal(phone_id, (_key_step(phones, phone_id),))
     return Response(status_code=204)
 
 
@@ -413,10 +469,17 @@ def _add_phone_pairing(router: APIRouter, ctx: ServerContext, phones: PairedPhon
 
     @router.delete("/phone/phones/{phone_id}", status_code=204)
     async def remove_phone(phone_id: str) -> Response:
-        """Remove a phone: its key is refused from now on, and its streams that are open end (item 670), and its APNs
-        device and the web push subscriptions its key registered go (item 1311), and its performance record (item
-        1926)."""
+        """Remove a phone: its key is refused from now on, and its streams that are open end (item 670), its Face ID key
+        and the passkeys it confirmed answer no payment, and its APNs device and the web push subscriptions its key
+        registered go (item 1311), and its performance record (item 1926). A step that fails answers 500, and removing
+        it again runs every step (item 3658)."""
         return await _remove_phone(ctx, phones, phone_id)
+
+    @router.delete("/phone/self", status_code=204)
+    async def remove_this_phone(http: Request) -> Response:
+        """Remove the phone whose key asks, as ``remove_phone`` does (item 3658): Dot Next undoes with the key it was
+        just given a pairing it could not keep or check."""
+        return await _remove_self(ctx, phones, asking_phone(http))
 
 
 def _add_phone_push(router: APIRouter, ctx: ServerContext, phones: PairedPhones) -> None:

@@ -92,6 +92,7 @@ DELETE /api/payments/passkeys/{passkey_id}
 DELETE /api/phone/apns/activity
 DELETE /api/phone/lease
 DELETE /api/phone/live-start-token
+DELETE /api/phone/self
 DELETE /api/prompt/sections/{key}
 DELETE /api/push/subscriptions
 DELETE /api/queue/{message_id}

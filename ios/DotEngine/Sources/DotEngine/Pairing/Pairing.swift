@@ -1,11 +1,26 @@
 import Foundation
 import Security
+import os
 
 /// DotNext's own app group: the engine's files live under its `v2/` folder (plan §11, §12).
 public let nextAppGroup: String = "group.dev.dotagent.phone.next"
 
+/// Where the phone's key is kept: the Keychain (`PhoneKeyStore`), or a test's stand-in.
+public protocol PhoneKeyKeeping: Sendable {
+    /// The key kept, or `nil` when there is none; a store that cannot be read throws.
+    func read() throws(KeychainError) -> String?
+    func save(_ key: String) throws(KeychainError)
+    func delete() throws(KeychainError)
+}
+
+/// Where pairing keeps the Mac's address: `HostStore`, or a test's stand-in.
+public protocol HostKeeping: Sendable {
+    func save(_ host: DaemonHost)
+    func forget()
+}
+
 /// Keeps the daemon's address in DotNext's app group defaults. The address is not a secret; the key is the Keychain's.
-public struct HostStore: Sendable {
+public struct HostStore: HostKeeping {
     private static let key: String = "daemonHost"
 
     public init() {}
@@ -39,7 +54,7 @@ public struct KeychainError: Error, CustomStringConvertible, Equatable {
 /// No access group is named, so the Keychain uses the first entry of DotNext's
 /// `keychain-access-groups` entitlement (`<team>.dev.dotagent.phone.next`). Readable after the first
 /// unlock, never leaves this device.
-public struct PhoneKeyStore: Sendable {
+public struct PhoneKeyStore: PhoneKeyKeeping {
     private static let service: String = "dev.dotagent.phone.next"
     private static let account: String = "phone-key"
 
@@ -158,9 +173,12 @@ public func pairingFailure(_ error: DaemonRequestError) -> PairingFailure {
     }
 }
 
-/// Pairs with the typed 8-character code (`POST /api/phone/pair`, the existing route), checks that the daemon knows the
-/// sync calls (an older one answers `/api/threads/view` 404), then keeps the key and the address.
-public func pair(host: DaemonHost, typedCode: String, session: URLSession, keys: PhoneKeyStore, hosts: HostStore) async throws(PairingFailure) -> String {
+/// Pairs with the typed 8-character code (`POST /api/phone/pair`), keeps the key and the address, then checks that the
+/// daemon knows the sync calls (an older one answers `/api/threads/view` 404). It either finishes or leaves nothing
+/// behind (item 3658): when the key cannot be kept or the check fails, the Mac is asked to remove the phone before the
+/// failure is thrown; when the check fails and the Mac does not remove it, the pairing stands, as the key is the one
+/// thing that can still use or remove that phone.
+public func pair(host: DaemonHost, typedCode: String, session: URLSession, keys: some PhoneKeyKeeping, hosts: some HostKeeping) async throws(PairingFailure) -> String {
     guard let code: String = normalizedPairingCode(typedCode) else { throw .malformedCode }
     let key: String
     do {
@@ -170,20 +188,65 @@ public func pair(host: DaemonHost, typedCode: String, session: URLSession, keys:
     }
     let api: DaemonAPI = DaemonAPI(host: host, key: key, session: session, streamSession: session)
     do {
-        _ = try await api.threadsView()
-    } catch {
-        if case .unproven = error { throw .notYourDot }
-        if case .daemonTooOld = error { throw .daemonTooOld }
-        if error.statusCode == 404 { throw .daemonTooOld }
-        if case .networkFailed = pairingFailure(error) { throw pairingFailure(error) }
-        if case .daemonFault = pairingFailure(error) { throw pairingFailure(error) }
-        throw .unreachable(detail: error.description)
-    }
-    do {
         try keys.save(key)
     } catch {
-        throw .keychain(detail: error.description)
+        let removed: Bool = await removedFromMac(api)
+        throw .keychain(detail: removed ? error.description : "\(error.description); the Mac may still list this phone")
     }
     hosts.save(host)
+    do {
+        _ = try await api.threadsView()
+    } catch {
+        DaemonAPI.logger.warning("the check after pairing failed error=\(error.description, privacy: .public)")
+        guard await removedFromMac(api) else { return key }
+        do {
+            try keys.delete()
+        } catch {
+            // The Mac refuses this key from now on, and the next pairing writes over it.
+            DaemonAPI.logger.error("the removed phone's key could not be deleted error=\(error.description, privacy: .public)")
+        }
+        hosts.forget()
+        throw pairingCheckFailure(error)
+    }
     return key
+}
+
+/// What a failed first read after pairing means. Pure.
+func pairingCheckFailure(_ error: DaemonRequestError) -> PairingFailure {
+    if case .unproven = error { return .notYourDot }
+    if case .daemonTooOld = error { return .daemonTooOld }
+    if error.statusCode == 404 { return .daemonTooOld }
+    switch pairingFailure(error) {
+    case .networkFailed(let detail): return .networkFailed(detail: detail)
+    case .daemonFault(let detail): return .daemonFault(detail: detail)
+    default: return .unreachable(detail: error.description)
+    }
+}
+
+/// How long the phone waits before each further time it asks the Mac to remove it.
+private let removalPauses: [Duration] = [.milliseconds(500), .seconds(2)]
+
+/// Asks the Mac to remove the phone whose key `api` sends; whether the Mac holds no such phone any more: it removed it,
+/// it refuses the key (401), or it does not prove it holds it, as a daemon answers for a phone it does not list.
+private func removedFromMac(_ api: DaemonAPI) async -> Bool {
+    var pauses: ArraySlice<Duration> = removalPauses[...]
+    while true {
+        do {
+            try await api.removeThisPhone()
+            return true
+        } catch {
+            if error.statusCode == 401 { return true }
+            if case .unproven = error { return true }
+            // A Dot from before this route or before the proof answers the same however often it is asked.
+            if case .daemonTooOld = error { return false }
+            if error.statusCode == 404 { return false }
+            DaemonAPI.logger.warning("the Mac did not remove this phone error=\(error.description, privacy: .public)")
+            guard let pause: Duration = pauses.popFirst() else { return false }
+            do {
+                try await Task.sleep(for: pause)
+            } catch {
+                return false
+            }
+        }
+    }
 }

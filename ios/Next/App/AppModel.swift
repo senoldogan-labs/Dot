@@ -528,11 +528,14 @@ final class AppModel {
 
     enum LaunchResult: Sendable {
         case unpaired
+        /// The key could not be read just now (item 3658): not "not paired", so the app keeps loading and reads again.
+        case keyUnreadable
         case noStorage
         case ready(DaemonHost, Engine, PhoneAskLoop)
     }
 
     @ObservationIgnored private var loading: (read: Task<LaunchResult, Never>, install: Task<Void, Never>)?
+    @ObservationIgnored private var launchRead: (@Sendable () -> LaunchResult)?
     @ObservationIgnored private var inBackground: Bool = false
     @ObservationIgnored private var foregroundStarted: Bool = false
 
@@ -544,6 +547,7 @@ final class AppModel {
     @discardableResult
     func load(read: @escaping @Sendable () -> LaunchResult) -> Task<Void, Never>? {
         guard phase == .loading, !forgetting else { return nil }
+        launchRead = read
         if let loading { return loading.install }
         let reading: Task<LaunchResult, Never> = Task.detached(priority: .userInitiated) { read() }
         let installing: Task<Void, Never> = Task { [weak self] in
@@ -556,6 +560,17 @@ final class AppModel {
         return installing
     }
 
+    /// The app came to the front, or the phone was unlocked: a launch that could not read the key reads it again. A
+    /// read under way is waited for first, as it may have begun before the unlock.
+    func readAgain() {
+        guard phase == .loading, let read = launchRead else { return }
+        let underWay: Task<Void, Never>? = loading?.install
+        Task {
+            await underWay?.value
+            await load(read: read)?.value
+        }
+    }
+
     nonisolated private static func readLaunch() -> LaunchResult {
         #if DEBUG
             if let address: String = UserDefaults.standard.string(forKey: "DotNextHost"),
@@ -565,7 +580,19 @@ final class AppModel {
                 return prepare(host: host, key: key)
             }
         #endif
-        guard let key: String = try? PhoneKeyStore().read(), let host: DaemonHost = HostStore().load(loopbackAllowed: loopbackAllowed) else {
+        return readLaunch(keys: PhoneKeyStore())
+    }
+
+    nonisolated static func readLaunch(keys: some PhoneKeyKeeping) -> LaunchResult {
+        let kept: String?
+        do {
+            kept = try keys.read()
+        } catch {
+            Logger(subsystem: "dev.dotagent.phone.next", category: "app")
+                .error("the phone's key could not be read, trying later error=\(error.description, privacy: .public)")
+            return .keyUnreadable
+        }
+        guard let key: String = kept, let host: DaemonHost = HostStore().load(loopbackAllowed: loopbackAllowed) else {
             return .unpaired
         }
         return prepare(host: host, key: key)
@@ -600,6 +627,8 @@ final class AppModel {
         switch prepared {
         case .unpaired:
             phase = .unpaired
+            return
+        case .keyUnreadable:
             return
         case .noStorage:
             phase = .noStorage
@@ -818,7 +847,10 @@ final class AppModel {
 
     func scene(_ phase: ScenePhase) {
         if phase == .background { inBackground = true }
-        if phase == .active { inBackground = false }
+        if phase == .active {
+            inBackground = false
+            readAgain()
+        }
         guard let engine else { return }
         switch phase {
         case .active:

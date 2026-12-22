@@ -542,6 +542,10 @@ class PhoneOnly(DotError):
     """What only a paired phone's own key asks (item 997): registering its app for APNs pushes."""
 
 
+class PhoneRemovalFailed(DotError):
+    """A step of removing a phone failed (item 3658). The other steps ran, and removing it again runs all of them."""
+
+
 class VaultRefused(DotError):
     """Dot's vault shows a secret to this Mac's own page alone (item 621): a request that came another way, a phone's
     over Tailscale, is refused."""

@@ -56,6 +56,6 @@ async def keep_push_settings(store: Store, phone_id: str, settings: PushSettings
     await store.kv_set(_key(phone_id), settings.model_dump_json())
 
 
-async def forget_push_settings(store: Store, phone_id: str) -> None:
+async def forget_push_settings(store: Store, phone_id: str) -> bool:
     """Forget the switches of ``phone_id``: the phone was removed."""
-    await store.kv_delete(_key(phone_id))
+    return await store.kv_delete(_key(phone_id))

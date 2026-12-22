@@ -118,6 +118,10 @@ final class FakeDaemon: @unchecked Sendable {
     /// The daemon from before item 1686: the sync calls answer 404.
     var old: Bool = false
 
+    /// Whether the daemon lists the phone that paired with it (item 3658).
+    var listsPhone: Bool { lock.withLock { phoneListed } }
+    private var phoneListed: Bool = false
+
     var quietStreams: Bool {
         get { lock.withLock { quiet } }
         set { lock.withLock { quiet = newValue } }
@@ -437,10 +441,18 @@ final class FakeDaemon: @unchecked Sendable {
     func reply(method: String, path: String, query: [String: String], body: Data?) -> Reply {
         defer { told() }
         let parts: [String] = path.split(separator: "/").map(String.init)
-        if old, path == "/api/threads/view" || path.hasSuffix("/stream") || path.hasSuffix("/view") { return Self.refused(404, "Not Found") }
+        if old, path == "/api/threads/view" || path == "/api/phone/self" || path.hasSuffix("/stream") || path.hasSuffix("/view") { return Self.refused(404, "Not Found") }
         if method == "GET", Self.match(parts, ["api", "proof"]) != nil {
             let proof: String = expectedProof(key: provedKey, nonce: query["nonce"] ?? "")
             return Reply(status: 200, body: Data("{\"proof\":\"\(proof)\"}".utf8), stream: false, lost: false)
+        }
+        if method == "POST", Self.match(parts, ["api", "phone", "pair"]) != nil {
+            lock.withLock { phoneListed = true }
+            return Reply(status: 200, body: Data(#"{"token":"\#(Self.key)"}"#.utf8), stream: false, lost: false)
+        }
+        if method == "DELETE", Self.match(parts, ["api", "phone", "self"]) != nil {
+            lock.withLock { phoneListed = false }
+            return Reply(status: 204, body: Data(), stream: false, lost: false)
         }
         if path == "/api/doctor/full", method == "GET" || method == "POST" {
             return lock.withLock {
