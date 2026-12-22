@@ -41,6 +41,7 @@ from dotagent.store.models import (
     BotLoadRow,
     RunRecord,
     ScheduleRecord,
+    SplitBot,
     WorkOrderRecord,
 )
 
@@ -284,39 +285,13 @@ async def _move_orders(store: Store, desk: "WorkDesk", proposal: TeamProposal) -
 
 async def _split_bot(store: Store, proposal: TeamProposal) -> None:
     """The new bots, each with the split bot's instructions, bounds and edges, its own name and role, and the routines
-    the proposal gave it; the split bot stays, with what is left."""
-    source: AgentRecord = await store.get_agent(proposal.agent_id)
+    the proposal gave it; the split bot stays, with what is left. All of it happens or none (:meth:`Store.split_agent`).
+    """
     taken: set[str] = {agent.name.strip().casefold() for agent in await store.list_agents()} | {"dot"}
-    schedules: dict[str, ScheduleRecord] = {schedule.id: schedule for schedule in await store.list_schedules()}
     for part in proposal.parts:
         if part.name.casefold() in taken:
             raise InvalidValueError("a bot has this name now", {"name": part.name})
-        for routine_id in part.routine_ids:
-            schedule: ScheduleRecord | None = schedules.get(routine_id)
-            if schedule is None or schedule.options.agent_id != source.id:
-                raise RunConflict("the routine is not the bot's any more", {"routine": routine_id})
-    for part in proposal.parts:
-        made: AgentRecord = await store.create_agent(
-            part.name,
-            part.role,
-            source.instructions,
-            source.effort,
-            source.approvals,
-            source.tools,
-            None,
-            None,
-            source.refuses,
-        )
-        for routine_id in part.routine_ids:
-            moved: ScheduleRecord = schedules[routine_id]
-            await store.update_schedule(
-                moved.id,
-                moved.name,
-                moved.cron,
-                moved.run_at,
-                moved.goal,
-                moved.mode,
-                moved.options.model_copy(update={"agent_id": made.id}),
-                moved.enabled,
-                moved.next_run_at,
-            )
+    await store.split_agent(
+        proposal.agent_id,
+        tuple(SplitBot(name=part.name, role=part.role, schedule_ids=part.routine_ids) for part in proposal.parts),
+    )
