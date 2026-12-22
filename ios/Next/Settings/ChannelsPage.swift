@@ -13,7 +13,7 @@ struct ChannelsPage: View {
     @State private var told: String?
     @State private var busy: Bool = false
 
-    private let macPlace: String = String(localized: "Settings › Channels", comment: "Where on the Mac: the Channels page")
+    private let macPlace: String = String(localized: "Dot Pair", comment: "Where on the Mac: the app that sets iMessage up")
 
     var body: some View {
         SettingsScroll(title: String(localized: "Channels", comment: "Settings row: the owner's messaging apps as ways to reach Dot")) {
@@ -44,7 +44,7 @@ struct ChannelsPage: View {
         GroupedSection(
             header: "iMessage",
             footer: String(
-                localized: "Switching iMessage on or off and pairing a number are done on your Mac: a paired number's messages run as your own words.",
+                localized: "Switching iMessage on or off and pairing a number are done on your Mac, in Dot Pair: a paired number's messages run as your own words.",
                 comment: "Channels: why the iMessage switch and numbers are read only on the phone")
         ) {
             ListRow(

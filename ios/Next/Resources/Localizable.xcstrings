@@ -7193,6 +7193,17 @@
         }
       }
     },
+    "Dot Pair": {
+      "comment": "Where on the Mac: the app that sets iMessage up",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot Pair"
+          }
+        }
+      }
+    },
     "Dot already had a note with these words.": {
       "comment": "Memory: the note added was already held",
       "localizations": {
@@ -7849,13 +7860,13 @@
         }
       }
     },
-    "Dot reads and sends mail from the accounts signed in on your Mac. Open Connect apps here to disconnect an account. Add accounts in Settings › Connect apps on your Mac.": {
+    "Dot reads and sends mail from the accounts signed in on your Mac. Open Connect apps here to disconnect an account. Add accounts in Dot Pair on your Mac, under Set up on this Mac.": {
       "comment": "Access: Mail can be disconnected on this phone, but account sign-in is done on the Mac",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot, Mac’inde oturum açılan hesaplardan e-posta okur ve gönderir. Bir hesabın bağlantısını kesmek için burada Uygulamaları bağla’yı aç. Hesap eklemek için Mac’inde Ayarlar › Uygulamaları bağla’yı kullan."
+            "value": "Dot, Mac’inde oturum açılan hesaplardan e-posta okur ve gönderir. Bir hesabın bağlantısını kesmek için burada Uygulamaları bağla’yı aç. Hesap eklemek için Mac’inde Dot Pair’deki “Bu Mac'te ayarla” bölümünü kullan."
           }
         }
       }
@@ -12645,13 +12656,13 @@
         }
       }
     },
-    "Mail accounts are signed in on your Mac, in Settings › Connect apps. iPhones let no app read the Mail app.": {
+    "Mail accounts are signed in on your Mac, in Dot Pair under Set up on this Mac. iPhones let no app read the Mail app.": {
       "comment": "Access: the note of Mail with no account",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "E-posta hesaplarında Mac'inden, Ayarlar › Uygulamaları bağla'da oturum açılır. iPhone, hiçbir uygulamanın Mail uygulamasını okumasına izin vermez."
+            "value": "E-posta hesaplarında Mac'inde, Dot Pair'deki “Bu Mac'te ayarla” bölümünden oturum açılır. iPhone, hiçbir uygulamanın Mail uygulamasını okumasına izin vermez."
           }
         }
       }
@@ -20910,17 +20921,6 @@
         }
       }
     },
-    "Settings › Channels": {
-      "comment": "Where on the Mac: the Channels page",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ayarlar › Kanallar"
-          }
-        }
-      }
-    },
     "Settings › Connect apps": {
       "comment": "Where on the Mac: the Connect apps page",
       "localizations": {
@@ -22749,13 +22749,13 @@
         }
       }
     },
-    "Switching iMessage on or off and pairing a number are done on your Mac: a paired number's messages run as your own words.": {
+    "Switching iMessage on or off and pairing a number are done on your Mac, in Dot Pair: a paired number's messages run as your own words.": {
       "comment": "Channels: why the iMessage switch and numbers are read only on the phone",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "iMessage'ı açıp kapatmak ve numara eşlemek Mac'inde yapılır: eşlenmiş bir numaranın mesajları senin sözlerin olarak çalışır."
+            "value": "iMessage'ı açıp kapatmak ve numara eşlemek Mac'inde, Dot Pair'de yapılır: eşlenmiş bir numaranın mesajları senin sözlerin olarak çalışır."
           }
         }
       }
@@ -23047,13 +23047,13 @@
         }
       }
     },
-    "Talk to Dot is off. Switch it on in Settings › General › Voice: while it is on, what the microphone hears goes to Google.": {
+    "Talk to Dot is off. Switch it on in Dot Pair on your Mac, under Set up on this Mac: while it is on, what the microphone hears goes to Google.": {
       "comment": "Talk: the owner's switch is off",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot ile konuş kapalı. Ayarlar › Genel › Ses'ten aç: açıkken mikrofonun duyduğu Google'a gider."
+            "value": "Dot ile konuş kapalı. Mac'inde Dot Pair'deki “Bu Mac'te ayarla” bölümünden aç: açıkken mikrofonun duyduğu Google'a gider."
           }
         }
       }

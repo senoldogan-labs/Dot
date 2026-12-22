@@ -156,7 +156,7 @@ def _mac_where(path: str) -> str:
     if path.startswith(("/api/phone/pairing", "/api/phone/phones")):
         return "Settings \u203a Devices"
     if path.startswith("/api/channels/imessage/"):
-        return "Settings \u203a Channels"
+        return "Dot Pair"
     return _ON_YOUR_MAC
 
 

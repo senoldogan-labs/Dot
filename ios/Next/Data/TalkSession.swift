@@ -584,7 +584,7 @@ final class TalkSession {
     /// Why Talk cannot start, in the web's words (`talk.*` of `en-app.js`).
     static func words(_ refusal: TalkRefusal) -> String {
         switch refusal {
-        case .off: String(localized: "Talk to Dot is off. Switch it on in Settings › General › Voice: while it is on, what the microphone hears goes to Google.", comment: "Talk: the owner's switch is off")
+        case .off: String(localized: "Talk to Dot is off. Switch it on in Dot Pair on your Mac, under Set up on this Mac: while it is on, what the microphone hears goes to Google.", comment: "Talk: the owner's switch is off")
         case .unavailable: String(localized: "Talk to Dot needs a Mac with Apple silicon: its voice does not run on this Mac.", comment: "Talk: the Mac cannot run the voice")
         case .missingKey: String(localized: "Talk to Dot needs your Google AI Studio key. Add it in Settings › Providers › Google.", comment: "Talk: no Google key on the Mac")
         case .unsafeEnvironment: String(localized: "Dot's daemon is started with CADENCE_SMART_TURN set, a voice model Dot cannot check. Remove it and restart Dot.", comment: "Talk: the daemon's environment names an unchecked voice model")

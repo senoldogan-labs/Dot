@@ -300,8 +300,8 @@ ENGLISH: Words = Words(
         "scheduled."
     ),
     pairing_code=(
-        "Dot's pairing code is {code}. Type it in Settings › Channels on your Mac. If you did not ask for it, ignore "
-        "this message."
+        "Dot's pairing code is {code}. Type it in Dot Pair on your Mac, under Set up on this Mac. If you did not ask "
+        "for it, ignore this message."
     ),
     stopped=(
         "Dot is stopped: the emergency stop is engaged, so nothing was started. Release it in Dot (the banner at the "
@@ -412,7 +412,8 @@ TURKISH: Words = Words(
         "Bunu çalıştırmadım: zamanlanmış bir mesaj ve ne zaman yazıldığını bilemiyorum. Zamanlamadan, şimdi gönder."
     ),
     pairing_code=(
-        "Dot eşleştirme kodu: {code}. Mac'inde Ayarlar › Kanallar'a yaz. Bunu sen istemediysen bu mesajı yok say."
+        "Dot eşleştirme kodu: {code}. Mac'inde Dot Pair'de “Bu Mac'te ayarla” › iMessage'a yaz. Bunu sen "
+        "istemediysen bu mesajı yok say."
     ),
     stopped=(
         "Dot durduruldu: acil durdurma açık, bu yüzden hiçbir şey başlatılmadı. Dot'ta kaldır (her sayfanın üstündeki "

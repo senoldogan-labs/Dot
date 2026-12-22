@@ -291,6 +291,8 @@ a password or a one-time code (see [Secrets](safety.md)). Dot reads 1Password th
 and through a service account, which reads only the vaults shared with it, as 1Password's own guidance has an agent
 work:
 
+Dot Pair connects it too, under **Set up on this Mac**.
+
 - **Connect 1Password** makes the vault "Shared with Dot" and a service account that only reads it, with your own
   `op` signed in through the 1Password app (Settings › Developer › Integrate with 1Password CLI), which asks you first.
   Without the app (`op` alone, as Homebrew installs it, signs in to no account) Connect cannot work, and the page and
@@ -501,6 +503,8 @@ has from its config, a plugin or another agent, with **Ready** and its tools,
 
 ## Accounts: Google's and Microsoft's own sign-in
 
+Dot Pair signs accounts in too, under **Set up on this Mac**
+([Dot Pair](phone.md#dot-pair-the-macs-pairing-window-item-3137)). On the web,
 Settings › Connect apps opens on **Accounts** (item 422), above the list and not on a service's own page: Google (Gmail,
 Google Calendar) and Microsoft (Outlook, Microsoft 365), each with its own mark, through their official sign-ins, with
 the client you register with each, as each asks of an app that runs on a computer. **Sign in** opens the provider's page
