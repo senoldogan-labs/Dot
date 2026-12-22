@@ -1143,6 +1143,140 @@ async def test_dotnext_alert_to_an_opted_in_phone_keeps_the_badge_and_clears_it(
         await store.close()
 
 
+_ALLOWS_NOTHING: str = "DOT_APPROVAL_REFUSE"
+
+
+async def _asked_of_two_phones(tmp_path: Path, severity: str, args: JsonObject, topic: str) -> dict[str, JsonObject]:
+    """The alerts of one approval of ``severity`` for the step ``args``, by device: ``_DEVICE`` turned private previews
+    on, ``_OTHER_DEVICE`` did not."""
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        apple = _Apple({})
+        config: ApnsConfig = _CONFIG.model_copy(update={"topic": topic})
+        keys = PreviewKeys()
+        keys.set("p1", _DEVICE, base64.b64encode(b"\xe7" * 32).decode())
+        watch = ApnsWatch(store, ApnsSender(config, ec.generate_private_key(ec.SECP256R1()), apple), preview_keys=keys)
+        await store.set_apns_device("p1", _DEVICE, None, "sandbox", _NOW)
+        await store.set_apns_device("p2", _OTHER_DEVICE, None, "sandbox", _NOW)
+        run: RunRecord = await _run(store, "web", None)
+        step: JsonObject = {
+            "approval_id": "apr_1",
+            "severity": severity,
+            "summary": f"{args.get('summary', '')} — the policy's reason",
+            "args": args,
+        }
+        await watch.on_event(_event(run.id, "approval_requested", step), _NOW)
+        return {
+            url.rsplit("/", 1)[1]: body for url, headers, body in apple.posted if headers["apns-topic"] == config.topic
+        }
+    finally:
+        await store.close()
+
+
+def _category(payload: JsonObject) -> object:
+    aps: object = payload["aps"]
+    assert isinstance(aps, dict)
+    return aps.get("category")
+
+
+def _sealed_step(payload: JsonObject) -> object:
+    return _open_preview(b"\xe7" * 32, "p1", payload).get("step")
+
+
+@pytest.mark.parametrize("severity", ["low", "medium"])
+async def test_an_approvals_step_reaches_an_enrolled_phone_sealed_and_never_in_plain_text(
+    tmp_path: Path, severity: str
+) -> None:
+    """Item 3726: the category the Mac sends allows nothing by itself; the step's summary, which the phone must show
+    before it offers Allow once, travels only inside the sealed preview."""
+    summary: str = "Run: rm -rf build (deletes files)"
+    args: JsonObject = {"summary": summary, "target": "rm -rf build", "flags": []}
+    alerts: dict[str, JsonObject] = await _asked_of_two_phones(tmp_path, severity, args, DOT_NEXT_TOPIC)
+    assert "rm -rf" not in json.dumps(alerts) and "reason" not in json.dumps(alerts)
+    assert [_category(alerts[device]) for device in (_DEVICE, _OTHER_DEVICE)] == [_ALLOWS_NOTHING] * 2
+    assert _sealed_step(alerts[_DEVICE]) == {"approval": "apr_1", "summary": summary}
+    enrolled: object = alerts[_DEVICE]["aps"]
+    assert isinstance(enrolled, dict) and enrolled["mutable-content"] == 1
+    # No preview for the phone that did not turn previews on: nothing to open, so nothing can add Allow once.
+    plain: object = alerts[_OTHER_DEVICE]["aps"]
+    assert "preview" not in alerts[_OTHER_DEVICE] and isinstance(plain, dict) and "mutable-content" not in plain
+
+
+async def test_the_older_apps_topic_gets_no_answerable_category_and_no_step(tmp_path: Path) -> None:
+    args: JsonObject = {"summary": "Run: make clean", "flags": []}
+    alerts = await _asked_of_two_phones(tmp_path, "low", args, "dev.dotagent.phone")
+    assert [_category(alert) for alert in alerts.values()] == [_ALLOWS_NOTHING] * 2
+    assert "make clean" not in json.dumps(alerts) and all("preview" not in alert for alert in alerts.values())
+
+
+@pytest.mark.parametrize(
+    ("severity", "args"),
+    [
+        # A payment's step carries the policy's financial flag, so it is high; its hand-off is a hand-off.
+        ("high", {"summary": "click “Pay now”", "flags": ["financial"]}),
+        ("handoff", {"summary": "click “Pay now”", "flags": ["financial"], "allowable": True}),
+        ("question", {}),
+        ("secret", {}),
+    ],
+)
+async def test_a_step_of_high_risk_or_a_payment_is_never_answerable_from_the_notification(
+    tmp_path: Path, severity: str, args: JsonObject
+) -> None:
+    alerts = await _asked_of_two_phones(tmp_path, severity, args, DOT_NEXT_TOPIC)
+    assert [_category(alert) for alert in alerts.values()] == [None, None]
+    assert _sealed_step(alerts[_DEVICE]) is None
+    assert "Pay now" not in json.dumps(alerts)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {},
+        {"summary": "   "},
+        # The summary shows the step's start alone (``ActionInfo.body``).
+        {"summary": "Run a script in the page: fetch(", "body": "fetch('/everything')"},
+        {"summary": "click “Delete everything in the…"},
+        {"summary": "Run: cd /tmp\n...[900 chars omitted]...\n && ls (runs a command)"},
+        {"summary": "Write " + "x" * 395},
+    ],
+    ids=["none", "blank", "start-only", "clipped", "middle-cut", "too-long"],
+)
+async def test_a_step_that_cannot_be_shown_whole_is_not_sealed(tmp_path: Path, args: JsonObject) -> None:
+    """Without the whole summary the notification has nothing to show, so the phone adds no Allow once."""
+    alerts = await _asked_of_two_phones(tmp_path, "medium", args, DOT_NEXT_TOPIC)
+    assert _category(alerts[_DEVICE]) == _ALLOWS_NOTHING and _sealed_step(alerts[_DEVICE]) is None
+
+
+async def test_the_longest_step_still_fits_an_alert(tmp_path: Path) -> None:
+    # A control character is the widest a character can be in the sealed words: six bytes.
+    args: JsonObject = {"summary": "a" + "\x01" * 399}
+    alerts = await _asked_of_two_phones(tmp_path, "medium", args, DOT_NEXT_TOPIC)
+    assert _sealed_step(alerts[_DEVICE]) == {"approval": "apr_1", "summary": args["summary"]}
+    assert len(json.dumps(alerts[_DEVICE]).encode()) < 4_096
+
+
+async def test_a_secret_in_a_step_is_masked_before_it_is_sealed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filled = "vault-marker-" + "x" * 17
+    monkeypatch.setattr(secrets, "_filled", frozenset())
+    secrets.hold_filled(filled)
+    args: JsonObject = {"summary": f"Type {filled} into the form"}
+    alerts = await _asked_of_two_phones(tmp_path, "medium", args, DOT_NEXT_TOPIC)
+    assert _sealed_step(alerts[_DEVICE]) == {"approval": "apr_1", "summary": "Type *** into the form"}
+
+
+async def test_no_step_is_sealed_while_the_secrets_to_mask_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreadable(*, filled: bool) -> tuple[str, ...]:
+        raise OSError(f"the env file cannot be read: {filled}")
+
+    monkeypatch.setattr("dotagent.notify.apns_watch.known_secrets", unreadable)
+    alerts = await _asked_of_two_phones(tmp_path, "medium", {"summary": "Run: make clean"}, DOT_NEXT_TOPIC)
+    assert _sealed_step(alerts[_DEVICE]) is None and "make clean" not in json.dumps(alerts)
+
+
 def _open_preview(key: bytes, phone: str, payload: JsonObject) -> JsonObject:
     preview = payload["preview"]
     assert isinstance(preview, dict)

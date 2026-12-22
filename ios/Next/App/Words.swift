@@ -4,17 +4,6 @@ import Foundation
 // The words of the chat (wave N2), in one place so the phone says each thing one way. Where the web has a word file
 // (`dockwords.js`, `linewords.js`, `approvals.js`), these are its words.
 
-/// Make invisible formatting and direction controls visible in an approval's target.
-func reviewedApprovalText(_ text: String) -> String {
-    text.unicodeScalars.map { scalar in
-        let properties: Unicode.Scalar.Properties = scalar.properties
-        if properties.isDefaultIgnorableCodePoint || properties.generalCategory == .format {
-            return String(format: "<U+%04X>", scalar.value)
-        }
-        return String(scalar)
-    }.joined()
-}
-
 /// The app's strings in the language of `locale` (its `.lproj`); the main bundle for a language the app has none of,
 /// which is the device's own choice of language.
 func wordsBundle(_ locale: Locale) -> Bundle {
@@ -250,6 +239,17 @@ func askPhaseWords(_ phase: AskPhase) -> String? {
             ? String(localized: "The Mac refused the answer", comment: "Ask dock: the answer was refused without a reason")
             : String(localized: "The Mac refused the answer: \(detail)", comment: "Ask dock: the answer was refused; the argument is the Mac's words")
     case .retry: String(localized: "The answer could not be sent", comment: "Ask dock: sending failed; Try again follows")
+    }
+}
+
+/// Why a secret card refused a value (item 3782), in the owner's language; an older daemon's message is the fallback.
+func secretRefusalWords(_ error: DaemonRequestError) -> String {
+    switch error.contextReason {
+    case "empty": String(localized: "The secret cannot be empty.", comment: "Secret card: a value with nothing in it was refused")
+    case "too_short": String(localized: "The secret must be at least \(secretLeastCharacters) characters.", comment: "Secret card: a short secret was refused; the argument is the least length")
+    case "too_long": String(localized: "The secret is too long for a card.", comment: "Secret card: a value over the card's limit was refused")
+    case "not_pem": String(localized: "A key file must be a PEM key (.p8, .pem, .key).", comment: "Secret card: a file that is no PEM key was refused")
+    default: error.detail
     }
 }
 

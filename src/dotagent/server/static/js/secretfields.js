@@ -1,8 +1,8 @@
 // A card of several secrets (item 2040): the fields it asks for, with the daemon's limits, and whether every one has a
 // value the card may hold. Pure: approvals.js draws the card with them, and the tests read them without a page.
 
-// The shortest secret a card takes when the daemon names none: one shorter would stand bare where a command prints it.
-const SECRET_LEAST_CHARS = 8;
+// The shortest secret a card takes when the daemon names none (item 3782).
+const SECRET_LEAST_CHARS = 4;
 
 /**
  * The fields a card of secrets asks for (item 2040), with their limits from the daemon: each `{name, label, kind,
