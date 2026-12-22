@@ -2,6 +2,7 @@
 marked field shown as ``[hidden]`` on its own line and on the ``text`` line a field with a placeholder puts it on, the
 rest untouched; yolo hides nothing; and a page that cannot say whether a field is secret has it hidden."""
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import get_args
 
@@ -167,3 +168,41 @@ async def test_an_ordinary_field_keeps_its_value_a_marked_one_does_not_and_yolo_
     yolo: _Page = _Page(field=_Locator(present=True, marking=None))
     assert "Ada" in render_lines((await capture_page(yolo, 1000, False)).lines)  # type: ignore[arg-type]
     assert yolo.asked == []
+
+
+@dataclass
+class _Busy(_Page):
+    """A page that takes a moment for each question, and counts how many it has at once."""
+
+    now: int = 0
+    most: int = 0
+
+    def locator(self, selector: str) -> _Locator:
+        return _Counted(True, "password" if selector.endswith("=e7") else "name", self)
+
+
+@dataclass
+class _Counted(_Locator):
+    page: _Busy
+
+    async def evaluate(self, expression: str, **options: float) -> object:
+        self.page.now += 1
+        self.page.most = max(self.page.most, self.page.now)
+        await asyncio.sleep(0)
+        self.page.now -= 1
+        return await super().evaluate(expression, **options)
+
+
+async def test_a_page_of_thousands_of_filled_fields_is_asked_a_few_at_a_time() -> None:
+    """Item 3717."""
+    drawn: str = "".join(f'- textbox "Name" [ref=e{number}]: Ada\n' for number in range(5_000))
+    page: _Busy = _Busy(field=_Locator(present=True, marking="name"))
+    assert await secret_refs(page, filled_fields(parse_snapshot(drawn))) == frozenset({"e7"})  # type: ignore[arg-type]
+    assert 1 < page.most <= 16
+
+
+async def test_a_page_that_takes_too_long_over_its_fields_has_the_rest_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("dotagent.browser.driver._FIELDS_ASK_S", -1.0)
+    plain: _Page = _Page(field=_Locator(present=True, marking="name"))
+    assert await secret_refs(plain, filled_fields(parse_snapshot(plain.snapshot))) == frozenset({"e5"})  # type: ignore[arg-type]
+    assert plain.asked == []
