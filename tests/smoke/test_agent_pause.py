@@ -6,9 +6,10 @@ cannot be read fires nothing; the pause is kept by the editor's Save; and the ag
 import asyncio
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -25,7 +26,9 @@ from dotagent.events import SYSTEM_RUN_ID
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.scheduler import SCHEDULE_MISSED_EVENT
-from dotagent.scheduler.runner import Scheduler
+from dotagent.scheduler.plans import ScheduleRequest, edit_schedule
+from dotagent.scheduler.precheck import CheckVerdict
+from dotagent.scheduler.runner import FiringWindow, Scheduler
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
@@ -289,6 +292,72 @@ async def test_a_paused_agents_one_time_schedule_waits_due_and_fires_once_resume
     await scheduler.tick(once.next_run_at + 2)
     fired: RunRecord = await _ended(manager, scheduler, scheduler._in_flight[once.id])
     assert fired.agent_id == keeper.id
+
+
+def _after_the_gates(patch: pytest.MonkeyPatch, scheduler: Scheduler, change: Callable[[], Awaitable[object]]) -> None:
+    """Make ``change`` while a firing is being prepared: after its check and its look, before it is claimed."""
+    gates = scheduler._firing_gates
+
+    async def changed(
+        record: ScheduleRecord, window: FiringWindow, now: float, zone: ZoneInfo
+    ) -> tuple[CheckVerdict | None, str] | None:
+        passed: tuple[CheckVerdict | None, str] | None = await gates(record, window, now, zone)
+        await change()
+        return passed
+
+    patch.setattr(scheduler, "_firing_gates", changed)
+
+
+async def test_a_pause_made_while_a_firing_is_prepared_holds_it(
+    runtime: Runtime, scheduler: Scheduler, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    late: AgentRecord = await _agent(client, "Latecomer")
+    schedule: ScheduleRecord = await _schedule(
+        client, {"name": "late", "goal": "Look.", "cron": "*/5 * * * *", "agent_id": late.id}
+    )
+    assert schedule.next_run_at is not None
+    chats_before: int = len(await runtime.store.list_threads(1000))
+    with monkeypatch.context() as patch:
+        _after_the_gates(patch, scheduler, lambda: _paused(client, late, True))
+        await scheduler.tick(schedule.next_run_at + 1)
+    assert schedule.id not in scheduler._in_flight
+    assert (await runtime.store.get_schedule(schedule.id)).last_status == "skipped: Latecomer is paused"
+    assert len(await runtime.store.list_threads(1000)) == chats_before
+
+
+async def test_an_approvals_edit_made_while_a_firing_is_prepared_drops_it(
+    runtime: Runtime,
+    manager: RunManager,
+    scheduler: Scheduler,
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body: JsonObject = {"name": "edited", "goal": "Look.", "cron": "*/5 * * * *"}
+    schedule: ScheduleRecord = await _schedule(client, body)
+    assert schedule.next_run_at is not None
+
+    async def ask() -> None:
+        asking: ScheduleRequest = ScheduleRequest(
+            name="edited",
+            goal="Look.",
+            cron="*/5 * * * *",
+            at=None,
+            mode=schedule.mode,
+            options=schedule.options.model_copy(update={"approvals": "ask"}),
+        )
+        await edit_schedule(
+            runtime.store, runtime.config.scheduler, runtime.schedule_zone, schedule.id, asking, True, time.time()
+        )
+
+    with monkeypatch.context() as patch:
+        _after_the_gates(patch, scheduler, ask)
+        await scheduler.tick(schedule.next_run_at + 1)
+    assert schedule.id not in scheduler._in_flight
+    assert (await runtime.store.get_schedule(schedule.id)).next_run_at == schedule.next_run_at
+    # Unedited, the same firing starts, as the schedule now reads.
+    await scheduler.tick(schedule.next_run_at + 2)
+    fired: RunRecord = await _ended(manager, scheduler, scheduler._in_flight[schedule.id])
+    assert fired.approvals == "ask"
 
 
 async def test_an_agent_that_cannot_be_read_fires_nothing(

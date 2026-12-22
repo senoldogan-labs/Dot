@@ -66,14 +66,14 @@ RESUMED_EVENT: str = "resumed"
 RESUMES_FOLLOWED: int = 20
 
 
-async def origin_source(runtime: Runtime, run: RunRecord) -> str | None:
-    """The source of the run ``run`` goes on from: its own, or, for a run that resumes another (:data:`RESUME_SOURCE`),
-    the source of the first run of the chain that is no resume, followed back through each one's ``resumed`` event,
-    however many times it was resumed. ``None`` when the chain cannot be read (an event or a run gone, or more than
-    :data:`RESUMES_FOLLOWED` resumes): the caller decides what an unknown origin means. Reads the store."""
+async def origin_run(runtime: Runtime, run: RunRecord) -> RunRecord | None:
+    """The run ``run`` goes on from: itself, or, for a run that resumes another (:data:`RESUME_SOURCE`), the first run
+    of the chain that is no resume, followed back through each one's ``resumed`` event, however many times it was
+    resumed. ``None`` when the chain cannot be read (an event or a run gone, or more than :data:`RESUMES_FOLLOWED`
+    resumes): the caller decides what an unknown origin means. Reads the store."""
     for _ in range(RESUMES_FOLLOWED):
         if run.source != RESUME_SOURCE:
-            return run.source
+            return run
         resumed: EventRecord | None = await runtime.store.last_event(run.id, RESUMED_EVENT)
         origin: JsonValue = None if resumed is None else resumed.data.get("from_run_id")
         if not isinstance(origin, str):
@@ -83,6 +83,12 @@ async def origin_source(runtime: Runtime, run: RunRecord) -> str | None:
         except NotFoundError:
             return None
     return None
+
+
+async def origin_source(runtime: Runtime, run: RunRecord) -> str | None:
+    """The source of the run ``run`` goes on from (:func:`origin_run`), ``None`` when the chain cannot be read."""
+    origin: RunRecord | None = await origin_run(runtime, run)
+    return None if origin is None else origin.source
 
 
 async def stored_origin_source(runtime: Runtime, run_id: str) -> str | None:

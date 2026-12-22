@@ -9,7 +9,7 @@ from dotagent.agent.chat_title import thread_title
 from dotagent.agent.helpers import SCHEDULE_EFFORT_EVENT
 from dotagent.agent.manager import RunManager, agent_bounds
 from dotagent.agent.owner_words import typed_words
-from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT, cut_off_by
+from dotagent.agent.resume import RESUME_SOURCE, cut_off_by, origin_run
 from dotagent.agent.team_review import review_due
 from dotagent.config import PrReviewConfig, SchedulerConfig, UpdatesConfig
 from dotagent.core.errors import (
@@ -146,6 +146,7 @@ from dotagent.store.models import (
     RunMade,
     RunRecord,
     ScheduleCommand,
+    ScheduleFiring,
     ScheduleOptions,
     ScheduleRecord,
     ThreadRecord,
@@ -364,6 +365,11 @@ def firing_window(
     )
 
 
+def ended_on_its_own(run: RunRecord) -> bool:
+    """Whether ``run`` is over and the daemon's end did not cut it."""
+    return run.status not in WORKING_STATUSES and cut_off_by(run) is None
+
+
 def failure_waits(failure: FiringFailure | None, due: float | None, now: float) -> bool:
     """Whether ``failure`` is of the firing at ``due`` and holds the schedule from trying again at ``now``."""
     return failure is not None and due is not None and failure.last_failure_at >= due and now < retry_after(failure)
@@ -481,12 +487,13 @@ class Scheduler:
         at before anything is recorded of an interruption. A run that ended on its own, durably (done, failed,
         cancelled), whose watch went with the process before it wrote the end, is settled from that end, once, and
         told as its watch would have told it. A run still at work, one the daemon's end cut, or one the schedule does
-        not know counts as an interruption, as before (item 1105). The task is then tried once more when it may be."""
+        not know counts as an interruption, as before (item 1105). The task is then tried once more when it may be,
+        however many newer runs its chat holds; one the owner resumed goes on as that run and is not."""
         store: Store = self._runtime.store
-        ended: RunRecord | None = await self._ended_firing(record)
+        firing: RunRecord | None = await self._last_firing(record)
         # The try is kept before the end is written, so that a restart between the two loses none (item 3685).
-        if ended is None:
-            cut: RunRecord | None = await self._cut_run(record)
+        if firing is None or not ended_on_its_own(firing):
+            cut: RunRecord | None = None if firing is None or await store.run_was_resumed(firing.id) else firing
             verdict: Retry | NoRetry | None = None if cut is None else await self._keep_try(record.id, cut)
             failed_in_row: int | None = await store.record_schedule_outcome(record.id, "interrupted", None)
             if failed_in_row is not None:
@@ -494,45 +501,42 @@ class Scheduler:
             if cut is not None:
                 await self._say_try(record.id, cut.id, verdict)
             return
-        kept: Retry | NoRetry | None = await self._keep_try(record.id, ended)
-        partial: bool = classify_ending(ended.status, ended.result, ended.end_reason) == PARTIAL
+        kept: Retry | NoRetry | None = await self._keep_try(record.id, firing)
+        partial: bool = classify_ending(firing.status, firing.result, firing.end_reason) == PARTIAL
         written: int | None = await store.record_schedule_outcome(
-            record.id, PARTIAL if partial else ended.status, ended.id
+            record.id, PARTIAL if partial else firing.status, firing.id
         )
-        log.info("schedule_firing_settled", schedule_id=record.id, run_id=ended.id, status=ended.status)
+        log.info("schedule_firing_settled", schedule_id=record.id, run_id=firing.id, status=firing.status)
         if written is not None:
-            fired: FiredAs | None = await fired_stored(store, ended.id)
+            fired: FiredAs | None = await fired_stored(store, firing.id)
             by_hand: bool = fired is not None and fired.by_hand
             level: NotifyLevel = BY_HAND_LEVEL if by_hand else self._level(record)
-            await self._stop_and_tell(record.id, ended, level, written, by_hand)
-        await self._say_try(record.id, ended.id, kept)
+            await self._stop_and_tell(record.id, firing, level, written, by_hand)
+        await self._say_try(record.id, firing.id, kept)
 
-    async def _ended_firing(self, record: ScheduleRecord) -> RunRecord | None:
-        """The run of the last firing of ``record`` when it ended on its own (item 3074): ``None`` when the schedule has
-        no run kept for it (one from before the column), the run is gone or still works, or the daemon's end cut it."""
+    async def _last_firing(self, record: ScheduleRecord) -> RunRecord | None:
+        """The run the schedule ``record`` keeps as its last firing's (item 3074), by its id: ``None`` when it keeps
+        none (one from before the column) or the run is gone."""
         store: Store = self._runtime.store
         run_id: str | None = await store.schedule_last_run_id(record.id)
         if run_id is None:
             return None
         try:
-            run: RunRecord = await store.get_run(run_id)
+            return await store.get_run(run_id)
         except NotFoundError:
             log.warning("schedule_firing_run_missing", schedule_id=record.id, run_id=run_id)
             return None
-        if run.status in WORKING_STATUSES or cut_off_by(run) is not None:
-            return None
-        return run
 
     async def _due_again_unless_started(self, record: ScheduleRecord, fired_at: float) -> None:
         """A one-time firing an earlier process recorded at ``fired_at`` and died before its run was under way (item
         386): the firing had switched the schedule off for good, so it is due again, as one whose start failed is,
-        unless a run of the firing was made after all, which would then run twice."""
+        unless a run of the firing was made after all, which would then run twice. The newest run of the schedule's
+        own source in its chats says so, whatever else ran there since."""
         store: Store = self._runtime.store
-        if record.thread_id is not None:
-            latest: list[RunRecord] = await store.list_runs(1, record.thread_id)
-            if latest and latest[0].source == SCHEDULE_SOURCE and latest[0].created_at >= fired_at:
-                await store.set_schedule_status(record.id, "interrupted")
-                return
+        latest: list[ScheduleFiring] = await store.schedule_firings(record.id, SCHEDULE_SOURCE, 1)
+        if latest and latest[0].run.created_at >= fired_at:
+            await store.set_schedule_status(record.id, "interrupted")
+            return
         if await store.keep_schedule_due(record.id, fired_at, fired_at, "interrupted"):
             log.warning("schedule_due_again", schedule_id=record.id, fired_at=fired_at)
 
@@ -1138,18 +1142,7 @@ class Scheduler:
             woken, watched = gates
             now = read_again(now)
             starting: FiringWindow = firing_window(record, due, now, zone, self._runtime.config.scheduler)
-            await self._start_due(
-                record,
-                starting.missed.newest,
-                starting.missed.older,
-                now,
-                zone,
-                starting.following,
-                starting.late,
-                starting.overdue_s,
-                woken,
-                watched,
-            )
+            await self._start_due(record, starting, now, zone, woken, watched)
         finally:
             if window.late and record.id not in self._in_flight:
                 # No run started (the claim was dropped, the start failed): the next late firing need not wait.
@@ -1346,34 +1339,30 @@ class Scheduler:
     async def _adopt_resumed(self, record: ScheduleRecord) -> None:
         """Keep as the schedule's run at work one that was resumed by hand (item 553): the daemon's end cut a firing's
         run, the owner pressed Resume, and the run that goes on from it works in the schedule's chat though this
-        scheduler did not start it. Left alone, the schedule fires beside it and its end never reaches the schedule.
-        Only a run that resumes one of a firing counts: the resumed follow-up of the owner's is not the schedule's."""
-        if record.id in self._in_flight or record.thread_id is None:
+        scheduler did not start it. Left alone, the schedule fires beside it and its end never reaches the schedule."""
+        if record.id in self._in_flight:
             return
-        store: Store = self._runtime.store
-        newest: list[RunRecord] = await store.list_runs(1, record.thread_id)
-        if not newest or newest[0].source != RESUME_SOURCE or newest[0].status not in WORKING_STATUSES:
+        resumed: RunRecord | None = await self._resumed_firing(record)
+        if resumed is None:
             return
-        resumed: EventRecord | None = await store.last_event(newest[0].id, RESUMED_EVENT)
-        origin: object = None if resumed is None else resumed.data.get("from_run_id")
-        if not isinstance(origin, str):
-            return
-        try:
-            earlier: RunRecord = await store.get_run(origin)
-        except NotFoundError:
-            return
-        if earlier.source not in (SCHEDULE_SOURCE, RESUME_SOURCE):
-            return
-        log.info("schedule_resumed_run_followed", schedule_id=record.id, run_id=newest[0].id)
-        await self._track(record.id, newest[0], self._level(record))
+        log.info("schedule_resumed_run_followed", schedule_id=record.id, run_id=resumed.id)
+        await self._track(record.id, resumed, self._level(record))
 
-    async def _cut_run(self, record: ScheduleRecord) -> RunRecord | None:
-        """The task of ``record`` that an earlier process left running, which its end cut (item 1206): the newest run
-        of the schedule's chat, if any."""
-        if record.thread_id is None:
-            return None
-        newest: list[RunRecord] = await self._runtime.store.list_runs(1, record.thread_id)
-        return newest[0] if newest else None
+    async def _resumed_firing(self, record: ScheduleRecord) -> RunRecord | None:
+        """The run at work that goes on from a firing of ``record``, however many times it was resumed and whatever ran
+        in its chat since: from the run kept as its last firing's, or from a run of the schedule's own source in one
+        of its chats. A resumed follow-up of the owner's is not the schedule's."""
+        store: Store = self._runtime.store
+        last_run_id: str | None = await store.schedule_last_run_id(record.id)
+        for run in await store.working_runs():
+            if run.source != RESUME_SOURCE or run.parent_run_id is not None:
+                continue
+            origin: RunRecord | None = await origin_run(self._runtime, run)
+            if origin is None or origin.source != SCHEDULE_SOURCE:
+                continue
+            if origin.id == last_run_id or await store.schedule_of_thread(origin.thread_id) == record.id:
+                return run
+        return None
 
     async def _recover(self, schedule_id: str, run: RunRecord) -> None:
         """Try the ended task ``run`` of ``schedule_id`` once more when its end calls for it (:meth:`_keep_try`,
@@ -1688,27 +1677,25 @@ class Scheduler:
     async def _start_due(
         self,
         record: ScheduleRecord,
-        occurrence: float,
-        missed: int,
+        window: FiringWindow,
         now: float,
         zone: ZoneInfo,
-        following: float | None,
-        late: bool,
-        overdue_s: float,
         woken: CheckVerdict | None,
         watched: str,
     ) -> None:
-        """Start the run of the firing of ``record`` that was due at ``occurrence``, once :meth:`_fire` let it, with the
-        ``missed`` firings before it: the firing is written (its next time, its chat) before the run
-        starts, so a crash can lose a firing but never repeat one. ``woken`` is what the schedule's check said when it
-        woke the firing (item 1855), which the run reads; ``None`` for a schedule without one. ``watched`` is
-        what the look at its watched sources said when it woke the firing (item 2138), read before the goal; "" without
-        sources."""
+        """Start the run of the firing of ``record`` that ``window`` times, once :meth:`_fire` let it: the firing is
+        written (its next time, its chat) before the run starts, so a crash can lose a firing but never repeat one.
+        A pause of its agent made while the firing was being prepared holds it, as one made before. ``woken`` is what
+        the schedule's check said when it woke the firing (item 1855), which the run reads; ``None`` for a schedule
+        without one. ``watched`` is what the look at its watched sources said when it woke the firing (item 2138), read
+        before the goal; "" without sources."""
         store: Store = self._runtime.store
-        if record.next_run_at is None:
-            raise StoreError("a due schedule has no next run", {"schedule_id": record.id})
         # The schedule's next time as the store has it, which the claim compares; ``occurrence`` is the newest firing.
-        due: float = record.next_run_at
+        due: float = window.due
+        occurrence: float = window.missed.newest
+        missed: int = window.missed.older
+        following: float | None = window.following
+        late: bool = window.late
         # The missed firings before this one that are told: once the oldest is past the grace (item 1204); within
         # it they collapse unsaid, and the log names them either way (item 3252).
         told: int = missed if now - due > self._runtime.config.scheduler.misfire_grace_s else 0
@@ -1720,6 +1707,10 @@ class Scheduler:
         record, digest, title = await self._briefed(
             record, digest, now, zone, thread_title(f"{record.name} · {format_local(now, zone)}")
         )
+        # The pause is read again, of the agent the schedule names now: its check and its look can take minutes.
+        current: ScheduleRecord | None = await self._still_due(found.id, now)
+        if current is not None and await self._hold_paused_agent(current, window):
+            return
         # After the cut to a title's length, so that a long name keeps it (item 1204); the brief's own title too.
         thread_id, made = await self._firing_chat(record, same_chat, f"{title}{firing_tail(late, told)}")
         if not await store.claim_schedule_fire(record.id, due, found, now, following, thread_id):
@@ -1729,7 +1720,7 @@ class Scheduler:
                 await self._drop_chat(record.id, thread_id)
             return
         if late:
-            log.warning("schedule_fired_late", schedule_id=record.id, overdue_s=round(overdue_s), missed=missed)
+            log.warning("schedule_fired_late", schedule_id=record.id, overdue_s=round(window.overdue_s), missed=missed)
         said: str = caught_up_goal(record.goal, occurrence, now, zone, told) if late else record.goal
         if watched:
             said = f"{watched}\n\n{said}"

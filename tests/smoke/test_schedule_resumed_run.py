@@ -104,6 +104,30 @@ async def test_a_schedule_fires_nothing_beside_its_resumed_run_and_gets_its_end(
         assert (await store.get_schedule(schedule.id)).last_status == "done"
 
 
+async def test_a_resumed_run_under_a_newer_run_of_the_schedule_is_still_followed(login_env: dict[str, str]) -> None:
+    async with _scheduling(login_env) as (runtime, manager, scheduler):
+        store = runtime.store
+        schedule, cut = await _cut_firing(runtime, SCHEDULE_SOURCE)
+        assert schedule.next_run_at is not None and schedule.thread_id is not None
+        # A run of it started by hand since, in a chat of its own, is its last; then the owner resumes the cut one.
+        chat: ThreadRecord = await store.create_thread("Digest · by hand", SCHEDULE_SOURCE)
+        await store.link_schedule_thread(chat.id, schedule.id)
+        newer: RunRecord = await store.create_run(
+            chat.id, GOAL, "task", SCRIPTED_MODEL, None, SCHEDULE_SOURCE, "medium", "standard", None, "yolo", False,
+            None, None
+        )  # fmt: skip
+        await store.finish_run(newer.id, "done", "Done.")
+        await store.record_schedule_hand_run(schedule.id, time.time(), chat.id, newer.id)
+        resumed: RunRecord = await manager.resume(cut.id)
+        await scheduler.tick(schedule.next_run_at + 5)
+        assert {run.id for run in await store.list_runs(10, None)} == {cut.id, newer.id, resumed.id}
+        assert (await store.get_schedule(schedule.id)).last_status == "skipped: the previous task was still going"
+        async with asyncio.timeout(WAIT_S):
+            await manager.wait(resumed.id)
+            await scheduler.drain()
+        assert (await store.get_schedule(schedule.id)).last_status == "done"
+
+
 async def test_the_resumed_follow_up_of_the_owner_is_not_the_schedules_run(login_env: dict[str, str]) -> None:
     async with _scheduling(login_env) as (runtime, manager, scheduler):
         store = runtime.store
