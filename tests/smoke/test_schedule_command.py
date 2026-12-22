@@ -22,15 +22,24 @@ from dotagent.core.errors import InvalidValueError, RunConflict, ToolInputError
 from dotagent.core.paths import db_path, workspace_dir
 from dotagent.core.types import JsonObject
 from dotagent.events import SYSTEM_RUN_ID
+from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.policy.types import ActionInfo
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.scheduler import SCHEDULE_RUN_ENDED_EVENT, SCHEDULE_SOURCE
 from dotagent.scheduler import runner as runner_module
 from dotagent.scheduler.command import command_goal
 from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule, disable_schedule
-from dotagent.scheduler.recovery import PendingRetry, Retry, queue_stored, retries_stored
+from dotagent.scheduler.recovery import (
+    COMMAND_REASON,
+    RETRY_AFTER_S,
+    PendingRetry,
+    Retry,
+    queue_stored,
+    retries_stored,
+)
 from dotagent.scheduler.runner import Scheduler
 from dotagent.store.db import AGENT_DELETED_STATUS, COMMAND_UNREADABLE_STATUS
+from dotagent.store.endings import RESULT_RESTARTED
 from dotagent.store.models import (
     COMMAND_MODEL,
     AgentRecord,
@@ -291,6 +300,65 @@ async def test_a_schedule_whose_command_cannot_be_read_reads_switched_off_and_th
         await scheduler.fire_by_hand(broken.id, time.time())
     assert await runtime.store.schedule_firings(broken.id, SCHEDULE_SOURCE, 5) == []
     assert await runtime.store.schedule_runs(broken.id, SCHEDULE_SOURCE, 5) == []
+
+
+def _written(path: Path) -> bool:
+    return path.exists() and path.stat().st_size > 0
+
+
+async def test_a_command_the_daemons_stop_cut_is_not_run_again_and_the_owner_is_told(
+    runtime: Runtime, tmp_path: Path
+) -> None:
+    """Item 3721: the command wrote its line and was still at work when Dot stopped. A second run would write it again,
+    as it would send a mail again."""
+    ran: Path = tmp_path / "ran.txt"
+    record: ScheduleRecord = await _schedule(runtime, f"echo once >> {ran}; sleep 60", 120)
+    assert record.next_run_at is not None
+    stopping: RunManager = RunManager(runtime)
+    scheduler: Scheduler = Scheduler(runtime, stopping)
+    async with runtime.bus.subscribe_kinds(frozenset({OWNER_TOLD_EVENT})) as feed:
+        await scheduler.tick(record.next_run_at + 5)
+        async with asyncio.timeout(_WAIT_S):
+            while not await asyncio.to_thread(_written, ran):  # noqa: ASYNC110 (a process, which sets no event)
+                await asyncio.sleep(0.05)
+        await stopping.shutdown()
+        await asyncio.wait_for(scheduler.drain(), _WAIT_S)
+        told: list[str] = [str(feed.queue.get_nowait().data["text"]) for _ in range(feed.queue.qsize())]
+    assert (await retries_stored(runtime.store)).pending == {}
+    assert len([text for text in told if COMMAND_REASON in text]) == 1, told
+    assert (await runtime.store.get_schedule(record.id)).last_status.startswith("not tried again: ")
+    # Nor well after a try would have been due.
+    await Scheduler(runtime, stopping).tick(time.time() + RETRY_AFTER_S + 1)
+    assert len(await runtime.store.schedule_runs(record.id, SCHEDULE_SOURCE, 5)) == 1
+    assert await asyncio.to_thread(ran.read_text) == "once\n"
+
+
+async def test_a_command_that_had_ended_when_dot_crashed_is_not_run_again(
+    runtime: Runtime, manager: RunManager
+) -> None:
+    """Item 3721: the command's result was written and Dot crashed before its run's end was. Its step raised no flag, so
+    the next start took it for a task to try again."""
+    record: ScheduleRecord = await _schedule(runtime, "python3 send_report.py", 30)
+    store = runtime.store
+    chat: ThreadRecord = await store.create_thread("Daily", SCHEDULE_SOURCE)
+    await store.link_schedule_thread(chat.id, record.id)
+    run: RunRecord = await store.create_run(
+        chat.id, record.goal, "task", COMMAND_MODEL, None, SCHEDULE_SOURCE, "medium", "standard", None, "ask", False,
+        None, None
+    )  # fmt: skip
+    await store.record_schedule_hand_run(record.id, time.time(), chat.id, run.id)
+    await store.add_event(
+        run.id,
+        "tool_result",
+        {"call_id": "c1", "tool": "shell", "kind": "shell", "target": "", "flags": [], "is_error": False},
+    )
+    await store.end_run(run.id, "failed", RESULT_RESTARTED, {"status": "failed", "result": RESULT_RESTARTED})
+    await store.set_schedule_status(record.id, "running")
+    scheduler: Scheduler = Scheduler(runtime, manager)
+    await scheduler.start()
+    await scheduler.stop()
+    assert (await retries_stored(store)).pending == {}
+    assert COMMAND_REASON in (await store.get_schedule(record.id)).last_status
 
 
 async def test_a_try_that_crashes_before_it_starts_is_dropped_not_tried_at_every_tick(

@@ -46,6 +46,7 @@ def _facts(why: str | None, outward: tuple[str, ...], is_try: bool, resets_at: f
             "ended_at": NOW - 5,
             "is_try": is_try,
             "tried": False,
+            "command_started": False,
             "outward": outward,
         }
     )
