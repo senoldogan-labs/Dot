@@ -16,6 +16,7 @@ from dotagent.agent.loop_state import (
     remember_loop_state,
 )
 from dotagent.agent.progress import new_watch
+from dotagent.agent.verify import new_facts
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.paths import env_file_path
 from dotagent.core.text import redact_json
@@ -110,3 +111,11 @@ async def test_a_state_stored_already_is_not_stored_again_until_it_or_the_secret
         assert len(await store.events_of_kind("run", LOOP_STATE_EVENT, 10)) == 1
     finally:
         await store.close()
+
+
+def test_a_snapshot_of_an_older_and_of_a_newer_release_is_read() -> None:
+    """An older one has no facts of the run's calls (item 3786); a newer one may have a field this release has not."""
+    data: dict[str, JsonValue] = _states()[-1].model_dump(mode="json")
+    older: dict[str, JsonValue] = {name: value for name, value in data.items() if name not in ("facts", "used_tools")}
+    assert LoopState.model_validate(older).facts == new_facts()
+    assert LoopState.model_validate({**data, "of_a_later_release": 1}) == _states()[-1]
