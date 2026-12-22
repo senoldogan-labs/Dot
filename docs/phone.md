@@ -597,7 +597,9 @@ the bot's header.
    newest items again every time it opens; pull down to refresh it while it is open.
    Settings › **Saved** opens the same collection as the web. A page Dot shows in a chat carries a bookmark on its
    card and at the top of its full screen: a tap saves it to **Saved** and fills the bookmark, and
-   a second tap on the filled bookmark removes it from **Saved** again.
+   a second tap on the filled bookmark removes it from **Saved** again. In the Saved list, swipe left or hold a
+   row, choose **Remove from Saved**, then confirm. Swiping alone never removes anything. Its saved revisions
+   are removed with it; the original page or file, its chat and other saved items stay.
 
    **The chat look** (items 2997 and 3506, the owner's asks of 2026-12-09 and 2026-12-19): in Graphite and Neutral, a
    chat is drawn on white in light and the page's near black in dark (`Palette.chatGround`: the card's tone in

@@ -13,6 +13,52 @@ final class SavedTests: XCTestCase {
         SavedRevision(outputId: "saved_1", revision: number, pageId: page, runId: nil, source: source, createdAt: 1_800_000_000)
     }
 
+    func testOldReadsCannotPublishAfterAnABASearchOrRemovalRefresh() {
+        var reads = SavedReads()
+        let first = reads.begin("A")
+        reads.changedSearch()
+        XCTAssertFalse(reads.accepts(first, search: "B"))
+        _ = reads.begin("B")
+        reads.changedSearch()
+        XCTAssertFalse(reads.accepts(first, search: "A"), "even before the second A read starts")
+        XCTAssertEqual(reads.searchVersion, 2, "even coalesced edits reschedule the search task")
+        let next = reads.begin("A")
+        XCTAssertTrue(reads.accepts(next, search: " A "))
+        let afterRemoval = reads.begin("A")
+        XCTAssertFalse(reads.accepts(next, search: "A"), "neither an old result nor an old error may replace this read")
+        XCTAssertTrue(reads.accepts(afterRemoval, search: "A"))
+    }
+
+    func testOnlyTheMissingSavedCopyIsAlreadyRemoved() {
+        let path = "/api/saved/saved_plan"
+        XCTAssertNil(savedRemovalFailure(.status(path: path, code: 404, body: #"{"message":"saved output not found"}"#)))
+        XCTAssertEqual(savedRemovalFailure(.status(path: path, code: 404, body: #"{"detail":"Not Found"}"#)), .daemonTooOld)
+        XCTAssertEqual(savedRemovalFailure(.status(path: path, code: 503, body: #"{"message":"Removal unavailable"}"#)), .other("Removal unavailable"))
+    }
+
+    func testPinAndDeleteCannotOverlapOrEraseEachOthersFailure() {
+        var write = SavedWrite()
+        XCTAssertTrue(write.claim("saved_file"))
+        XCTAssertFalse(write.claim("saved_plan"), "pinning must not hide a pending delete's result")
+        XCTAssertFalse(write.claim("saved_file"), "a second confirmation cannot repeat the write")
+        write.finish()
+        XCTAssertTrue(write.claim("saved_plan"))
+        XCTAssertFalse(write.claim("saved_file"), "deletion waits for a pin and its refresh to finish")
+    }
+
+    func testFixtureDeletesTheExactIDOnceAndFiltersFreshReads() async throws {
+        let api = SettingsFixture.saved.api()
+        let pages = try await api.savedOutputs(matching: "pLaN")
+        XCTAssertEqual(pages.map(\.id), ["saved_plan"])
+        try await api.deleteSaved("saved_plan")
+        do {
+            try await api.deleteSaved("saved_plan")
+            XCTFail("the second deletion must not report success")
+        } catch { XCTAssertEqual(error.statusCode, 404) }
+        let remaining = try await api.savedOutputs()
+        XCTAssertEqual(remaining.map(\.id), ["saved_file"])
+    }
+
     func testARevisionSaysHowItCameToBeAndTheCurrentOneSaysSo() {
         let saved: String = savedRevisionWords(revision(1, "save"), current: 3, locale: english)
         let updated: String = savedRevisionWords(revision(2, "update"), current: 3, locale: english)

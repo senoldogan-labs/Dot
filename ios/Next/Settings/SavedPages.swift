@@ -33,8 +33,46 @@ func savedCanRestore(viewing: Int, current: Int) -> Bool { viewing != current }
 /// A restore answered 409: another change came between the owner's look and their tap, so nothing was written (pure).
 func savedRestoreWasStale(_ error: DaemonRequestError) -> Bool { error.statusCode == 409 }
 
+/// A missing copy is already removed. An unknown route is not: that Mac needs an update.
+func savedRemovalFailure(_ error: DaemonRequestError) -> SettingsFailure? {
+    error.statusCode == 404 && error.detail == "saved output not found" ? nil : settingsFailure(error)
+}
+
 /// The saved outputs for a search: the daemon keeps the order, the pinned ones first, then the latest changed (pure).
 func savedQuery(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+/// Only the newest read of the current search may publish, even if an old search text comes back.
+struct SavedReads {
+    private var generation = 0
+    private(set) var searchVersion = 0
+
+    mutating func changedSearch() {
+        searchVersion += 1
+        generation += 1
+    }
+
+    mutating func begin(_ search: String) -> (generation: Int, query: String) {
+        generation += 1
+        return (generation, savedQuery(search))
+    }
+
+    func accepts(_ read: (Int, String), search: String) -> Bool {
+        read == (generation, savedQuery(search))
+    }
+}
+
+/// Pin and remove share a notice and a refresh. A second gesture must not start another write until both finish.
+struct SavedWrite {
+    private(set) var id: String?
+
+    mutating func claim(_ id: String) -> Bool {
+        guard self.id == nil else { return false }
+        self.id = id
+        return true
+    }
+
+    mutating func finish() { id = nil }
+}
 
 // MARK: The list
 
@@ -45,46 +83,97 @@ struct SavedPage: View {
     @Environment(\.locale) private var locale: Locale
     @State private var state: Loadable<[SavedOutput]> = .loading
     @State private var search: String = ""
+    @State private var reads = SavedReads()
     @State private var removing: SavedOutput?
+    @State private var write = SavedWrite()
     @State private var problem: SettingsFailure?
 
     private var macPlace: String { String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat; also where on the Mac") }
 
     var body: some View {
-        SettingsScroll(title: macPlace) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { outputs in
-                if outputs.isEmpty && savedQuery(search).isEmpty {
-                    EmptyState(
-                        title: String(localized: "No saved items yet", comment: "Saved: empty"), systemImage: "bookmark",
-                        detail: String(localized: "Save photos, files and pages from chats to find them here.", comment: "Saved: empty"), actionTitle: nil, action: {}
-                    ).fillsScrollPage()
-                } else if outputs.isEmpty {
-                    SearchEmptyState(query: savedQuery(search)).fillsScrollPage()
-                } else {
-                    GroupedSection(header: nil, footer: String(localized: "When a saved page reappears in its chat, Dot saves a new revision. Open the page to view or restore earlier revisions.", comment: "Saved: what the list is")) {
-                        ForEach(outputs) { output in row(output) }
+        VStack(spacing: 0) {
+            if let problem {
+                FailureBanner(failure: problem, macPlace: macPlace, retry: nil)
+                    .padding(Space.groupedGutter)
+            }
+            switch state {
+            case .loading:
+                feedback {
+                    LoadingState(message: String(localized: "Reading your Mac…", comment: "Settings: a page waits for its first read"))
+                }
+            case .failed(let failure):
+                feedback {
+                    FailureBanner(failure: failure, macPlace: macPlace, retry: { Task { await load() } })
+                }
+            case .loaded(let outputs):
+                if !outputs.isEmpty {
+                    outputList(outputs)
+                } else if savedQuery(search).isEmpty {
+                    feedback {
+                        EmptyState(
+                            title: String(localized: "No saved items yet", comment: "Saved: empty"), systemImage: "bookmark",
+                            detail: String(localized: "Save photos, files and pages from chats to find them here.", comment: "Saved: empty"), actionTitle: nil, action: {})
                     }
+                } else {
+                    feedback { SearchEmptyState(query: savedQuery(search)) }
                 }
             }
         }
-        .searchable(text: $search, prompt: String(localized: "Search Saved", comment: "Saved: search by name"))
-        .task(id: savedQuery(search)) {
+        .scrollEdgeEffectStyle(.hard, for: .top)
+        .background(Tone.ground)
+        .navigationTitle(macPlace)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: Binding(get: { search }, set: { text in
+            if savedQuery(text) != savedQuery(search) {
+                reads.changedSearch()
+                state = .loading
+            }
+            search = text
+        }), prompt: String(localized: "Search Saved", comment: "Saved: search by name"))
+        .task(id: reads.searchVersion) {
             // A pause after the last key, as the web's search.
-            if !search.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
+            if !savedQuery(search).isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
             if !Task.isCancelled { await load() }
         }
         .refreshable { await load() }
         .confirmationDialog(
             removing.map { String(localized: "Remove “\($0.title)” from Saved?", comment: "Saved: confirms removing a saved page; the argument is its title") } ?? "",
-            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible
-        ) {
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing
+        ) { output in
             Button(String(localized: "Remove from Saved", comment: "Saved: removes the saved page and its revisions"), role: .destructive) {
-                if let output = removing { Task { await remove(output) } }
+                guard write.claim(output.id) else { return }
+                Task { await remove(output) }
             }
-        } message: {
+            .accessibilityIdentifier("saved.remove.confirm")
+            Button(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), role: .cancel) {}
+        } message: { _ in
             Text(String(localized: "Its revisions are removed. The chat it came from stays.", comment: "Saved: what removing a saved page does"))
         }
+    }
+
+    // A native list sizes its cells from their contents. Page feedback belongs in its own scroll view,
+    // where short content can be centred and larger content still scrolls without resizing a cell.
+    private func feedback<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ScrollView {
+            content()
+                .frame(maxWidth: .infinity)
+                .padding(Space.groupedGutter)
+        }
+        .defaultScrollAnchor(.center, for: .alignment)
+    }
+
+    private func outputList(_ outputs: [SavedOutput]) -> some View {
+        List {
+            Section {
+                ForEach(outputs) { output in row(output) }
+            } footer: {
+                Text(String(localized: "When a saved page reappears in its chat, Dot saves a new revision. Open the page to view or restore earlier revisions.", comment: "Saved: what the list is"))
+            }
+            .listRowInsets(EdgeInsets(top: 0, leading: Space.groupedGutter, bottom: 0, trailing: Space.s))
+            .listRowBackground(Tone.card)
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
     }
 
     private func row(_ output: SavedOutput) -> some View {
@@ -99,27 +188,43 @@ struct SavedPage: View {
                     Image(systemName: "pin.fill").font(.footnote).foregroundStyle(Tone.secondary)
                         .accessibilityLabel(String(localized: "This page is pinned", comment: "Saved: VoiceOver on the pin of a pinned saved page"))
                 }
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Tone.tertiary).accessibilityHidden(true)
             }
-            .padding(.leading, Space.groupedGutter).padding(.trailing, Space.s).padding(.vertical, Space.s)
             .frame(minHeight: Metric.rowWithDescription)
             .contentShape(Rectangle())
         }
-        .buttonStyle(RowPressStyle())
+        .accessibilityIdentifier("saved.row.\(output.id)")
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            // The action opens a dialog; only its confirmed button is destructive.
+            Button { removing = output } label: { removeLabel }
+                .accessibilityIdentifier("saved.remove.swipe.\(output.id)")
+                .tint(Tone.failure).disabled(write.id != nil)
+        }
         .contextMenu {
             Button {
+                guard write.claim(output.id) else { return }
                 Task { await pin(output) }
             } label: { AppMenuLabel(output.pinned ? String(localized: "Unpin from the top", comment: "Saved: context action that takes the pin off a saved page") : String(localized: "Pin to the top", comment: "Saved: context action that keeps a saved page at the top"), systemImage: output.pinned ? "pin.slash" : "pin") }
-            Button(role: .destructive) { removing = output } label: { AppMenuLabel(String(localized: "Remove from Saved", comment: "Saved: removes the saved page and its revisions"), systemImage: "trash") }
+                .disabled(write.id != nil)
+            Button(role: .destructive) { removing = output } label: { removeLabel }
+                .accessibilityIdentifier("saved.remove.menu.\(output.id)")
+                .disabled(write.id != nil)
         }
     }
 
+    private var removeLabel: some View {
+        AppMenuLabel(String(localized: "Remove from Saved", comment: "Saved: removes the saved page and its revisions"), systemImage: "trash")
+    }
+
     private func load() async {
-        let text: String = savedQuery(search)
-        state = await model.read { api throws(DaemonRequestError) in try await api.savedOutputs(matching: text) }
+        guard !Task.isCancelled else { return }
+        let ticket = reads.begin(search)
+        let answer = await model.read { api throws(DaemonRequestError) in try await api.savedOutputs(matching: ticket.query) }
+        guard !Task.isCancelled, reads.accepts(ticket, search: search) else { return }
+        state = answer
     }
 
     private func pin(_ output: SavedOutput) async {
+        defer { write.finish() }
         switch await model.write({ api throws(DaemonRequestError) in try await api.pinSaved(output.id, pinned: !output.pinned) }) {
         case .success: problem = nil
         case .failure(let box): problem = box.failure
@@ -128,11 +233,14 @@ struct SavedPage: View {
     }
 
     private func remove(_ output: SavedOutput) async {
-        switch await model.write({ api throws(DaemonRequestError) in try await api.deleteSaved(output.id) }) {
-        case .success: problem = nil
-        case .failure(let box): problem = box.failure
+        defer { write.finish() }
+        guard let api = model.settingsAPI else { problem = .unreachable; return }
+        do throws(DaemonRequestError) {
+            try await api.deleteSaved(output.id)
+            problem = nil
+        } catch {
+            problem = savedRemovalFailure(error)
         }
-        removing = nil
         await load()
     }
 }

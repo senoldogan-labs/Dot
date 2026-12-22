@@ -4,6 +4,98 @@ import XCTest
 /// fixture daemon: every row is a full tap target (44 pt at least), sits with equal insets left and right, and rows of
 /// the same kind in a page have one height. A difference over 1 pt fails. The measurements are printed for the report.
 final class SettingsDesignUITests: XCTestCase {
+    private func openSaved(_ scene: String = "settings-saved") -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-DotNextScene", scene, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        return app
+    }
+
+    private func savedRow(_ id: String, _ app: XCUIApplication) -> XCUIElement {
+        app.buttons["saved.row.\(id)"]
+    }
+
+    func testSavedOpensAndShowsAnEmptySearchInTurkishLightAndDark() {
+        for scheme in ["light", "dark"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-DotNextScene", "settings-saved", "-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR", "-colorScheme", scheme]
+            app.launch()
+            let plan = savedRow("saved_plan", app)
+            XCTAssertTrue(plan.waitForExistence(timeout: 10), "Saved must leave loading and draw its rows in \(scheme)")
+            let search = app.searchFields.firstMatch
+            if !search.isHittable { app.swipeDown() }
+            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            search.tap()
+            search.typeText("9441")
+            XCTAssertTrue(app.staticTexts["“9441” için sonuç yok"].waitForExistence(timeout: 5), "An empty search must render in \(scheme)")
+            XCTAssertFalse(plan.exists)
+            app.terminate()
+        }
+    }
+
+    func testTrailingActionCancelsThenRemovesOnlyTheChosenCopy() {
+        let app = openSaved()
+        let page = savedRow("saved_plan", app)
+        let file = savedRow("saved_file", app)
+        XCTAssertTrue(page.waitForExistence(timeout: 10))
+        // Cross the full row. Even a long drag must reveal an action, never perform it.
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5)))
+        let remove = app.buttons["saved.remove.swipe.saved_plan"]
+        let confirm = app.buttons["saved.remove.confirm"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Remove “Plan” from Saved?"].exists, "the swipe itself must not confirm or remove")
+        XCTAssertFalse(confirm.exists)
+        remove.tap()
+        XCTAssertTrue(app.staticTexts["Its revisions are removed. The chat it came from stays."].waitForExistence(timeout: 5))
+        let cancel = app.buttons["Cancel"].firstMatch
+        if cancel.exists && cancel.isHittable { cancel.tap() }
+        else {
+            let outside = app.otherElements["PopoverDismissRegion"].firstMatch
+            XCTAssertTrue(outside.waitForExistence(timeout: 5))
+            outside.tap()
+        }
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(page.exists && file.exists)
+        page.swipeLeft()
+        remove.tap()
+        XCTAssertTrue(app.staticTexts["Remove “Plan” from Saved?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(file.exists)
+        // Re-enter via Settings for a fresh read from the same fixture, not a local animation.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Saved"].firstMatch.tap()
+        XCTAssertTrue(file.waitForExistence(timeout: 5))
+        XCTAssertFalse(page.exists)
+    }
+
+    func testMenuFailureKeepsTheRowAndRequiresAnotherConfirmation() {
+        let app = openSaved("settings-saved-write-failure")
+        let menuRemove = app.buttons["saved.remove.menu.saved_file"]
+        let confirm = app.buttons["saved.remove.confirm"]
+        let page = savedRow("saved_plan", app)
+        let file = savedRow("saved_file", app)
+        XCTAssertTrue(file.waitForExistence(timeout: 10))
+        file.press(forDuration: 1)
+        XCTAssertTrue(menuRemove.waitForExistence(timeout: 5))
+        menuRemove.tap()
+        XCTAssertTrue(app.staticTexts["Remove “Notes.txt” from Saved?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Removal unavailable")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(page.exists && file.exists)
+        file.press(forDuration: 1)
+        XCTAssertTrue(menuRemove.waitForExistence(timeout: 5))
+        menuRemove.tap()
+        XCTAssertTrue(app.staticTexts["Remove “Notes.txt” from Saved?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(file.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(page.exists)
+    }
+
     private let scenes: [String] = ["settings-schedules", "settings-rules", "settings-memory", "settings-memory-trash", "settings-agents"]
 
     func testRowsAreFullTargetsWithEqualInsetsAndOneHeightPerKind() throws {
