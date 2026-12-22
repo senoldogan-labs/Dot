@@ -75,3 +75,12 @@ def test_a_text_without_the_value_is_left_as_it_was_written() -> None:
 
 def test_the_mask_is_the_longest_values_though_a_run_of_shorter_ones_is_longer() -> None:
     assert _masked("<aaaaaab>", ("aa",), ("aaab",)) == "<[hidden]>"
+
+
+def test_a_value_that_stands_inside_its_own_mask_does_not_grow_the_text_for_good() -> None:
+    assert mask_values("vault", ("vault",), "[filled from your vault]", 2) == "[filled from your vault]"
+    assert mask_values("a ** b", ("**",), "***", 1) == "a *** b"
+
+
+def test_a_mask_that_makes_a_later_value_with_the_text_beside_it_masks_that_value_too() -> None:
+    assert mask_values("keysuffix", ("***suffix", "key"), "***", 3) == "***"
