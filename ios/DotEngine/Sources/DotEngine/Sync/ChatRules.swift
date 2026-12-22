@@ -161,6 +161,13 @@ public enum AskPhase: Sendable, Equatable {
     }
 }
 
+/// Where a payment's ask stands after the Mac refused its yes with a conflict, by the card's status on the Mac now: a card
+/// still open was answered by nobody (item 3724: a kept payment's yes that could not be delivered opens its card again),
+/// so it takes the answer again; any other was answered elsewhere. `detail` is the Mac's words.
+public func phaseAfterConflict(status: String, detail: String) -> AskPhase {
+    status == "pending" || status == "left" ? .retry(detail) : .answeredElsewhere
+}
+
 public struct DockEntry: Sendable, Equatable, Identifiable {
     public let ask: Ask
     public let phase: AskPhase

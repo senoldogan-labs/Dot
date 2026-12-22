@@ -1109,7 +1109,12 @@ extension AppModel {
                 _ = try await engine.api.approvePayment(
                     approval: ask.id, proof: PaymentProofBody(phone: phoneId(ofKey: engine.api.key) ?? "", signature: signature), allowing: allowing)
             } catch {
-                if error.statusCode == 409 || error.statusCode == 404 {
+                if error.statusCode == 409 {
+                    let phase: AskPhase = await phaseOfRefusedPayment(ask.id, engine: engine, refusal: error)
+                    askPhases[ask.id] = phase
+                    // A card that still takes an answer was not answered here.
+                    if phase.answerable { answeredHere.remove(ask.id) }
+                } else if error.statusCode == 404 {
                     askPhases[ask.id] = .answeredElsewhere
                 } else if let code = error.statusCode {
                     askPhases[ask.id] = .refused("HTTP \(code)")
@@ -1117,6 +1122,16 @@ extension AppModel {
                     askPhases[ask.id] = .retry(String(describing: error))
                 }
             }
+        }
+    }
+
+    /// Reads the card a payment's yes was refused for with a conflict: still open, or answered elsewhere (item 3724). A
+    /// card that cannot be read now takes the answer again; the Mac refuses a second yes to one that was answered.
+    private func phaseOfRefusedPayment(_ approval: String, engine: Engine, refusal: DaemonRequestError) async -> AskPhase {
+        do throws(DaemonRequestError) {
+            return phaseAfterConflict(status: try await engine.api.approval(approval).status, detail: refusal.detail)
+        } catch {
+            return .retry(String(describing: error))
         }
     }
 

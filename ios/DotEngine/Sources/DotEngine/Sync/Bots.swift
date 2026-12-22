@@ -40,7 +40,7 @@ public struct Bot: Sendable, Hashable, Identifiable {
     public let asks: Int
     /// What it carries and why it is overloaded (item 2067); `nil` before the agents were read.
     public let load: BotLoad?
-    /// Whether it exists only as a member of its team (item 2892): the Mac's `team_only`. It has no row of its own in the
+    /// Whether it exists only as a member of its team (items 2892 and 3808): the Mac's `team_only`. It has no row of its own in the
     /// home's list (`listsAsRow`) and is reached inside its team.
     public let teamOnly: Bool
 
@@ -264,12 +264,11 @@ public func bots(
     return [bot(dotRecord)] + agentBots
 }
 
-/// Whether a bot has a row of its own in the home's list (item 2892, pure): not one that exists only as a member of its
-/// team (made with the team, no chat of its own with the owner, the Mac's `team_only`), which is reached inside the team;
-/// unless something of it waits on the owner. Dot always has one. A bot with a chat of its own, and one made on its own
-/// and added to a team later, are not `teamOnly`, so they keep theirs.
-public func listsAsRow(_ bot: Bot) -> Bool {
-    bot.isDot || !bot.teamOnly || bot.asks > 0
+/// Whether a bot has a row of its own in the home's list (items 2892 and 3808, pure): not one that exists only as a
+/// member of a team (no chat of its own with the owner, the Mac's `team_only`), which is reached inside the team; unless
+/// the owner pinned it, or something of it waits on the owner or is unread. Dot always has one.
+public func listsAsRow(_ bot: Bot, pinned: [String]) -> Bool {
+    bot.isDot || !bot.teamOnly || bot.asks > 0 || bot.unread > 0 || pinned.contains(bot.id)
 }
 
 /// How many bots other than `current` have something unread or waiting on the owner: the "‹ N" of a bot's chat and the

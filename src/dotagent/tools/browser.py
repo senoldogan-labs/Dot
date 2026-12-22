@@ -939,6 +939,49 @@ async def _refuse_unpaid_click(
         )
 
 
+def nothing_was_sent(reports: Sequence[StepReport]) -> bool:
+    """Whether no step of a batch reached the page and the owner did none of them themselves, so that nothing the gate
+    counted for the call happened (item 3684). One step that went out, or that may have, keeps it counted."""
+    return all(report.dispatched == "not_sent" and report.outcome != "done" for report in reports)
+
+
+async def _uncount_call(ctx: ToolContext) -> None:
+    """Take back what the gate counted for this call (item 3684), when it counted anything."""
+    if ctx.counted is not None:
+        await ctx.runtime.store.uncount_step(ctx.counted)
+
+
+async def _act_or_uncount(
+    ctx: ToolContext,
+    args: ActArgs,
+    steps: list[Step],
+    approved: dict[str, Element],
+    authorized: ActionInfo,
+    secret_field: SecretFieldCheck,
+) -> ActOutcome:
+    """Run a batch of ``browser_act``, a payment's click once it is checked. What the gate counted for the call (a
+    payment against its site's cap, a pace) stays counted once a step may have gone out, however the call ends; a call
+    that ends before that, or whose steps were all left unsent, takes it back (item 3684)."""
+    may_have_sent: bool = False
+    try:
+        await _refuse_unpaid_click(ctx, steps, approved, authorized)
+        # A payment's click accepts no dialog (:func:`checks_approved`).
+        accept: bool = args.accept_dialogs and ctx.allowance is None
+        may_have_sent = True
+        outcome: ActOutcome = (
+            await ctx.browser.act_as_approved(
+                ctx.thread_id, steps, accept, secret_field, hides_secrets(ctx.approvals), approved
+            )
+            if approved
+            else await ctx.browser.act(ctx.thread_id, steps, accept, secret_field, hides_secrets(ctx.approvals))
+        )
+        may_have_sent = not nothing_was_sent(outcome.steps)
+        return outcome
+    finally:
+        if not may_have_sent:
+            await _uncount_call(ctx)
+
+
 def checks_approved(ctx: ToolContext) -> bool:
     """Whether a batch checks, right before each step acts, that its elements still have the names its card showed
     (item 2647): when the owner or the main model said yes to it, outside yolo and free mode, which stay as they were
@@ -1018,15 +1061,7 @@ def _act_tool() -> RegisteredTool:
         # A payment the owner let Dot click is checked in every mode, yolo and free mode too (:func:`checks_approved`),
         # and accepts no dialog.
         approved: dict[str, Element] = on_cards.get(id(args), {}) if checks_approved(ctx) else {}
-        await _refuse_unpaid_click(ctx, steps, approved, authorized)
-        accept: bool = args.accept_dialogs and ctx.allowance is None
-        outcome: ActOutcome = (
-            await ctx.browser.act_as_approved(
-                ctx.thread_id, steps, accept, noting, hides_secrets(ctx.approvals), approved
-            )
-            if approved
-            else await ctx.browser.act(ctx.thread_id, steps, accept, noting, hides_secrets(ctx.approvals))
-        )
+        outcome: ActOutcome = await _act_or_uncount(ctx, args, steps, approved, authorized, noting)
         # A second, scripted click of a step that sends, posts, pays or removes would do it twice where the first one
         # acted slowly (the review of every module): such a batch is not retried; the page says where it stands.
         if args.retry:
@@ -2180,7 +2215,7 @@ def _create_login_tool() -> RegisteredTool:
             values: dict[VaultFieldKind, SecretStr] = {"username": SecretStr(args.username), "password": password}
             fills: list[VaultFill] = [VaultFill(ref=ref, kind=kind, value=values[kind]) for kind, ref in parts]
             try:
-                view: PageView = await ctx.browser.fill_from_vault(ctx.thread_id, fills, on_site)
+                view: PageView = await ctx.browser.fill_from_vault(ctx.thread_id, fills, on_site, None)
             except Exception as error:
                 # Not filled, so no account holds it: the vault does not keep a login that was never used. A field may
                 # hold part of it already, and a form sent so would make an account with a password kept nowhere.
@@ -2260,7 +2295,7 @@ def _fill_login_tool() -> RegisteredTool:
         # Reading 1Password takes a while, in which the page may have moved.
         _require_same_fill(ctx, authorized, login)
         view: PageView = await ctx.browser.fill_from_vault(
-            ctx.thread_id, fills, lambda address: fills_on(address, login.websites)
+            ctx.thread_id, fills, lambda address: fills_on(address, login.websites), authorized.target
         )
         said: str = (
             f"Filled the {', '.join(kind for kind, _ in parts)} of the login {login.title} from {login.source_name}. "

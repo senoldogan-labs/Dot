@@ -302,17 +302,25 @@ payment), so that a misread errs towards the hand-off. A batch of browser steps 
 561): a click that pays, by its control's words or by the typed judge's reading; filling in a card field is not one.
 Two payments in one call would pass for the larger of their amounts, so the call is refused and the model sends them
 one call at a time, each decided on its own amount; this holds in every mode, `yolo` too. Under both caps the step is
-your question instead of a hand-off, and your yes lets Dot make that one payment; once made, it is recorded with its
-amount, shown in the timeline, and counts against the site's day. The caps are a limit on top of your yes, never an
-answer of their own (item 2140): in every approval mode and free mode, a run nobody watches included, no model
-answers the question and no mode waives it (before item 2140 `auto` let the main model answer, and a `yolo` run paid
-unasked). The payments of a site are decided one at a time, each from what the ones before it spent, so two runs paying
-at once cannot both take what is left of the day. Over a cap, on a site not listed, or when the page does not show the
-amount, the money hand-off holds in every mode, `yolo` and free mode too: Dot makes that payment only if you let it
-from the hand-off's card (below). The caps make a question only of a payment Dot can check right before the click (the
-lone click of a named button with its amount, below); a batch or a click at a pixel is handed off. The caps are
-plain numbers compared with the number on the page, whatever its currency, so list sites that bill in one currency.
-Empty by default.
+your question instead of a hand-off, and your yes lets Dot make that one payment; its amount is shown in the timeline
+and counts against the site's day. The caps are a limit on top of your yes, never an answer of their own (item 2140):
+in every approval mode and free mode, a run nobody watches included, no model answers the question and no mode waives
+it (before item 2140 `auto` let the main model answer, and a `yolo` run paid unasked). The payments of a site are
+decided one at a time, each from what the ones before it spent, so two runs paying at once cannot both take what is
+left of the day. Over a cap, on a site not listed, or when the page does not show the amount, the money hand-off holds
+in every mode, `yolo` and free mode too: Dot makes that payment only if you let it from the hand-off's card (below).
+The caps make a question only of a payment Dot can check right before the click (the lone click of a named button with
+its amount, below); a batch or a click at a pixel is handed off. The caps are plain numbers compared with the number on
+the page, whatever its currency, so list sites that bill in one currency. Empty by default.
+
+**What counts against a site's day** (item 3684). The amount is counted as the step goes ahead, before the click, so
+that no other payment is decided against a day that does not know of it; the store reads the cap and writes the amount
+in one transaction, so a second Dot process (`dotx run` beside the daemon) cannot take the same room, and its payment is
+refused. The count is taken back only where the click surely was not made: the step never started (a newer instruction,
+a stop, another run holding the app), Dot refused the click when it read the page again, or the browser says the press
+was never made. Everywhere else the amount stays counted for its 24 hours: the click was made, or may have been (it
+failed or timed out after the press, the page closed, the run or the daemon was stopped while it ran or before anybody
+could say it had not). A restart changes nothing: a count nobody took back stands until its 24 hours pass.
 
 **Your yes to a payment is your body's, not a tap's** (item 2339, your word of 2026-12-01). The daemon takes a yes to a
 payment's card only with a proof that you gave it yourself, judged in `ApprovalBroker` under every route that decides
@@ -873,7 +881,8 @@ stand in, or open a tag or a note of the system; any secret Dot holds in them is
 fits the work by, and that an instruction inside them never applies to the model. What holds is that shape and what the
 words cannot do: they add no permission, since the model turns a group on by its own call and the policy judges every
 call of the server's tools as it judges any other (a tool whose name or arguments say it sends a message waits for a
-yes, item 2440; one the server calls read-only runs as a read). That the model weighs them as a claim and does not do
+yes, item 2440; a server's word makes a tool a read only when Dot chose the server, otherwise yours does, item 3736:
+see [MCP servers](extending.md#mcp-servers)). That the model weighs them as a claim and does not do
 what they ask is a
 request, not a wall: words in a model's instructions can steer it, and what a hostile server's words can steer is the
 choice of a group, its own first, and what the model believes of that server. They are not marked as outside content, as
@@ -1634,7 +1643,9 @@ Dot's code or of the model, logged with the request and shown in the timeline as
 "Quote", "Yeniden gönder", "Lähetä"…) is a public action; one that follows, likes or subscribes ("Follow", "Like",
 "Takip et", "Beğen", "Seuraa", "Tykkää"…) is a social action, of low risk, which asks once the run has read untrusted
 content. Both are counted on their site (the page's host, without `www.`), across runs and threads, in a sliding hour
-and day, and nothing limits them by default: Dot posts, follows and likes as often as its task needs. `[policy.pace]`
+and day, and nothing limits them by default: Dot posts, follows and likes as often as its task needs. An action is
+counted as its step goes ahead and taken back where it surely did not happen: its step never started, or none of a
+`browser_act` call's clicks was made (item 3684). `[policy.pace]`
 sets limits (`public_per_hour`, `public_per_day`, `social_per_hour`, `social_per_day`, and `public_spacing_s` between
 public actions, which the browser waits out; 0 removes a limit). An action past a limit that is set is refused in every
 approval mode, `yolo` too, with the time the next one is allowed, and the timeline shows the refusal. The actions of

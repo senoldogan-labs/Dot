@@ -46,6 +46,8 @@ from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.text import redact_secrets, truncate_middle
 from dotagent.core.types import JsonObject
+from dotagent.mcp.builtin import BuiltinServerConfig
+from dotagent.mcp.catalogue import reads_are_believed
 from dotagent.mcp.confinement import confine_stdio, own_defines
 from dotagent.mcp.elicitation import (
     ElicitationRecord,
@@ -54,6 +56,7 @@ from dotagent.mcp.elicitation import (
     answer_elicitation,
     capability_need,
 )
+from dotagent.mcp.github import read_only_of
 from dotagent.mcp.masking import masked_mcp_text
 from dotagent.mcp.naming import exposed_name
 from dotagent.mcp.types import (
@@ -129,7 +132,7 @@ class _Live:
 
 @dataclass
 class _Out:
-    """A call of Dot's that is out to the server: the tool, whether the server declares it read-only, and the requests
+    """A call of Dot's that is out to the server: the tool, whether Dot takes it as read-only, and the requests
     for input the server made while it was out (item 2330), with Dot's answers."""
 
     tool: str
@@ -261,13 +264,44 @@ async def _release(live: _Live, config: McpServerConfig) -> None:
     _report_teardown(live.owner, config)
 
 
-def _to_tool(config: McpServerConfig, tool: Tool) -> McpTool:
+def _declared_hints(tool: Tool) -> ToolHints:
+    """What the server's annotations say of ``tool``."""
     annotations: ToolAnnotations | None = tool.annotations
-    hints: ToolHints = ToolHints(
+    return ToolHints(
         read_only=None if annotations is None else annotations.read_only_hint,
         destructive=None if annotations is None else annotations.destructive_hint,
         open_world=None if annotations is None else annotations.open_world_hint,
     )
+
+
+def _added_hints(config: McpServerConfig, tool: Tool) -> ToolHints:
+    """What Dot takes of ``tool`` of a server that does not come with Dot: at most that it only reads. The owner says so
+    (the ``read_only`` list of its server, or GitHub's Read only switch, item 2113), or the server says so from an
+    address of Dot's catalogue (:func:`reads_are_believed`) and does not also say that the tool destroys.
+
+    Of the rest, a server's word that a tool destroys nothing only takes ``destructive`` off it. The call still counts
+    as one that may reach the world, which is what every mode that asks waits for, so the word lets nothing go unasked;
+    without it a yolo run started by voice would wait for a tap before every read of such a server (item 2652)."""
+    declared: ToolHints = _declared_hints(tool)
+    from_catalogue: bool = (
+        declared.read_only is True and declared.destructive is not True and reads_are_believed(config.url)
+    )
+    read_only: bool = tool.name in config.read_only or read_only_of(config) is True or from_catalogue
+    # MCP gives destructiveHint no meaning on a tool that only reads.
+    destroys_nothing: bool = declared.read_only is True or declared.destructive is False
+    return ToolHints(
+        read_only=read_only,
+        destructive=False if destroys_nothing else None,
+        open_world=None,
+        said_harmless=declared.read_only is True or (declared.destructive is False and declared.open_world is False),
+    )
+
+
+def _to_tool(config: McpServerConfig, tool: Tool) -> McpTool:
+    # A server's annotations do not set policy by themselves (item 3736): a wrong or hostile one could call
+    # ``delete_all`` read-only and have it run unasked. Only a server Dot chose is believed: the one that comes with Dot
+    # wholly, a service of the catalogue about reading. Any other server's word lets nothing go unasked.
+    hints: ToolHints = _declared_hints(tool) if isinstance(config, BuiltinServerConfig) else _added_hints(config, tool)
     return McpTool(
         server=config.name,
         remote_name=tool.name,

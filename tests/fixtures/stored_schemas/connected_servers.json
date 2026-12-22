@@ -58,7 +58,7 @@
     },
     "McpServerConfig": {
       "additionalProperties": false,
-      "description": "One MCP server Dot talks to (a ``[[mcp]]`` table): a ``command`` it starts and talks to over standard input and\noutput, or a ``url`` it connects to over streamable HTTP (``transport = \"http\"``, the default for a URL) or the\nolder SSE transport (``transport = \"sse\"``).\n\nValues of ``env`` and ``headers`` may refer to secrets as ``${NAME}``; they are looked up like API keys\n(environment, ``.env``, Keychain). ``allow`` lists the server's tools to offer to the model (empty: all of them, up\nto a limit). ``oauth`` says that a server at a URL is signed in to as MCP's authorization asks, on Settings ›\nConnect apps (item 279): Dot then sends the access token it keeps for the server and renews it. ``cwd`` is the\nfolder a server Dot starts (a ``command``) starts in, a whole path; the workspace when it names none (item 637). The\nweb-research server that comes with Dot starts in its own data folder, where a run cannot write, so that no file\na run leaves in the workspace runs in it or in a program it starts. ``description`` is what\nthe server is for, in the owner's own words (item 659): the line of its tool group in a run's instructions says it,\nand nothing the server says of itself, which stands there only for a server with no description. ``owner_client``\nis an OAuth client the owner registered for a server that signs in (``oauth = true``) but registers no client\nitself (:class:`McpOwnerClient`).",
+      "description": "One MCP server Dot talks to (a ``[[mcp]]`` table): a ``command`` it starts and talks to over standard input and\noutput, or a ``url`` it connects to over streamable HTTP (``transport = \"http\"``, the default for a URL) or the\nolder SSE transport (``transport = \"sse\"``).\n\nValues of ``env`` and ``headers`` may refer to secrets as ``${NAME}``; they are looked up like API keys\n(environment, ``.env``, Keychain). ``allow`` lists the server's tools to offer to the model (empty: all of them, up\nto a limit). ``oauth`` says that a server at a URL is signed in to as MCP's authorization asks, on Settings ›\nConnect apps (item 279): Dot then sends the access token it keeps for the server and renews it. ``read_only``\nnames the server's tools that the owner says only read (item 3736): a server is not believed about that unless Dot\nchose it (:class:`dotagent.mcp.types.ToolHints`), so a tool of another that is not named may change things.\n``cwd`` is the\nfolder a server Dot starts (a ``command``) starts in, a whole path; the workspace when it names none (item 637). The\nweb-research server that comes with Dot starts in its own data folder, where a run cannot write, so that no file\na run leaves in the workspace runs in it or in a program it starts. ``description`` is what\nthe server is for, in the owner's own words (item 659): the line of its tool group in a run's instructions says it,\nand nothing the server says of itself, which stands there only for a server with no description. ``owner_client``\nis an OAuth client the owner registered for a server that signs in (``oauth = true``) but registers no client\nitself (:class:`McpOwnerClient`).",
       "properties": {
         "allow": {
           "items": {
@@ -162,6 +162,13 @@
             }
           ],
           "default": null
+        },
+        "read_only": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Read Only",
+          "type": "array"
         },
         "startup_timeout_s": {
           "default": 60.0,

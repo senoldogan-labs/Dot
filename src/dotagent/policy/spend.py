@@ -8,8 +8,10 @@ both caps the policy asks the owner instead of handing the step to them, and the
 over either cap it is handed to them. The caps are a limit on top of the owner's yes, never an answer of their own: in
 every approval mode and free mode, a run nobody watches included, the question is the owner's, never the review
 model's, and no mode waives it (item 2140; before it ``auto`` let the main model answer and ``yolo`` paid unasked).
-The spend is recorded once the step goes ahead on the owner's yes, and counts against the site's day. The caps are plain
-numbers compared with the number on the page, whatever its currency: set caps for sites that bill in one currency.
+The spend is counted against the site's day as the step goes ahead on the owner's yes, before the click, so that no
+other payment is decided without it; it is taken back only where the click surely was not made, and a payment that may
+have gone out stays counted (item 3684). The caps are plain numbers compared with the number on the page, whatever its
+currency: set caps for sites that bill in one currency.
 """
 
 import re

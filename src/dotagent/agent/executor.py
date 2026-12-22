@@ -45,10 +45,9 @@ from dotagent.core.text import (
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData, ToolCall, ToolSpec, invalid_arguments_text
 from dotagent.mcp.masking import masked_error
-from dotagent.policy.payment_allow import PaymentAllowance
 from dotagent.policy.types import TAINTING_KINDS, ActionInfo, ApprovalMode
 from dotagent.secrets import known_secrets
-from dotagent.store.models import OwnerWord
+from dotagent.store.models import CountedStep, OwnerWord
 from dotagent.tools.apple import APPLE_SCRIPT_TOOL, script_apps
 from dotagent.tools.base import CallTraits, PreparedCall, RegisteredTool, ToolResult, fail, ok, refuse
 from dotagent.tools.channels import channel_of
@@ -605,6 +604,7 @@ async def _authorize_unless_superseded(
         await asyncio.wait({deciding, steered}, return_when=asyncio.FIRST_COMPLETED)
     except BaseException:
         await _cancelled([deciding, steered])
+        await _discard_yes(ctx, deciding)
         raise
     if not guard():
         await _cancelled([steered])
@@ -617,12 +617,47 @@ async def _authorize_unless_superseded(
     error: BaseException | None = deciding.exception()
     if error is not None and not isinstance(error, _Superseded):
         raise error
-    if error is None:
-        # The yes came just before the instruction: the payment allowance it made is not left held for the click.
-        allowance: PaymentAllowance | None = deciding.result().allowance
-        if allowance is not None:
-            ctx.runtime.approvals.take_allowance(allowance.id)
+    # The yes came just before the instruction.
+    await _discard_yes(ctx, deciding)
     raise _Superseded
+
+
+async def _discard_yes(ctx: ToolContext, deciding: "asyncio.Future[Authorization]") -> None:
+    """Take back what the gate's yes made and counted for a step that will not run, when it came to one: the payment
+    allowance is not left held for the click, and nothing is left counted for it (item 3684)."""
+    if deciding.cancelled() or deciding.exception() is not None:
+        return
+    authorized: Authorization = deciding.result()
+    if authorized.allowance is not None:
+        ctx.runtime.approvals.take_allowance(authorized.allowance.id)
+    await _uncount(ctx, authorized.counted)
+
+
+async def _uncount(ctx: ToolContext, counted: CountedStep | None) -> None:
+    """Take back what the gate counted for a step that did not happen (item 3684), when it counted anything."""
+    if counted is not None:
+        await ctx.runtime.store.uncount_step(counted)
+
+
+async def _start_step(
+    ctx: ToolContext, gate: RunGate, tool_name: str, call_name: str, action: ActionInfo, counted: CountedStep | None
+) -> tuple[float, str | None]:
+    """Between the gate's yes and the step: wait while the owner holds the run, then take what the step acts on. Returns
+    the seconds held and, when another run has taken it, why the step does not run. What the gate counted is taken back
+    for a step that ends here, superseded, stopped or refused (item 3684)."""
+    try:
+        _require_current(ctx)
+        held_s: float = await gate.wait_free() if _waits_for_hold(tool_name, ctx.approvals) else 0.0
+        # The wait may have been long, and another run may have taken the app or changed the file since: checked again,
+        # and from here the check and the footprint are one step, before the call runs (item 305).
+        _require_current(ctx)
+        taken: str | None = ctx.runtime.peers.take(ctx.run_id, call_name, action)
+    except BaseException:
+        await _uncount(ctx, counted)
+        raise
+    if taken is not None:
+        await _uncount(ctx, counted)
+    return held_s, taken
 
 
 async def _run_once(
@@ -834,14 +869,9 @@ async def _run_checked(
             # What the user wrote when approving the call: the model reads it with the result, a failed one's too.
             note, decision = authorized.note, authorized.decision
             allowance_id = None if authorized.allowance is None else authorized.allowance.id
-            _require_current(ctx)
-            held_s: float = await gate.wait_free() if _waits_for_hold(tool.spec.name, ctx.approvals) else 0.0
+            held_s, taken = await _start_step(ctx, gate, tool.spec.name, call.name, action, authorized.counted)
         finally:
             at_gate.seconds += time.monotonic() - asked_at
-        # The wait may have been long, and another run may have taken the app or changed the file since: checked again,
-        # and from here the check and the footprint are one step, before the call runs (item 305).
-        _require_current(ctx)
-        taken: str | None = ctx.runtime.peers.take(ctx.run_id, call.name, action)
         if taken is not None:
             return _Checked(_with_approval_note(fail(taken), note), action, at_gate.seconds, decision)
         run_ctx: ToolContext = replace(
@@ -849,6 +879,7 @@ async def _run_checked(
             nested=nesting,
             approved=answered_yes(decision),
             allowance=authorized.allowance,
+            counted=authorized.counted,
         )
         max_attempts: int = 2 if call_retries(tool, call.arguments) else 1
         tried: _Tried = await _attempted(prepared, tool, run_ctx, gate, max_attempts, limit_s, at_gate, in_tool)

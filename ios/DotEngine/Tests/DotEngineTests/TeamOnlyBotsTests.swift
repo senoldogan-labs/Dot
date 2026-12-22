@@ -4,8 +4,8 @@ import XCTest
 @testable import DotEngine
 
 /// A bot that exists only as a member of its team has no row of its own in the home's list (item 2892): the Mac says so
-/// with `team_only`, and the phone's list leaves it out; a bot with a chat of its own, or made on its own and added to a
-/// team later (the Mac says `team_only: false` for both), keeps its row.
+/// with `team_only`, and the phone's list leaves it out; a bot with a chat of its own or in no team (the Mac says
+/// `team_only: false` for both) keeps its row.
 final class TeamOnlyBotsTests: XCTestCase {
     private func record(_ id: String, _ name: String) -> AgentRecord {
         AgentRecord(
@@ -30,14 +30,14 @@ final class TeamOnlyBotsTests: XCTestCase {
             AgentSummary(record: record("dot", "Dot"), home: nil, load: nil),
             AgentSummary(record: record("editor", "X Editor"), home: nil, load: nil, teamOnly: true),
             AgentSummary(record: record("radar", "X Radar"), home: nil, load: nil, teamOnly: true),
-            // Made on its own and added to a team later, and one the owner chats with: the Mac says `team_only: false`.
+            // One in no team, and one the owner chats with: the Mac says `team_only: false`.
             AgentSummary(record: record("solo", "Solo"), home: nil, load: nil),
             AgentSummary(record: record("writer", "X Reply Writer"), home: nil, load: nil),
         ]
         let all: [Bot] = built(agents, rows: [home(of: "writer", id: "t-writer")])
         XCTAssertEqual(all.filter(\.teamOnly).map(\.id).sorted(), ["editor", "radar"])
-        XCTAssertEqual(all.filter(listsAsRow).map(\.id).sorted(), ["dot", "solo", "writer"])
-        XCTAssertEqual(orderedChatIDs(bots: all.filter(listsAsRow), groups: [], pinned: []).sorted(), ["dot", "solo", "writer"])
+        XCTAssertEqual(all.filter { listsAsRow($0, pinned: []) }.map(\.id).sorted(), ["dot", "solo", "writer"])
+        XCTAssertEqual(orderedChatIDs(bots: all.filter { listsAsRow($0, pinned: []) }, groups: [], pinned: []).sorted(), ["dot", "solo", "writer"])
     }
 
     func testATeamOnlyBotWithSomethingWaitingOnTheOwnerStaysInSight() {
@@ -47,8 +47,24 @@ final class TeamOnlyBotsTests: XCTestCase {
         ]
         let asking: ThreadRow = ThreadRow(
             summary: home(of: "editor", id: "t-ask").summary, revision: 1, asks: 1, helpers: 0, background: [])
-        XCTAssertEqual(built(agents).filter(listsAsRow).map(\.id), ["dot"])
-        XCTAssertEqual(built(agents, rows: [asking]).filter(listsAsRow).map(\.id).sorted(), ["dot", "editor"])
+        XCTAssertEqual(built(agents).filter { listsAsRow($0, pinned: []) }.map(\.id), ["dot"])
+        XCTAssertEqual(built(agents, rows: [asking]).filter { listsAsRow($0, pinned: []) }.map(\.id).sorted(), ["dot", "editor"])
+    }
+
+    /// Item 3808: the owner's own pin and an unread answer keep the row, so nothing they chose or missed goes with it.
+    func testATeamOnlyBotTheOwnerPinnedOrHasSomethingUnreadStaysInSight() {
+        let agents: [AgentSummary] = [
+            AgentSummary(record: record("dot", "Dot"), home: nil, load: nil),
+            AgentSummary(record: record("editor", "X Editor"), home: nil, load: nil, teamOnly: true),
+            AgentSummary(record: record("radar", "X Radar"), home: nil, load: nil, teamOnly: true),
+        ]
+        XCTAssertEqual(built(agents).filter { listsAsRow($0, pinned: ["radar"]) }.map(\.id).sorted(), ["dot", "radar"])
+        let unread: ThreadRow = ThreadRow(
+            summary: ThreadSummary(
+                id: "t-new", title: "Chat", source: "ui", createdAt: 50, updatedAt: 50, pinnedAt: nil, runCount: 1, latestRunId: "r-new",
+                latestStatus: "done", latestCreatedAt: 50, unread: true, actorId: "editor", lastMessage: "Hi", lastRole: "assistant"),
+            revision: 1, asks: 0, helpers: 0, background: [])
+        XCTAssertEqual(built(agents, rows: [unread]).filter { listsAsRow($0, pinned: []) }.map(\.id).sorted(), ["dot", "editor"])
     }
 
     func testTeamOnlyIsReadFromTheMacAndKeptThroughTheCache() throws {

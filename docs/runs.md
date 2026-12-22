@@ -809,7 +809,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   an action already under way keeps its real result. A tool waiting for your approval gives way at once: its
   card is closed and nothing a yes would have recorded (its pace, spend, payment allowance or correspondent)
   is recorded for it. A step past its yes that waits out its site's pace spacing gives way the same way, and its
-  correspondent and spend are recorded only once that wait is over (item 3791). A quiet reaction and a note of Dot's from another run (a helper's report) do not stop a step, and the final
+  correspondent and spend are recorded only once that wait is over (item 3791). One superseded or stopped after that
+  record and before its action starts has its spend and pace taken back (item 3684). A quiet reaction and a note of Dot's from another run (a helper's report) do not stop a step, and the final
   step past the run's limit still ends at that limit (item 3632).
 - A follow-up sent while a run works is always a steer (item 2441, the owner's decision of 2026-11-28; item 2772, the
   owner's decision of 2026-12-07, which took the **Queue** choice from the composer, its menu of both ways, ⌘⇧Enter with
