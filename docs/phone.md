@@ -1935,9 +1935,11 @@ behind, and a stream opened again from the cursors, read each run a little behin
 come again: keep one per id. Traffic in unrelated chats does not fill this stream’s queue (item 2987). The private
 snapshots a run needs to resume are kept in the store, not sent to clients.
 
-**`GET /api/threads/stream`** is the list's: the kinds of `/api/stream` (a run queued, started or ended, an approval
-asked or decided, a queue changed...) and `thread_changed` of every chat, a deleted one with `deleted: true`; never a
-run's own steps; `resync` when it fell behind (read the list again).
+**`GET /api/threads/stream`** is the list's: first `synchronized` with the newest revision of any chat (`runs` is
+empty), told once the stream hears every change, so a list read at an older `revision` is read again; then the kinds
+of `/api/stream` (a run queued, started or ended, an approval asked or decided, a queue changed...) and
+`thread_changed` of every chat, a deleted one with `deleted: true`; never a run's own steps; `resync` when it fell
+behind (read the list again).
 
 A run's stream and a chat's stream that fell so far behind that words being written were lost send a `delta` of `kind`
 `reset` for each run that lost some before they write on, so a client never joins words across a hole; the step's stored

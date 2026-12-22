@@ -190,6 +190,10 @@ async def test_a_chats_view_holds_its_state_at_a_revision_that_every_writer_move
         assert stream.status_code == 200
         frames: AsyncIterator[Frame] = _frames(stream)
         async with aclosing(frames):
+            # A list read before the stream was open knows from this whether it is behind (item 3709).
+            opened: Frame = await anext(frames)
+            newest: int = await store.newest_thread_revision()
+            assert (opened.kind, opened.event.data) == ("synchronized", {"revision": newest, "runs": {}})
             assert (await http.patch(f"/api/threads/{chat.id}", json={"title": "Renamed"})).status_code == 204
             renamed: dict[str, object] = await _changed(frames, chat.id)
             assert int(renamed["revision"]) > first and renamed["deleted"] is False  # type: ignore[call-overload]

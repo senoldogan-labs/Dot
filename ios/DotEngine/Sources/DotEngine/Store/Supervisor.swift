@@ -73,6 +73,9 @@ public actor Supervisor {
     /// How many screens hold each chat open (item 1913): a chat shown twice (a switch back to it before the old screen
     /// went, a chat and its helper's) stays open until the last one leaves, whichever order their calls arrive in.
     private var openCounts: [String: Int] = [:]
+    /// How many reads of the list failed in a row, and the stream's connection the next try waits on (item 3709).
+    private var listFailures: Int = 0
+    private var listRetry: Heartbeat?
     private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "supervisor")
 
     public init(api: DaemonAPI, store: SyncStore, outbox: Outbox, link: LinkWatcher, clock: any EngineClock, jitter: @escaping @Sendable () -> Double, phoneAsks: PhoneAskLoop? = nil) {
@@ -147,8 +150,9 @@ public actor Supervisor {
         openCounts[thread, default: 0] += 1
         await store.chatOpened(thread)
         await seeOpenChats()
-        guard loops[.chat(thread)] == nil else { return }
-        run(.chat(thread))
+        // Meanwhile the chat may have been left or the app put away, and nothing would end a stream opened now (item 3709).
+        guard openCounts[thread] != nil else { return }
+        if backgroundAt == nil { run(.chat(thread)) } else { paused.insert(.chat(thread)) }
     }
 
     /// Leaves a chat: once no screen holds it, its stream ends and its picture is saved.
@@ -174,14 +178,18 @@ public actor Supervisor {
         await phoneAsks?.stop()
         await api.connectionBroke()
         await store.persistAll()
+        // Back in front already (item 3709): the outbox that was started again goes on.
+        guard backgroundAt != nil else { return }
         await outbox.suspend()
     }
 
     /// The app is back: the streams ended in the background are opened again from their cursors.
     public func enterForeground() async {
-        await outbox.start()
         backgroundAt = nil
+        await outbox.start()
         await seeOpenChats()
+        // Away again meanwhile (item 3709): what was paused stays so until the next return.
+        guard backgroundAt == nil else { return }
         let resumed: Set<Key> = paused
         paused = []
         if halted {
@@ -623,6 +631,7 @@ public actor Supervisor {
         guard !isStopped, !Task.isCancelled else { return }
         do {
             let view: ThreadsView = try await api.threadsView(limit: listLimit)
+            listFailures = 0
             // A read stopped on the wire leaves the store and its cache as they are (item 3606).
             guard !isStopped, !Task.isCancelled else { return }
             // The list's end says whether this read is what made it live, and wakes the outbox then (issue 1865): a resync
@@ -639,7 +648,28 @@ public actor Supervisor {
             if case .unproven = error { await store.set(transport: .notYourDot) }
             if case .daemonTooOld = error { await halt(saying: .daemonTooOld) }
             if error.statusCode == 404 { await halt(saying: .daemonTooOld) }
+            // A refused key is never asked again by a clock.
+            if case .unproven = error { return }
+            if error.statusCode != 401, error.statusCode != 403 { readListAgain() }
         }
+    }
+
+    /// A list read that failed while the list's stream stays open is tried again with the streams' backoff (item 3709):
+    /// no stream would ask for it before the next change. A stream that opens again reads the list itself.
+    private func readListAgain() {
+        listFailures += 1
+        let failures: Int = listFailures
+        guard let beat: Heartbeat = beats[.list], listRetry !== beat else { return }
+        listRetry = beat
+        spawn { [weak self] in await self?.retryList(after: failures, on: beat) }
+    }
+
+    private func retryList(after failures: Int, on beat: Heartbeat) async {
+        let seen: Int = await waker.current
+        await waker.wait(seconds: reconnectWait(attempt: failures, jitter: jitter()), clock: clock, seen: seen)
+        if listRetry === beat { listRetry = nil }
+        guard !isStopped, !Task.isCancelled, beats[.list] === beat, listFailures > 0 else { return }
+        await readList()
     }
 
     /// Reads a chat's view; a read that fails while the chat is open is tried again with the streams' backoff.
