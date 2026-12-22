@@ -113,7 +113,7 @@ _QUOTE: str = r"(?:\\*+[\"']|\\++u0022)"
 # other things as a call or in angle brackets (``bytearray(b'…')``, ``<Kind.KEY: '…'>``), whose name opens the value. In
 # a text with a part cut out, the quote before a name may be gone or end the string before it, so a name of letters is
 # known by the quote after it alone.
-_PREFIX: str = r"(?:[rR][bB]?|[bB][rR]?|[uU])?"
+_PREFIX: str = r"(?:[rR][bBfF]?|[bBfF][rR]?|[uU])?"
 _IN_ROUND_BRACKETS: str = (
     rf"(?:{_PREFIX}{_QUOTE}|[\d(\[{{<]|[+-](?:\d|inf|nan)|(?:None|True|False|Ellipsis|nan|inf)\s*+,"
     r"|[A-Za-z_][\w.]*+(?:\(|\s*+,(?=[^()\"'\n]*+[\"'])))"
