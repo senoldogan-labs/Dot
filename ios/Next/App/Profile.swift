@@ -13,7 +13,7 @@ import SwiftUI
 // `BotProfile` and `GroupProfile` fill it.
 
 /// The height of a profile's face: a bot's, and the overlapping faces of a group chat's bots.
-let profileFaceSize: CGFloat = 96
+let profileFaceSize: CGFloat = 64
 
 /// The statuses of a chat whose run is at work (queued, running or ending): a chat that only waits on the owner is not.
 private let workingStatuses: Set<String> = ["queued", "running", "ending"]

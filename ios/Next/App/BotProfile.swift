@@ -38,6 +38,12 @@ struct PushedBotProfile: View {
     }
 }
 
+/// The line under a bot's name on its profile: its role. Dot has none: the owner knows who Dot is (issue 2980).
+func profileLine(_ bot: Bot) -> String? {
+    if bot.isDot { return nil }
+    return bot.record.role.isEmpty ? String(localized: "No role yet", comment: "Agents: an agent with no role") : bot.record.role
+}
+
 struct BotProfile: View {
     let botId: String
     /// Opens a chat of the bot in its chat screen (and closes the profile).
@@ -72,7 +78,7 @@ struct BotProfile: View {
                 if let problem { FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: nil) }
                 if let recordProblem { FailureBanner(failure: recordProblem, macPlace: agentsOnTheMac, retry: { Task { await loadRecord() } }) }
                 ProfileLayout(
-                    name: bot.record.name, line: bot.record.role.isEmpty ? String(localized: "No role yet", comment: "Agents: an agent with no role") : shownRole(bot.record), edit: bot.isDot ? nil : { editing = true },
+                    name: bot.record.name, line: profileLine(bot), edit: bot.isDot ? nil : { editing = true },
                     chats: bot.chats.map(\.summary),
                     configureTitle: String(localized: "Advanced", comment: "Bot profile: technical settings"),
                     muteKey: bot.id,
