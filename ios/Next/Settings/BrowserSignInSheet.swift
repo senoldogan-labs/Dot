@@ -164,6 +164,7 @@ struct BrowserSignInSheet: View {
     @State private var control: SignInControl
     @State private var address: String = ""
     @State private var typing: Bool = false
+    @FocusState private var addressing: Bool
     let finished: () -> Void
     init(session: String, finished: @escaping () -> Void) {
         _control = State(initialValue: SignInControl(session: session))
@@ -185,7 +186,11 @@ struct BrowserSignInSheet: View {
                 TextField(control.host.isEmpty ? String(localized: "Address", comment: "Sign-in: where to go") : control.host, text: $address)
                     .textRole(.body)
                     .foregroundStyle(Tone.text)
+                    .focused($addressing)
                     .frame(minHeight: Metric.hit)
+                    // The field itself is as tall as its words: a tap in the rest of its 44 pt opens it too.
+                    .contentShape(Rectangle())
+                    .onTapGesture { addressing = true }
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
