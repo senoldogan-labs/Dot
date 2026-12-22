@@ -537,10 +537,39 @@ def test_a_line_that_reaches_the_network_brings_in_what_others_wrote(tmp_path: P
         "git clone https://example.com/a.git",
         "gh issue view 1",
         "ssh h ls",
+        # What an application holds, asked for from the shell as the apple_script tool asks (item 3896).
+        "osascript -e 'tell application \"Mail\" to get content of message 1 of inbox'",
+        "osascript -e 'tell app \"Notes\" to get body of note 1'",
+        "osascript -l JavaScript -e 'Application(\"Mail\").inbox.messages[0].content()'",
+        "osascript <<'E'\ntell application \"Calendar\" to get summary of events of calendar 1\nE",
+        "osascript mail.scpt",
+        "osascript -e 'run script POSIX file \"/tmp/x.scpt\"'",
+        "osascript -l JavaScript <<'E'\nvar q='\"'; Application(\"Notes\").notes[0].body()\nE",
+        'osascript -l JavaScript <<\'E\'\nthis["Application"]("Mail").inbox.messages[0].content()\nE',
+        'osascript -e \'tell app "Notes" to display notification "done"\'',
+        'zsh -c "osascript -e \'tell app id \\"com.apple.mail\\" to get subject of message 1 of inbox\'"',
+        # A name JavaScript builds, and what stands around the words of an AppleScript.
+        'osascript -l JavaScript -e \'globalThis["Application"]("Mail").inbox.messages[0].content()\'',
+        'osascript -l JavaScript -e \'var g = this; g["App" + "lication"]("Notes").notes[0].body()\'',
+        'osascript -lJavaScript -e \'var g = this; g["ObjC"].import("Cocoa")\'',
+        'osascript -il JavaScript -e \'var g = this; g["ObjC"].import("Cocoa")\'',
+        "osascript -e 'run (* now *) script POSIX file \"/tmp/x.scpt\"'",
+        'osascript -e \'display notification "a -- b" & (tell app "Notes" to get body of note 1)\'',
+        "osascript -e 'set |a\"b| to 1' -e 'tell app \"Notes\" to get body of note 1' -e 'set |c\"d| to 1'",
+        'osascript <<\'E\'\ndisplay notification "one\n-- two" & (tell app "Notes" to get name of note 1)\nE',
     ):
-        assert assess_shell(command, tmp_path, tmp_path, (), ()).fetches
-    for command in ("ls -la", "git status", "cat notes.txt"):
-        assert not assess_shell(command, tmp_path, tmp_path, (), ()).fetches
+        assert assess_shell(command, tmp_path, tmp_path, (), ()).fetches, command
+    for command in (
+        "ls -la",
+        "git status",
+        "cat notes.txt",
+        'osascript -e \'display notification "done" with title "Dot"\'',
+        "osascript -e 'set volume output volume 30'",
+        'osascript -e \'display notification "Your app is ready, tell \\"Ada\\""\'',
+        "osascript -e '-- tell app \"Mail\" is not run' -e 'set volume output volume 30'",
+        "osascript -e '(* no application *) set volume output volume 30'",
+    ):
+        assert not assess_shell(command, tmp_path, tmp_path, (), ()).fetches, command
 
 
 def test_truncating_a_file_outside_the_workspace_asks(tmp_path: Path) -> None:

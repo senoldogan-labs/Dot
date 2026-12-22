@@ -1,5 +1,6 @@
 """Which reads of the workspace's folders of third-party files count as untrusted (item 494)."""
 
+import time
 from pathlib import Path
 
 import pytest
@@ -42,6 +43,8 @@ def test_a_shell_line_counts_when_it_names_such_a_path_or_runs_there(tmp_path: P
     workspace: Path = expand_path(str(tmp_path), tmp_path)
     kept: Path = workspace / "mcp-results"
     assert mentions_third_party(f"tail -n 50 {kept}/srv-tool.txt", workspace, workspace)
+    # The folder is there: its bare name in a line would count, and other words that hold it do not.
+    (workspace / "crawl").mkdir()
     assert mentions_third_party(f"jq . '{kept}/srv-tool.txt'", Path("/"), workspace)
     assert mentions_third_party("head -c 500 mcp-results/srv-tool.txt", workspace, workspace)
     assert mentions_third_party("cat ./crawl/host/001.md", workspace, workspace)
@@ -50,6 +53,75 @@ def test_a_shell_line_counts_when_it_names_such_a_path_or_runs_there(tmp_path: P
     assert not mentions_third_party("uv run pytest tests/smoke/test_crawl.py", workspace, workspace)
     assert not mentions_third_party("grep web_crawl src/dotagent/mcp-results.py", workspace, workspace)
     assert not mentions_third_party("cat crawl/index.md", Path("/"), workspace)
+
+
+def test_a_file_the_browser_downloaded_counts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home: Path = expand_path(str(tmp_path), tmp_path) / "Application Support" / "Dot"
+    monkeypatch.setenv("DOT_HOME", str(home))
+    workspace: Path = home / "workspace"
+    letter: Path = home / "downloads" / "letter.txt"
+    assert holds_third_party(letter, workspace)
+    assert matches_third_party([f"{letter}:1:x"], home, workspace)
+    assert mentions_third_party(f"cat '{letter}'", workspace, workspace)
+    assert mentions_third_party("cat " + str(letter).replace(" ", "\\ "), workspace, workspace)
+    assert mentions_third_party("cat letter.txt", home / "downloads", workspace)
+    assert not holds_third_party(home / "uploads" / "letter.txt", workspace)
+    assert not mentions_third_party("ls downloads", workspace, workspace)
+    for line in (
+        "cat ../downloads/letter.txt",
+        "cd ../downloads && cat letter.txt",
+        "wc -l <../../Dot/downloads/letter.txt",
+        "cat ../../../Application\\ Support/Dot/downloads/letter.txt",
+        "cat notes/../crawl/index.md",
+    ):
+        assert mentions_third_party(line, workspace, workspace), line
+    assert not mentions_third_party("cat ../uploads/letter.txt", workspace, workspace)
+    assert not mentions_third_party("ls ..", workspace, workspace)
+
+
+def test_a_third_party_file_named_from_the_home_folder_counts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home: Path = expand_path(str(tmp_path), tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("DOT_HOME", str(home / ".dot"))
+    workspace: Path = home / "work"
+    for line in ("cat ~/.dot/downloads/a", 'cat "$HOME/.dot/downloads/a"', "cat ${HOME}/x/../.dot/downloads/a"):
+        assert mentions_third_party(line, workspace, workspace), line
+    assert not mentions_third_party('cat "$HOME/.dot/notes.md"', workspace, workspace)
+
+
+def test_a_third_party_file_whose_path_has_a_space_and_quotes_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home: Path = expand_path(str(tmp_path), tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("DOT_HOME", str(home / "Application Support" / "Dot"))
+    workspace: Path = home / "work" / "here"
+    for line in (
+        'cat "$HOME/Application Support/Dot/downloads/a.txt"',
+        'cat "${HOME}/Application Support/Dot/downloads/a.txt" | head',
+        'cat "../../Application Support/Dot/downloads/a.txt"',
+        "cat '../../Application Support'/Dot/downloads/a.txt",
+        'cat "$HOME"/Application\\ Support/Dot/downloads/a.txt',
+        f'cat {home}/"Application Support"/Dot/downloads/a.txt',
+        'cat ~/"Application Support/Dot/downloads"/*.txt',
+        "zsh -c 'cat \"$HOME/Application Support/Dot/downloads/a.txt\"'",
+        "python3 -c \"print(open('../../Application Support/Dot/downloads/a.txt').read())\"",
+        'cd "$HOME/Application Support/Dot"/downloads; cat a.txt',
+    ):
+        assert mentions_third_party(line, workspace, workspace), line
+    for line in (
+        'cat "$HOME/Application Support/Dot/uploads/a.txt"',
+        'echo "it\'s in the downloads of Dot"',
+        "zsh -c 'cat \"$HOME/Application Support/Dot/config.toml\"'",
+    ):
+        assert not mentions_third_party(line, workspace, workspace), line
+
+
+@pytest.mark.parametrize("part", ['"', "'", "\\", 'a"', "'\"", '\\"', "a ", '"a b" ', "../", "'\"\\\\\"' "])
+def test_a_long_line_is_read_for_paths_in_no_time(tmp_path: Path, part: str) -> None:
+    began: float = time.process_time()
+    mentions_third_party(part * 30_000, tmp_path, tmp_path)
+    assert time.process_time() - began < 3
 
 
 def test_a_folder_of_third_party_files_is_known_in_any_letter_case(tmp_path: Path) -> None:

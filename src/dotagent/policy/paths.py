@@ -7,6 +7,7 @@ import fnmatch
 import functools
 import os
 import tempfile
+import unicodedata
 from pathlib import Path
 from typing import Literal
 
@@ -151,12 +152,18 @@ def expand_protected(raw_paths: list[str], extra: tuple[Path, ...]) -> tuple[Pat
     return tuple(expanded)
 
 
+def folded(path: str) -> str:
+    """``path`` as a Mac's volume compares names: letter case aside, and an accented letter written as one sign or as
+    two the same (item 3896)."""
+    return unicodedata.normalize("NFC", path).casefold()
+
+
 def within(path: Path, prefix: Path) -> bool:
     """Whether ``path`` is ``prefix`` or inside it, letter case aside: a Mac's volume ignores case by default, so
     ``~/.SSH/id_rsa`` is the file ``~/.ssh/id_rsa`` (item 116)."""
-    folded: str = str(path).casefold()
-    root: str = str(prefix).casefold().rstrip("/")
-    return folded == root or folded.startswith(f"{root}/") or root == ""
+    named: str = folded(str(path))
+    root: str = folded(str(prefix)).rstrip("/")
+    return named == root or named.startswith(f"{root}/") or root == ""
 
 
 def in_launch_agents(path: Path) -> bool:

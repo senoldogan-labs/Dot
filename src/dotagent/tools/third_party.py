@@ -1,12 +1,15 @@
-"""The folders of the workspace whose files hold what third parties wrote (item 494): the pages of a crawl too long for
-one result (``crawl``) and the MCP answers too long for one (``mcp-results``). The call that wrote such a file marked
-the run untrusted; reading the file back marks it again, since a message of the owner may have cleared the mark in
-between."""
+"""The folders whose files hold what third parties wrote (item 494): in the workspace the pages of a crawl too long for
+one result (``crawl``) and the MCP answers too long for one (``mcp-results``), and in Dot's home what its browser
+downloaded (item 3896). The call that wrote such a file marked the run untrusted; reading the file back marks it again,
+since a message of the owner may have cleared the mark in between."""
 
+import os
 import re
 from pathlib import Path
+from typing import NamedTuple
 
-from dotagent.policy.paths import expand_path, within
+from dotagent.core.paths import downloads_dir
+from dotagent.policy.paths import expand_path, folded, kernel_path, within
 
 CRAWL_FOLDER: str = "crawl"
 MCP_FOLDER: str = "mcp-results"
@@ -14,58 +17,274 @@ THIRD_PARTY_FOLDERS: tuple[str, ...] = (CRAWL_FOLDER, MCP_FOLDER)
 
 
 def third_party_roots(workspace: Path) -> tuple[Path, ...]:
-    """The folders of third-party files of ``workspace``, as the kernel names them."""
-    return tuple(expand_path(folder, workspace) for folder in THIRD_PARTY_FOLDERS)
+    """The folders of third-party files of ``workspace`` and the browser's downloads, as the kernel names them."""
+    return tuple(expand_path(str(folder), workspace) for folder in _as_written(workspace))
+
+
+def _as_written(workspace: Path) -> tuple[Path, ...]:
+    """The same folders with no link followed."""
+    return (*(workspace / folder for folder in THIRD_PARTY_FOLDERS), downloads_dir())
+
+
+def _mail_stores() -> tuple[Path, ...]:
+    """Where macOS keeps the owner's mail, messages and notes. Only a shell line is read for them. They are named under
+    the resolved Library and never opened here: opening one may show the owner a question of macOS."""
+    library: Path = expand_path("~/Library", Path.home())
+    return tuple(library / folder for folder in ("Mail", "Messages", "Group Containers/group.com.apple.notes"))
 
 
 def holds_third_party(path: Path, workspace: Path) -> bool:
-    """Whether the resolved ``path`` is one of the folders of third-party files of ``workspace`` or lies in one, letter
-    case aside (item 599): a Mac's volume ignores it, so ``CRAWL/page.md`` is the crawl's file, which resolving does
-    not spell as the folder is spelled."""
+    """Whether the resolved ``path`` is one of the folders of third-party files or lies in one, letter case aside
+    (item 599): a Mac's volume ignores it, so ``CRAWL/page.md`` is the crawl's file, which resolving does not spell as
+    the folder is spelled."""
     return any(within(path, root) for root in third_party_roots(workspace))
+
+
+def lists_third_party(target: Path, depth: int, workspace: Path) -> bool:
+    """Whether a listing of the resolved folder ``target``, ``depth`` levels down, holds names of third-party files:
+    others chose the name of a page or a download too."""
+    if holds_third_party(target, workspace):
+        return True
+    return any(
+        within(root, target) and len(root.parts) - len(target.parts) < depth and root.is_dir() and any(root.iterdir())
+        for root in third_party_roots(workspace)
+    )
+
+
+def _starts(folders: tuple[Path, ...]) -> tuple[str, ...]:
+    """What a folded path in one of ``folders``, a slash put at its end, starts with."""
+    return tuple({folded(str(folder)).rstrip("/") + "/" for folder in folders})
+
+
+# What ripgrep writes before the path of a file that matches and is not text.
+_BINARY_MATCH: str = "Binary file "
 
 
 def matches_third_party(lines: list[str], target: Path, workspace: Path) -> bool:
     """Whether ripgrep's answer for a search of ``target`` comes from a third-party file: ``target`` lies in a folder
-    of them (one file searched alone has lines with no path), or a ``path:line:text`` line's path does. Its path begins
-    as ``target`` was written, resolved or the workspace as given, so both spellings of the folders are tried."""
+    of them (one file searched alone has lines with no path), or a line's path does. A line begins with its path, which
+    begins as ``target`` was written, resolved or the workspace as given, so both spellings of the folders are tried."""
     if holds_third_party(target, workspace):
         return True
-    roots: tuple[Path, ...] = (*third_party_roots(workspace), *(workspace / folder for folder in THIRD_PARTY_FOLDERS))
-    return any(within(Path(line.split(":", 1)[0]), root) for line in lines for root in roots)
+    starts: tuple[str, ...] = _starts((*third_party_roots(workspace), *_as_written(workspace)))
+    return any(folded(line.removeprefix(_BINARY_MATCH)).startswith(starts) for line in lines)
 
 
-def _from(path: Path, base: Path) -> Path | None:
-    """``path`` written from ``base``, letter case aside (item 599); ``None`` when it does not lie there."""
-    return Path(*path.parts[len(base.parts) :]) if within(path, base) else None
-
-
-def _spellings(paths: tuple[Path, ...], here: Path) -> frozenset[str]:
-    """How a shell line may write ``paths``: whole, from the home folder with ``~``, and from ``here``."""
+def _names(line: str, folder: Path) -> bool:
+    """Whether the folded ``line`` holds the whole path of ``folder``, or its path from the home folder with ``~``: what
+    the words of a line miss when its quotes are not the shell's (a program's text in a here-document)."""
     home: Path = Path.home()
-    found: set[str] = {str(path) for path in paths}
-    for path in paths:
-        if (from_home := _from(path, home)) is not None:
-            found.add(f"~/{from_home}")
-        if (from_here := _from(path, here)) is not None:
-            found.add(str(from_here))
-    return frozenset(found)
+    spellings: list[str] = [str(folder)]
+    if within(folder, home):
+        spellings.append("~/" + "/".join(folder.parts[len(home.parts) :]))
+    return any(re.search(rf"(?<![\w.~/-]){re.escape(folded(name))}(?![\w.-])", line) is not None for name in spellings)
 
 
-def _names(command: str, spelling: str) -> bool:
-    """Whether ``command`` names ``spelling``, in any letter case, as the Mac's volume reads a path (item 599)."""
-    return re.search(rf"(?<![\w.~/-])(?:\./)?{re.escape(spelling)}(?![\w.-])", command, re.IGNORECASE) is not None
+# A part of a shell line that may be a path with no quote in it, a word as the shell reads one (its quoted parts and the
+# others side by side) or the sign a command ends or begins at, and what a word's quotes and escapes come to.
+_PLAIN_WORD: re.Pattern[str] = re.compile(r"""(?:\\.|[^\s\\'"`=;|&<>(),])++""")
+_SHELL_WORD: re.Pattern[str] = re.compile(
+    r"""(?:\\.|"(?:[^"\\]|\\.)*+"|'[^']*+'|[^\s\\'"`=;|&<>(),])++|[;|&()`\n]""", re.DOTALL
+)
+_BREAKS: frozenset[str] = frozenset(";|&()`\n")
+_QUOTING: re.Pattern[str] = re.compile(r"""\\(.)|"((?:[^"\\]|\\.)*+)"|'([^']*+)'""", re.DOTALL)
+_ESCAPED: re.Pattern[str] = re.compile(r"\\(.)", re.DOTALL)
+# How deep a command in the quotes of another is read (``zsh -c 'cat "…"'``).
+_MOST_QUOTES: int = 4
+# The start of a path in the home folder, and of one in a folder the line is in or was in (``$PWD``, ``~+``,
+# ``$OLDPWD``, ``~-``, a folder ``pushd`` keeps).
+_HOME_START: re.Pattern[str] = re.compile(r"(?:~|\$HOME|\$\{HOME(?::?[-=+?][^}]*)?\})(?=/|$)")
+_PLACE_START: re.Pattern[str] = re.compile(
+    r"(?:~(?:[+-]?\d+|[+-]|\[[+-]?\d+\])|\$(?:OLD)?PWD|\$\{(?:OLD)?PWD(?::?[-=+?][^}]*)?\})(?=/|$)"
+)
+# What stands before a path in one word: an ``@`` (``-d @file``), the letters of options (``-C$HOME/…``,
+# ``-rfcrawl/…``), up to so many.
+_GLUED: re.Pattern[str] = re.compile(r"-[A-Za-z]{1,5}|@")
+# The words after which a line goes on in another folder, the one that follows them, and those that go home alone.
+_MOVES: frozenset[str] = frozenset({"cd", "pushd", "chdir", "cwd", "-C", "--directory", "--chdir", "--cwd"})
+_GOES_HOME: frozenset[str] = frozenset({"cd", "chdir"})
+# The options whose value is text or a pattern, the programs whose first word is a pattern, and those that say theirs.
+_SAYS: frozenset[str] = frozenset({"-m", "--message", "-k", "-e", "--regexp", "--title"})
+_SEARCHES: frozenset[str] = frozenset({"grep", "egrep", "fgrep", "rg", "ag", "ack"})
+_SPEAKS: frozenset[str] = frozenset({"echo", "printf", "say"})
+# How many folders a line is followed to. One that goes to more counts as one that names a third-party file.
+_MOST_PLACES: int = 32
+# A folder that is not there is named by the one above it, up to so many parts.
+_MOST_PARTS: int = 100
+# Longer than any path the kernel takes.
+_PATH_CHARS: int = 1024
+
+
+def _unquoted(word: str) -> str:
+    return _QUOTING.sub(lambda part: part[3] or part[1] or _ESCAPED.sub(r"\1", part[2] or ""), word)
+
+
+class _Word(NamedTuple):
+    """A word of a shell line. ``said`` when it is text or a pattern (``git commit -m 'fix crawl'``, ``grep crawl``)."""
+
+    text: str
+    said: bool
+
+
+def _shell_words(command: str, quotes: int, *, said: bool) -> list[_Word]:
+    """The words of ``command`` as the shell reads them, in their order, with the signs that end a command, and after a
+    word that is a command or a program of its own the words of that."""
+    words: list[_Word] = []
+    program: str = ""
+    before: str = ""
+    for word in _SHELL_WORD.findall(command):
+        if word in _BREAKS:
+            words.append(_Word(word, said=False))
+            program = before = ""
+            # What stands in ``$(…)`` is run, wherever it is said.
+            said = said and word not in "(`"
+            continue
+        bare: str = _unquoted(word)
+        pattern: bool = program in _SEARCHES and (before in _SAYS or not bare.startswith("-"))
+        speaks: bool = said or pattern or before in _SAYS or program in _SPEAKS
+        words.append(_Word(bare, speaks))
+        if quotes > 0 and bare != word and any(sign.isspace() or sign in "()'\"" for sign in bare):
+            words.extend(_shell_words(bare, quotes - 1, said=speaks))
+        # After its pattern a search is given paths.
+        program = "" if pattern else (program or bare)
+        before = bare
+    return words
+
+
+def _paths_in(word: str, home: Path) -> list[str]:
+    """The paths ``word`` may hold: itself, each part of it between colons, and what follows an option's letters or
+    an ``@``, a start in the home folder or in a folder of the line written out."""
+    parts: list[str] = [word, *(word.split(":") if ":" in word else ())]
+    for part in tuple(parts):
+        if (glued := _GLUED.match(part)) is not None:
+            ends: range = range(min(2, glued.end()), glued.end() + 1)
+            parts.extend(part[end:].removeprefix("@") for end in ends)
+    own: str = f"~{home.name}"
+    found: list[str] = []
+    for part in parts:
+        if not part or len(part) > _PATH_CHARS or "\0" in part:
+            continue
+        if part[0] not in "~$":
+            found.append(part)
+            continue
+        named: str = f"~{part[len(own) :]}" if part == own or part.startswith(f"{own}/") else part
+        found.append(_PLACE_START.sub(".", _HOME_START.sub(lambda _: str(home), named, count=1), count=1))
+    return found
+
+
+class _Places:
+    """The folders a shell line may be in as it runs, and where a path leads from each, as the kernel names it. A
+    folder's name is asked once for all the paths in it."""
+
+    def __init__(self, here: Path) -> None:
+        self.reached: list[str] = [str(here)]
+        self._last: frozenset[str] = frozenset(self.reached)
+        self._going: str = ""
+        self._named: dict[str, str] = {}
+
+    def _resolved(self, folder: str) -> str:
+        known: str | None = self._named.get(folder)
+        if known is None:
+            above, _, name = folder.rpartition("/")
+            if name in ("", ".", "..") or os.path.lexists(folder) or folder.count("/") > _MOST_PARTS:
+                # The kernel takes two slashes at the start for one; the standard library keeps them.
+                known = str(kernel_path(Path(os.path.realpath("/" + folder.lstrip("/")))))
+            else:
+                known = f"{self._resolved(above).rstrip('/')}/{name}"
+            self._named[folder] = known
+        return known
+
+    def _lead(self, path: str) -> str:
+        folder, _, name = path.rpartition("/")
+        if name in ("", ".", ".."):
+            return self._resolved(path)
+        led: str = f"{self._resolved(folder).rstrip('/')}/{name}"
+        return self._resolved(led) if os.path.islink(led) else led
+
+    def leads(self, path: str) -> list[str]:
+        """Where ``path`` leads from each of the folders."""
+        return [self._lead(path)] if path.startswith("/") else [self._lead(f"{at}/{path}") for at in self.reached]
+
+    def move(self, path: str) -> None:
+        """Take the folders ``path`` leads to as ones the line may be in: those that are there, and from the first
+        folder and those the last move led to one that is not, which the line may have made and removed. ``cd`` goes up
+        from a link by the words of the path, a program by where the link leads, so both are taken."""
+        led: list[str] = []
+        for at in tuple(self.reached):
+            whole: str = os.path.join(at, path)
+            for place in (os.path.normpath(whole), self._lead(whole)):
+                if at not in self._last and not os.path.isdir(place):
+                    continue
+                if at in self._last:
+                    led.append(place)
+                if place not in self.reached:
+                    self.reached.append(place)
+        self._last = frozenset((self.reached[0], *led))
+
+    def follow(self, word: str, path: list[str], home: Path) -> None:
+        """Go where the next ``word`` of the line sends it: ``path`` is the path the word holds, when it holds one."""
+        # ``os.chdir``, ``process.chdir``
+        name: str = word.rpartition(".")[2] if word.endswith("chdir") else word
+        if name in _MOVES:
+            self._going = name
+        elif word in _BREAKS:
+            if word != "(":
+                if self._going in _GOES_HOME:
+                    self.move(str(home))
+                self._going = ""
+        elif self._going and not word.startswith("-"):
+            for led in path:
+                self.move(led)
+            self._going = ""
+
+
+def _leads_into(command: str, here: Path, folders: tuple[Path, ...]) -> bool:
+    """Whether a path in ``command``, run in ``here``, leads into one of ``folders`` from a folder the line may be in by
+    then. The bare name of such a folder counts only when the folder is there and the word is no text or pattern: where
+    nothing was crawled, ``crawl`` is a word as any other."""
+    starts: tuple[str, ...] = _starts(folders)
+    home: Path = Path.home()
+    places: _Places = _Places(here)
+    seen: set[tuple[str, int, bool]] = set()
+
+    def reads(path: str, *, said: bool) -> bool:
+        whole: bool = "/" in path
+        asked: tuple[str, int, bool] = (path, len(places.reached), said and not whole)
+        if asked in seen:
+            return False
+        seen.add(asked)
+        for led in places.leads(path):
+            ended: str = f"{folded(led)}/"
+            if ended.startswith(starts) and (ended not in starts or whole or (not said and os.path.isdir(led))):
+                return True
+        return False
+
+    for word in _shell_words(command, _MOST_QUOTES, said=False):
+        paths: list[str] = _paths_in(word.text, home)
+        if any(reads(path, said=word.said) for path in paths):
+            return True
+        places.follow(word.text, paths[:1], home)
+        if len(places.reached) > _MOST_PLACES:
+            return True
+    return any(
+        reads(path, said=True)
+        for word in frozenset(_PLAIN_WORD.findall(command))
+        for path in _paths_in(_ESCAPED.sub(r"\1", word), home)
+    )
 
 
 def mentions_third_party(command: str, cwd: Path, workspace: Path) -> bool:
-    """Whether a shell line run in ``cwd`` runs inside a folder of third-party files, or names one or a file in one by
-    its whole path, its ``~`` path or its path from ``cwd``. The words of the line are read, not what it does: a path
-    it builds otherwise (a variable, a glob of the folder's name, a search of a parent folder) is not seen."""
+    """Whether a shell line run in ``cwd`` runs inside a folder of third-party files, or names one or a file in one: by
+    its whole path, from the home folder, or from ``cwd`` or a folder the line goes to (``cd``, ``-C``), through a link
+    or not. The words of the line are read, not what it does: a path it puts together (a variable of its own, a glob or
+    braces in the folder's name), a search of a parent folder and a copy made before are not seen, and a line that only
+    writes there or says the path counts too. Blocking: it asks the kernel for the folders the line names."""
     here: Path = expand_path(str(cwd), workspace)
-    for folder in THIRD_PARTY_FOLDERS:
-        root: Path = expand_path(folder, workspace)
-        if within(here, root):
-            return True
-        if any(_names(command, spelling) for spelling in _spellings((root, workspace / folder), here)):
-            return True
-    return False
+    roots: tuple[Path, ...] = third_party_roots(workspace)
+    if any(within(here, root) for root in roots):
+        return True
+    folders: tuple[Path, ...] = (*roots, *_as_written(workspace), *_mail_stores())
+    if _leads_into(command, here, folders):
+        return True
+    line: str = folded(command.replace("\\ ", " "))
+    return any(_names(line, folder) for folder in folders)
