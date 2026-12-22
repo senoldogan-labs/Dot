@@ -97,6 +97,8 @@ def _extract_context(workspace: Path, config: AppConfig) -> ToolContext:
     )
 
 
+# The source's path is resolved as macOS's kernel names folders (``O_EVTONLY``), so Linux leaves this one out.
+@pytest.mark.macos
 @pytest.mark.asyncio
 async def test_a_very_large_local_source_is_a_problem_of_its_own_and_is_not_read_whole(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
