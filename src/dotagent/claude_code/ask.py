@@ -31,9 +31,18 @@ from pydantic import JsonValue
 
 from dotagent.claude_code.env import claude_env
 from dotagent.claude_code.session import LimitWindow, limit_of, window_refused
-from dotagent.claude_code.stream import MEASURED_BUILT_INS, limit_message, limit_resets, limit_said, refusal_said
+from dotagent.claude_code.stream import (
+    MEASURED_BUILT_INS,
+    limit_message,
+    limit_resets,
+    limit_said,
+    refusal_said,
+    signed_out_message,
+    signed_out_said,
+)
 from dotagent.core.errors import (
     ClaudeCodeError,
+    ProviderAuthError,
     ProviderProtocolError,
     ProviderRefusedError,
     ProviderTransportError,
@@ -51,6 +60,8 @@ _PRIVATE: int = 0o700
 _STDERR_KEPT: int = 2000
 # The status a refusal of the plan's window is given, as a provider's HTTP 429 would be.
 _WINDOW_STATUS: int = 429
+# And of one that says the sign-in to the plan ended (item 3753), which no try again helps.
+_SIGNED_OUT_STATUS: int = 401
 
 
 @dataclass(frozen=True)
@@ -257,6 +268,7 @@ def reply_of(answer: Answer, question: Question, model: str, now: float) -> Mode
     :class:`ProviderWindowError` when the plan's window refused it (with when it resets, from ``now``, so that the
     router pauses the model until then),
     :class:`ProviderRefusedError` when the model's provider declined the question (item 1761),
+    :class:`ProviderAuthError` when the sign-in to the plan ended (item 3753),
     :class:`ProviderTransportError` when the session failed otherwise, and :class:`ProviderProtocolError` when the
     model had more than it may or the answer lacks what the question asked for."""
     problem: str | None = answer_problem(answer, question.tool is not None)
@@ -281,6 +293,8 @@ def reply_of(answer: Answer, question: Question, model: str, now: float) -> Mode
         raise ProviderRefusedError(
             f"{model} declined the question, and asked again it declines it again: {text}", {"model": model}
         )
+    if result.get("is_error") is not False and signed_out_said(text):
+        raise ProviderAuthError(signed_out_message(text), _SIGNED_OUT_STATUS, {"model": model})
     if result.get("is_error") is not False:
         raise ProviderTransportError(
             f"Claude Code's session failed: {text or result.get('subtype', '')}",

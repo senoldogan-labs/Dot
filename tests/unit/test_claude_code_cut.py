@@ -31,7 +31,7 @@ from dotagent.claude_code.cut import (
 )
 from dotagent.claude_code.run import (
     _Cuts,
-    _drop_stale,
+    _drop_ended,
     _end_program,
     _Ended,
     _noting_outward,
@@ -39,6 +39,7 @@ from dotagent.claude_code.run import (
     _Quiet,
     _read_tail,
     _Silent,
+    _Stopped,
     _what_was_done,
 )
 from dotagent.cli_ui import TerminalUi, UiOptions
@@ -377,11 +378,14 @@ async def test_a_call_the_policy_keeps_for_the_owner_is_noted_as_its_tool_classi
 
 
 async def test_what_a_program_that_is_gone_left_in_the_queue_is_dropped_and_the_rest_waits() -> None:
+    """Item 3753: its lines go too. A result it wrote before its input broke ended the run that went on with the old
+    answer, and an echo of what it took in counted as the new program's."""
     queue: asyncio.Queue[object] = asyncio.Queue()
-    for item in (_Ended(), "a line", _Silent(seconds=700.0), _Ended()):
+    stop: _Stopped = _Stopped()
+    for item in (_Ended(), '{"type": "result", "result": "Old."}', stop, _Silent(seconds=700.0), _Ended()):
         queue.put_nowait(item)
-    _drop_stale(queue)  # type: ignore[arg-type]  # the queue of a run holds these
-    assert [queue.get_nowait()] == ["a line"] and queue.empty()
+    _drop_ended(queue)  # type: ignore[arg-type]  # the queue of a run holds these
+    assert queue.get_nowait() is stop and queue.empty()
 
 
 def test_the_module_keeps_its_backoff_where_the_tests_can_change_it() -> None:

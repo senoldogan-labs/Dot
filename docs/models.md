@@ -608,7 +608,8 @@ A reader can let its caller handle an interrupted stream without another request
   so far), your own words, the newest messages, the run's plan, the acts no call has shown held yet and the run's first
   message whole. The dropped step's input counts to the run's tokens. The run's plan, its record of calls (what its
   finish is checked against) and its trust stay the run's own: a move neither marks it untrusted nor clears a mark,
-  and the note keeps the mark as above. Dot writes a `claude_code_session_renewed` event with `at_step`. A
+  and the note keeps the mark as above. The chat keeps that note for its next renewal, as covering the chat up to the
+  run (item 3753). Dot writes a `claude_code_session_renewed` event with `at_step`. A
   session whose first message alone is past the ceiling does not move again. A note that cannot be written after
   three tries fails the run, saying why, and the chat keeps the session at the size it reached, as a stopped run's,
   so your next message starts it anew from a note. `run_ceiling_tokens = 0` turns this off. The chat draws no line for
@@ -621,7 +622,8 @@ A reader can let its caller handle an interrupted stream without another request
   starts a new one that hears the chat with its first message, and so does a run whose kept session Claude Code no
   longer has or cannot take up again. The run's limits
   (`run_max_minutes`, `run_max_tokens`) bind it as they bind OpenCode's agent, and a reply cut at the model's output
-  limit ends the run failed. When the plan's window is used up and your plan's extra usage does not take the calls
+  limit ends the run failed. When the sign-in to the plan has ended (it expired or was revoked), the run ends failed and says to run
+  `claude` once in Terminal and sign in again; it is not tried again (item 3753). When the plan's window is used up and your plan's extra usage does not take the calls
   past it, the run ends failed and says which window and when it resets: nothing moves the run to another model on its
   own. A run on extra usage goes on (item 2385), and a passing "rate limit" of the API is a failure, not the plan's
   limit; an eval stops at a window used up all the same, as extra usage is paid. A program that writes nothing for
