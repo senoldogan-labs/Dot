@@ -1249,8 +1249,9 @@ with the seconds), which names the call that blocks every run, stream and page a
 (`GET /api/diagnostics/stalls`: `stall_s`, `stalls` with `began_at`, `seconds`, `ongoing`, `stack`). The provider
 programs Dot starts, Claude Code and OpenCode, are read with their versions for the phone's Maintenance (item 1790):
 where each is on the owner's PATH (or that it is not), the version its `--version` says, and how Dot fares on it, by
-the versions Claude Code was measured on (item 1673: `supported`, `graceful`, `broken`, `unknown`) and `unknown` for
-OpenCode, of which Dot keeps no such list (`GET /api/diagnostics/programs`: `programs` with `name`, `command`, `path`,
+the versions Claude Code was measured on (item 1673: `supported`, `graceful`, `broken`, `unknown`) and for OpenCode
+`broken` when it is older than Dot works with ([Models](models.md)), `supported` for the version Dot was measured on
+and `unknown` for a newer one (item 3824) (`GET /api/diagnostics/programs`: `programs` with `name`, `command`, `path`,
 `version`, `support`, `why`). Where the programs Dot updates and the packages it pins stand is `GET /api/updates`
 alone (items 3406, 3495), and a restart that waits is `GET /api/status`'s `restart_pending`. **Speed** (`#/settings/speed`, item 2003) is the table `dotx perf` prints, for the last
 24 hours or 7 days, read from what the runs recorded: per stage, each row's count (n), its 50th, 95th and 99th
@@ -1856,7 +1857,7 @@ updater switched off in Dot's runs:
 | Program | Updated to | How |
 | --- | --- | --- |
 | Claude Code (`claude`) | npm's `stable` tag: Claude Code's own channel, a week behind `latest`; never a version Dot knows not to work with | npm under the prefix it was installed in (Homebrew's `/opt/homebrew`, or any other), or Claude Code's own installer (`claude install <version>`) |
-| OpenCode (`[providers.opencode] command`) | npm's `latest` of `opencode-ai`, while it is below 2.0.0: OpenCode 2 drops the API Dot speaks, so a 2.x is said to be held back and is never installed | npm under the prefix it was installed in |
+| OpenCode (`[providers.opencode] command`) | npm's `latest` of `@opencode/cli`, while it is below 3.0.0: another major version may change the API Dot speaks, so a 3.x is said to be held back and is never installed | npm under the prefix it was installed in |
 | Firecrawl Local (`firecrawl-local`) | crates.io's newest stable version | `cargo install --locked --force --jobs 2` into the folder it was installed in |
 
 Each runs as you, never with sudo. Every npm install and rollback uses `--ignore-scripts`. Dot checks the new

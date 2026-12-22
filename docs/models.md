@@ -407,52 +407,61 @@ A reader can let its caller handle an interrupted stream without another request
   dropped by the API instead of failing the request (beta `thinking-binding-controls-2026-08-01`).
 - **OpenCode** (Zen's free models, item 283): a free model of OpenCode Zen (Big Pickle, Nemotron, Step, Space Bunny and
   the others the day's list has) answers OpenCode's own agent only, so a run on one goes to that agent whole. It needs
-  the `opencode` program of OpenCode 1 (npm's `opencode-ai`, `npm install --global --prefix <folder> opencode-ai`;
-  OpenCode 2, which Homebrew's `opencode` now is, drops the API Dot speaks) and no key; Dot keeps it up to date within
-  1.x ([Programs kept up to date](daemon.md#programs-kept-up-to-date)). Dot starts `opencode serve` on a free
-  loopback port behind a password of its own when a run needs it (about 2 s), starts it afresh once when it has not
+  no key and the `opencode` program of OpenCode 2, 2.6.4 or newer (`npm install -g @opencode/cli`; an OpenCode 1 from
+  npm goes first, `npm uninstall -g opencode-ai`). With an older one, or with OpenCode 3, no free model
+  is offered, a run on one fails, and `dotx doctor` and Settings › Maintenance say which version is installed, which is
+  needed and how to update (item 3824). Dot keeps it up to date within 2.x
+  ([Programs kept up to date](daemon.md#programs-kept-up-to-date)). Dot starts `opencode serve` on a free
+  loopback port behind a password the server makes and prints to Dot alone, so no other program reads it from the
+  server's environment, when a run needs it (about 2 s), starts it afresh once when it has not
   answered in `start_timeout_s` (60 s; item 1092: a start can hang after reading its config, and the error of a second
   one says what the process was doing and what it wrote), and stops it after `[providers.opencode] idle_stop_s` (600 s)
-  with nothing to do; it holds about 340 MB while up. The menu lists every free model that calls
-  tools, with its reasoning levels, from `opencode models opencode --refresh` (OpenCode's catalog refreshed from
-  models.dev first, so a model Zen has just added is there), kept for an hour (`models_ttl_s`). The server keeps to its
+  with nothing to do. The menu lists every free model that calls tools, with its reasoning levels, as the server lists
+  them, kept for an hour (`models_ttl_s`); a server that does not list a run's model is started again once, so that a
+  model Zen has just added is there. The server keeps to its
   own folders in Dot's home (`opencode/`) and reads none of your own OpenCode setup: no key, plugin, skill, command,
-  tool or rule of yours, nor a project's `opencode.json` or `AGENTS.md`. Its agent works in Dot's workspace with
-  OpenCode's own tools (commands, reading and editing files, searching, fetching and searching the web, its to-do list),
-  and each of them asks Dot first: Dot weighs it as the same action of its own tools, by your rules, the preset and the
-  run's approval mode, and asks you, the main model or nobody as for any run; a refusal tells the agent why, and it
-  goes on. A subagent it asks for is refused, as its session would not be the run's. An edit is weighed by every file
-  it writes (a patch of several files by the one your policy weighs most), and a command in the folder it runs in.
-  OpenCode names the file of a read or an edit relative to its own root, the top folder of the repository the workspace
-  is in, else `/`; Dot reads it from there (item 2586), so a file outside the workspace is weighed where it is.
-  Outside `yolo`, and in every mode for a run nobody started (item 2016), the server and all it runs work in Dot's
-  sandbox, as Dot's own commands do (Settings › Rules ›
+  tool or rule of yours, nor a project's `opencode.json`, `AGENTS.md` or skills. Its agent works in Dot's workspace with
+  OpenCode's own tools (reading, writing and editing files, searching, fetching and searching the web, loading
+  OpenCode's skills), and each of them asks Dot first: Dot weighs it as the same action of its own tools, by your rules,
+  the preset and the run's approval mode, and asks you, the main model or nobody as for any run; a refusal tells the
+  agent why, and it goes on. Its commands run with Dot's own `shell`, as those of Dot's loop do. OpenCode's shell is not
+  given to it: it asks nothing for `cd`, `pushd` or `chdir` alone, so a redirect on one (`cd . > file`, and with a bash
+  login shell `cd . > /dev/tcp/...`) wrote a file or opened a connection without Dot being asked (measured 2026-12-22,
+  OpenCode 2.6.4). A tool OpenCode's permission rules do not name is not given to the agent, its code mode among them,
+  one that asks all the same is refused, and Dot keeps and reads no saved approval of OpenCode's. A subagent it asks
+  for is refused, as its session would not be the run's, and so is a call made the same way a third time in a
+  row. A search is weighed as a read of the folder it looks in and of the places its pattern or include names: as a read
+  of secrets when one of them is protected. One Dot cannot follow (a `..` after a wildcard), and a grep of a whole
+  folder that holds a protected place, is weighed as a command that may read one. An edit is weighed by
+  every file it writes (a patch of several files by the one your policy weighs most), and so is a read that names
+  several. A file OpenCode names relative to the workspace is read from there, so a file outside the workspace is weighed
+  where it is. Once a run is stopping, nothing more is allowed. Outside `yolo`, and in every mode for a run nobody
+  started (item 2016), the server and all it runs work in Dot's sandbox, as Dot's own commands do (Settings › Rules ›
   Advanced › Keep Dot's commands in a safe box, item 677): from a home of their own (`opencode/sandboxed`), whose
-  data, state and cache they write and whose config they do not, and nothing it starts reaches the server's own port
-  (where the password its environment holds would answer its own asks); a `yolo` run's agent works in the other server,
-  as before. Its web fetches reach no address of this Mac or its network
+  data, state and cache they write and whose config they do not, and nothing it starts reaches the server's own port;
+  a `yolo` run's agent works in the other server, as before. Its web fetches reach no address of this Mac or its network
   unless `[web] allow_private_hosts` says so. Besides its own, the agent has every tool of Dot's a run on your Claude plan has
   (item 284, item 1720): Dot's browser with your sign-ins, the Mac's applications, memory, schedules, notify, a page
   in the conversation, Dot's look (`theme_*`), a video watched, a draft, a wait (`wait_until`, which your message does
   not cut short here: OpenCode does not say when it takes one in), skills and saving one, the team and helpers, your
   mail and calendars, a question to you (`ask_user`) and the apps you connected, as the run's mode and agent allow
-  them and as Dot's own loop withholds them (no accounts, no skills, no helpers). It has none of Dot's for what its own
-  tools do (files, `shell`, `web_fetch` and `web_search`); `finish` and the plan's tools are its since item 1695
+  them and as Dot's own loop withholds them (no accounts, no skills, no helpers), `shell` among them. It has none of
+  Dot's for what its own tools do (files, `web_fetch` and `web_search`); `finish` and the plan's tools are its since item 1695
   (below). It does
   have Dot's terminal sessions (`terminal_open`, `terminal_send`, `terminal_read`, `terminal_close`) and `web_fetch`'s
-  `crawl` and `fields` modes: a command sent to a terminal session runs in Dot's own terminal, under Dot's gate and Dot's sandbox as
-  Dot's own commands do, not in the OpenCode server above.
+  `crawl` and `fields` modes: a command of its `shell` or of a terminal session runs as Dot's own do, under Dot's gate and Dot's
+  sandbox, not in the OpenCode server above.
   `tests/unit/test_harness_tool_parity.py` lists each tool one way lacks and why. OpenCode puts every one of a
   server's tools in its prompt, so the agent's tool definitions are about 75,000 characters (43 tools, 41,000, before). Dot serves them to the OpenCode server it started as an MCP server of its own on a loopback port, one door per
   chat (`dot_` and eight hex digits, with a secret of its own), and a chat's session sees its own door's tools only;
   each call goes through the run's approvals and time limit as a call of Dot's own loop does, and shows on the timeline
-  under the tool's own name. A call that waits for your answer tells OpenCode so every 20 s, so a slow approval does not
-  time it out. The run's timeline shows the agent's text and thinking as they come, each tool call (`opencode_bash`,
+  under the tool's own name. OpenCode waits for a call's answer as long as its timers allow (about 24 days), so a slow
+  approval does not time it out. The run's timeline shows the agent's text and thinking as they come, each tool call (`shell`,
   `opencode_edit`, `browser_open`, ...; OpenCode's own read as the Dot tool that does the same, "Command" or "Read
   file", on the web and the phone) with its result and each step with its tokens. The summary OpenCode writes of the
   conversation when its context fills is its agent's own note: it is not shown, is no step and never the answer, and
-  its tokens count (item 2586). Repeated updates to the same finishing step count only once. An idle status after the
-  final answer closes the run once its pending tools, approvals and owner messages have settled. Your messages reach the agent
+  its tokens count (item 2586). The end of a step told twice counts once. The run closes when OpenCode says the work is
+  done and its pending tools, approvals and owner messages have settled. Your messages reach the agent
   while it works, and Stop stops it. A chat keeps its OpenCode session from run to run, so the agent remembers it, and a
   session that missed what the chat said on another model hears it with the next message; after a run you stopped, the
   next message goes on in it, told that the stopped task is no longer in force, and none of what it took in is sent
@@ -465,9 +474,8 @@ A reader can let its caller handle an interrupted stream without another request
   stopped and the run ends failed. A reply that stopped at the model's output limit ends the run failed too ("the
   model's replies were cut short"), not done with half an answer. Since item 1695 the agent is told Dot's own system
   prompt, the one Dot's own loop builds for the run (its character, how to work, trust and safety, the plan, what Dot
-  knows of you, the skills), in each prompt's `system`, after OpenCode's own, then which of OpenCode's tools stand for
-  the ones it names (Zen's free tier answered with it on Big Pickle and DeepSeek V4.1 Flash Free, measured 2026-11-24
-  on OpenCode 1.19.5; before, the agent heard nothing of Dot's but your words); under your message come how the run
+  knows of you, the skills), as instructions of the session after OpenCode's own, then which of OpenCode's tools stand
+  for the ones it names (Zen's free tier answered with them on Big Pickle, measured 2026-12-22 on OpenCode 2.6.4); under your message come how the run
   was started, the notes of Dot's memory recalled for it and the skills that fit its goal; and it has Dot's `finish`,
   `update_plan` and `mark_plan_step`, so it keeps Dot's plan and the run ends as its `finish` says (done only when it
   succeeded, with what it needs from you; a later call of a tool, Dot's or OpenCode's, drops it). What Dot's own
@@ -477,8 +485,7 @@ A reader can let its caller handle an interrupted stream without another request
   (opencode.ai/docs/zen, read 2026-10-15), so keep private work on other models: since item 1695 every run here
   sends them Dot's prompt with what Dot knows of you (your names, the accounts you signed in, what you told Dot about yourself; the secrets Dot holds stay masked) and the notes recalled for your message. The free tier is Zen's to give: it
   turned requests down for a few minutes after many in a short time, OpenCode's own command line's too (measured
-  2026-10-15), and it is reported to refuse OpenCode with one of its tools switched off, so Dot switches none off and
-  has them ask instead; a run it turns down fails with words that say so.
+  2026-10-15); a run it turns down fails with words that say so.
 - **Claude Code** (your own Claude plan, item 1013): the models the `claude` program itself lists for your plan
   (item 1367), by the names it gives them: its aliases for the newest of a family (`claude_code:opus`,
   `claude_code:sonnet`, `claude_code:haiku`), the others by their id (`claude_code:claude-fable-5-2`,

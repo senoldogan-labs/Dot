@@ -28,10 +28,10 @@ HOME: Path = Path("/Users/someone")
 
 def test_an_npm_package_under_homebrews_prefix_or_its_own_is_updated_with_npm_there() -> None:
     claude: Path = Path("/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe")
-    opencode: Path = HOME / ".local/opt/opencode-1.19.5/lib/node_modules/opencode-ai/bin/opencode.exe"
+    opencode: Path = HOME / ".local/opt/opencode-2.6.4/lib/node_modules/@opencode/cli/bin/opencode.exe"
     assert install_of(CLAUDE_CODE, claude, HOME, False) == NpmInstall(kind="npm", prefix="/opt/homebrew")
     assert install_of(OPENCODE, opencode, HOME, False) == NpmInstall(
-        kind="npm", prefix=str(HOME / ".local/opt/opencode-1.19.5")
+        kind="npm", prefix=str(HOME / ".local/opt/opencode-2.6.4")
     )
 
 
@@ -48,12 +48,12 @@ def test_claude_codes_own_installer_and_cargo_are_known_by_where_they_keep_the_p
         # Homebrew's formula of OpenCode 2 keeps an npm package in its Cellar: brew updates it, not Dot.
         (
             OPENCODE,
-            Path("/opt/homebrew/Cellar/opencode/2.4.2/libexec/lib/node_modules/opencode-ai/bin/opencode"),
+            Path("/opt/homebrew/Cellar/opencode/2.6.4/libexec/lib/node_modules/@opencode/cli/bin/opencode"),
             False,
         ),
         (CLAUDE_CODE, Path("/opt/homebrew/Caskroom/claude-code/2.1.332/claude"), False),
-        # OpenCode 2's own package is another one than the package Dot updates.
-        (OPENCODE, Path("/opt/homebrew/lib/node_modules/@opencode/cli/bin/opencode"), False),
+        # OpenCode 1's package is another one than the package Dot updates.
+        (OPENCODE, Path("/opt/homebrew/lib/node_modules/opencode-ai/bin/opencode"), False),
         # A program in a bin folder cargo keeps no record beside is a copy by hand.
         (FIRECRAWL_LOCAL, HOME / "bin/firecrawl-local", False),
         (CLAUDE_CODE, Path("/usr/local/bin/claude"), False),
@@ -74,10 +74,10 @@ def test_a_newer_release_is_due_and_an_older_or_equal_one_is_not() -> None:
     assert decide(CLAUDE_CODE, "/p", NPM, "2.1.335", "2.1.332", False, "").state == "up_to_date"
 
 
-def test_opencode_2_is_held_back_with_why() -> None:
-    check = decide(OPENCODE, "/p", NPM, "1.19.5", "2.0.0", False, "")
+def test_the_next_major_version_of_opencode_is_held_back_with_why() -> None:
+    check = decide(OPENCODE, "/p", NPM, "2.6.4", "3.0.0", False, "")
     assert check.state == "held"
-    assert "OpenCode 2 drops the API Dot speaks" in check.why
+    assert "another major version of OpenCode may change the API" in check.why
 
 
 def test_what_keeps_a_newer_version_out_is_said() -> None:

@@ -314,8 +314,22 @@ def _part_matches(glob: str, name: str) -> bool:
 
 
 def _parts_match(globs: tuple[str, ...], names: tuple[str, ...]) -> bool:
-    """Whether ``globs`` match ``names`` part by part, as far as ``names`` go."""
-    return len(globs) >= len(names) and all(_part_matches(glob, name) for glob, name in zip(globs, names, strict=False))
+    """Whether ``globs`` match ``names`` part by part, as far as ``names`` go. A ``**`` stands for one name, as ``*``
+    does, or for any number of folders before the last name, which a part of its own must match: ``~/**/.ssh/id_rsa``
+    reaches ``~/.ssh``, and ``~/**/*.md`` does not."""
+    # How many of the names the globs so far may have matched.
+    matched: set[int] = {0}
+    for glob in globs:
+        after: set[int] = {count + 1 for count in matched if _part_matches(glob, names[count])}
+        if len(names) in after:
+            return True
+        if glob == "**":
+            after |= matched
+            for count in range(len(names) - 1):
+                if count in after and _part_matches(glob, names[count]):
+                    after.add(count + 1)
+        matched = after
+    return False
 
 
 def _glob_reaches(parts: tuple[str, ...], location: tuple[str, ...]) -> bool:

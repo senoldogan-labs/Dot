@@ -338,8 +338,7 @@ def build_sandbox(
 def confined_server(words: tuple[str, ...], writable: tuple[Path, ...], port: int) -> tuple[str, ...]:
     """The words that start a server of Dot's own (OpenCode's, item 677) in the sandbox that ``words`` start a command
     of a run in: the folders ``writable`` (resolved) are its own to write, and no process of it, the commands its agent
-    runs among them, reaches back to it at ``port`` on this Mac, where the password its environment holds would let
-    them answer their own asks."""
+    runs among them, reaches back to it at ``port`` on this Mac, where it answers its own asks."""
     program, flag, profile = words
     rules: list[str] = [
         profile,

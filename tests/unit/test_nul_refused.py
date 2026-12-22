@@ -10,8 +10,9 @@ import pytest
 
 from dotagent.browser.safety import UrlVerdict, browser_host, check_url
 from dotagent.core.errors import ToolInputError
+from dotagent.core.types import JsonObject
 from dotagent.opencode.events import PermissionAsked
-from dotagent.opencode.run import _Follow
+from dotagent.opencode.run import _Call, _Follow
 from dotagent.policy.paths import expand_path
 from dotagent.tools.shell import ShellArgs, classify_shell
 
@@ -35,16 +36,19 @@ class _Server:
     def __init__(self) -> None:
         self.replies: list[tuple[str, str, str]] = []
 
-    async def reply(self, request_id: str, directory: Path, answer: str, message: str | None = None) -> None:
-        self.replies.append((request_id, answer, message or ""))
+    async def refuse(self, session_id: str, request_id: str, message: str) -> None:
+        self.replies.append((session_id, request_id, message))
 
 
 @pytest.mark.parametrize(
-    ("permission", "metadata"),
-    [("bash", {"command": "echo \x00"}), ("edit", {"filepath": "notes\x00.md"})],
+    ("action", "resources", "arguments"),
+    [
+        ("read", ("notes\x00.md",), {"path": "notes\x00.md"}),
+        ("edit", ("notes\x00.md",), {"path": "notes\x00.md"}),
+    ],
 )
 def test_an_opencode_step_with_a_nul_is_refused_and_the_run_goes_on(
-    permission: str, metadata: dict[str, str], tmp_path: Path
+    action: str, resources: tuple[str, ...], arguments: JsonObject, tmp_path: Path
 ) -> None:
     """The review's finding: the step's ValueError failed the whole OpenCode run instead of refusing that step."""
     server: _Server = _Server()
@@ -54,16 +58,15 @@ def test_an_opencode_step_with_a_nul_is_refused_and_the_run_goes_on(
         server=server,  # type: ignore[arg-type]
         session_id="ses_1",
         directory=tmp_path,
-        model="opencode/free",
-        variant=None,
         vision=False,
         queue=asyncio.Queue(),
         door="dot_1a2b3c4d_",
         silence_s=600.0,
     )
+    follow.calls[("msg_1", "call_1")] = _Call(tool=action, arguments=arguments)
     event: PermissionAsked = PermissionAsked(
-        request_id="per_1", permission=permission, patterns=(), metadata=dict(metadata), call_id="call_1"
+        request_id="per_1", action=action, resources=resources, metadata={}, call_id="call_1", message_id="msg_1"
     )
     asyncio.run(follow.decide(event))
-    assert server.replies == [("per_1", "reject", server.replies[0][2])]
+    assert server.replies == [("ses_1", "per_1", server.replies[0][2])]
     assert "cannot hold a NUL character" in server.replies[0][2]

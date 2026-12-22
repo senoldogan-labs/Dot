@@ -154,17 +154,16 @@ async def test_the_store_reads_the_steps_of_a_run_that_went_through_opencode(tmp
             thread.id, "goal", "task", "opencode:m", None, "ui", None, "standard", None, "ask", False, None, None
         )
         action: ActionInfo = ActionInfo(
-            tool="bash", kind="shell", risk="medium", summary="Run: ls", target="ls", flags=()
+            tool="shell", kind="shell", risk="medium", summary="Run: ls", target="ls", flags=()
         )
         seen: ToolSeen = ToolSeen(
             call_id="call-1",
             message_id="message-1",
-            tool="bash",
+            tool="shell",
             status="completed",
             input={},
             output="",
             error="",
-            title="ls",
             started_ms=1_000,
             ended_ms=1_500,
         )
@@ -178,10 +177,10 @@ async def test_the_store_reads_the_steps_of_a_run_that_went_through_opencode(tmp
             tainted=True,
         )
         written: JsonObject = step_result(
-            seen, "opencode_bash", _Call(announced=True, action=action, decision=decided), "", 0.5, False, ()
+            seen, "opencode_shell", _Call(announced=True, action=action, decision=decided), "", 0.5, False, ()
         )
         await store.add_event(run.id, "tool_result", written)
-        await _result(store, run, "opencode_bash", "shell", steps=[])
+        await _result(store, run, "opencode_shell", "shell", steps=[])
         ran: list[RanStep] = await store.ran_steps(run.id)
         assert [(step.kind, step.steps) for step in ran] == [("shell", 1), ("shell", 1)]
     finally:

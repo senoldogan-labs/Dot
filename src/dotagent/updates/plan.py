@@ -61,12 +61,12 @@ OPENCODE: Program = Program(
     id="opencode",
     name="OpenCode",
     registry="npm",
-    package="opencode-ai",
+    package="@opencode/cli",
     tag="latest",
     binary="opencode",
-    below=(2, 0, 0),
-    below_why="OpenCode 2 drops the API Dot speaks to OpenCode's server (item 809); Dot runs OpenCode 1",
-    # Read from the registry's package.json (2026-12-08): "postinstall": "node ./postinstall.mjs" puts the native
+    below=(3, 0, 0),
+    below_why="another major version of OpenCode may change the API Dot speaks to its server (item 3824); Dot runs 2",
+    # Read from the registry's package.json (2026-12-22): "postinstall": "node ./postinstall.mjs" puts the native
     # program in place, and without it the command left behind only says the script was not run.
     scripts_allowed=("postinstall",),
     scripts_ignored=(),

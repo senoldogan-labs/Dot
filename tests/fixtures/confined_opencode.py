@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""A stand-in for ``opencode serve`` (item 677): it answers OpenCode's health check, and at ``/probe`` says what a
-process it starts may do in its sandbox. It reads the token file of the Dot home its config folder is in, writes in
-its own data folder, writes in its config folder, and connects back to its own port."""
+"""A stand-in for ``opencode serve`` (item 677): it answers ``--version`` and OpenCode's health check, and at
+``/probe`` says what a process it starts may do in its sandbox. It reads the token file of the Dot home its config
+folder is in, writes in its own data folder, writes in its config folder, and connects back to its own port."""
 
 import http.server
 import json
@@ -11,6 +11,10 @@ import socketserver
 import subprocess
 import sys
 from pathlib import Path
+
+if sys.argv[1:] == ["--version"]:
+    print("opencode v2.6.4")
+    sys.exit()
 
 PORT: int = int(sys.argv[sys.argv.index("--port") + 1])
 # <Dot's home>/opencode/sandboxed/config
@@ -61,4 +65,7 @@ class _Server(http.server.HTTPServer):
 
 
 socket.setdefaulttimeout(5)
-_Server(("127.0.0.1", PORT), Handler).serve_forever()
+server: _Server = _Server(("127.0.0.1", PORT), Handler)
+# As OpenCode 2 prints it once it listens: Dot reads the password from there.
+print("server password stand-in", flush=True)
+server.serve_forever()

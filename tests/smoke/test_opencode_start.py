@@ -16,13 +16,14 @@ from dotagent.opencode.server import OpenCodeServer
 pytestmark = pytest.mark.asyncio
 
 # The stand-in: each start counted in a file; the starts up to ``hangs`` write a line and answer nothing, as the hung
-# start did, and the next one serves the health and the tool list.
-# The stand-in: each start counted in a file; the starts up to ``hangs`` write a line and answer nothing, as the hung
-# start did, and the next one answers every request with 200 (the health, and an empty list of tools). A bare socket
+# start did, and the next one answers every request with 200 (its info, and an empty list of MCP servers). A bare socket
 # and no site packages (``-IS``), so that it answers in a moment on a loaded runner (``http.server`` and its imports
 # took longer than the start's deadline there).
 _STAND_IN: str = """#!{python} -IS
 import os, socket, sys, time
+if sys.argv[1:] == ["--version"]:
+    print("opencode v2.6.4")
+    sys.exit()
 count = {count!r}
 starts = int(open(count).read()) + 1 if os.path.exists(count) else 1
 open(count, "w").write(str(starts))
@@ -34,6 +35,7 @@ server = socket.socket()
 server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 server.bind(("127.0.0.1", port))
 server.listen(8)
+print("server password stand-in", flush=True)
 while True:
     client, _ = server.accept()
     asked = b""
@@ -42,7 +44,7 @@ while True:
         if not part:
             break
         asked += part
-    body = b'{{"healthy": true}}' if b" /global/health" in asked.split(b"\\r\\n", 1)[0] else b"[]"
+    body = b'{{"version": "2.6.4"}}' if b" /api/info" in asked.split(b"\\r\\n", 1)[0] else b'{{"data": []}}'
     head = "HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\n"
     head += "Content-Length: %d\\r\\nConnection: close\\r\\n\\r\\n"
     client.sendall((head % len(body)).encode() + body)
@@ -81,7 +83,7 @@ async def test_a_start_that_hangs_is_started_afresh_and_the_run_goes_on(
     count: Path = _stand_in(tmp_path, 1, monkeypatch)
     server: OpenCodeServer = _server(_ANSWERING_START_S)
     try:
-        assert await server.tool_ids(tmp_path) == ()
+        await server.drop_mcp(tmp_path, "dot_1a2b3c4d")
     finally:
         await server.aclose()
     assert await asyncio.to_thread(count.read_text) == "2"
@@ -94,7 +96,7 @@ async def test_a_second_start_that_hangs_fails_with_what_the_process_did_and_wro
     server: OpenCodeServer = _server(_HANGING_START_S)
     try:
         with pytest.raises(OpenCodeStartTimedOut) as raised:
-            await server.tool_ids(tmp_path)
+            await server.drop_mcp(tmp_path, "dot_1a2b3c4d")
     finally:
         await server.aclose()
     assert await asyncio.to_thread(count.read_text) == "2"
