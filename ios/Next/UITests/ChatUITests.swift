@@ -472,6 +472,27 @@ final class ChatUITests: XCTestCase {
         app.terminate()
     }
 
+    /// Item 3778: a sent message mentioning two bots and a team wears their tags (face before name) at the bubble's
+    /// head, an unknown `@word` makes no tag, and typing a mention raises its tag over the composer.
+    func testAMentionedBotAndTeamWearTheirTags() {
+        let app: XCUIApplication = launch("n2-mentions")
+        XCTAssertTrue(app.descendants(matching: .any)["mention.@Scout"].waitForExistence(timeout: 10), "the bot's tag stands")
+        XCTAssertTrue(app.descendants(matching: .any)["mention.@Writer"].exists, "the second bot's tag stands")
+        XCTAssertTrue(app.descendants(matching: .any)["mention.@Desk"].exists, "the team's tag stands")
+        XCTAssertFalse(app.descendants(matching: .any)["mention.@Nobody"].exists, "an unknown word stays plain")
+        let field: XCUIElement = app.descendants(matching: .any)["composer.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("@Dot please look")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["mention.@Dot"].waitForExistence(timeout: 5),
+            "typing a mention raises its tag over the box")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "mentions"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// Items 2946 and 2982 (the owner's decisions of 2026-12-08 and 2026-12-09): while a run works the box says "Message
     /// Dot"; the composer's button is the Stop over the empty box and the Send as soon as there are words, a long press
     /// offers no other way, and a tap sends the draft into the run. No Stop in the chat's header.

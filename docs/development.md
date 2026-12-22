@@ -101,6 +101,10 @@ A guard that fails says what to do; its message is the rule. What no check holds
   against the tree's own baseline. So `scripts/merge_pr.py` does not send a pull request back to main when main has
   since edited only `scripts/complexity_baseline.tsv` or `scripts/function_size_baseline.json` (item 3254): two edits
   at the same place conflict and the merge refuses, and a bad combination of two clean ones shows on main at once.
+- `scripts/merge_pr.py` sends a pull request back to run its checks on a newer main only when main has since edited one of
+  its files within ten lines of its own edits (item 3812); edits farther apart merge at once, as edits in two files do,
+  and main's own runs are the net. The prompt surface's fixtures, `tests/fixtures/tool_budget.json` and `docs/limits.md`
+  hold totals, so any edit of them by both counts.
 - New Turkish strings for the phone go in a per-feature JSON fragment under
   `ios/Next/scripts/translations_tr/` (its README has the shape), not into `ios/Next/scripts/translations_tr.py`: that file
   merges the fragments into its table in sorted order on import, a conflicting duplicate fails naming both

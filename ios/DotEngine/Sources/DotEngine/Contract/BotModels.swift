@@ -120,8 +120,8 @@ public struct AgentSummary: Codable, Sendable, Hashable {
     /// What the answer says of the Mac's main chats (items 2608 and 2650, issue 1861): its `home`, and on a named chat
     /// the `main_of` item 2608 added.
     public let mainChat: MacMainChat
-    /// Whether the bot exists only as a member of its team (item 2892, `team_only`): made with the team, still in it and
-    /// with no chat of its own with the owner. The home's list leaves its row out (`listsAsRow`). `false` from a Mac
+    /// Whether the bot exists only as a member of its team (items 2892 and 3808, `team_only`): a team has it, and it
+    /// has no chat of its own with the owner. The home's list leaves its row out (`listsAsRow`). `false` from a Mac
     /// before item 2892.
     public let teamOnly: Bool
 

@@ -299,6 +299,30 @@ _TAB_OPENING: str = (
     "browser_switch_tab to work in it"
 )
 _BLANK_URLS: frozenset[str] = frozenset({"about:blank", "chrome://newtab/", "chrome://new-tab-page/"})
+
+
+def same_page_origin(asked: str, now: str) -> bool:
+    """Whether the address ``now`` is of the origin of ``asked``, the one a call was judged on. No tab yet and a blank
+    tab are one; an address with no origin (``data:``, a file) is only itself."""
+    if asked in _BLANK_URLS or asked == "":
+        return now in _BLANK_URLS or now == ""
+    origin: SameOrigin | None = SameOrigin.of(asked)
+    return asked == now if origin is None else SameOrigin.of(now) == origin
+
+
+def _any_page(address: str) -> bool:
+    return True
+
+
+def _require_asked_page(url: str, asked_page: Callable[[str], bool]) -> None:
+    if not asked_page(url):
+        raise BrowserError(
+            "the script was not run: the tab is on another site than when this call was asked for; look at the page "
+            "and call again",
+            {"url": url},
+        )
+
+
 # Where a task shown on a blank tab starts (item 510): a page to search from, rather than an empty one.
 _TEACH_START_PAGE: str = "https://www.google.com/"
 _TAB_MARK_BYTES: int = 6
@@ -4698,7 +4722,7 @@ class BrowserSession:
             return await self._assemble(thread, fresh, capture, capture.rendered, "full")
 
     async def fill_from_vault(
-        self, thread_id: str, fills: Sequence[VaultFill], fills_on: Callable[[str], bool]
+        self, thread_id: str, fills: Sequence[VaultFill], fills_on: Callable[[str], bool], asked: str | None
     ) -> PageView:
         """Fill a login of the owner's password manager or of Dot's vault into the thread's current tab (items 493 and
         621), each part into its field, once the page is one of the login's sites (``fills_on`` of its address) and
@@ -4710,11 +4734,19 @@ class BrowserSession:
         hidden, in every mode, and with the value of every field Dot filled. From the first value on, what Dot does by
         what a value is (keeping it out of the addresses a page sends, marking a field again) is done to the
         documents of the origin of the field it was typed into, in this tab, alone (:class:`HeldValue`): no script of
-        a run runs in the tab while it is open, and no other tab is held to the value."""
+        a run runs in the tab while it is open, and no other tab is held to the value. ``asked`` is the address the
+        fill was asked for, when it was asked for one: a page that wrote itself another since is not filled, even on
+        the same site (item 3813)."""
         async with self._locked(thread_id) as thread:
             tab: Tab = await self._current_tab(thread)
             await self._enforce_landing(tab)
             self._refuse_fill(tab.page.url, fills_on, [fill.kind for fill in fills])
+            if asked is not None and tab.page.url != asked:
+                raise BrowserError(
+                    "nothing was filled: the page changed since this call was asked for; look at the page and call "
+                    "again",
+                    {"asked": asked, "url": tab.page.url},
+                )
             if thread.scripted:
                 # A script may have left a listener that copies what is typed: in its page, in a tab it opened, in a
                 # page Chrome brings back from its cache.
@@ -4824,6 +4856,19 @@ class BrowserSession:
     async def run_script(
         self, thread_id: str, script: str, timeout_s: float, hide_secrets: bool, refs: Sequence[str] = ()
     ) -> ScriptRun:
+        """:meth:`run_script_on` whatever page the tab is on: for a script of Dot's own, or one nobody was asked
+        about."""
+        return await self.run_script_on(thread_id, script, timeout_s, hide_secrets, refs, _any_page)
+
+    async def run_script_on(
+        self,
+        thread_id: str,
+        script: str,
+        timeout_s: float,
+        hide_secrets: bool,
+        refs: Sequence[str],
+        asked_page: Callable[[str], bool],
+    ) -> ScriptRun:
         """Run ``script`` in the page of the thread's current tab and wait at most ``timeout_s`` for its value (item
         263), with the elements of ``refs`` as its arguments when they are given (item 738). What the script led to
         is waited for as after a step (a tab it opened, a dialog), and the page is settled
@@ -4833,7 +4878,8 @@ class BrowserSession:
         a navigation under way is let commit: the page cannot tell its DOM is quiet while the script holds it. With
         ``hide_secrets`` (every mode but yolo, item 533) it is refused on a page that holds a password, one-time-code or
         card field, which a script reads whole, an autofilled value too, and what it gives back shows the cookies of the
-        site as ``[hidden]``."""
+        site as ``[hidden]``. It is refused, and nothing runs, when ``asked_page`` says no to the address the tab is on
+        as the script is about to start: the call was judged for another page (item 3711)."""
         async with self._locked(thread_id) as thread:
             # A script can read a field a login was filled into, and send it anywhere; a tab of the same thread can
             # reach that page as its opener does (item 493).
@@ -4862,7 +4908,6 @@ class BrowserSession:
                 )
             await self._guard_payments(thread)
             stopped_before: int = self._stopped_in(thread)
-            thread.scripted = True
             address: str = tab.page.url
             # What the page sends while the script runs and the page settles (item 741): the run's record and the
             # value say where a script may have sent something; nothing is held back for it.
@@ -4877,6 +4922,10 @@ class BrowserSession:
                 # The cookies of the page the script runs in: held before it runs as well as after, so that one it
                 # deletes or overwrites is hidden too, and for the rest of the chat (item 533).
                 self._cookie_values.setdefault(thread_id, set()).update(await cookie_secrets(tab.page, address))
+            # Last before the script. Finding the elements of ``refs`` waits on the page, but they are of this document:
+            # one the tab went to meanwhile is given neither them nor the script.
+            _require_asked_page(tab.page.url, asked_page)
+            thread.scripted = True
             tab.page.on("request", seen)
             try:
                 before: _Watch = self._watch(thread, tab)

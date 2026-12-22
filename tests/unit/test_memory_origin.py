@@ -101,7 +101,9 @@ async def test_the_store_sets_the_origin_from_the_saving_run_and_keeps_it_throug
         unknown: MemoryRecord = await store.add_memory("A note of no run.", (), "run_none", None, None, False)
         assert unknown.origin is None
         # A rewrite by a run of a chat makes the words that run's.
-        rewritten = await store.update_memory(note.id, "The mail check runs at 9.", (), None, chat.id, False, None)
+        rewritten = await store.update_memory(
+            note.id, "The mail check runs at 9.", (), None, chat.id, False, None, None
+        )
         assert rewritten.record.origin == "chat"
         # The owner's correction keeps the author and the origin (a run's rewrite after it only waits for them).
         corrected: MemoryRecord = await store.update_memory_vouched(

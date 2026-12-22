@@ -541,9 +541,6 @@ class AgentRecord(FrozenModel):
     # When the owner hid the agent from the lists (item 2465); ``None`` while it is in sight. Its schedules, watchers,
     # runs and asks go on as any agent's do: hiding only moves its row.
     hidden_at: float | None = None
-    # The team the agent was made with (item 2892): the one whose creation made it, by a ready team's Use or by the run
-    # that made the agent and then the team. ``None`` for an agent made on its own, as every agent was before.
-    made_with_team: str | None = None
 
 
 class BotLoadRow(FrozenModel):
@@ -1019,6 +1016,15 @@ class MemoryRecord(FrozenModel):
     # that saved it or the owner. ``None`` for both while neither the rules nor the main model's pass has told it.
     kind: MemoryKind | None = None
     kind_by: KindBy | None = None
+
+
+class SeenNote(FrozenModel):
+    """A note as it was read before a change of it was judged (item 3813): the write is refused when the note is no
+    longer that. ``tags`` are its tags, which a retag changes without moving ``updated_at``; ``None`` leaves them out,
+    for the owner's own edit, whose word replaces whatever tags the note has."""
+
+    updated_at: float
+    tags: tuple[str, ...] | None
 
 
 class MemoryRewrite(FrozenModel):

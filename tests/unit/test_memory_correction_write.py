@@ -218,7 +218,7 @@ async def test_changed_predecessor_cannot_be_replaced(tmp_path, mutation):
         elif mutation == "rest":
             await store.rest_memory(old.id, [REST_TAG], time.time())
         elif mutation == "proposal":
-            await store.propose_memory_change(old.id, "Another new value", (), "run_other", False)
+            await store.propose_memory_change(old.id, "Another new value", (), "run_other", False, None)
         else:
             changed = {"taint": "tainted = 1", "expiry": "expires_at = 0"}[mutation]
             await store._db.execute(f"UPDATE memories SET {changed} WHERE id = ?", (old.id,))
@@ -284,7 +284,7 @@ async def test_only_exact_receipt_and_fresh_confirmation_allow_owner_successor(t
         elif drift == "pin":
             await store.set_memory_pin(new.id, time.time())
         elif drift == "proposal":
-            await store.propose_memory_change(new.id, "Change it again.", (), "other", False)
+            await store.propose_memory_change(new.id, "Change it again.", (), "other", False, None)
         else:
             set_clause = {"taint": "tainted = 1", "edit": "edited_by = 'owner'"}[drift]
             await store._db.execute(f"UPDATE memories SET {set_clause} WHERE id = ?", (new.id,))

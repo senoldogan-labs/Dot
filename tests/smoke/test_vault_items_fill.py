@@ -20,7 +20,7 @@ import ssl
 import subprocess
 import tempfile
 import threading
-from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Literal
@@ -41,8 +41,16 @@ from dotagent.agent.review import ReviewRequest, ReviewVerdict
 from dotagent.agent.verify import new_facts
 from dotagent.browser import session as browser_session
 from dotagent.browser.driver import _remark_frame
+from dotagent.browser.types import PageView
 from dotagent.config import load_config
-from dotagent.core.errors import BrowserError, DotError, ForbiddenUrlError, PolicyDenied, ToolInputError
+from dotagent.core.errors import (
+    BrowserError,
+    DotError,
+    ForbiddenUrlError,
+    PolicyDenied,
+    ToolExecutionError,
+    ToolInputError,
+)
 from dotagent.core.logs import configure_logging
 from dotagent.core.paths import env_file_path, workspace_dir
 from dotagent.core.types import JsonObject
@@ -59,6 +67,7 @@ from dotagent.store.models import ApprovalRecord, RunRecord, ThreadRecord, Vault
 from dotagent.tools.base import PreparedCall, ToolResult
 from dotagent.tools.context import ToolContext
 from dotagent.tools.meta import FINISH_TOOL
+from dotagent.vault.choices import login_choices
 from dotagent.vault.items import CardDraft, LoginDraft, VaultItems
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
@@ -500,6 +509,81 @@ async def _fill(
     asked: ApprovalRecord = await _asked(runtime, ctx.run_id)
     await runtime.approvals.resolve(asked.id, True, UI_SOURCE, "", None)
     return await filling
+
+
+async def _title_passes_to_another_login(runtime: Runtime, sites: _Sites, login: str, page: Page) -> None:
+    """The approved login is renamed, and another account takes the title the call named it by."""
+    await runtime.vault_items.update(login, LoginDraft(kind="login", username="grace@example.com"))
+    await _a_login(runtime.vault_items, sites, WEAK)
+
+
+async def _websites_edited(runtime: Runtime, sites: _Sites, login: str, page: Page) -> None:
+    await runtime.vault_items.update(login, LoginDraft(kind="login", website="https://example.org"))
+
+
+async def _page_rewrote_its_address(runtime: Runtime, sites: _Sites, login: str, page: Page) -> None:
+    """The same document, so the refs of its fields still stand."""
+    await page.evaluate("history.pushState({}, '', '/change-password')")
+
+
+@pytest.mark.parametrize(
+    ("change", "by_title"),
+    [(_title_passes_to_another_login, True), (_websites_edited, False), (_page_rewrote_its_address, False)],
+)
+async def test_a_fill_whose_login_or_page_changed_while_it_waited_for_the_owner_fills_nothing(
+    parts: tuple[Runtime, MemorySecretStore, Path],
+    sites: _Sites,
+    change: Callable[[Runtime, _Sites, str, Page], Awaitable[None]],
+    by_title: bool,
+) -> None:
+    """Item 3711: what the owner approved is what runs."""
+    runtime, _, _ = parts
+    vault: VaultItems = await _vault(runtime)
+    login: str = await _a_login(vault, sites)
+    title: str = login_choices((), await vault.of_kind("login"))[0].title
+    named: str = title if by_title else login
+    ctx, gate = await _context(runtime, "auto")
+    refs: dict[str, str] = await _refs(
+        ctx, gate, f"https://127.0.0.1:{sites.shop.port}/signin", {"user": "Email", "pass": "Password"}
+    )
+    filling: asyncio.Task[ToolResult] = asyncio.create_task(
+        _call(ctx, gate, "browser_fill_login", {"login": named, "username": refs["user"], "password": refs["pass"]})
+    )
+    asked: ApprovalRecord = await _asked(runtime, ctx.run_id)
+    page: Page = _page(runtime, ctx.thread_id)
+    await change(runtime, sites, login, page)
+    await runtime.approvals.resolve(asked.id, True, UI_SOURCE, "", None)
+    with pytest.raises(ToolExecutionError, match="nothing was filled"):
+        await filling
+    for name in ("user", "pass"):
+        assert await page.locator(f"[name={name}]").input_value() == ""
+    assert not runtime.browser._threads[ctx.thread_id].tabs[0].vault_held
+
+
+async def test_a_page_that_moves_after_the_last_look_at_it_is_not_filled(
+    parts: tuple[Runtime, MemorySecretStore, Path], sites: _Sites, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3813: the page writes itself another address of its site while the fill waits for its tab."""
+    runtime, _, _ = parts
+    login: str = await _a_login(await _vault(runtime), sites)
+    ctx, gate = await _context(runtime, "yolo")
+    refs: dict[str, str] = await _refs(
+        ctx, gate, f"https://127.0.0.1:{sites.shop.port}/signin", {"user": "Email", "pass": "Password"}
+    )
+    page: Page = _page(runtime, ctx.thread_id)
+    fill: Callable[..., Awaitable[PageView]] = runtime.browser.fill_from_vault
+
+    async def moved_first(*positional: object) -> PageView:
+        await _page_rewrote_its_address(runtime, sites, login, page)
+        return await fill(*positional)
+
+    monkeypatch.setattr(runtime.browser, "fill_from_vault", moved_first)
+    with pytest.raises(BrowserError, match="nothing was filled"):
+        await _call(
+            ctx, gate, "browser_fill_login", {"login": login, "username": refs["user"], "password": refs["pass"]}
+        )
+    for name in ("user", "pass"):
+        assert await page.locator(f"[name={name}]").input_value() == ""
 
 
 async def test_a_run_fills_a_login_of_dots_vault_on_its_own_site_and_no_view_or_record_shows_the_password(

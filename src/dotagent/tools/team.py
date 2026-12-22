@@ -582,10 +582,6 @@ def _create_team_tool() -> RegisteredTool:
         team: TeamRecord = await ctx.runtime.store.create_team(
             name, args.purpose.strip(), [agent.id for agent in members], None
         )
-        # The agents this run made for the team are the team's (item 2892): the lists show them inside it.
-        await ctx.runtime.store.mark_made_with_team(
-            team.id, [agent.id for agent in members if agent.made_by == ctx.run_id]
-        )
         return ok(render_team(team, members))
 
     return make_tool(

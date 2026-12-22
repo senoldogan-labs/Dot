@@ -5078,9 +5078,10 @@ class RunManager:
     ) -> ApprovalRecord:
         """The owner's answer to a step a run kept for them (items 482, 483). "I did it" carries the work on in the
         step's chat (:meth:`_carry_kept`), delivered before the step is decided, so one that cannot be delivered leaves
-        it open. "Allow once" stores the yes first, unused and told to no page, so that the step the run does again
-        finds it; it is told once the work was carried on, and taken back when it could not be, the card as it was.
-        Skip only closes it. A step past its time has lapsed, and is closed so."""
+        it open; a payment's yes is stored first instead (:meth:`_answer_kept_payment`). "Allow once" stores the yes
+        first, unused and told to no page, so that the step the run does again finds it; it is told once the work was
+        carried on, and taken back when it could not be, the card as it was. Skip only closes it. A step past its time
+        has lapsed, and is closed so."""
         now: float = time.time()
         if record.kept_until is not None and record.kept_until <= now:
             await self._runtime.approvals.lapse(record)
@@ -5095,14 +5096,9 @@ class RunManager:
             return await self._runtime.approvals.resolve(record.id, False, source, note, None)
         if record.severity == "handoff" or is_kept_send(record.args):
             # A send of a chat of Dot's own initiative (item 922): no yes is stored for any run of the chat to find. The
-            # run it reaches may do the step exactly as its card showed it, once; any other asks the owner again. A
-            # payment's yes is stored, its proof judged once as ``resolve`` keeps it, before the work is carried on
-            # (item 2498): one without the owner's proof starts nothing, and no proof judged twice can pass the first
-            # time and fail the second after the work went on.
+            # run it reaches may do the step exactly as its card showed it, once; any other asks the owner again.
             if is_payment(record):
-                decided: ApprovalRecord = await self._runtime.approvals.resolve(record.id, True, source, note, proof)
-                await self._carry_kept(record, source, note)
-                return decided
+                return await self._answer_kept_payment(record, source, note, proof)
             await self._carry_kept(record, source, note)
             return await self._runtime.approvals.resolve(record.id, True, source, note, proof)
         hours: float = self._runtime.config.policy.permit_hours
@@ -5118,6 +5114,25 @@ class RunManager:
         await self._runtime.approvals.announce(granted)
         return granted
 
+    async def _answer_kept_payment(
+        self, record: ApprovalRecord, source: str, note: str, proof: PaymentProof | None
+    ) -> ApprovalRecord:
+        """The owner's yes to a payment kept for them whose answer carries the work on. It is stored, its proof judged
+        once, before the work is carried on (item 2498): one without the owner's proof starts nothing, no proof judged
+        twice can pass the first time and fail the second after the work went on, and a daemon that stops in between
+        leaves the card decided, never one to answer again after its work went on. A carry refused with
+        ``RunConflict`` delivered nothing (:meth:`_carry_kept`), so the card is opened again for another answer (item
+        3724); any other failure leaves it decided, as it does not say whether the work went on. The pages are told
+        once the work was carried on."""
+        approved: ApprovalRecord = await self._runtime.approvals.approve_kept_payment(record, source, note, proof)
+        try:
+            await self._carry_kept(record, source, note)
+        except RunConflict:
+            await self._runtime.approvals.reopen(approved)
+            raise
+        await self._runtime.approvals.announce(approved)
+        return approved
+
     async def _carry_kept(self, record: ApprovalRecord, source: str, note: str) -> None:
         """Tell the step's chat what the owner answered to a step kept for them (items 482, 483), in Dot's words
         (:func:`kept_answer_words`): the run working there reads them as the next thing it is told when it takes the
@@ -5126,7 +5141,11 @@ class RunManager:
         a chat, an answer given while another task works on the thread waits in its queue for the task that kept the
         step, as a question's answer does (items 1984, 2280). The words are Dot's: they clear no taint, and only the
         ``note`` the owner wrote is their instruction, which is all the new run's goal adds to the goal it goes on
-        from."""
+        from.
+
+        A ``RunConflict`` out of it means the answer reached nobody: no run was told or started and no answer waits
+        in the queue. :meth:`_answer_kept_payment` opens a payment's card again on that alone (item 3724), so nothing
+        after a delivery here may raise it."""
         # A step a delegated run kept is answered to the run at the top, which delegated it (item 485).
         asked: RunRecord = await self._root_of(record.run_id)
         said: str = note.strip()
