@@ -26,6 +26,7 @@ from dotagent.agent.review import ReviewRequest, ReviewVerdict
 from dotagent.browser.types import ActOutcome, PageView, Step, StepReport, TextView
 from dotagent.config import PaceConfig, SpendCap, load_default_config
 from dotagent.core.errors import BrowserError, PolicyDenied
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.events import EventBus
 from dotagent.llm.types import ToolCall
 from dotagent.policy.types import ActionInfo, Amount
@@ -207,6 +208,7 @@ def _context(room: Room, gate: RunGate, browser: _Browser) -> ToolContext:
         approvals=room.broker,
         store=room.store,
         registry=SimpleNamespace(tools={}),
+        desktop=SimpleNamespace(remote_hold=RemoteHold(lambda *_: False)),
     )
     return ToolContext(
         runtime=runtime,  # type: ignore[arg-type]

@@ -121,6 +121,7 @@ from dotagent.tools.base import (
 from dotagent.tools.batch import batch_cut_note, first_steps
 from dotagent.tools.contacts import CONTACTS_TOOL
 from dotagent.tools.context import ToolContext
+from dotagent.tools.desktop_hold import planned_input
 from dotagent.tools.groups import group_of
 from dotagent.tools.meta import USE_TOOLS_TOOL
 from dotagent.tools.pages import PAGE_SUFFIXES, SHOW_PAGE_TOOL
@@ -2374,8 +2375,33 @@ def masked_tool(tool: RegisteredTool) -> RegisteredTool:
     return replace(tool, prepare=prepare)
 
 
+# The browser tools that change no page. Every other one takes the admission desktop input takes (item 3773), so a tool
+# added later is held while the owner holds the Mac unless it is named here.
+PAGE_READING_TOOLS: frozenset[str] = frozenset(
+    {
+        "browser_action_save",
+        "browser_console",
+        "browser_extract",
+        "browser_find",
+        "browser_links",
+        LOGINS_TOOL,
+        "browser_read_text",
+        "browser_requests",
+        "browser_screenshot",
+        "browser_snapshot",
+        "browser_wait_text",
+    }
+)
+
+
+def browser_tool(tool: RegisteredTool) -> RegisteredTool:
+    """``tool`` as the registry holds it: masked, and, unless it only reads, paused with the desktop's input."""
+    masked_one: RegisteredTool = masked_tool(tool)
+    return masked_one if tool.spec.name in PAGE_READING_TOOLS else planned_input(masked_one)
+
+
 def build_browser_tools() -> tuple[RegisteredTool, ...]:
-    return tuple(masked_tool(tool) for tool in _browser_tools())
+    return tuple(browser_tool(tool) for tool in _browser_tools())
 
 
 def _browser_tools() -> tuple[RegisteredTool, ...]:

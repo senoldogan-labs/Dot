@@ -54,10 +54,11 @@ def _drop(hold: RemoteHold) -> None:
     hold.end("phone-a", hold.lease.hold_id, time.time(), "drop")
 
 
-@pytest.mark.parametrize("release_during_start", [False, True])
-async def test_visible_start_does_not_restore_stale_focus_or_close_browser(
-    tmp_path: Path, focus: tuple[RemoteHold, Mock], release_during_start: bool, monkeypatch: pytest.MonkeyPatch
+async def test_a_hold_asked_for_during_a_visible_start_waits_for_it_and_no_focus_is_restored(
+    tmp_path: Path, focus: tuple[RemoteHold, Mock], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The start's window would open under the owner's hand (item 3773), so the hold is given once it is over. The phone
+    has asked by then, so the focus is left where it is."""
     hold, post = focus
     app = load_default_config()
     config = app.browser.model_copy(update={"headless": False, "mode": "own", "raise_window": False})
@@ -68,9 +69,8 @@ async def test_visible_start_does_not_restore_stale_focus_or_close_browser(
     monkeypatch.setattr(window, "_taken", lambda *_: pytest.fail("stale startup must not wait on native focus"))
 
     async def launch(**_options: Any) -> _Context:
-        _start(hold)
-        if release_during_start:
-            _drop(hold)  # Released inside the await still invalidates the old preparation.
+        with pytest.raises(HoldRefused, match="finishing"):
+            _start(hold)
         return context
 
     driver.chromium.launch_persistent_context = launch

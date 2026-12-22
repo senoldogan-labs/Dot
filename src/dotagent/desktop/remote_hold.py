@@ -140,6 +140,14 @@ class PendingHold:
 
 
 @dataclass
+class _Plan:
+    """The epoch a call was prepared in, until the call ends. A task the call starts keeps a copy of its context, and
+    one that outlives it (the browser driver's own) must not stay bound to that epoch."""
+
+    epoch: int | None
+
+
+@dataclass
 class _WorkerAdmission:
     stop: WorkerStop
     quarantined: bool = False
@@ -169,12 +177,12 @@ class RemoteHold:
         self.shell_recovery_again = False
         self.shell_recovery_ready: asyncio.Future[None] | None = None
         self.shell_recovery_task: asyncio.Task[None] | None = None
-        self._writers = 0  # script or other admissions without a worker handover deadline
+        self._writers = 0  # scripts and page actions: admissions without a worker handover deadline
         self._shells: dict[threading.Event, threading.Event] = {}
         self._workers: dict[object, _WorkerAdmission] = {}
         self._script_quarantine: dict[int, Callable[[], bool]] = {}
         self._epoch = 0
-        self._planned: ContextVar[int | None] = ContextVar("desktop_input_plan", default=None)
+        self._planned: ContextVar[_Plan | None] = ContextVar("desktop_input_plan", default=None)
         self._verify: Verify = verify
         self._enabled: set[str] = set()
         self._spent: set[str] = set()
@@ -187,17 +195,19 @@ class RemoteHold:
     def ticket(self) -> int:
         if (reason := self._agent_pause_reason()) is not None:
             raise DesktopInputPaused(reason)
-        if self._planned.get() not in (None, self._epoch):
+        if (plan := self._planned.get()) is not None and plan.epoch not in (None, self._epoch):
             raise DesktopInputPaused("because this action was prepared before control changed")
         return self._epoch
 
     @contextmanager
     def plan(self, epoch: int) -> Iterator[None]:
-        token = self._planned.set(epoch)
+        plan = _Plan(epoch)
+        token = self._planned.set(plan)
         try:
             self.ticket()
             yield
         finally:
+            plan.epoch = None
             self._planned.reset(token)
 
     @contextmanager
@@ -212,6 +222,37 @@ class RemoteHold:
         finally:
             with self.mutex:
                 self._writers -= 1
+
+    @contextmanager
+    def unless_held(self) -> Iterator[None]:
+        """Refuse only what would be done under a live hold, and keep a hold from being given until it is done. For what
+        a rule of Dot's own does to a page, which is no action of a call and goes on while a hold waits."""
+        with self.mutex:
+            self._expire(time.time())
+            if self.lease is not None:
+                raise DesktopInputPaused()
+            self._writers += 1
+        try:
+            yield
+        finally:
+            with self.mutex:
+                self._writers -= 1
+
+    @contextmanager
+    def set_aside(self) -> Iterator[None]:
+        """The admission of :meth:`admit` given back while its call waits for the owner's answer, which may take
+        minutes: a hold asked for meanwhile is given. The call goes on only if none was."""
+        with self.mutex:
+            epoch: int = self.ticket()
+            assert self._writers > 0, "only an admitted call has an admission to set aside"
+            self._writers -= 1
+        try:
+            yield
+        finally:
+            with self.mutex:
+                self._writers += 1
+        if self.ticket() != epoch:
+            raise DesktopInputPaused("because control changed while this action waited for an answer")
 
     @_serialized
     def admit_shell(self, epoch: int, stop: threading.Event, quarantine: threading.Event) -> None:
@@ -233,22 +274,28 @@ class RemoteHold:
             flag.set()
             self._epoch += 1
 
-    def send[T](self, epoch: int, work: Callable[[], T], *, stop: WorkerStop | None = None) -> T:
-        signal = stop if stop is not None else WorkerStop()
+    @contextmanager
+    def working(self, epoch: int, stop: WorkerStop) -> Iterator[None]:
+        """One action on the Mac, or a script in a page, while it runs: a take waits for it, five seconds at most."""
         identity = object()
         with self.mutex:
             if self.ticket() != epoch:
                 raise DesktopInputPaused("because this action was prepared before control changed")
-            self._workers[identity] = _WorkerAdmission(signal)
+            self._workers[identity] = _WorkerAdmission(stop)
         try:
-            if signal.is_set():
-                raise DesktopInputPaused("because this call stopped before it could run")
-            return work()
+            yield
         finally:
             with self.mutex:
                 worker = self._workers.pop(identity)
                 if worker.quarantined:
                     log.info("desktop_worker_quarantine_cleared")
+
+    def send[T](self, epoch: int, work: Callable[[], T], *, stop: WorkerStop | None = None) -> T:
+        signal = stop if stop is not None else WorkerStop()
+        with self.working(epoch, signal):
+            if signal.is_set():
+                raise DesktopInputPaused("because this call stopped before it could run")
+            return work()
 
     def _workers_still_draining(self) -> bool:
         active = [worker for worker in self._workers.values() if not worker.quarantined]
