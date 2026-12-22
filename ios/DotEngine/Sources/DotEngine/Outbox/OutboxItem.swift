@@ -242,6 +242,35 @@ public enum OutboxOutcome: Sendable, Equatable {
     case refused(OutboxItem, failure: OutboxItem.Failure)
 }
 
+/// Something the owner did in a chat that the Mac did not take, but for a message (which stays under its words) and a
+/// delete (which the chat list tells): the outbox keeps nothing of it, so the chat says it once (item 3639).
+public struct RefusedDoing: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let thread: String
+    public let action: OutboxItem.Action
+    public let failure: OutboxItem.Failure
+
+    /// `nil` for a doing that is told elsewhere, or has no place in a chat.
+    public init?(_ item: OutboxItem, failure: OutboxItem.Failure) {
+        switch item.action {
+        case .removeQueued(let thread, _), .reorder(let thread, _), .steerQueued(let thread, _), .sendQueuedNow(let thread, _),
+            .editQueued(let thread, _, _, _), .resumeQueue(let thread), .stop(_, let thread), .stopChat(let thread),
+            .stopHelper(_, _, let thread), .react(_, let thread, _, _, _):
+            self.thread = thread
+        case .message, .steer, .newChat, .decision, .rename, .pin, .hide, .delete, .deleteChats, .choices: return nil
+        }
+        id = item.id
+        action = item.action
+        self.failure = failure
+    }
+
+    /// The queued message a refused removal was for: it still stands in the Mac's queue, and will run.
+    public var keptInQueue: String? {
+        if case .removeQueued(_, let message) = action { return message }
+        return nil
+    }
+}
+
 /// The outbox's file: its items in the order they were made.
 public struct OutboxFile: Codable, Sendable, Equatable {
     public static let schema: Int = 2

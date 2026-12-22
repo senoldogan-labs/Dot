@@ -121,7 +121,6 @@ from dotagent.agent.progress import (
     Limits,
     Rung,
     SingleAction,
-    WatchState,
     advance,
     ask_note,
     can_ask_user,
@@ -4306,63 +4305,44 @@ async def _emit_steer(runtime: Runtime, run_id: str, sent: UserInput, tainted: b
         await runtime.bus.emit(run_id, STEER_SEEN_EVENT, steer_seen_event(), True)
 
 
-def spent_rounds(restored: LoopState | None, opening: RunOpening) -> tuple[int, int]:
-    """The rounds of the goal check and the plan's reminders a run starts with: none for a new run, and none for a run
-    the owner resumed by hand (item 3070): one that failed with "the goal is still not reached after 4 rounds" restored
-    them spent, and its first finish failed again at once. A run the daemon resumes on its own keeps them, so that a
-    goal that brings it down is still given up. A plan reminder is a finish sent back because the plan still had open
-    steps: the finish does not end the run while steps are open, until stall_limit reminders, and then the goal check
-    or the progress stop does. Pure."""
-    by_hand: bool = opening.resumed is not None and not opening.resumed.automatic
-    if restored is None or by_hand:
-        return 0, 0
-    return restored.sent_back, restored.plan_reminders
+def taken_over(restored: LoopState, opening: RunOpening) -> LoopState:
+    """What a run that goes on from another takes over of ``restored``. One the owner resumed by hand starts the rounds
+    of the goal check, the plan's reminders and the reminders given once again (items 3070 and 3786): a run that failed
+    with "the goal is still not reached after 4 rounds" restored them spent, and its first finish failed again at once.
+    A run the daemon resumes on its own keeps them, so that a goal that brings it down is still given up. A plan
+    reminder is a finish sent back because the plan still had open steps: the finish does not end the run while steps
+    are open, until stall_limit reminders, and then the goal check or the progress stop does. Pure."""
+    if opening.resumed is None or opening.resumed.automatic:
+        return restored
+    return restored.model_copy(update={"sent_back": 0, "plan_reminders": 0, "reminded": ()})
 
 
 @dataclass(frozen=True)
 class _LoopStart:
-    """What a run's steps start from (item 3095): the loop state a restored run takes over, and the ledger, limits,
-    ladder and progress consultant every run builds as it starts."""
+    """What a run's steps start from (item 3095): the loop state a restored run takes over or a new run's, and the
+    limits, ladder and progress consultant every run builds as it starts."""
 
-    nudges: int
-    # Whether the run's model was asked again, once, with the grounds of a task it declined (item 1889).
-    refusal_asked: bool
-    # Whether the run moved to a model of another family on a refusal, and whether a model that declined again was
-    # asked to do the parts it would (item 2201).
-    refusal_moved: bool
-    refusal_narrowed: bool
-    sent_back: int
-    plan_reminders: int
-    plan_handed: bool
-    ledger: RunLedger
+    state: LoopState
     limits: Limits
     ladder: tuple[Rung, ...]
     consultant: ProgressConsultant
-    watch: WatchState
 
 
 async def _loop_start(agent: AgentRun, opening: RunOpening, can_ask: bool) -> _LoopStart:
     """The opening state of a run's steps (item 3095, split out of ``run_agent``): the restored run's stored loop
-    state where the opening has one (the goal check's spent rounds by :func:`spent_rounds`), and what a fresh run
-    builds instead: a new ledger of its goal, the configured limits and ladder, a progress consultant and a fresh
-    watch."""
+    state where the opening has one (:func:`taken_over`) or a new ledger of its goal and a fresh watch, the configured
+    limits and ladder, and a progress consultant."""
     runtime: Runtime = agent.runtime
     run: RunRecord = agent.run
     config: AgentConfig = runtime.config.agent
     restored: LoopState | None = None
     if opening.resumed is not None and opening.resumed.ladder == "restored":
         restored = await load_loop_state(runtime.store, opening.resumed.from_run_id)
-    # The goal check's rounds, and the finishes sent back for open plan steps (:func:`spent_rounds`).
-    sent_back, plan_reminders = spent_rounds(restored, opening)
+    state: LoopState = (
+        LoopState(ledger=new_ledger(run.goal), watch=new_watch()) if restored is None else taken_over(restored, opening)
+    )
     return _LoopStart(
-        nudges=0 if restored is None else restored.nudges,
-        refusal_asked=False if restored is None else restored.refusal_asked,
-        refusal_moved=False if restored is None else restored.refusal_moved,
-        refusal_narrowed=False if restored is None else restored.refusal_narrowed,
-        sent_back=sent_back,
-        plan_reminders=plan_reminders,
-        plan_handed=False if restored is None else restored.plan_handed,
-        ledger=(new_ledger(run.goal) if restored is None else restored.ledger.model_copy(update={"goal": run.goal})),
+        state=state.model_copy(update={"ledger": state.ledger.model_copy(update={"goal": run.goal})}),
         limits=limits_for(config),
         ladder=ladder_for(config.stall_escalation, can_ask),
         consultant=progress_consultant_for(
@@ -4372,7 +4352,6 @@ async def _loop_start(agent: AgentRun, opening: RunOpening, can_ask: bool) -> _L
             f"{run.thread_id}:progress",
             run.id,
         ),
-        watch=new_watch() if restored is None else restored.watch,
     )
 
 
@@ -4665,23 +4644,17 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     noted_replies: list[tuple[int, str]] = []
     # The newest text the run said, by its step: a finish whose answer holds it whole restates it.
     last_said: tuple[int, str] | None = None
-    used_tools: bool = False
-    # A run that goes on from another keeps that run's ledger and progress ladder when a snapshot was stored. The
+    # A run that goes on from another keeps that run's loop state when a snapshot was stored (:func:`_loop_start`). The
     # limit clock is this run's own either way.
-    # The opening state of the steps (item 3095: _loop_start): the restored run's loop state where it has one.
     start: _LoopStart = await _loop_start(agent, opening, can_ask)
-    nudges, refusal_asked = start.nudges, start.refusal_asked
-    refusal_moved, refusal_narrowed = start.refusal_moved, start.refusal_narrowed
-    sent_back, plan_reminders = start.sent_back, start.plan_reminders
-    plan_handed, ledger = start.plan_handed, start.ledger
-    limits, ladder, consultant, watch = start.limits, start.ladder, start.consultant, start.watch
+    limits, ladder, consultant, state = start.limits, start.ladder, start.consultant, start.state
+    nudges, refusal_asked = state.nudges, state.refusal_asked
+    refusal_moved, refusal_narrowed = state.refusal_moved, state.refusal_narrowed
+    sent_back, plan_reminders = state.sent_back, state.plan_reminders
+    plan_handed, ledger, watch = state.plan_handed, state.ledger, state.watch
+    facts, used_tools, reminded = state.facts, state.used_tools, state.reminded
     # How many looks at the run's proof checks it took (item 1853), which tell their calls apart.
     proof_looks: int = 0
-    failure_reminded: bool = False
-    paths_reminded: bool = False
-    # Whether the run was sent back once for acts no call of it was seen to hold (item 2096), or for an outcome the
-    # owner's request owes that its record does not show delivered (item 2581): one reminder for both.
-    evidence_reminded: bool = False
     # The step of the newest reminder of the goal (weak tier); 0 before the first.
     reminded_at: int = 0
     # Acting steps in a row whose acts carried one step each on one page or application, and what the last one was.
@@ -4708,6 +4681,9 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 refusal_asked=refusal_asked,
                 refusal_moved=refusal_moved,
                 refusal_narrowed=refusal_narrowed,
+                facts=facts,
+                used_tools=used_tools,
+                reminded=reminded,
             ),
             kept_loop,
         )
@@ -4722,11 +4698,11 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         nonlocal history, ledger
         compactions_before: int = ledger.compactions
         history, estimated, ledger = await _fit_context(agent, history, system, offered, ratio, ledger, window)
-        await _keep_loop()
         # A compaction folded messages away, and with them the notes recalled for this message that they carried, this
         # message's own or an earlier one's: those the context no longer carries are handed again after the summary
         # (item 404), as they stand now, stored, so that the next message's prefix holds them too.
         if ledger.compactions > compactions_before:
+            await _keep_loop()
             again: str = await _notes_after_compaction(history, goal, started_text, listed_since, recalled_now)
             if again != "":
                 history.append(await _stored_note(agent, again))
@@ -4790,6 +4766,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     while True:
         # A stop, a cancellation or a failure while the inbox is read ends the run, and a hold it had taken with it.
         try:
+            # Kept before a stop is looked at: what came after the last step's calls (a finish sent back, a rung).
+            await _keep_loop()
             _raise_if_stopped(agent)
             while not agent.inbox.empty():
                 sent: UserInput = agent.inbox.first()
@@ -4805,6 +4783,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 await runtime.store.append_messages(run.thread_id, [note])
                 # Taken once it is in the thread, with nothing awaited between: a stop before leaves it to the end.
                 agent.inbox.get_nowait()
+                await _keep_loop()
                 await _emit_steer(runtime, run.id, sent, agent.gate.tainted)
                 held_since = await _mind_hold(agent, sent, held_since, steps)
         except BaseException:
@@ -5142,9 +5121,9 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             ledger = with_actions(
                 ledger, [(outcome.call, not outcome.result.is_error, outcome.result.text) for outcome in outcomes]
             )
-            await _keep_loop()
             # The calls a code_run made in the step are calls of the run's own, and the facts read them too (item 1501).
             facts = with_outcomes(facts, with_nested(outcomes))
+            await _keep_loop()
             failed_now: int = sum(1 for outcome in outcomes if outcome.result.is_error)
             failures += failed_now
             failures_in_a_row = failures_in_a_row + 1 if failed_now else 0
@@ -5325,8 +5304,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         # which goal mode's checker decides or the progress stop ends the run, so the reminders cannot spin. With
         # verify_answer_paths, an answer
         # that names paths that do not exist is sent back once; then goal mode lets the checker decide.
-        if unread and not failure_reminded:
-            failure_reminded = True
+        if unread and "failure" not in reminded:
+            reminded = (*reminded, "failure")
             nudges = 0
             history.append(await _stored_note(agent, _failed_finish_note(unread)))
             await runtime.bus.emit(
@@ -5367,9 +5346,9 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                     history.append(await _stored_note(agent, proved.note))
                     continue
             # The record holds a finish with success to the acts it shows held (item 2096), before the goal check.
-            recorded: RunOutcome | SendBack | None = evidence_end(facts, ended, evidence_reminded)
+            recorded: RunOutcome | SendBack | None = evidence_end(facts, ended, "evidence" in reminded)
             if isinstance(recorded, SendBack):
-                evidence_reminded = True
+                reminded = (*reminded, "evidence")
                 nudges = 0
                 watch = clear_window(watch)
                 history.append(await _stored_note(agent, recorded.note))
@@ -5384,12 +5363,12 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             # the run's end is stored, so a run that does not deliver after it ends partly done.
             if (
                 ended.status == "done"
-                and not evidence_reminded
+                and "evidence" not in reminded
                 and not waits_on_owner(ended.needs, ended.owner_questions)
             ):
                 undelivered: tuple[OwedCheck, ...] = await missing_of(runtime.store, run.id)
                 if undelivered:
-                    evidence_reminded = True
+                    reminded = (*reminded, "evidence")
                     nudges = 0
                     watch = clear_window(watch)
                     history.append(await _stored_note(agent, outcome_note(undelivered)))
@@ -5422,10 +5401,10 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                     plan_lines(await current_plan(agent)),
                 )
                 return _settled(agent, RunOutcome(status="failed", result=stopped_plan, needs=""))
-        if config.verify_answer_paths and not paths_reminded and run.mode != "chat" and ended.status == "done":
+        if config.verify_answer_paths and "paths" not in reminded and run.mode != "chat" and ended.status == "done":
             missing: tuple[str, ...] = await _missing_in_answer(agent, ended.result, facts)
             if missing:
-                paths_reminded = True
+                reminded = (*reminded, "paths")
                 nudges = 0
                 watch = clear_window(watch)
                 history.append(await _stored_note(agent, paths_note(missing)))

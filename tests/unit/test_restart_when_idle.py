@@ -6,6 +6,7 @@ the command line."""
 
 import asyncio
 import importlib.util
+import os
 import plistlib
 import sqlite3
 import subprocess
@@ -59,7 +60,8 @@ from dotagent.store.models import WORKING_STATUSES, RunRecord, RunStatus, Thread
 from dotagent.tools.shell import child_env
 
 PLUTIL: str = "/usr/bin/plutil"
-UID: int = 501
+# This user, as the command asks for its own jobs: 501 on most Macs, not on one with several users (item 3838).
+UID: int = os.getuid()
 HOME: Path = Path("/h/Dot")
 LOGS: Path = Path("/h/Logs")
 

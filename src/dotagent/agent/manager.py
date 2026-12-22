@@ -13,7 +13,7 @@ from functools import partial, wraps
 from pathlib import Path
 from typing import Concatenate, Literal
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 from dotagent.agent.attachments import (
     ReactionAct,
@@ -240,7 +240,7 @@ from dotagent.secrets import known_secrets
 from dotagent.server import APP_MESSAGE_SOURCES, CLI_SOURCE, REVIEW_SOURCE, UI_SOURCE, VOICE_SOURCE
 from dotagent.skills.catalog import load_skills
 from dotagent.skills.types import Skill, SkillCatalog
-from dotagent.store.db import Store, undecodable_row
+from dotagent.store.db import Store, unreadable_reason
 from dotagent.store.endings import (
     PREFIX_EMERGENCY_STOP,
     PREFIX_INTERNAL_ERROR,
@@ -1088,10 +1088,10 @@ class RunManager:
         # run, continued, ends done (:meth:`_follow_queue`). Any other waits for the owner to resume it: its run
         # failed, was stopped, was cut by a crash, works in a process that lives, or ended done as the daemon stopped.
         for thread_id in await store.queued_threads():
-            newest: list[RunRecord] = await store.list_runs(1, thread_id)
+            newest: RunRecord | None = await self._newest_readable_run(thread_id)
             # A clean shutdown leaves the queue to the run that goes on from it. A crash holds it until that
             # resumed run ends done. Anything else waits for the owner (:func:`hold_reason_for_cutoff`).
-            reason: str | None = hold_reason_for_cutoff(None if not newest else cut_off_by(newest[0]))
+            reason: str | None = hold_reason_for_cutoff(None if newest is None else cut_off_by(newest))
             # A queue held for a free task of its chat (item 2012) waits for the owner once the daemon has stopped:
             # the tasks it waited on were cut, and `chat_tasks` may have changed since.
             if await store.release_hold(thread_id, "tasks"):
@@ -4740,12 +4740,27 @@ class RunManager:
                 return None
             calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
             return _CutRun(old, calls, await self._newest_run_id(old.thread_id))
-        except sqlite3.OperationalError as error:
-            if not undecodable_row(error):
+        except (sqlite3.OperationalError, DotError, ValidationError) as error:
+            reason: str | None = unreadable_reason(error)
+            if reason is None:
                 raise
             raise UnreadableRowError(
-                "a row of the run's record or history does not decode", {"run_id": run_id, "error": str(error)}
+                "a row of the run's record or history does not decode",
+                {"run_id": run_id, "error": reason, "raised": type(error).__name__},
             ) from error
+
+    async def _newest_readable_run(self, thread_id: str) -> RunRecord | None:
+        """The newest run of the chat ``thread_id`` for its queue at the daemon's start: ``None`` when there is none, or
+        when its row does not decode (item 3793), so that the queue waits for the owner and the daemon starts."""
+        try:
+            newest: list[RunRecord] = await self._runtime.store.list_runs(1, thread_id)
+        except (sqlite3.OperationalError, UnreadableRowError) as error:
+            reason: str | None = unreadable_reason(error)
+            if reason is None:
+                raise
+            log.warning("queue_newest_run_unreadable", thread_id=thread_id, error=reason)
+            return None
+        return newest[0] if newest else None
 
     async def _fail_unreadable(self, run_id: str, error: UnreadableRowError) -> None:
         """Mark failed, with the reason the pages show, the run ``run_id`` that a stop cut off and whose record or
@@ -4759,7 +4774,7 @@ class RunManager:
             CUT_OFF_ENDINGS,
         )
         if marked:
-            log.warning("resume_on_start_unreadable", run_id=run_id, error=reason)
+            log.warning("resume_on_start_unreadable", run_id=run_id, error=reason, raised=error.context["raised"])
         else:
             log.info("resume_on_start_unreadable_kept", run_id=run_id, error=reason)
 
@@ -4774,15 +4789,15 @@ class RunManager:
         store: Store = self._runtime.store
         held: int = 0
         for thread_id in await store.queued_threads():
-            newest: list[RunRecord] = await store.list_runs(1, thread_id)
+            newest: RunRecord | None = await self._newest_readable_run(thread_id)
             if await store.take_restart_drain(thread_id):
                 # Drained after the fence's lift; a queue held for the owner, or behind a resumed run, stays as it
                 # is and moves on as that hold or run ends.
-                await self._drain(thread_id, newest[0].id if newest else None)
+                await self._drain(thread_id, None if newest is None else newest.id)
                 continue
             if await store.queue_held(thread_id):
                 continue
-            if newest and newest[0].status in WORKING_STATUSES:
+            if newest is not None and newest.status in WORKING_STATUSES:
                 continue
             await store.hold_queue(thread_id, "owner")
             log.info("queue_held_without_a_run", thread_id=thread_id)

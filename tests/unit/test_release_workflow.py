@@ -58,7 +58,11 @@ def test_nothing_is_published_unless_the_tag_and_the_gate_passed() -> None:
     # The checks that do not import PyObjC run on Linux; the tests stay on macOS. `ci` is what a required check can
     # name, because a skipped job reports no check of its own.
     assert gate_jobs["checks"]["runs-on"] == "ubuntu-latest"
-    assert gate_jobs["gate"]["runs-on"] == "macos-latest"
+    # The first macOS part is Dot's own Mac on main alone and GitHub's runner for a release and a branch (item 3838).
+    assert " ".join(gate_jobs["gate"]["runs-on"].split()) == (
+        "${{ github.ref == 'refs/heads/main' "
+        """&& fromJSON('["self-hosted","macOS","ARM64","dot-mac-main"]') || 'macos-latest' }}"""
+    )
     assert gate_jobs["ci"]["runs-on"] == "ubuntu-latest"
     assert gate_jobs["ci"]["if"] == "always()"
     assert set(gate_jobs["ci"]["needs"]) == {

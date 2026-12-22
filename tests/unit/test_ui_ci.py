@@ -349,13 +349,23 @@ def test_the_engine_and_desktop_jobs_of_a_pull_request_run_on_dots_own_mac_and_a
     assert rustup["if"] == "runner.environment == 'self-hosted'"
 
 
-def test_no_workflow_asks_for_the_main_runner_while_its_eval_check_fails_there() -> None:
-    """Item 3410: main's macOS part of the gate failed `dotx eval check` on Dot's own Mac (run 50166701110) while it
-    passes on GitHub's runner, so no job asks for `dot-mac-main` until that is understood."""
-    for workflow in _WORKFLOWS.glob("*.yml"):
-        jobs = yaml.safe_load(workflow.read_text(encoding="utf-8")).get("jobs", {})
-        for name, job in jobs.items():
-            assert "dot-mac-main" not in str(job.get("runs-on")), f"{workflow.name}: {name}"
+def test_only_the_first_part_of_mains_gate_asks_for_the_main_runner() -> None:
+    """Item 3838: GitHub gave main's gate no macOS runner and merges stood still, so on main its first part runs on
+    Dot's own Mac, under the label the dispatcher makes for main alone. It runs for no pull request. Part 2 stays on
+    GitHub's runner: `dotx eval check` failed on Dot's Mac (item 3410, run 50166701110)."""
+    asking = {
+        (workflow.name, name)
+        for workflow in _WORKFLOWS.glob("*.yml")
+        for name, job in yaml.safe_load(workflow.read_text(encoding="utf-8")).get("jobs", {}).items()
+        if "dot-mac-main" in str(job.get("runs-on"))
+    }
+    assert asking == {("gate.yml", "gate")}
+    job = yaml.safe_load((_WORKFLOWS / "gate.yml").read_text(encoding="utf-8"))["jobs"]["gate"]
+    assert " ".join(job["runs-on"].split()) == (
+        "${{ github.ref == 'refs/heads/main' "
+        """&& fromJSON('["self-hosted","macOS","ARM64","dot-mac-main"]') || 'macos-latest' }}"""
+    )
+    assert "github.event_name != 'pull_request'" in job["if"]
 
 
 def test_a_pull_request_stops_the_older_run_of_its_own_and_the_night_is_never_stopped() -> None:

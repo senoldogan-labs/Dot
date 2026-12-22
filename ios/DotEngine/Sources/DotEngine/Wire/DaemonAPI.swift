@@ -652,6 +652,11 @@ extension DaemonAPI {
         let paired: PairedKey = try api.decode(try await api.data(built, path: "/api/phone/pair"), path: "/api/phone/pair")
         return paired.token
     }
+
+    /// Removes the phone whose key this sends (`DELETE /api/phone/self`, item 3658): a pairing that could not be kept.
+    public func removeThisPhone() async throws(DaemonRequestError) {
+        try await sendVoid("DELETE", "/api/phone/self", body: nil)
+    }
 }
 
 private final class AttachmentProgressDelegate: NSObject, URLSessionTaskDelegate {

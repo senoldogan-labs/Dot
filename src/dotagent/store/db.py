@@ -32,12 +32,14 @@ from pydantic import TypeAdapter, ValidationError
 
 from dotagent.core.errors import (
     InvalidValueError,
+    JsonParseError,
     NotFoundError,
     PushSubscriptionHeld,
     RestartingError,
     RunConflict,
     SavedOutputConflict,
     StoreError,
+    UnreadableRowError,
 )
 from dotagent.core.ids import new_id
 from dotagent.core.jsonutil import dumps_compact, parse_json_object, parse_json_value
@@ -951,6 +953,24 @@ def _saved_revision(row: aiosqlite.Row) -> SavedRevision:
 
 
 def _run(row: aiosqlite.Row) -> RunRecord:
+    """The run of ``row``; one whose stored JSON or values are not a run's is an ``UnreadableRowError`` (item 3793)."""
+    try:
+        return _run_record(row)
+    except ValidationError as error:
+        raise UnreadableRowError(
+            "the row of a run does not decode", {"run_id": str(row["id"]), "error": _validation_words(error)}
+        ) from error
+
+
+def _validation_words(error: ValidationError) -> str:
+    """What did not validate and why, without the stored value, which may be the owner's words."""
+    return "; ".join(
+        ": ".join(part for part in (".".join(str(at) for at in found["loc"]), found["msg"]) if part)
+        for found in error.errors(include_input=False, include_url=False, include_context=False)
+    )
+
+
+def _run_record(row: aiosqlite.Row) -> RunRecord:
     return RunRecord(
         id=row["id"],
         thread_id=row["thread_id"],
@@ -2262,6 +2282,18 @@ def undecodable_row(error: sqlite3.OperationalError) -> bool:
     return str(error).startswith("Could not decode to UTF-8 column")
 
 
+def unreadable_reason(error: Exception) -> str | None:
+    """Why a stored row does not decode, when that is what ``error`` says: its text is not UTF-8 (item 3682), or its
+    JSON is broken or not what the store writes (item 3793). ``None`` for any other failure, which is the store's."""
+    if isinstance(error, UnreadableRowError):
+        return str(error.context["error"])
+    if isinstance(error, sqlite3.OperationalError):
+        return str(error) if undecodable_row(error) else None
+    if isinstance(error, JsonParseError):
+        return f"{error.context['label']}: {error.message}"
+    return _validation_words(error) if isinstance(error, ValidationError) else None
+
+
 def disk_full(error: sqlite3.Error | OSError) -> bool:
     """Whether ``error`` is a full disk: SQLite's own (the online backup's write of the whole database, the copy's
     largest) or the system's (the compressed copy's)."""
@@ -2895,9 +2927,11 @@ class Store:
         return await self._unit(statements)
 
     @_writing
-    async def kv_delete(self, key: str) -> None:
-        await self._db.execute("DELETE FROM kv WHERE key = ?", (key,))
+    async def kv_delete(self, key: str) -> bool:
+        """Delete ``key``; whether it was there."""
+        cursor = await self._db.execute("DELETE FROM kv WHERE key = ?", (key,))
         await self._db.commit()
+        return cursor.rowcount > 0
 
     # ----- threads and messages ------------------------------------------------------------
 
@@ -7953,12 +7987,13 @@ class Store:
         return [ApnsDevice.model_validate(dict(row)) for row in rows]
 
     @_writing
-    async def delete_apns_device(self, phone_id: str) -> None:
+    async def delete_apns_device(self, phone_id: str) -> bool:
         """Forget the app of the phone ``phone_id`` and its Live Activities: the phone was removed, or APNs said its
-        token is gone."""
-        await self._db.execute("DELETE FROM apns_devices WHERE phone_id = ?", (phone_id,))
-        await self._db.execute("DELETE FROM live_activities WHERE phone_id = ?", (phone_id,))
+        token is gone. Whether anything of it was kept."""
+        device = await self._db.execute("DELETE FROM apns_devices WHERE phone_id = ?", (phone_id,))
+        activities = await self._db.execute("DELETE FROM live_activities WHERE phone_id = ?", (phone_id,))
         await self._db.commit()
+        return device.rowcount + activities.rowcount > 0
 
     @_writing
     async def set_live_activity(self, run_id: str, phone_id: str, token: str, now: float) -> LiveActivity:

@@ -555,7 +555,9 @@ the bot's header.
    (a refused key, a server error) keeps the banner and the line stands back, so the two never pile up. Messages and supported queue changes go into a durable outbox and
    send in order when the link returns. A message keeps the same idempotency key across retries. If the Mac says it is
    already sending a message, the phone checks for a receipt instead of posting it again. Stops and answers to cards
-   can pass that message; other messages stay in order. If there is still no receipt after two minutes, the phone
+   can pass that message, and a new chat that waits for the chat list; other messages stay in order. What the Mac refuses
+   of a stop, a reaction or a queue change is said once in the chat, and a message it did not remove shows again in the
+   queue (item 3639). If there is still no receipt after two minutes, the phone
    makes a final check when connected and offers **Try again** if it cannot confirm delivery. See
    [the engine](https://github.com/senoldogann/Dot/blob/main/ios/Next/README.md#the-engine-iosdotengine) for the cache and outbox, and
    [push and Live Activities](#dotnext-push-and-live-activities) for notifications.
@@ -992,11 +994,20 @@ last `X-Forwarded-For` hop, the one `tailscale serve` writes, so the per-source 
 client on the loopback address picks its own source, and the daemon-wide limit still holds it. A held phone cannot redeem a code while Dot
 is using the iPhone. When pairing fails, Dot Next says which way it failed (item 3123): a wrong or no-longer-good
 code, too many tries, paused while Dot is using the iPhone, no network on this iPhone, a fault in Dot on the Mac, a
-Mac that cannot be reached, or a Dot too old for the app. A phone that is already paired is not refused: pairing again
-gives it a new key. Twenty phones at most hold a key;
-the twenty-first pairing is refused until one is removed, and its code stays good. A `phones.json` the daemon cannot
-read keeps it from starting, and says so: a fault is never taken for no phones, which would pass for a removal; deleting
-the file unpairs every phone. The phone reaches Dot while the Mac is on and awake.
+Mac that cannot be reached, or a Dot too old for the app. Pairing finishes or leaves nothing behind (item 3658): Dot
+Next keeps the key and the address as soon as it has them, then reads the chats once. When the key cannot be kept, or
+that read fails, it asks the Mac to remove the phone (`DELETE /api/phone/self`), up to three times, and says what
+failed; the code is used up, so the next try needs a new one. When that read failed and the Mac does not take the
+removal either, the pairing stands: the app opens and shows what is wrong, as with a Dot too old to know either call
+("Update Dot on your Mac"). A phone can still be left on the Mac's list
+when the answer to the code is lost on the way, when the app is ended before it kept the key, or when the Keychain
+refuses the key and the Mac cannot be reached: **Remove** it on the Mac. A key that cannot be read at launch (a wake
+before the first unlock) does not mean the phone is not paired: the app stays on its loading screen and reads it again
+when it comes to the front or the phone is unlocked. A phone that is already paired is not refused: pairing again
+gives it a new key. Twenty phones at most hold a key; the twenty-first pairing is refused until one is removed, and
+its code stays good. A `phones.json` the daemon cannot read keeps it from starting, and says so: a fault is never
+taken for no phones, which would pass for a removal; deleting the file unpairs every phone. The phone reaches Dot
+while the Mac is on and awake.
 
 Each daemon route expressly declares whether a paired phone can use it; an undeclared route refuses the phone's key.
 The declaration is one of: public (no phone credential), paired, Mac-only at the
@@ -1008,9 +1019,10 @@ Every such refusal, at the guard or in a handler, answers 403 in one shape (item
 the same sentence, `code` is `mac_only`, and `where` names the place on the Mac it is done (`your Mac` where no
 narrower place is known); `context` carries `phone`, `code` and `where` as well, as older clients read it.
 This does not change what an already-paired phone can do. A phone's key cannot make a
-sign-in code, nor see or remove the paired phones, nor switch the iMessage channel or pair or remove a number of it, so a phone that is
-taken cannot open another way in, nor close yours. Nor can it widen for good what runs do
-without asking, which would outlast its removal (item 678, 403): add a connected app (a server Dot starts runs its
+sign-in code, nor see the paired phones or remove any but its own (`DELETE /api/phone/self`, item 3658), nor switch
+the iMessage channel or pair or remove a number of it, so a phone that is taken cannot open another way in, nor close
+yours. Nor can it widen for good what runs do without asking, which would outlast its removal (item 678, 403): add a
+connected app (a server Dot starts runs its
 command at each start of the daemon), but a service of the list that signs in with Dot's own client and takes no key,
 no client and no address (item 2459: its server runs nothing on the Mac, the sign-in is yours to give in the sheet, and
 Disconnect on either side takes it back), unless it moves money or would replace a server you added on the Mac (item
@@ -1053,8 +1065,11 @@ Access still shows the connection's state and links to the same page. A phone th
 when it paired and last used Dot; a last-used time does not mean that phone is online. **Remove** asks for confirmation
 and signs it out at once (`DELETE
 /api/phone/phones/{id}`): its key is refused from its next request, the streams it has open end, and it is back at the
-sign-in screen, where a new code is needed. Its APNs device and the web push subscriptions it registered are deleted
-with it (item 1311). A phone paired before item 670 holds the installation's own token, which
+sign-in screen, where a new code is needed. Its Face ID key and the passkeys it confirmed answer no payment, and its
+APNs device and the web push subscriptions it registered are deleted with it (item 1311). Every step runs even when one
+before it failed; the answer is then an error that names the failed steps, and asking again for the same phone runs all
+of them (item 3658). This page keeps the phone's row until it is loaded again, so **Remove** can be pressed once more; a
+404 says nothing of the phone is left. A phone paired before item 670 holds the installation's own token, which
 does not expire, and is not in the list. Take such a phone off your tailnet in Tailscale's admin console, which cuts it
 off at once. To make the token it holds worthless too, delete `<home>/api-token` and run `dotx service restart`: the
 daemon makes a new token, every browser and phone signs in or pairs again (`dotx open` opens the web UI signed in), and
@@ -1433,6 +1448,7 @@ paired`) and nothing is kept for it.
 | `PUT /api/phone/push-settings` | the phone's key | 1421 | 200, the switches kept |
 | `POST /api/phone/live-start-token` | the phone's key | 1425 | 204 |
 | `DELETE /api/phone/live-start-token` | the phone's key | 1425 | 204 |
+| `DELETE /api/phone/self` | the phone's key | 3658 | 204, that phone removed |
 | `GET /api/away?since=<seconds>` | any token | 1424 | 200, what Dot did on its own |
 | `GET /api/away/read` | any token | 1356 | 200, `{read_at}` |
 | `POST /api/away/read` | any token | 1356 | 200, `{read_at}` |

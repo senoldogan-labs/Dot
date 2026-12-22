@@ -28,12 +28,22 @@ final class ChatOwnerReportTests: XCTestCase {
     func testTheQueueSheetHidesARemovedMessageUntilTheMacDropsItAndShowsARefusedOne() {
         let first: QueuedMessageView = QueuedMessageView(id: "q1", threadId: "thr_1", position: 1, text: "First", createdAt: 1, source: "phone")
         let second: QueuedMessageView = QueuedMessageView(id: "q2", threadId: "thr_1", position: 2, text: "Second", createdAt: 2, source: "phone")
-        var removal: OutboxItem = OutboxItem(id: "o1", action: .removeQueued(thread: "thr_1", message: "q1"), createdAt: 3)
+        let removal: OutboxItem = OutboxItem(id: "o1", action: .removeQueued(thread: "thr_1", message: "q1"), createdAt: 3)
         XCTAssertEqual(shownQueue([first, second], leaving: ["q1"], outbox: [removal]).map(\.id), ["q2"], "hidden while the removal is on its way")
+        XCTAssertEqual(shownQueue([first, second], leaving: [], outbox: [removal]).map(\.id), ["q2"], "in a sheet opened again too")
         XCTAssertEqual(shownQueue([first, second], leaving: ["q1"], outbox: []).map(\.id), ["q2"], "hidden until the Mac's queue drops it")
-        removal.phase = .failed
-        XCTAssertEqual(shownQueue([first, second], leaving: ["q1"], outbox: [removal]).map(\.id), ["q1", "q2"], "the Mac refused it: it shows again")
-        let again: OutboxItem = OutboxItem(id: "o2", action: .removeQueued(thread: "thr_1", message: "q1"), createdAt: 4)
-        XCTAssertEqual(shownQueue([first, second], leaving: ["q1"], outbox: [removal, again]).map(\.id), ["q2"], "removed again: hidden again")
+        XCTAssertEqual(shownQueue([first, second], leaving: [], outbox: []).map(\.id), ["q1", "q2"], "the Mac refused it: it shows again")
+    }
+
+    /// Item 3639: with no link, a second tap put the same reaction on once more instead of taking it off.
+    func testAReactionOnItsWayCountsForTheNextTap() {
+        let held: [ReactionRecord] = [ReactionRecord(runId: "run_1", message: "answer", reaction: "heart")]
+        let tap: (String, String, Bool) -> OutboxItem = { id, reaction, on in
+            OutboxItem(id: id, action: .react(run: "run_1", thread: "thr_1", message: "answer", reaction: reaction, on: on), createdAt: 1)
+        }
+        XCTAssertEqual(reactionsOn(held, run: "run_1", message: "answer", outbox: [tap("1", "like", true)]), ["heart", "like"])
+        XCTAssertEqual(reactionsOn(held, run: "run_1", message: "answer", outbox: [tap("1", "like", true), tap("2", "like", false)]), ["heart"])
+        XCTAssertEqual(reactionsOn(held, run: "run_1", message: "answer", outbox: [tap("1", "heart", false)]), [])
+        XCTAssertEqual(reactionsOn(held, run: "run_2", message: "answer", outbox: [tap("1", "like", true)]), [], "another run's message has its own")
     }
 }

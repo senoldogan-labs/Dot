@@ -188,17 +188,17 @@ class PaymentKeys:
         )
         log.info("payment_phone_key_approved", phone=phone_id, by=endorser)
 
-    def forget_phone(self, phone_id: str) -> None:
-        """A removed phone's key goes, and so does every passkey it confirmed."""
+    def forget_phone(self, phone_id: str) -> bool:
+        """A removed phone's key goes, and so does every passkey it confirmed; whether there was anything of it."""
         content: KeysFile = self.read()
         phones: dict[str, str] = {key: value for key, value in content.phones.items() if key != phone_id}
         kept: list[Passkey] = [passkey for passkey in content.passkeys if passkey.confirmed_by != phone_id]
         waiting: list[PendingKey] = [key for key in content.pending if key.phone_id != phone_id]
-        self._write(
-            content.model_copy(
-                update={"phones": phones, "passkeys": kept, "pending": waiting, "established": content.established}
-            )
-        )
+        left: KeysFile = content.model_copy(update={"phones": phones, "passkeys": kept, "pending": waiting})
+        if left == content:
+            return False
+        self._write(left)
+        return True
 
     def add_passkey(self, credential_id: str, public_key: str, rp_id: str, origin: str, label: str) -> Passkey:
         """A passkey the web UI made, waiting for a paired phone's confirmation."""

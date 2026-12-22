@@ -92,7 +92,12 @@ struct QueueSheet: View {
             }
         }
         .toastHost($toast, seconds: 4) { _ in }
-        // What the Mac's queue no longer holds needs no hiding; a refused removal shows its message again (`shownQueue`).
+        // A removal the Mac refused (item 3639): the message will still run, so it shows again, and why is said.
+        .onChange(of: model.refusedDoings(in: thread), initial: true) { _, refused in
+            leaving.subtract(refused.compactMap(\.keptInQueue))
+            if let said = model.tellRefused(refused) { toast = said }
+        }
+        // What the Mac's queue no longer holds needs no hiding.
         .onChange(of: queue?.messages.map(\.id) ?? []) { _, ids in leaving.formIntersection(ids) }
         .inspectorSheet(title: String(localized: "Queued", comment: "Title of the queue sheet"), close: close)
     }

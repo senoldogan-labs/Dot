@@ -681,8 +681,10 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   app, a schedule or `dotx`, a helper's, one with a call held back, or any with `[agent] resume = "off"`): nothing would
   end it done, so the daemon holds the queue as it starts and the page shows Resume (item 2716). A resumed run keeps the ledger and the progress ladder of the run it goes on from when those were stored, and one the daemon resumes on its own keeps the goal check's rounds and the plan's reminders too, while a run you resume by hand starts them again (item 3070: one that failed with "the goal is still not reached after 4 rounds" failed again at its first finish),
   and its note says so; when they were not, the note says they start again (see
-  [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). A run stores them, masked as its events
-  are, after the calls of each step and after a compaction, the newest alone kept (item 2272); a step that changed
+  [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). What the calls before the cut showed goes
+  on too, whoever resumes it: an act the run made and never looked at holds its end as it would have without the cut
+  (item 3786). A run stores them, masked as its events
+  are, as each step begins, after its calls and after a compaction, the newest alone kept (item 2272); a step that changed
   neither, under the same secrets Dot holds, stores nothing new, and a string masked once is not masked again while
   those secrets stay the same; a secret Dot comes to hold mid-run is masked in all of it at the next store (item 2320).
 - What a run starts in a process group of its own (a shell command, a terminal session, a Claude Code program, a
