@@ -202,14 +202,13 @@ An entry that a later change makes possible is taken out by that change.
 
 ### iphone-drive
 
-- **Asked:** use the owner's iPhone with the `phone_*` tools: see its screen, tap and type
-  ([Phone control](docs/phone-control.md)).
-- **Evidence:** `docs/maturity.md`, "The owner's iPhone (`phone_*` tools) | unproven | Only `phone_status` answered
-  (2026-11-24); notices since say WebDriverAgent cannot be reached | No tap, type or screen of the phone on record"
-  (item 1857, commit `d3a71f35c`).
-- **Why it failed:** WebDriverAgent, which the tools drive the phone through, could not be reached on the owner's
+- **Asked:** use the owner's iPhone with the `phone_*` tools: see its screen, tap and type.
+- **Evidence:** `docs/maturity.md` as commit `d3a71f35c` (item 1857) had it, "The owner's iPhone (`phone_*` tools) |
+  unproven | Only `phone_status` answered (2026-11-24); notices since say WebDriverAgent cannot be reached | No tap,
+  type or screen of the phone on record"; the row went with the tools (item 3864).
+- **Why it failed:** WebDriverAgent, which the tools drove the phone through, could not be reached on the owner's
   iPhone.
-- **Would make it possible:** WebDriverAgent running on the owner's iPhone and reached by Dot, then a tap, a typed
-  line and a screen on record.
+- **Would make it possible:** another way to see and drive the phone's screen. Dot no longer has the tools (items 3861
+  and 3862, the owner's decision of 2026-12-17), so this stays as the record of the failure.
 - **Re-run:** `dotx impossible check --id iphone-drive`
-- **Check:** `skip needs the owner: their iPhone, unlocked and joined to this Mac, with WebDriverAgent started`
+- **Check:** `skip needs a way to see and drive the phone's screen, which Dot no longer has`

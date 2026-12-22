@@ -32,7 +32,6 @@ class Place:
 _PHONE_SCREEN = "src/dotagent/server/static/js/views/phone.js"
 _TOOLS_SCREEN = "src/dotagent/server/static/js/tools.js"
 EXPERIMENTAL: dict[str, Place] = {
-    "The owner's iPhone (`phone_*` tools)": Place("docs/phone-control.md", _PHONE_SCREEN),
     "The iPhone app (DotNext)": Place("docs/phone.md", _PHONE_SCREEN),
     "Pages and chart cards shown in a DotNext chat": Place("docs/phone.md", _PHONE_SCREEN),
     "Products row, product sheet and Dot's bubble in a DotNext chat (items 2122 to 2124)": Place(
