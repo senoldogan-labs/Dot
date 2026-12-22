@@ -6412,6 +6412,17 @@
         }
       }
     },
+    "Delete line": {
+      "comment": "Memory: confirms removal of one owner line",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satırı sil"
+          }
+        }
+      }
+    },
     "Delete login": {
       "comment": "Vault form: removes the login",
       "localizations": {
@@ -6463,6 +6474,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu kişi silinsin mi?"
+          }
+        }
+      }
+    },
+    "Delete this line about you?": {
+      "comment": "Memory: confirms removing an owner line",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hakkındaki bu satır silinsin mi?"
           }
         }
       }
@@ -8384,6 +8406,17 @@
         }
       }
     },
+    "Drop this work order?": {
+      "comment": "Agents: confirms dropping an order",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu iş emri bırakılsın mı?"
+          }
+        }
+      }
+    },
     "Drop to-do": {
       "comment": "Tool row of Dot's own tool: a to-do dropped",
       "localizations": {
@@ -8391,6 +8424,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yapılacağı bırak"
+          }
+        }
+      }
+    },
+    "Drop work order": {
+      "comment": "Agents: confirms dropping the selected order",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İş emrini bırak"
           }
         }
       }
@@ -19254,6 +19298,17 @@
         }
       }
     },
+    "Retry: %@": {
+      "comment": "Activity: names the section this button retries",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden dene: %@"
+          }
+        }
+      }
+    },
     "Return": {
       "comment": "General › Messages: Return sends (item 3542)",
       "localizations": {
@@ -24253,6 +24308,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Son görev"
+          }
+        }
+      }
+    },
+    "The line “%@” will be removed. It will not go to Trash.": {
+      "comment": "Memory: names the removed owner line and its consequence",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” satırı silinecek. Çöp'e taşınmayacak."
           }
         }
       }

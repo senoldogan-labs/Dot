@@ -1857,8 +1857,9 @@ limited to that agent (`ActivityScreen(agent:)`, item 2022): it then lists that 
 row's `actor_id` and the run's `agent_id`), leaves out what belongs to Dot as a whole and Mark as read, never marks the
 moment, and counts that agent's runs among the fifty newest the daemon lists, so in a busy week the counts can be lower
 than what it did. Each part is
-read from its own route, so one that fails leaves the others on screen with one notice over the page; the screen reads
-again every 30 seconds while it is on screen and when it is pulled down.
+read from its own route. A section that could not be read is a row with its name, the reason and a Retry for it alone;
+the others stay usable. A Mac that cannot be reached, or that refuses this phone's key, is said once over the page.
+Pull down to refresh all sections. Activity also refreshes on lifecycle events and when the connection returns.
 
 - **While you were away**: the card of `GET /api/away` against the moment of `GET /api/away/read` (the first visit from
   any device marks it and shows nothing), its two newest runs and the two runs with the most decisions until Show more,
