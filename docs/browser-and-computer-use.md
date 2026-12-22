@@ -195,7 +195,8 @@ Both modes share what follows.
   plus `viewport_margin_px`, and `browser_find`, `browser_links` and `browser_read_text` reach what is outside (`browser_find` reads its `text` by
   the name `query` too, the one other agents' find tools give it; item 2600). A full
   view previews long paragraphs with refs and omits text repeated immediately as a field's label.
-  `browser_read_text` reads the full text of a paragraph by its ref or of the whole page. Change views keep the
+  `browser_read_text` reads the full text of a paragraph by its ref or of the whole page, up to 2,000,000 characters,
+  and says when it cut a longer one (item 3704). Change views keep the
   changed text. A page
   too heavy to be read whole within `action_timeout_s` (Slack, LinkedIn, a webmail) is not a failed call: the snapshot is
   taken of the biggest part of it around the middle of the window that holds at most 3 000 elements, and the view's notes
@@ -402,7 +403,8 @@ Both modes share what follows.
   before, so a newer call never takes the number of one the run listed), its method, status, type and size; with
   `number` it reads what the server answered to one, JSON written again compactly (after the guard some sites put before
   it, such as Google's `)]}'`, and a line at a time for JSON lines), any other text as it came, cut to the room of a
-  page. Outside `yolo` the value of a JSON key or of an address's parameter whose name says it is a token, a secret, a
+  page; an answer over 4,000,000 bytes is refused and none of it shown (item 3704). Outside `yolo` the value of a JSON
+  key or of an address's parameter whose name says it is a token, a secret, a
   password, a session, a cookie, a CSRF value, an authorization, an API or private key, a signature or a credential
   reads `[hidden]`, in other text too (`access_token=…`, `api_key: …`), the texts of a JSON answer among it (an address
   it holds, a JSON written as text), as the cookies a script reads do (item 533); what a login from the password manager
@@ -432,7 +434,8 @@ Both modes share what follows.
 - `browser_eval` runs JavaScript in the page of the run's own tab, in either mode, and gives back its value as JSON: an
   expression (`document.title`), a function, or a promise it awaits (`timeout_s`, 30 seconds by default, at most 600).
   It reads what the snapshot shortens (a whole list, a table, the data behind a page) and does in one call what would
-  take many steps. Given `refs` of the latest snapshot (at most 20, item 738), the script is a function called with
+  take many steps. A value of more than about 1,000,000 characters is cut in the page and the call says so (item 3704).
+  Given `refs` of the latest snapshot (at most 20, item 738), the script is a function called with
   their elements, in that order, in the frame they are in (`browser_eval(script="(el) => el.click()", refs=["e12"])`),
   as the `args` of Chrome DevTools' `evaluate_script` are: it reaches the very element a step points at without a
   selector written for it. Given `selector` instead of `refs` (item 781), the script gets the first element the CSS

@@ -7,6 +7,7 @@ import ssl
 import zlib
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from urllib.parse import urlencode, urljoin, urlsplit
 
 import httpcore
@@ -20,6 +21,7 @@ from dotagent.core.retry import RetryPolicy, retry_async
 from dotagent.web.addresses import is_public_address, order_addresses
 from dotagent.web.gate import RequestGate
 from dotagent.web.ladder import AnswerMemory, EngineBench
+from dotagent.web.text import DocumentKind, document_kind
 from dotagent.web.types import FetchedDocument
 
 log = get_logger(__name__)
@@ -150,6 +152,26 @@ def _was_unsent(exc: Exception) -> bool:
 
 def _no_hint(exc: Exception) -> float | None:
     return None
+
+
+# How much of an answer's body is read, from its declared type and its first bytes.
+type BodyCap = Callable[[str, bytes], int]
+# As many first bytes as tell a PDF that does not say it is one ("%PDF-").
+_HEAD_BYTES: int = 5
+
+
+def _any_type(max_bytes: int) -> BodyCap:
+    return lambda media_type, head: max_bytes
+
+
+def page_cap(media_type: str, head: bytes, max_bytes: int, pdf_max_bytes: int) -> int:
+    """How much of a page, PDF or text file is read: ``pdf_max_bytes`` of a PDF, which can only be read whole, and
+    ``max_bytes`` of anything else (item 3704). A type that does not say which it is is told by the first bytes; until
+    they have come, the larger cap holds."""
+    kind: DocumentKind = document_kind(media_type, head)
+    # A NUL byte makes "binary" of a type that says nothing, and leaves a type that does say as it is.
+    told: bool = len(head) >= _HEAD_BYTES or document_kind(media_type, b"\x00") != "binary"
+    return max_bytes if told and kind != "pdf" else max(max_bytes, pdf_max_bytes)
 
 
 def _split_content_type(value: str) -> tuple[str, str | None]:
@@ -305,11 +327,22 @@ class WebClient:
 
     async def get(self, url: str, max_bytes: int) -> FetchedDocument:
         """GET ``url`` and follow its redirects; every hop is checked like the first request."""
+        return await self._follow(url, _any_type(max_bytes))
+
+    async def get_page(self, url: str) -> FetchedDocument:
+        """:meth:`get` for a page, PDF or text file to be read as text: ``web.fetch_max_bytes`` of it are read, or
+        ``web.pdf_max_bytes`` when it is a PDF."""
+        config: WebConfig = self._config
+        return await self._follow(
+            url, lambda media_type, head: page_cap(media_type, head, config.fetch_max_bytes, config.pdf_max_bytes)
+        )
+
+    async def _follow(self, url: str, cap: BodyCap) -> FetchedDocument:
         visited: list[str] = []
         current: str = url
         for _ in range(_MAX_REDIRECTS + 1):
             try:
-                exchange: _Exchange = await self._exchange("GET", current, {}, None, max_bytes)
+                exchange: _Exchange = await self._exchange("GET", current, {}, None, cap)
             except WebError as error:
                 error.hops_followed = len(visited)
                 raise
@@ -327,7 +360,7 @@ class WebClient:
         """GET a form whose fields are in ``url``'s query (item 2535). A redirect is not followed, as a form's POST is
         not (:meth:`post_form`): no hop reaches a host the caller did not check, and the answer's status and
         ``Location`` say where the form sent its answer."""
-        exchange: _Exchange = await self._exchange("GET", url, {}, None, max_bytes)
+        exchange: _Exchange = await self._exchange("GET", url, {}, None, _any_type(max_bytes))
         return _document(url, exchange, ())
 
     async def post_form(self, url: str, data: Mapping[str, str], max_bytes: int) -> FetchedDocument:
@@ -335,7 +368,7 @@ class WebClient:
         the answer's status and ``Location`` say whether the form was accepted."""
         body: bytes = urlencode(list(data.items())).encode("utf-8")
         exchange: _Exchange = await self._exchange(
-            "POST", url, {"Content-Type": "application/x-www-form-urlencoded"}, body, max_bytes
+            "POST", url, {"Content-Type": "application/x-www-form-urlencoded"}, body, _any_type(max_bytes)
         )
         return _document(url, exchange, ())
 
@@ -343,7 +376,7 @@ class WebClient:
         """POST a JSON body to an API; redirects are not followed, and the request is tried again only when it was not
         sent (a connection that could not be opened)."""
         exchange: _Exchange = await self._exchange(
-            "POST", url, {**headers, "Content-Type": "application/json"}, body, max_bytes
+            "POST", url, {**headers, "Content-Type": "application/json"}, body, _any_type(max_bytes)
         )
         if exchange.location is not None:
             raise WebError("the API answered with a redirect", {"url": _shown(url), "status": exchange.status})
@@ -353,17 +386,17 @@ class WebClient:
         """GET an API's JSON answer with ``headers`` (a key in one of them); redirects are not followed, and the request
         is tried again as a GET is (item 655: Brave's search API)."""
         exchange: _Exchange = await self._exchange(
-            "GET", url, {**headers, "Accept": "application/json"}, None, max_bytes
+            "GET", url, {**headers, "Accept": "application/json"}, None, _any_type(max_bytes)
         )
         if exchange.location is not None:
             raise WebError("the API answered with a redirect", {"url": _shown(url), "status": exchange.status})
         return _document(url, exchange, ())
 
     async def _exchange(
-        self, method: str, url: str, headers: Mapping[str, str], content: bytes | None, max_bytes: int
+        self, method: str, url: str, headers: Mapping[str, str], content: bytes | None, cap: BodyCap
     ) -> _Exchange:
         async def attempt() -> _Exchange:
-            return await self._exchange_once(method, url, headers, content, max_bytes)
+            return await self._exchange_once(method, url, headers, content, cap)
 
         retryable: Callable[[Exception], bool] = _is_transient if method == "GET" else _was_unsent
         return await retry_async(attempt, retryable, _no_hint, _RETRY, f"web {method}")
@@ -382,7 +415,7 @@ class WebClient:
             raise WebError("addresses with a user name or password are not supported", {"url": _shown(url)})
 
     async def _exchange_once(
-        self, method: str, url: str, headers: Mapping[str, str], content: bytes | None, max_bytes: int
+        self, method: str, url: str, headers: Mapping[str, str], content: bytes | None, cap: BodyCap
     ) -> _Exchange:
         self._require_allowed(url)
         try:
@@ -398,7 +431,9 @@ class WebClient:
                     response.headers.get("location") if response.status_code in _REDIRECT_STATUS else None
                 )
                 media_type, charset = _split_content_type(response.headers.get("content-type", ""))
-                body, truncated = (b"", False) if location is not None else await read_capped(response, max_bytes)
+                body, truncated = (
+                    (b"", False) if location is not None else await _read_body(response, partial(cap, media_type))
+                )
             finally:
                 await response.aclose()
         except _TRANSIENT_ERRORS as exc:
@@ -473,10 +508,17 @@ class _Inflater:
 
 
 async def read_capped(response: httpx.Response, max_bytes: int) -> tuple[bytes, bool]:
+    """:func:`_read_body` with one cap, whatever the body holds."""
+    return await _read_body(response, lambda head: max_bytes)
+
+
+async def _read_body(response: httpx.Response, cap: Callable[[bytes], int]) -> tuple[bytes, bool]:
     """The body up to ``max_bytes``, its content coding undone, and whether more would have followed. It is read as it
     comes and decoded here, not by httpx, which inflates each piece of the body whole: a body that is compressed twice
     (``Content-Encoding: gzip, gzip``) and a few hundred bytes long inflated to gigabytes in one call, whatever the cap
-    (item 554). Dot asks for gzip and deflate, once; an answer in more codings, or in another, is refused."""
+    (item 554). Dot asks for gzip and deflate, once; an answer in more codings, or in another, is refused.
+
+    ``cap`` says from the body's first bytes how much of it to read. It may only go down as more of them come."""
     codings: list[str] = _content_codings(response.headers.get("content-encoding", ""))
     if len(codings) > 1 or any(coding not in _CODINGS for coding in codings):
         raise WebError(
@@ -486,6 +528,8 @@ async def read_capped(response: httpx.Response, max_bytes: int) -> tuple[bytes, 
     inflater: _Inflater | None = _Inflater(codings[0]) if codings else None
     chunks: list[bytes] = []
     size: int = 0
+    head: bytes = b""
+    max_bytes: int = cap(head)
     async for raw in response.aiter_raw():
         try:
             piece: bytes = raw if inflater is None else inflater.decode(raw, max_bytes + 1 - size)
@@ -493,6 +537,9 @@ async def read_capped(response: httpx.Response, max_bytes: int) -> tuple[bytes, 
             raise WebError("the answer could not be decompressed", {"error": _shown(str(exc))}) from exc
         chunks.append(piece)
         size += len(piece)
+        if len(head) < _HEAD_BYTES:
+            head = (head + piece[:_HEAD_BYTES])[:_HEAD_BYTES]
+            max_bytes = cap(head)
         if size > max_bytes:
             return b"".join(chunks)[:max_bytes], True
     return b"".join(chunks), False
