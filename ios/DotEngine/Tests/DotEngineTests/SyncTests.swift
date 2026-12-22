@@ -119,6 +119,73 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(after.chats["thr_1"]?.view?.queue.messages.count, 1)
     }
 
+    /// Item 3709: a chat that changed between the list's read and the stream's start is told on no stream. The stream's
+    /// first word names the newest revision, and a list read at an older one is read again on the same connection.
+    func testAChangeBetweenTheListsReadAndItsStreamShowsWithoutAReconnect() async throws {
+        _ = try await openLive()
+        let opens: Int = daemon.count("GET", "/api/threads/stream")
+        let lists: Int = daemon.count("GET", "/api/threads/view")
+        daemon.synchronizeList()
+        daemon.rename("thr_1", to: "Renamed in the gap", tell: false)
+        daemon.synchronizeList()
+        _ = try await snapshot(of: rig.store, "the new title shows on a live list") {
+            $0.list.rows.first?.summary.title == "Renamed in the gap" && $0.list.freshness == .live
+        }
+        XCTAssertEqual(daemon.count("GET", "/api/threads/stream"), opens, "on the same stream")
+        XCTAssertEqual(daemon.count("GET", "/api/threads/view"), lists + 1, "a list that is not behind is not read again")
+    }
+
+    /// Item 3709: a list read that ends behind the stream's first word is read again, once, and is live only then.
+    func testAListReadThatEndsBehindTheStreamsFirstWordIsReadAgain() {
+        var (list, _) = ListReducer.opening(ListProjection())
+        let connection: Int = list.marks.connection
+        list = ListReducer.opened(ListReducer.asked(list), connection: connection)
+        let word: StreamFrame = .synchronized(Synchronized(revision: 7, runs: [:]))
+        var effects: [ListEffect]
+        (list, effects) = ListReducer.frame(list, word, connection: connection)
+        XCTAssertEqual(effects, [], "the read on its way tells")
+        (list, effects) = ListReducer.loaded(list, view: ThreadsView(revision: 6, threads: []), connection: connection)
+        XCTAssertEqual(effects, [.readList])
+        XCTAssertNotEqual(list.freshness, .live)
+        (list, effects) = ListReducer.loaded(ListReducer.asked(list), view: ThreadsView(revision: 7, threads: []), connection: connection)
+        XCTAssertEqual(effects, [.wakeOutbox])
+        XCTAssertEqual(list.freshness, .live)
+    }
+
+    /// Item 3709: a list read that fails while its stream stays open is tried again; no stream would ask for it.
+    func testAListReadThatFailsOnAnOpenStreamIsTriedAgain() async throws {
+        _ = try await openLive()
+        let opens: Int = daemon.count("GET", "/api/threads/stream")
+        let sleeps: Int = rig.clock.askedCount
+        daemon.failNext("GET", path: "/api/threads/view", status: 500, body: "{}")
+        daemon.rename("thr_1", to: "Renamed", tell: true)
+        try await rig.clock.advancePastSleep(of: 0.5, count: 1, since: sleeps)
+        _ = try await snapshot(of: rig.store, "the new title shows") { $0.list.rows.first?.summary.title == "Renamed" }
+        XCTAssertEqual(daemon.count("GET", "/api/threads/stream"), opens, "on the same stream")
+    }
+
+    /// Item 3709: a chat left, or the app put away, while the chat is being opened leaves no stream running.
+    func testAChatLeftWhileItIsOpeningLeavesNoStream() async throws {
+        _ = try await openLive()
+        let supervisor: Supervisor = rig.supervisor
+        await supervisor.closeChat("thr_1")
+        for _ in 0..<50 {
+            async let opening: Void = supervisor.openChat("thr_1")
+            async let closing: Void = supervisor.closeChat("thr_1")
+            _ = await (opening, closing)
+            await supervisor.closeChat("thr_1")
+        }
+        try await daemonState(daemon, "no chat's stream is left") { $0.openStreams(of: "/api/threads/thr_1/stream") == 0 }
+        for _ in 0..<50 {
+            async let opening: Void = supervisor.openChat("thr_1")
+            async let leaving: Void = supervisor.enterBackground()
+            _ = await (opening, leaving)
+            try await daemonState(daemon, "nothing streams in the background") { $0.openStreams == 0 }
+            await supervisor.enterForeground()
+            await supervisor.closeChat("thr_1")
+        }
+    }
+
     /// R-e #5 and item 1926: in the background nothing streams. Every stream ends at once (the daemon sees its connection
     /// close), what the Mac does meanwhile is not read, and back in front each stream is opened again from its cursors and
     /// the chat's view is read once, so what changed meanwhile shows.

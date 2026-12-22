@@ -9,7 +9,7 @@ from structlog.testing import capture_logs
 from dotagent.agent.chat_title import CHAT_TITLED_EVENT
 from dotagent.events import EventBus
 from dotagent.server.stream import follow_lifecycle
-from dotagent.server.thread_sync import follow_threads
+from dotagent.server.thread_sync import SYNCHRONIZED_EVENT, follow_threads
 from dotagent.store.db import Store
 from dotagent.store.models import EventRecord
 
@@ -94,8 +94,11 @@ async def test_a_chats_new_title_reaches_the_lists_streams_without_a_reload(tmp_
     store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
     try:
         bus: EventBus = EventBus(store)
-        for follow in (follow_lifecycle, follow_threads):
-            frames = follow(bus, asyncio.Event())
+        lifecycle = follow_lifecycle(bus, asyncio.Event())
+        threads = follow_threads(bus, store, asyncio.Event())
+        # The list's stream says first which revision it is synchronized at (item 3709).
+        assert SYNCHRONIZED_EVENT.encode() in await anext(threads)
+        for frames in (lifecycle, threads):
             # A stream that does not carry the kind gives nothing here until its keepalive, and the wait ends the test.
             waiting: asyncio.Task[bytes] = asyncio.create_task(anext(frames))
             await asyncio.sleep(0)

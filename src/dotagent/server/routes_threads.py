@@ -106,11 +106,12 @@ async def _search_files(store: Store, query: ChatSearchQuery) -> list[FileHit]:
     ]
 
 
-def _threads_stream(ctx: ServerContext, http: Request) -> StreamingResponse:
+def _threads_stream(ctx: ServerContext, store: Store, http: Request) -> StreamingResponse:
     phone: str | None = _quiet_phone(http)
     return _thread_stream(
         follow_threads(
             ctx.runtime.bus,
+            store,
             ctx.stopping,
             heartbeat_s=HEARTBEAT_S if phone is None else QUIET_HEARTBEAT_S,
             phone=None if phone is None else (ctx.runtime.phone_link, phone),
@@ -217,7 +218,7 @@ def _stream_routes(router: APIRouter, ctx: ServerContext, store: Store) -> None:
     @router.get("/threads/stream")
     async def stream_threads(http: Request) -> StreamingResponse:
         """The list stream, with private ask notices and fewer keepalives for an opting-in paired phone."""
-        return _threads_stream(ctx, http)
+        return _threads_stream(ctx, store, http)
 
     @router.get("/threads/{thread_id}/view")
     async def view_thread(thread_id: str, query: Annotated[ThreadViewQuery, Query()]) -> ThreadView | ThreadDockView:
