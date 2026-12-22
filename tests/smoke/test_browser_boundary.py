@@ -40,7 +40,6 @@ from dotagent.browser.types import ActOutcome, PageView, ScriptRun, Step
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import ForbiddenUrlError
 from dotagent.mcp.signin import CALLBACK_PATH
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.server.callback_page import Callback, Subject, render
 from dotagent.server.guard import LocalGuard, response_headers
 
@@ -309,7 +308,6 @@ async def browser(
     session: BrowserSession = BrowserSession(
         browser_config,
         server_config,
-        DEFAULT_PHONE_PORTS,
         tmp_path_factory.mktemp("profile"),
         tmp_path_factory.mktemp("downloads"),
         no_runs_at_work,

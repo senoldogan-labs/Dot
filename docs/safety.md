@@ -1530,12 +1530,11 @@ checks hold for such a run, and neither asks you:
   database they would hand the work to, whatever program asks, creates no job of launchd, and writes nothing into
   `~/Library/LaunchAgents`, where launchd finds the jobs it starts at a login. Nor can it look up the clipboard's
   service (item 534: no `pbpaste`, no `the clipboard` of an AppleScript, no `NSPasteboard`, whatever the line says;
-  `pbcopy` fails too, `desktop_clipboard_write` puts text there from Dot's own process). Nor can it reach any address at
-  the ports of WebDriverAgent on your iPhone, 8100 and 9100 (items 2337 and 2345), nor usbmuxd's socket, which forwards
-  an iPhone's ports over a cable or Wi-Fi sync, nor CoreDevice's services, through which `devicectl` launches an app on
-  a phone over its tunnel (item 2364; a command in the sandbox cannot reach or install on a phone through either, Xcode's
-  or `devicectl`'s among them): WebDriverAgent asks for no password. Nor can it reach any address at the daemon's own
-  port (`[server] port`, item 3514): a command that came by a phone key would otherwise call the phone and hold routes as
+  `pbcopy` fails too, `desktop_clipboard_write` puts text there from Dot's own process). Nor can it reach usbmuxd's
+  socket, which forwards an iPhone's ports over a cable or Wi-Fi sync, nor CoreDevice's services, through which
+  `devicectl` installs and launches apps on a phone over its tunnel (item 2364; a command in the sandbox cannot reach or
+  install on a phone through either, Xcode's or `devicectl`'s among them). Nor can it reach any address at the daemon's
+  own port (`[server] port`, item 3514): a command that came by a phone key would otherwise call the phone and hold routes as
   that phone, around the run it is part of; this holds in free mode too. These rules are best-effort, as the guard's
   are. An application that is open is still driven (Mail, Calendar), with its own powers; `desktop_open_app`
   opens one from Dot's own process, and asks first for one whose bundle is not on the sealed system volume, however it

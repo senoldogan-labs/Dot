@@ -23,7 +23,6 @@ from dotagent.config import AppConfig, BrowserConfig, load_user_config
 from dotagent.config_edit import set_browser_mode
 from dotagent.core.errors import BrowserError, InvalidValueError
 from dotagent.core.paths import chrome_data_dir, config_path, downloads_dir
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 _MEGABYTE: int = 1_000_000
 _CHECK_THREAD: str = "attach-check"
@@ -54,7 +53,7 @@ async def cmd_browser_import_chrome(command: BrowserImportChromeCommand) -> int:
             f"Warning: {report.staging_left} could not be removed. It holds sign-ins and local storage (what Dot's "
             "profile held before, or a plain copy of your Chrome's): delete it.\n"
         )
-    readable: int = await readable_cookies(settings.browser, settings.server, DEFAULT_PHONE_PORTS, dot_profile)
+    readable: int = await readable_cookies(settings.browser, settings.server, dot_profile)
     if readable == 0:
         raise BrowserError(
             'Chrome could not read the copied cookies; allow Chrome to use "Chrome Safe Storage" in the Keychain and '
@@ -88,7 +87,6 @@ async def cmd_browser_attach(command: BrowserAttachCommand) -> int:
     session: BrowserSession = BrowserSession(
         config.model_copy(update={"mode": "attach"}),
         settings.server,
-        DEFAULT_PHONE_PORTS,
         data_dir,
         downloads_dir(),
         no_runs_at_work,

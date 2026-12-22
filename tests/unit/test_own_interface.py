@@ -9,7 +9,6 @@ import pytest
 from dotagent.browser.safety import UrlVerdict, check_browser_url, forbidden_target, request_verdict
 from dotagent.config import AppConfig, ServerConfig, load_default_config
 from dotagent.core.errors import ToolInputError
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.tools.browser import checked_url
 
 SERVER: ServerConfig = ServerConfig(host="127.0.0.1", port=8765, reach=["mac.tail1234.ts.net"], keep_awake=False)
@@ -42,7 +41,7 @@ SERVER: ServerConfig = ServerConfig(host="127.0.0.1", port=8765, reach=["mac.tai
     ],
 )
 def test_dots_own_interface_is_never_opened(url: str) -> None:
-    verdict: UrlVerdict = check_browser_url(url, (), (), SERVER, DEFAULT_PHONE_PORTS)
+    verdict: UrlVerdict = check_browser_url(url, (), (), SERVER)
     assert not verdict.allowed and "Dot's own interface" in verdict.reason, verdict
 
 
@@ -63,8 +62,8 @@ def test_the_address_checked_url_gives_the_browser_is_the_one_it_checked(raw: st
     "url", ["http://127.0.0.1:3000/", "http://localhost:5173/", "https://example.com/", "about:blank"]
 )
 def test_a_server_of_this_mac_on_another_port_and_the_web_stay_open(url: str) -> None:
-    assert check_browser_url(url, (), (), SERVER, DEFAULT_PHONE_PORTS).allowed
-    assert forbidden_target(url, (), SERVER, DEFAULT_PHONE_PORTS).allowed
+    assert check_browser_url(url, (), (), SERVER).allowed
+    assert forbidden_target(url, (), SERVER).allowed
 
 
 @pytest.mark.parametrize(
@@ -73,9 +72,9 @@ def test_a_server_of_this_mac_on_another_port_and_the_web_stay_open(url: str) ->
 def test_no_request_of_any_kind_reaches_dots_own_interface(url: str) -> None:
     """A resource a page loads, a fetch or a worker's request is refused like a page (item 135): what a page of another
     site would use to read or drive the interface."""
-    assert not forbidden_target(url, (), SERVER, DEFAULT_PHONE_PORTS).allowed
+    assert not forbidden_target(url, (), SERVER).allowed
     for navigation in (True, False):
-        verdict: UrlVerdict = request_verdict(url, navigation, (), (), SERVER, DEFAULT_PHONE_PORTS)
+        verdict: UrlVerdict = request_verdict(url, navigation, (), (), SERVER)
         assert not verdict.allowed and "Dot's own interface" in verdict.reason, (navigation, verdict)
 
 
@@ -84,21 +83,17 @@ def test_allowed_hosts_bind_the_pages_and_not_what_they_load() -> None:
     fetches of an allowed page come from wherever it has them; a blocked host is refused either way."""
     allowed: tuple[str, ...] = ("example.com",)
     blocked: tuple[str, ...] = ("tracker.example",)
-    assert request_verdict("https://example.com/", True, allowed, blocked, SERVER, DEFAULT_PHONE_PORTS).allowed
-    assert not request_verdict("https://other.example/", True, allowed, blocked, SERVER, DEFAULT_PHONE_PORTS).allowed
-    assert request_verdict(
-        "https://cdn.other.example/app.js", False, allowed, blocked, SERVER, DEFAULT_PHONE_PORTS
-    ).allowed
-    assert not request_verdict(
-        "https://tracker.example/pixel.gif", False, allowed, blocked, SERVER, DEFAULT_PHONE_PORTS
-    ).allowed
-    assert not request_verdict("https://tracker.example/", True, allowed, blocked, SERVER, DEFAULT_PHONE_PORTS).allowed
+    assert request_verdict("https://example.com/", True, allowed, blocked, SERVER).allowed
+    assert not request_verdict("https://other.example/", True, allowed, blocked, SERVER).allowed
+    assert request_verdict("https://cdn.other.example/app.js", False, allowed, blocked, SERVER).allowed
+    assert not request_verdict("https://tracker.example/pixel.gif", False, allowed, blocked, SERVER).allowed
+    assert not request_verdict("https://tracker.example/", True, allowed, blocked, SERVER).allowed
 
 
 @pytest.mark.parametrize("url", ["blob:https://example.com/0b6e-4c1a", "data:image/png;base64,iVBORw0KGgo="])
 def test_what_a_page_made_itself_is_let_through_as_a_resource_only(url: str) -> None:
-    assert request_verdict(url, False, (), (), SERVER, DEFAULT_PHONE_PORTS).allowed
-    assert not request_verdict(url, True, (), (), SERVER, DEFAULT_PHONE_PORTS).allowed
+    assert request_verdict(url, False, (), (), SERVER).allowed
+    assert not request_verdict(url, True, (), (), SERVER).allowed
 
 
 @pytest.mark.parametrize(
@@ -115,7 +110,7 @@ def test_what_a_page_made_itself_is_let_through_as_a_resource_only(url: str) -> 
 def test_an_address_a_browser_reads_otherwise_is_refused_or_read_as_the_browser_does(url: str, reason: str) -> None:
     """The code review's Y1: Python's parser read the host of ``http://127.0.0.1:8765\\@example.com/`` as example.com
     where a browser goes to 127.0.0.1, and a blocked host written as one number passed the block list."""
-    verdict: UrlVerdict = check_browser_url(url, (), ("169.254.169.254",), SERVER, DEFAULT_PHONE_PORTS)
+    verdict: UrlVerdict = check_browser_url(url, (), ("169.254.169.254",), SERVER)
     assert not verdict.allowed and reason in verdict.reason, verdict
 
 
@@ -130,10 +125,10 @@ def test_an_address_a_browser_reads_otherwise_is_refused_or_read_as_the_browser_
 def test_the_way_back_of_a_sign_in_opens_as_a_page_and_as_nothing_else(url: str) -> None:
     """Item 448: a sign-in that opened in Dot's own Chrome comes back to the daemon; the guard lets that page through,
     and the same address loaded by a page (a fetch, an image) stays refused."""
-    assert request_verdict(url, True, (), (), SERVER, DEFAULT_PHONE_PORTS).allowed
-    assert not request_verdict(url, False, (), (), SERVER, DEFAULT_PHONE_PORTS).allowed
+    assert request_verdict(url, True, (), (), SERVER).allowed
+    assert not request_verdict(url, False, (), (), SERVER).allowed
     # The model's own open of the address is judged as before.
-    assert not check_browser_url(url, (), (), SERVER, DEFAULT_PHONE_PORTS).allowed
+    assert not check_browser_url(url, (), (), SERVER).allowed
 
 
 @pytest.mark.parametrize(
@@ -150,7 +145,7 @@ def test_the_way_back_of_a_sign_in_opens_as_a_page_and_as_nothing_else(url: str)
     ],
 )
 def test_nothing_else_of_dots_interface_opens_with_the_way_back(url: str) -> None:
-    assert not request_verdict(url, True, (), (), SERVER, DEFAULT_PHONE_PORTS).allowed
+    assert not request_verdict(url, True, (), (), SERVER).allowed
 
 
 # A page a run showed, as show_page names it (item 601).
@@ -169,11 +164,11 @@ _SHOWN: str = "/pages/page_Ab3-_x9QkLmN0pQrStUvWxYz"
 def test_a_page_a_run_showed_opens_in_the_browser_as_a_page_and_a_frame(url: str) -> None:
     """Item 601: show_page gives the run the page's address so that its browser may look at what it showed; it opens
     whatever the lists say, as the page and as a frame of one, and the model's own open of it passes."""
-    assert check_browser_url(url, (), (), SERVER, DEFAULT_PHONE_PORTS).allowed
-    assert check_browser_url(url, ("example.com",), ("127.0.0.1", "localhost"), SERVER, DEFAULT_PHONE_PORTS).allowed
-    assert request_verdict(url, True, (), (), SERVER, DEFAULT_PHONE_PORTS).allowed
+    assert check_browser_url(url, (), (), SERVER).allowed
+    assert check_browser_url(url, ("example.com",), ("127.0.0.1", "localhost"), SERVER).allowed
+    assert request_verdict(url, True, (), (), SERVER).allowed
     # Loaded by a page (a fetch, a script), it stays Dot's interface.
-    assert not request_verdict(url, False, (), (), SERVER, DEFAULT_PHONE_PORTS).allowed
+    assert not request_verdict(url, False, (), (), SERVER).allowed
 
 
 @pytest.mark.parametrize(
@@ -193,13 +188,13 @@ def test_a_page_a_run_showed_opens_in_the_browser_as_a_page_and_a_frame(url: str
     ],
 )
 def test_nothing_else_of_dots_interface_opens_with_a_shown_page(url: str) -> None:
-    assert not check_browser_url(url, (), (), SERVER, DEFAULT_PHONE_PORTS).allowed
-    assert not request_verdict(url, True, (), (), SERVER, DEFAULT_PHONE_PORTS).allowed
+    assert not check_browser_url(url, (), (), SERVER).allowed
+    assert not request_verdict(url, True, (), (), SERVER).allowed
 
 
 def test_a_shown_page_on_another_port_is_any_server_of_this_mac() -> None:
     """Another port is no page of Dot's: it is judged as any server of this Mac, open as any site."""
-    verdict: UrlVerdict = check_browser_url(f"http://127.0.0.1:9000{_SHOWN}", (), (), SERVER, DEFAULT_PHONE_PORTS)
+    verdict: UrlVerdict = check_browser_url(f"http://127.0.0.1:9000{_SHOWN}", (), (), SERVER)
     assert verdict.allowed and verdict.reason == "allowed"
 
 

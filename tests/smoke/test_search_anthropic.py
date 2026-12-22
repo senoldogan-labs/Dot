@@ -4,7 +4,6 @@ key of this machine; skipped without it, which is looked for as the test runs (i
 import pytest
 
 from dotagent.config import load_default_config
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.secrets import resolve_secret
 from dotagent.web.client import WebClient
 from dotagent.web.search import AnthropicSearch, search_anthropic
@@ -21,7 +20,7 @@ async def test_one_search_comes_back_with_addresses_and_titles() -> None:
     key: str | None = resolve_secret(_KEY_ENV)
     if key is None:
         pytest.skip(f"needs {_KEY_ENV}")
-    client: WebClient = WebClient(config.web, (), (), DEFAULT_PHONE_PORTS)
+    client: WebClient = WebClient(config.web, (), ())
     try:
         relay: AnthropicSearch = AnthropicSearch(api_key=key, model=config.models.search.split(":", 1)[1])
         hits: tuple[SearchHit, ...] = await search_anthropic(client, relay, "Anthropic Claude web search tool docs", 5)

@@ -15,7 +15,6 @@ import pytest
 
 from dotagent.config import load_default_config
 from dotagent.core.errors import WebError
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.web import client as web_client
 from dotagent.web.client import WebClient
 from dotagent.web.search import search_searxng
@@ -49,7 +48,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, coding: str | None, chunks: list[by
         return httpx.MockTransport(answer)
 
     monkeypatch.setattr(web_client, "_CheckedTransport", fake_transport)
-    return WebClient(load_default_config().web, (), (), DEFAULT_PHONE_PORTS)
+    return WebClient(load_default_config().web, (), ())
 
 
 def _raw_deflate(data: bytes) -> bytes:
@@ -171,7 +170,7 @@ async def test_the_request_names_the_codings_it_reads(monkeypatch: pytest.Monkey
         return httpx.Response(200, stream=_Chunks([b"ok"]), headers={"Content-Type": "text/plain"})
 
     monkeypatch.setattr(web_client, "_CheckedTransport", lambda backend, limits: httpx.MockTransport(answer))
-    client: WebClient = WebClient(load_default_config().web, (), (), DEFAULT_PHONE_PORTS)
+    client: WebClient = WebClient(load_default_config().web, (), ())
     try:
         await client.get(_URL, _CAP)
     finally:
@@ -212,7 +211,7 @@ def bomb_instance() -> Iterator[str]:
 
 @pytest.mark.asyncio
 async def test_a_searxng_answer_that_inflates_to_gigabytes_is_refused_too(bomb_instance: str) -> None:
-    client: WebClient = WebClient(load_default_config().web, (), (), DEFAULT_PHONE_PORTS)
+    client: WebClient = WebClient(load_default_config().web, (), ())
     tracemalloc.start()
     try:
         with pytest.raises(WebError, match="compressed in a way the web tools do not read"):

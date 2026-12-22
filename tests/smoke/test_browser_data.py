@@ -20,7 +20,6 @@ from dotagent.browser.types import FindResult, TextView
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError
 from dotagent.core.types import JsonObject
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult
 from dotagent.tools.browser import _console_tool, _extract_tool, _find_tool, _links_tool, _requests_tool
@@ -107,7 +106,6 @@ async def browser(
     session: BrowserSession = BrowserSession(
         browser_config,
         SERVER,
-        DEFAULT_PHONE_PORTS,
         tmp_path_factory.mktemp("profile"),
         tmp_path_factory.mktemp("downloads"),
         no_runs_at_work,

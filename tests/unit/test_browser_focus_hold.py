@@ -21,7 +21,6 @@ from dotagent.config import load_default_config
 from dotagent.desktop import call_stop
 from dotagent.desktop.remote_hold import HoldRefused, Lease, RemoteHold
 from dotagent.desktop.types import AppInfo
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 _APP = AppInfo(21, "Fixture app", "fixture.app", "/fixture.app", "regular", True)
 _CHROME = 42
@@ -62,7 +61,7 @@ async def test_a_hold_asked_for_during_a_visible_start_waits_for_it_and_no_focus
     hold, post = focus
     app = load_default_config()
     config = app.browser.model_copy(update={"headless": False, "mode": "own", "raise_window": False})
-    session = BrowserSession(config, app.server, DEFAULT_PHONE_PORTS, tmp_path, tmp_path, no_runs_at_work)
+    session = BrowserSession(config, app.server, tmp_path, tmp_path, no_runs_at_work)
     session._owner_hold = hold
     driver = _Driver(__file__)
     context = _Context()
@@ -89,7 +88,7 @@ async def test_both_pool_modes_share_arbiter_and_old_popup_is_not_replayed(
     hold, post = focus
     app = load_default_config()
     config = app.browser.model_copy(update={"headless": False, "mode": "attach", "raise_window": False})
-    pool = BrowserPool(config, app.server, DEFAULT_PHONE_PORTS, tmp_path, no_runs_at_work, owner_hold=hold)
+    pool = BrowserPool(config, app.server, tmp_path, no_runs_at_work, owner_hold=hold)
     main, own = pool.main, pool.session_for("own")
     assert main._owner_hold is own._owner_hold is hold
     own._chrome_pid = _CHROME

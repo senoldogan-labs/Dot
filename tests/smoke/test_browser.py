@@ -31,7 +31,6 @@ from dotagent.browser.upstream import ignore_repeated_frame_detach
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError
 from dotagent.core.text import estimate_text_tokens
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.policy.elements import Element
 from dotagent.tools.base import ToolResult
 from dotagent.tools.browser import wait_text_result
@@ -539,7 +538,7 @@ async def browser(
     browser_config: BrowserConfig, tmp_path_factory: pytest.TempPathFactory, downloads: Path
 ) -> AsyncIterator[BrowserSession]:
     session: BrowserSession = BrowserSession(
-        browser_config, SERVER, DEFAULT_PHONE_PORTS, tmp_path_factory.mktemp("profile"), downloads, no_runs_at_work
+        browser_config, SERVER, tmp_path_factory.mktemp("profile"), downloads, no_runs_at_work
     )
     yield session
     await session.aclose()
@@ -818,7 +817,6 @@ async def test_the_interface_of_dot_is_never_opened(browser_config: BrowserConfi
     session: BrowserSession = BrowserSession(
         browser_config,
         SERVER.model_copy(update={"port": port}),
-        DEFAULT_PHONE_PORTS,
         tmp_path / "profile",
         tmp_path / "downloads",
         no_runs_at_work,
@@ -1110,7 +1108,7 @@ async def test_a_wait_that_times_out_checks_where_a_pending_navigation_went_befo
     (tmp_path / "profile").mkdir()
     (tmp_path / "downloads").mkdir()
     session: BrowserSession = BrowserSession(
-        config, SERVER, DEFAULT_PHONE_PORTS, tmp_path / "profile", tmp_path / "downloads", no_runs_at_work
+        config, SERVER, tmp_path / "profile", tmp_path / "downloads", no_runs_at_work
     )
     try:
         view: PageView = await session.open_url("blocked", f"{site}/to-blocked", True)
@@ -1137,7 +1135,7 @@ async def test_an_open_whose_page_answers_and_does_not_settle_shows_it_as_still_
     (tmp_path / "profile").mkdir()
     (tmp_path / "downloads").mkdir()
     session: BrowserSession = BrowserSession(
-        config, SERVER, DEFAULT_PHONE_PORTS, tmp_path / "profile", tmp_path / "downloads", no_runs_at_work
+        config, SERVER, tmp_path / "profile", tmp_path / "downloads", no_runs_at_work
     )
     try:
         started: float = time.monotonic()
@@ -1433,7 +1431,7 @@ async def test_a_click_and_a_batch_of_five_clicks_stay_fast(
     (tmp_path / "profile").mkdir()
     (tmp_path / "downloads").mkdir()
     session: BrowserSession = BrowserSession(
-        config, SERVER, DEFAULT_PHONE_PORTS, tmp_path / "profile", tmp_path / "downloads", no_runs_at_work
+        config, SERVER, tmp_path / "profile", tmp_path / "downloads", no_runs_at_work
     )
     try:
         view: PageView = await session.open_url("timing", f"{site}/", True)
@@ -1508,7 +1506,7 @@ async def test_dots_own_chrome_closes_once_unused_and_starts_again_for_the_next_
     (tmp_path / "downloads").mkdir()
     at_work: set[str] = {"working"}
     session: BrowserSession = BrowserSession(
-        config, SERVER, DEFAULT_PHONE_PORTS, tmp_path / "profile", tmp_path / "downloads", lambda: frozenset(at_work)
+        config, SERVER, tmp_path / "profile", tmp_path / "downloads", lambda: frozenset(at_work)
     )
     try:
         await session.open_url("working", f"{site}/", True)

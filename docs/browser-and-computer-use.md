@@ -655,18 +655,13 @@ Both modes share what follows.
   A call cut at its limit then takes the rest of the launch, which Playwright ends after 30 seconds at most, past its
   own clock: its `tool_result` says how long its tool ran (`ran_s`) and the log says `tool_overran` when that is five
   seconds past the limit (item 1406: a `browser_requests` call had run 102 s on a limit of 45).
-- WebDriverAgent on your iPhone is never reached by the browser or the web tools (item 2343): ports 8100 and 9100
-  are refused at every host, for a page Dot's Chrome opens, a resource or a fetch a page makes, `web_fetch`
-  (whatever `[web] allow_private_hosts` says), a video's address and a scan's target. With `[browser]
-  debug_port` set (0, none, by default), a script of a run reaches Dot's Chrome over DevTools on this Mac, and what it
-  makes Chrome load outside the pages Dot intercepts is judged by nothing of this: leave it at 0 while WebDriverAgent
-  runs on your iPhone.
-  Code mode reaches no network at all. What else is not judged, as Chrome itself runs outside the sandbox of a run's
-  processes: the service worker of an extension installed in the profile (a run loads none since item 3242, and
-  the code that loaded one is deleted, item 3256); the
-  hops of a redirect a frame of another site starts by itself (above), which reach their server, a `307` keeping the
-  method and body of a form's post; and a page's WebSocket, which Chrome opens with a `GET` whose answer the page
-  cannot read unless the server speaks WebSocket, so it cannot drive WebDriverAgent.
+- The address rules judge the pages Dot intercepts. With `[browser] debug_port` set (0, none, by default), a script of
+  a run reaches Dot's Chrome over DevTools on this Mac, and what it makes Chrome load outside those pages is judged by
+  nothing of this. Code mode reaches no network at all. What else is not judged, as Chrome itself runs outside the
+  sandbox of a run's processes: the service worker of an extension installed in the profile (a run loads none since
+  item 3242, and the code that loaded one is deleted, item 3256); the hops of a redirect a frame of another site starts
+  by itself (above), which reach their server, a `307` keeping the method and body of a form's post; and a page's
+  WebSocket, which Chrome opens with a `GET` whose answer the page cannot read unless the server speaks WebSocket.
 - `[browser] allowed_hosts` and `blocked_hosts` limit the sites of the browser tools and of `web_fetch`, and the
   addresses a call of the web-research server's tools holds (`web_scrape`, `web_extract`, `web_map` and
   `web_crawl_start`, item 583: checked as `web_fetch`'s is, and a long one is flagged as it is, see

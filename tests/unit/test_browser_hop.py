@@ -10,7 +10,6 @@ from structlog.testing import capture_logs
 
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.config import load_default_config
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 
 class _Cdp:
@@ -43,7 +42,6 @@ async def _answer(tmp_path: Path, error: str, closed: bool, allowed: bool) -> tu
     session = BrowserSession(
         config.browser,
         config.server,
-        DEFAULT_PHONE_PORTS,
         tmp_path / "profile",
         tmp_path / "downloads",
         no_runs_at_work,

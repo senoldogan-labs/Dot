@@ -24,7 +24,6 @@ from dotagent.config import load_config
 from dotagent.core.errors import DotError, WebError, WebHandshakeRefused, WebTransportError
 from dotagent.core.paths import workspace_dir
 from dotagent.core.types import JsonObject
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.policy.types import ActionInfo
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.tools.base import ToolResult
@@ -334,9 +333,7 @@ async def test_addresses_on_the_block_list_are_refused_before_any_request(runtim
 async def test_private_addresses_are_refused_unless_allowed(
     site: str, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-    strict: WebClient = WebClient(
-        load_config(tmp_path_factory.mktemp("strict") / "none.toml").web, (), (), DEFAULT_PHONE_PORTS
-    )
+    strict: WebClient = WebClient(load_config(tmp_path_factory.mktemp("strict") / "none.toml").web, (), ())
     try:
         for url in (
             f"{site}/article",
@@ -357,7 +354,7 @@ async def test_private_addresses_are_refused_unless_allowed(
 
 async def test_every_redirect_hop_is_checked(site: str, settings: Path) -> None:
     port: str = site.rsplit(":", 1)[1]
-    client: WebClient = WebClient(load_config(settings).web, (), ("127.0.0.1",), DEFAULT_PHONE_PORTS)
+    client: WebClient = WebClient(load_config(settings).web, (), ("127.0.0.1",))
     try:
         with pytest.raises(WebError, match="will not open this address"):
             await client.get(f"http://localhost:{port}/hop", 100000)
@@ -370,7 +367,7 @@ async def test_a_refused_connection_is_tried_twice_and_the_error_names_its_cause
     closed.bind(("127.0.0.1", 0))
     port: int = closed.getsockname()[1]
     closed.close()
-    client: WebClient = WebClient(load_config(settings).web, (), (), DEFAULT_PHONE_PORTS)
+    client: WebClient = WebClient(load_config(settings).web, (), ())
     started: float = time.perf_counter()
     try:
         with pytest.raises(WebTransportError) as failure:
@@ -405,7 +402,7 @@ async def test_a_tls_hello_the_site_closes_is_told_apart_from_other_failures_in_
     """Item 960: a site that closes the plain request's TLS handshake raises :class:`WebHandshakeRefused`, which
     web_fetch hands to the browser, still a failure in transit."""
     listener, port = _closing_hellos()
-    client: WebClient = WebClient(load_config(settings).web, (), (), DEFAULT_PHONE_PORTS)
+    client: WebClient = WebClient(load_config(settings).web, (), ())
     try:
         with pytest.raises(WebHandshakeRefused) as failure:
             await client.get(f"https://127.0.0.1:{port}/", 1000)
@@ -439,7 +436,7 @@ async def test_a_post_the_server_got_is_not_sent_again_and_one_never_sent_is(set
     closed.bind(("127.0.0.1", 0))
     refusing: int = closed.getsockname()[1]
     closed.close()
-    client: WebClient = WebClient(load_config(settings).web, (), (), DEFAULT_PHONE_PORTS)
+    client: WebClient = WebClient(load_config(settings).web, (), ())
     try:
         with pytest.raises(WebTransportError) as dropped:
             await client.post_json(f"http://127.0.0.1:{server.server_address[1]}/search", {}, b'{"q": "x"}', 1000)

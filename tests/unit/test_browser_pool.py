@@ -10,12 +10,11 @@ from dotagent.browser.pool import BrowserPool
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.config import load_default_config
 from dotagent.core.errors import BrowserError
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 
 def test_the_pool_keeps_one_session_per_mode_and_starts_none(tmp_path: Path) -> None:
     pool: BrowserPool = BrowserPool(
-        load_default_config().browser, load_default_config().server, DEFAULT_PHONE_PORTS, tmp_path, no_runs_at_work
+        load_default_config().browser, load_default_config().server, tmp_path, no_runs_at_work
     )
     assert pool.main.config.mode == "own"
     assert pool.session_for(None) is pool.main
@@ -31,7 +30,7 @@ async def test_the_session_kept_for_the_mode_the_main_one_switches_into_is_close
     switched into that mode, would keep its Chrome on the profile the main session starts on, with no way to close
     it."""
     pool: BrowserPool = BrowserPool(
-        load_default_config().browser, load_default_config().server, DEFAULT_PHONE_PORTS, tmp_path, no_runs_at_work
+        load_default_config().browser, load_default_config().server, tmp_path, no_runs_at_work
     )
     attached: BrowserSession = pool.session_for("attach")
     await pool.retire_other("own")
@@ -46,7 +45,7 @@ async def test_the_session_kept_for_the_mode_the_main_one_switches_into_is_close
 
 async def test_a_port_one_session_refuses_leaves_every_session_as_it_was(tmp_path: Path) -> None:
     pool: BrowserPool = BrowserPool(
-        load_default_config().browser, load_default_config().server, DEFAULT_PHONE_PORTS, tmp_path, no_runs_at_work
+        load_default_config().browser, load_default_config().server, tmp_path, no_runs_at_work
     )
     attached: BrowserSession = pool.session_for("attach")
     await attached.aclose()

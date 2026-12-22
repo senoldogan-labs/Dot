@@ -30,7 +30,6 @@ from dotagent import scopes
 from dotagent.config import AppConfig, ReconAuthority, ReconConfig
 from dotagent.core.errors import DotError, ToolInputError, WebError
 from dotagent.core.text import truncate_tail
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.policy.types import ActionInfo
 from dotagent.tools.base import (
     ALL_MODES,
@@ -765,7 +764,6 @@ async def _run(args: ReconArgs, ctx: ToolContext) -> ToolResult:
             checked.host,
             checked.port,
             allow_private_hosts=ctx.runtime.config.web.allow_private_hosts,
-            phone_ports=DEFAULT_PHONE_PORTS,
         )
     except WebError as exc:
         return fail(exc.message)

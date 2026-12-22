@@ -14,7 +14,6 @@ from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.browser.types import PageView
 from dotagent.config import load_default_config
 from dotagent.core.errors import BrowserError, ForbiddenUrlError
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.tools.context import ToolContext
 from dotagent.tools.web import _renderer_for
 from dotagent.web import addresses
@@ -76,7 +75,7 @@ class _Served:
 
 def _session(tmp_path: Path) -> BrowserSession:
     config = load_default_config()
-    return BrowserSession(config.browser, config.server, DEFAULT_PHONE_PORTS, tmp_path, tmp_path, no_runs_at_work)
+    return BrowserSession(config.browser, config.server, tmp_path, tmp_path, no_runs_at_work)
 
 
 @pytest.mark.asyncio

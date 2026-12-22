@@ -20,7 +20,6 @@ from PIL import Image
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.browser.types import HumanCheckOutcome
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
@@ -204,7 +203,7 @@ async def browser(
     browser_config: BrowserConfig, tmp_path_factory: pytest.TempPathFactory, downloads: Path
 ) -> AsyncIterator[BrowserSession]:
     session: BrowserSession = BrowserSession(
-        browser_config, SERVER, DEFAULT_PHONE_PORTS, tmp_path_factory.mktemp("profile"), downloads, no_runs_at_work
+        browser_config, SERVER, tmp_path_factory.mktemp("profile"), downloads, no_runs_at_work
     )
     yield session
     await session.aclose()

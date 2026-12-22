@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from collections.abc import AsyncIterator, Collection, Iterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
@@ -311,9 +311,7 @@ async def test_what_a_site_says_when_a_look_fails_is_fenced_and_marks_the_run(
     read as a failed web_fetch is, fenced, and the run is untrusted from then on (item 551)."""
     ctx: ToolContext = await _context(runtime)
 
-    async def public(
-        host: str, port: int, *, allow_private_hosts: bool, phone_ports: Collection[int]
-    ) -> tuple[str, ...]:
+    async def public(host: str, port: int, *, allow_private_hosts: bool) -> tuple[str, ...]:
         return ("203.0.113.7",)
 
     async def refused(sandbox: Sequence[str], env: dict[str, str], url: str) -> VideoInfo:
@@ -467,12 +465,10 @@ def _pretend_videos_test_is_public(monkeypatch: pytest.MonkeyPatch) -> None:
     keeps the rule of the real client."""
     real = client.checked_addresses
 
-    async def checked(
-        host: str, port: int, *, allow_private_hosts: bool, phone_ports: Collection[int]
-    ) -> tuple[str, ...]:
+    async def checked(host: str, port: int, *, allow_private_hosts: bool) -> tuple[str, ...]:
         if host == "videos.test":
             return ("127.0.0.1",)
-        return await real(host, port, allow_private_hosts=allow_private_hosts, phone_ports=phone_ports)
+        return await real(host, port, allow_private_hosts=allow_private_hosts)
 
     monkeypatch.setattr(client, "checked_addresses", checked)
     monkeypatch.setattr(video, "checked_addresses", checked)

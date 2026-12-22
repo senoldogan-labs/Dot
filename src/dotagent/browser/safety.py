@@ -207,14 +207,11 @@ def _is_loopback(host: str) -> bool:
     return address.is_loopback or address.is_unspecified
 
 
-def forbidden_target(
-    url: str, blocked_hosts: Sequence[str], server: ServerConfig, phone_ports: Collection[int]
-) -> UrlVerdict:
+def forbidden_target(url: str, blocked_hosts: Sequence[str], server: ServerConfig) -> UrlVerdict:
     """Whether the browser may send a request to ``url`` at all, for a page it opens or a resource a page loads alike:
     a web address that is neither a blocked host nor Dot's own interface (this Mac on the daemon's port, or a name of
-    ``[server] reach``), nor any host at one of ``phone_ports``, where WebDriverAgent drives the owner's iPhone with no
-    password (item 2343, :func:`dotagent.phone.ports.phone_ports`). The owner's Chrome may be signed in at Dot's
-    interface, and a run that opened it could answer its own questions. ``browser.allowed_hosts`` is not read here: a
+    ``[server] reach``). The owner's Chrome may be signed in at Dot's interface, and a run that opened it could answer
+    its own questions. ``browser.allowed_hosts`` is not read here: a
     page of an allowed host loads its scripts and images from wherever it has them (:func:`check_browser_url` reads it
     for the pages themselves)."""
     verdict: UrlVerdict = check_url(url, (), blocked_hosts)
@@ -230,11 +227,6 @@ def forbidden_target(
     reached: int = port if port is not None else _DEFAULT_PORTS[parts.scheme]
     if host_matches(host, server.reach) or (reached == server.port and _is_loopback(host)):
         return UrlVerdict(allowed=False, reason="it is Dot's own interface, which a run never opens")
-    if reached in phone_ports:
-        return UrlVerdict(
-            allowed=False,
-            reason=f"port {reached} is WebDriverAgent's on the owner's iPhone, which only the phone tools reach",
-        )
     return verdict
 
 
@@ -263,13 +255,12 @@ def check_browser_url(
     allowed_hosts: Sequence[str],
     blocked_hosts: Sequence[str],
     server: ServerConfig,
-    phone_ports: Collection[int],
 ) -> UrlVerdict:
     """What the browser may open as a page: a page a run showed (:func:`shown_page`), or no :func:`forbidden_target`
     and a host of ``allowed_hosts`` when that is set."""
     if shown_page(url, server):
         return UrlVerdict(allowed=True, reason="a page a run showed")
-    verdict: UrlVerdict = forbidden_target(url, blocked_hosts, server, phone_ports)
+    verdict: UrlVerdict = forbidden_target(url, blocked_hosts, server)
     if not verdict.allowed or url == "about:blank" or not allowed_hosts:
         return verdict
     host: str = urlsplit(url).hostname or ""
@@ -306,7 +297,6 @@ def request_verdict(
     allowed_hosts: Sequence[str],
     blocked_hosts: Sequence[str],
     server: ServerConfig,
-    phone_ports: Collection[int],
 ) -> UrlVerdict:
     """Whether Chrome may send one request it is about to send, judged on the address as Chrome read it (so a spelling
     that reads differently here cannot slip by): a navigation of a frame is a page and must pass
@@ -316,14 +306,14 @@ def request_verdict(
     if navigation:
         if sign_in_return(url, server):
             return UrlVerdict(allowed=True, reason="the way back of a sign-in to Dot")
-        return check_browser_url(url, allowed_hosts, blocked_hosts, server, phone_ports)
+        return check_browser_url(url, allowed_hosts, blocked_hosts, server)
     try:
         scheme: str = urlsplit(url).scheme
     except ValueError as exc:
         return UrlVerdict(allowed=False, reason=f"malformed URL ({exc})")
     if scheme in _PAGE_OWN_SCHEMES:
         return UrlVerdict(allowed=True, reason="the page's own data")
-    return forbidden_target(url, blocked_hosts, server, phone_ports)
+    return forbidden_target(url, blocked_hosts, server)
 
 
 def url_flags(url: str) -> tuple[Flag, ...]:
