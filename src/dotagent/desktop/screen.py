@@ -1,5 +1,6 @@
 """The screen as the window server sees it: displays, windows, the pointer, and whether the screen can be used."""
 
+import ctypes
 from collections.abc import Mapping, Sequence
 
 import Quartz
@@ -10,6 +11,7 @@ from dotagent.desktop.types import DisplayInfo, Point, Rect, ScreenState, Window
 _MAX_DISPLAYS: int = 16
 _SCREENSAVER_OWNER: str = "ScreenSaverEngine"
 _LOCKED_KEY: str = "CGSSessionScreenIsLocked"
+_CARBON: str = "/System/Library/Frameworks/Carbon.framework/Carbon"
 _ORDINARY_LAYER: int = 0  # application windows; overlays, the Dock and the menu bar sit on other layers
 
 
@@ -107,6 +109,17 @@ def screen_state(windows: Sequence[WindowInfo]) -> ScreenState:
     if any(window.owner == _SCREENSAVER_OWNER for window in windows):
         return "screensaver"
     return "ready"
+
+
+def secure_event_input() -> bool:
+    """Whether an application takes keys in secret now, as one does while a password field has the focus. Raises when
+    macOS does not say."""
+    try:
+        enabled = ctypes.CDLL(_CARBON).IsSecureEventInputEnabled
+    except (OSError, AttributeError) as error:
+        raise DesktopError("cannot read whether secure event input is on", {"error": str(error)}) from error
+    enabled.argtypes, enabled.restype = [], ctypes.c_bool
+    return bool(enabled())
 
 
 def model_scale(main: Rect, max_edge: int) -> float:

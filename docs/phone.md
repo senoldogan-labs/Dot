@@ -1975,9 +1975,11 @@ The five `/api/desktop/…` routes in the table are inert: item 3499's guard che
 input yet. Each call needs the phone's own key; the main token is 403. Two take a Face ID signature from a registered
 key (a pending key or passkey is refused): turning control on and starting a hold. A challenge needs control turned
 on and input needs the phone's own signed hold; turning off and the stop need only the key, so stopping stays easy. A
-refused target is 409. No source reads secure event input or a system permission prompt yet, so those two refusals
-cannot fire until input posting lands. The stop stays reachable while a run holds the phone;
-a lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason, never the input.
+refused target is 409, and so are a start and an input while macOS asks for a permission, a password or Touch ID on
+the screen, while an application takes keys in secret (secure event input, as a password field does), and when Dot
+cannot read either (item 3771); all but the first also end a hold that is live. The stop stays reachable while a run
+holds the phone; a lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason,
+never the input.
 A sandboxed run cannot reach the daemon's own port (`[server] port`), in free mode too, so a command holding a phone
 key cannot call these routes (item 3514).
 
