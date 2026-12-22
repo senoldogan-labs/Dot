@@ -20,6 +20,7 @@ from dotagent.server import routes_updates
 from dotagent.server.context import ServerContext
 from dotagent.server.routes_updates import updates_router
 from dotagent.updates.plan import NpmInstall, ProgramCheck
+from dotagent.updates.service import run_tool, version_text
 from dotagent.updates.state import PinnedPackage, ProgramRecord, UpdatesState, state_path, write_state
 
 CHECKED_AT: float = 1_700_000_000.0
@@ -43,7 +44,7 @@ def _client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, claude: str = "clau
     monkeypatch.delenv("DOT_OPENCODE", raising=False)
     runtime = MagicMock()
     runtime.config = _config(tmp_path, claude)
-    runtime.shell_env = {"PATH": os.pathsep.join([str(tmp_path / "bin"), "/usr/bin", "/bin"]), "HOME": str(tmp_path)}
+    runtime.program_env = {"PATH": os.pathsep.join([str(tmp_path / "bin"), "/usr/bin", "/bin"]), "HOME": str(tmp_path)}
     runtime.schedule_zone = ZoneInfo("Europe/Helsinki")
     ctx: ServerContext = ServerContext(
         runtime=runtime,
@@ -211,3 +212,15 @@ def test_the_post_with_an_unreadable_state_answers_a_typed_problem(
     assert body["checked_at"] is None and body["programs"] == [] and body["problem"]
     assert str(state_path()) not in body["problem"], "the phone gets the words, not the Mac's path"
     assert state_path().read_text(encoding="utf-8") == "not json"
+
+
+def test_no_program_of_an_update_is_started_with_a_secret(tmp_path: Path) -> None:
+    """Item 3840: ``dotx updates`` hands the check this terminal's whole environment. What it starts gets none of its
+    secrets, a program asked for its version not even the proxy, and an install keeps the proxy it downloads by."""
+    program: Path = tmp_path / "claude"
+    program.write_text('#!/bin/sh\necho "2.1.340|$GH_PAT|$HTTPS_PROXY|$PLAIN"\n', encoding="utf-8")
+    program.chmod(program.stat().st_mode | stat.S_IXUSR)
+    proxy: str = "http://me:made-up@proxy.example.com"
+    env: dict[str, str] = {"PATH": "/usr/bin:/bin", "GH_PAT": "made-up", "HTTPS_PROXY": proxy, "PLAIN": "kept"}
+    assert asyncio.run(version_text(program, env)).strip() == "2.1.340|||"
+    assert asyncio.run(run_tool((str(program),), env, 10.0)).output.strip() == f"2.1.340||{proxy}|kept"

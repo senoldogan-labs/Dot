@@ -52,12 +52,21 @@ def _program(folder: Path, said: str) -> Path:
     return program
 
 
-def test_the_program_is_asked_its_version_with_no_secret_in_its_environment(tmp_path: Path) -> None:
+def test_the_program_is_asked_its_version_with_little_in_its_environment(tmp_path: Path) -> None:
     program: Path = tmp_path / "claude"
-    program.write_text('#!/bin/sh\necho "$GH_PAT|$DATABASE_URL|$PLAIN"\n')
+    program.write_text('#!/bin/sh\necho "$GH_PAT|$HTTPS_PROXY|$SSH_AUTH_SOCK|$PLAIN|$CACHE_DIR|$VOLTA_HOME"\n')
     program.chmod(0o755)
-    env: dict[str, str] = {"PATH": "/usr/bin:/bin", "GH_PAT": "made-up", "DATABASE_URL": "made-up", "PLAIN": "kept"}
-    assert asyncio.run(claude_version(program, env)) == "||kept"
+    env: dict[str, str] = {
+        "PATH": "/usr/bin:/bin",
+        "GH_PAT": "made-up",
+        "HTTPS_PROXY": "http://proxy.example.com",
+        "SSH_AUTH_SOCK": "/tmp/agent",
+        "PLAIN": "not needed",
+        "CACHE_DIR": "https://me:made-up@cache.example.com",
+        # Where a version manager finds the program it stands in for.
+        "VOLTA_HOME": "/Users/me/.volta",
+    }
+    assert asyncio.run(claude_version(program, env)) == "|||||/Users/me/.volta"
 
 
 def _updated(program: Path) -> Path:

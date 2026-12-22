@@ -19,7 +19,7 @@ from typing import Literal
 
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
-from dotagent.tools.env_filter import hides_secret
+from dotagent.tools.env_filter import version_env
 
 log = get_logger(__name__)
 
@@ -119,7 +119,8 @@ def refusal(verdict: VersionVerdict) -> str:
 
 async def claude_version(program: Path, env: Mapping[str, str]) -> str:
     """What ``program --version`` writes, or the empty string when it fails or does not end within its time (a
-    program that says no version is an unknown one, which only warns). It is given no secret of ``env``."""
+    program that says no version is an unknown one, which only warns). Of ``env`` it is given what
+    :func:`~dotagent.tools.env_filter.version_env` lets through."""
     try:
         process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
             str(program),
@@ -127,7 +128,7 @@ async def claude_version(program: Path, env: Mapping[str, str]) -> str:
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
-            env={name: value for name, value in env.items() if not hides_secret(name, value)},
+            env=version_env(env),
             start_new_session=True,
         )
     except OSError as error:

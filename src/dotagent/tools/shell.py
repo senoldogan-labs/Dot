@@ -22,7 +22,7 @@ from dotagent.policy.types import ActionInfo, Flag
 from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResult, make_tool
 from dotagent.tools.context import ToolContext, run_sandbox
 from dotagent.tools.desktop_hold import planned_input
-from dotagent.tools.env_filter import hides_secret
+from dotagent.tools.env_filter import hides_secret, without_secrets
 from dotagent.tools.owned_shell import Ending, managed_command
 from dotagent.tools.third_party import mentions_third_party
 
@@ -57,6 +57,14 @@ def child_env(login_env: dict[str, str], pass_env: list[str]) -> dict[str, str]:
         name: value for name, value in login_env.items() if name in pass_env or not hides_secret(name, value)
     }
     return {**kept, **_FIXED_ENV}
+
+
+def program_env(login_env: dict[str, str]) -> dict[str, str]:
+    """Environment for the programs Dot starts for itself, Claude Code and the installs of an update: the login
+    environment without its secrets, the address of a proxy kept with its password
+    (:func:`~dotagent.tools.env_filter.without_secrets`). ``[shell] pass_env`` names what a run's commands get, and
+    nothing here."""
+    return {**without_secrets(login_env), **_FIXED_ENV}
 
 
 async def read_login_env(timeout_s: float, confinement: tuple[str, ...]) -> dict[str, str]:

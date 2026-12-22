@@ -31,6 +31,7 @@ GO: list[str] = [
     "OAUTH_CLIENT", "AUTH", "AUTHORIZATION", "BEARER", "API_BEARER", "SLACK_WEBHOOK", "SLACK_WEBHOOK_URL",
     "DISCORD_WEBHOOK", "STRIPE_SK", "SOMETHING_PK", "SSH_PRIVATE_KEY", "KEYCHAIN_PASSWORD", "HOMEBREW_GITHUB_API_TOKEN",
     "XDG_SESSION_TOKEN", "DATABASE_URL", "REDIS_URL", "MONGODB_URI", "AMQP_URL", "CELERY_BROKER_URL",
+    "GPG_PASSPHRASE", "AZURE_STORAGE_CONNECTION_STRING", "ConnectionStrings__Default", "CLAUDE_CODE_OAUTH_TOKEN",
     "npm_config__authtoken", "openai_api_key", "Github_Token", "GIT_AUTHOR_TOKEN", "PASSWORD_STORE_DIR",
     # A prefix excuses only the weak part it holds: what follows it is read as any name is (item 1293).
     "KEYCHAIN_PASS", "KEYCHAIN_PWD", "KEYCHAIN_PAT", "KEYCHAIN_KEY", "KEYCHAIN_AUTH", "KEYCHAIN_SK", "keychain_pass",
@@ -66,7 +67,11 @@ ADDRESSES: list[tuple[str, str, bool]] = [
     ("UV_INDEX_URL", "https://pypi.org/simple", False),
     ("UV_INDEX_URL", "https://me:pw@pypi.example.com/simple", True),
     ("REPO_URL", "git@github.com:me/repo.git", False),
-    ("NOTE", "https://user:s3cret@api.example.com/v1", False),
+    # Whatever the variable is called (item 3840).
+    ("NOTE", "https://user:s3cret@api.example.com/v1", True),
+    ("BROKER", "amqp://app:pw@mq.example.com", True),
+    ("https_proxy", "user:pw@proxy.example.com:8080", True),
+    ("NOTE", "12:30 me@example.com", False),
     ("HTTP_PROXY", "http://user:pw@proxy.example.com:8080", True),
     ("https_proxy", "http://user:pw@proxy.example.com:8080", True),
     ("ALL_PROXY", "socks5://user:pw@proxy.example.com:1080", True),

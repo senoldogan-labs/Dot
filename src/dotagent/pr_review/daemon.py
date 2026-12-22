@@ -1,6 +1,7 @@
-"""The reviewer as the daemon runs it (item 2428): ``gh``, ``git`` and Claude Code with the daemon's shell environment
-(the owner's ``gh`` sign-in, and a ``PATH`` that finds ``claude``), Claude Code as ``[pr_review]`` says, the state
-under ``DOT_HOME`` and the worktrees in the system's temporary folder."""
+"""The reviewer as the daemon runs it (item 2428): ``gh`` and ``git`` with the daemon's shell environment (the
+owner's ``gh`` sign-in), Claude Code with that of the programs Dot starts for itself (a ``PATH`` that finds
+``claude``) and as ``[pr_review]`` says, the state under ``DOT_HOME`` and the worktrees in the system's temporary
+folder."""
 
 import asyncio
 import tempfile
@@ -30,8 +31,9 @@ def scratch_root() -> Path:
     return Path(tempfile.gettempdir()).resolve() / "dot-pr-review"
 
 
-async def daemon_pass(config: PrReviewConfig, env: Mapping[str, str]) -> PassReport:
-    """One pass of the reviewer over the open pull requests of ``config.repo``."""
+async def daemon_pass(config: PrReviewConfig, env: Mapping[str, str], claude: Mapping[str, str]) -> PassReport:
+    """One pass of the reviewer over the open pull requests of ``config.repo``: ``gh`` and ``git`` in ``env``, Claude
+    Code in ``claude``, which holds none of the tokens ``[shell] pass_env`` may give the other two."""
     repo: Path | None = await asyncio.to_thread(checkout_of, config.repo)
     if repo is None:
         raise ConfigError("[pr_review] repo is no git checkout", {"repo": config.repo})
@@ -43,7 +45,7 @@ async def daemon_pass(config: PrReviewConfig, env: Mapping[str, str]) -> PassRep
     await asyncio.to_thread(root.mkdir, parents=True, exist_ok=True)
     return await review_pass(
         GitHub(repo, run),
-        claude_reviewer(config.claude, config.model, config.effort, config.session_minutes * 60.0, env),
+        claude_reviewer(config.claude, config.model, config.effort, config.session_minutes * 60.0, claude),
         state_file(),
         root,
         PassSettings(
