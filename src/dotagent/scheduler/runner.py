@@ -1388,15 +1388,21 @@ class Scheduler:
         """Keep as the schedule's run at work one that was resumed by hand (item 553): the daemon's end cut a firing's
         run, the owner pressed Resume, and the run that goes on from it works in the schedule's chat though this
         scheduler did not start it. Left alone, the schedule fires beside it and its end never reaches the schedule. The
-        run keeps that the schedule tells its end (:data:`SCHEDULE_FOLLOWS_EVENT`) before it is watched."""
+        run keeps that the schedule tells its end (:data:`SCHEDULE_FOLLOWS_EVENT`) before it is watched. One that ended
+        before that was kept is told as any run's end (:func:`~dotagent.notify.push.followed_end`), and the schedule
+        only writes it down."""
         if record.id in self._in_flight:
             return
         resumed: RunRecord | None = await self._resumed_firing(record)
         if resumed is None:
             return
-        await self._runtime.bus.emit(resumed.id, SCHEDULE_FOLLOWS_EVENT, {"schedule_id": record.id}, True)
-        log.info("schedule_resumed_run_followed", schedule_id=record.id, run_id=resumed.id)
-        await self._track(record.id, resumed, self._level(record))
+        taken: EventRecord = await self._runtime.bus.emit(
+            resumed.id, SCHEDULE_FOLLOWS_EVENT, {"schedule_id": record.id}, True
+        )
+        ended: EventRecord | None = await self._runtime.store.last_event(resumed.id, "run_finished")
+        told_already: bool = ended is not None and ended.id < taken.id
+        log.info("schedule_resumed_run_followed", schedule_id=record.id, run_id=resumed.id, ended_before=told_already)
+        await self._track(record.id, resumed, "never" if told_already else self._level(record))
 
     async def _follow_resumed(self, now: float) -> None:
         """Follow every firing's run that was resumed by hand, not only that of a schedule being fired (item 3846): one
