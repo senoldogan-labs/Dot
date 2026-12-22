@@ -8,7 +8,9 @@ and `forget` (they were the tools `memory_save`, `memory_update` and `memory_for
 so on. The search is a tool of its own so that an agent allowed to read the notes is not, by that, allowed to change
 them. `memory`'s description names the longest note, `[memory] max_chars`, 600 (item 1690). Each action keeps the
 limits and the policy name it had (`memory_save`, `memory_update`, `memory_forget` in the owner's rules and the audit),
-and a research run may save and search notes only. An agent's saved list that names one of the three old write tools
+and a research run may save and search notes only. A change or a forget is for the note as the call found it (item
+3711): one whose words or tags changed while the call waited, for your approval or otherwise, is neither rewritten
+nor forgotten, and the bot is told to read it again and ask again. An agent's saved list that names one of the three old write tools
 keeps it as a grant of that action: the agent is offered `memory`, with the actions it named and no others (a list that named `memory_save` alone saves notes and
 neither rewrites nor forgets one); an older run's steps keep their own names and words on the web and on the phone. You manage the same notes with
 `dotx memory` and in **Settings › Memory** on the web or in Dot Next. Memory reads like a document: facts, preferences

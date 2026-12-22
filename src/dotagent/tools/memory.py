@@ -10,13 +10,14 @@ such content again. A note that holds a key or a secret Dot holds is refused: re
 """
 
 import asyncio
+import json
 import time
 from collections.abc import Sequence
 from typing import Annotated, Literal
 
 from pydantic import Field
 
-from dotagent.core.errors import ToolInputError
+from dotagent.core.errors import RunConflict, ToolExecutionError, ToolInputError
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ToolSpec
 from dotagent.memory.held import MOST_HELD, HeldNote, hold_note
@@ -50,7 +51,7 @@ from dotagent.tools.base import (
     ToolResult,
     at_most,
     fail,
-    make_live_tool,
+    make_reviewed_tool,
     make_tool,
     mark_untrusted,
     ok,
@@ -352,6 +353,26 @@ def _search_tool() -> RegisteredTool:
     )
 
 
+_NOTE_CHANGED: str = (
+    "nothing was written: the note changed since this call was asked for; read it again (memory_search) and ask again"
+)
+
+
+def _note_bound(record: MemoryRecord) -> str:
+    """The note as a change of it is judged: its words and its tags. Not the reserved tags, which Dot's own upkeep
+    puts on a note, nor its times, which move without the note saying anything else."""
+    return json.dumps([record.content, sorted(tag for tag in record.tags if tag not in _RESERVED_TAGS)])
+
+
+async def _judged_note(ctx: ToolContext, memory_id: str, authorized: ActionInfo) -> MemoryRecord:
+    """The note a call changes, refused when it is not the one the call was judged for (item 3711). The write is then
+    held to the returned record's ``updated_at``, so that a change made after this read is refused too."""
+    record: MemoryRecord = await ctx.runtime.memory.store.get_memory(memory_id)
+    if _note_bound(record) != authorized.bound:
+        raise ToolExecutionError(_NOTE_CHANGED, {"memory_id": memory_id})
+    return record
+
+
 class ForgetArgs(ToolArgs):
     memory_id: str = Field(
         min_length=4, description="The id of the note as shown in brackets, for example mem_1a2b3c4d5e."
@@ -361,13 +382,18 @@ class ForgetArgs(ToolArgs):
 def _forget_tool() -> RegisteredTool:
     async def classify(args: ForgetArgs, ctx: ToolContext) -> ActionInfo:
         record: MemoryRecord = await ctx.runtime.memory.store.get_memory(args.memory_id)
-        return _write_action("memory_forget", f"Forget: {record.content}", ("persistence",))
+        action: ActionInfo = _write_action("memory_forget", f"Forget: {record.content}", ("persistence",))
+        return action.model_copy(update={"bound": _note_bound(record)})
 
-    async def run(args: ForgetArgs, ctx: ToolContext) -> ToolResult:
-        forgotten: MemoryRecord = await forget_memory(ctx.runtime.memory, args.memory_id)
+    async def run(args: ForgetArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
+        record: MemoryRecord = await _judged_note(ctx, args.memory_id, authorized)
+        try:
+            forgotten: MemoryRecord = await forget_memory(ctx.runtime.memory, args.memory_id, seen_at=record.updated_at)
+        except RunConflict as error:
+            raise ToolExecutionError(_NOTE_CHANGED, {"memory_id": args.memory_id}) from error
         return ok(f"Forgot: {render_note(forgotten)}")
 
-    return make_live_tool(
+    return make_reviewed_tool(
         name="memory",
         description=(
             "Forget a saved note by its memory_id, for example because it is outdated or wrong. It is no longer "
@@ -408,20 +434,20 @@ def _update_tool(max_chars: int) -> RegisteredTool:
     async def classify(args: UpdateArgs, ctx: ToolContext) -> ActionInfo:
         record: MemoryRecord = await ctx.runtime.memory.store.get_memory(args.memory_id)
         flags: tuple[Flag, ...] = ("persistence", "exfiltration") if looks_like_key(args.content) else ("persistence",)
-        return _write_action("memory_update", f"Change “{record.content}” to “{args.content}”", flags)
+        summary: str = f"Change “{record.content}” to “{args.content}”"
+        action: ActionInfo = _write_action("memory_update", summary, flags)
+        return action.model_copy(update={"bound": _note_bound(record)})
 
-    async def run(args: UpdateArgs, ctx: ToolContext) -> ToolResult:
-        refused: ToolResult | None = await _secret_refusal(args.content)
-        if refused is not None:
-            return refused
+    async def write(args: UpdateArgs, ctx: ToolContext, record: MemoryRecord) -> ToolResult:
         if holds_saves(await ctx.runtime.memory.store.origin_of_run(ctx.run_id)):
             waiting: MemoryRecord = await propose_memory_rewrite(
                 ctx.runtime.memory,
                 args.memory_id,
                 args.content,
-                _own_tags(args.tags, (await ctx.runtime.memory.store.get_memory(args.memory_id)).tags),
+                _own_tags(args.tags, record.tags),
                 ctx.run_id,
                 ctx.ever_tainted(),
+                record.updated_at,
             )
             # A proposal keeps no time of its own: the note keeps the time it has when the owner takes the change.
             days: str = "" if args.valid_days is None else _HELD_DAYS
@@ -430,16 +456,27 @@ def _update_tool(max_chars: int) -> RegisteredTool:
             ctx.runtime.memory,
             args.memory_id,
             args.content,
-            _own_tags(args.tags, (await ctx.runtime.memory.store.get_memory(args.memory_id)).tags),
+            _own_tags(args.tags, record.tags),
             ctx.run_id,
             ctx.ever_tainted(),
             expiry_of(args.valid_days, time.time()),
+            record.updated_at,
         )
         if rewrite.proposed:
             return ok(f"{_PROPOSED} The note runs are handed stays: {render_note(rewrite.record)}")
         return ok(f"Updated: {render_note(rewrite.record)}")
 
-    return make_live_tool(
+    async def run(args: UpdateArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
+        refused: ToolResult | None = await _secret_refusal(args.content)
+        if refused is not None:
+            return refused
+        record: MemoryRecord = await _judged_note(ctx, args.memory_id, authorized)
+        try:
+            return await write(args, ctx, record)
+        except RunConflict as error:
+            raise ToolExecutionError(_NOTE_CHANGED, {"memory_id": args.memory_id}) from error
+
+    return make_reviewed_tool(
         name="memory",
         description=(
             "Rewrite a saved note whose fact has changed or was wrong, keeping its id. Prefer it over forgetting and "

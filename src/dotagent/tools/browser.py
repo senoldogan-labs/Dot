@@ -54,6 +54,7 @@ from dotagent.browser.safety import (
     unexplained_clicks,
     url_flags,
 )
+from dotagent.browser.session import same_page_origin
 from dotagent.browser.site_action_store import Listing, listing, site_actions_dir
 from dotagent.browser.site_actions import host_of, listing_lines, trail_entry
 from dotagent.browser.site_trail import PeekedLines
@@ -1260,7 +1261,7 @@ class EvalArgs(ToolArgs):
 
 
 def _eval_tool() -> RegisteredTool:
-    def classify(args: EvalArgs, ctx: ToolContext) -> ActionInfo:
+    async def classify(args: EvalArgs, ctx: ToolContext) -> ActionInfo:
         # A script may click, type and send whatever the page lets it, which no pattern can tell from its text: medium,
         # as the shell guard rates the same script sent to Chrome through AppleScript.
         target: str = ctx.browser.current_url(ctx.thread_id) or ""
@@ -1274,7 +1275,7 @@ def _eval_tool() -> RegisteredTool:
             update={"body": args.script}
         )
 
-    async def run(args: EvalArgs, ctx: ToolContext) -> ToolResult:
+    async def run(args: EvalArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
         waited_s: float = args.timeout_s or _DEFAULT_SCRIPT_S
         script: str = args.script
         if args.selector:
@@ -1287,15 +1288,20 @@ def _eval_tool() -> RegisteredTool:
                 " if (el === null) throw new Error('no element matches the selector');"
                 f" let __dotScript;\n__dotScript =\n{args.script}\n;\nreturn __dotScript(el); }})()"
             )
-        script_run: ScriptRun = await ctx.browser.run_script(
-            ctx.thread_id, script, waited_s, hides_secrets(ctx.approvals), tuple(args.refs or ())
+        script_run: ScriptRun = await ctx.browser.run_script_on(
+            ctx.thread_id,
+            script,
+            waited_s,
+            hides_secrets(ctx.approvals),
+            tuple(args.refs or ()),
+            lambda address: same_page_origin(authorized.target, address),
         )
         rendered: str = render_script_run(script_run, waited_s, _nonce(), _body_budget(ctx))
         # The value is the page's: the run reads it as untrusted, whatever it says.
         failed: bool = script_run.end in ("error", "timeout") or script_run.stopped_presses > 0
         return mark_untrusted(fail(rendered) if failed else ok(rendered))
 
-    return make_tool(
+    return make_reviewed_tool(
         name="browser_eval",
         description=(
             "Run JavaScript in your tab's page, with its session, and get the value as JSON: read a whole list or the "
@@ -1929,6 +1935,24 @@ def _value(secret: LoginSecret, kind: VaultFieldKind, login: LoginChoice) -> Sec
     return value
 
 
+def _login_bound(login: LoginChoice) -> str:
+    """The login as a fill is judged for it: which item it is and the hosts it names. Not its title, which the card
+    clips and which may change without the fill going anywhere else."""
+    return json.dumps([login.id, sorted(login.hosts)])
+
+
+def _require_same_fill(ctx: ToolContext, authorized: ActionInfo, login: LoginChoice) -> None:
+    """Refuse a fill whose login or page is no longer the one it was asked for (item 3711). The fields are the call's
+    own arguments, which cannot change."""
+    url: str = ctx.browser.current_url(ctx.thread_id) or ""
+    if (_login_bound(login), url) != (authorized.bound, authorized.target):
+        raise ToolExecutionError(
+            "nothing was filled: the login or the page changed since this call was asked for; look at the page and "
+            "browser_logins and call again",
+            {"login": login.id, "asked": authorized.target, "url": url},
+        )
+
+
 async def _login_secret(ctx: ToolContext, login: LoginChoice, otp: bool) -> LoginSecret:
     """What a login gives a page, read when the run fills it: from 1Password with its token, from Dot's vault with the
     Keychain. The values are among the secrets Dot holds from then on (item 621)."""
@@ -2211,10 +2235,12 @@ def _fill_login_tool() -> RegisteredTool:
             )
         parts: str = ", ".join(kind for kind, _ in _parts(args))
         summary: str = f"Fill your login {login.title} ({sites}) from {login.source_name} into this page: {parts}"
-        return _action("browser_fill_login", "browser_input", "high", summary, url, ("vault_fill",))
+        action: ActionInfo = _action("browser_fill_login", "browser_input", "high", summary, url, ("vault_fill",))
+        return action.model_copy(update={"bound": _login_bound(login)})
 
     async def run(args: FillLoginArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
         login: LoginChoice = await _login(ctx, args.login)
+        _require_same_fill(ctx, authorized, login)
         parts: list[tuple[VaultFieldKind, str]] = _parts(args)
         fresh: PageView | None = await ctx.browser.fresh_for_login(
             ctx.thread_id, lambda address: fills_on(address, login.websites), [kind for kind, _ in parts]
@@ -2231,6 +2257,8 @@ def _fill_login_tool() -> RegisteredTool:
         fills: list[VaultFill] = [
             VaultFill(ref=ref, kind=kind, value=_value(secret, kind, login)) for kind, ref in parts
         ]
+        # Reading 1Password takes a while, in which the page may have moved.
+        _require_same_fill(ctx, authorized, login)
         view: PageView = await ctx.browser.fill_from_vault(
             ctx.thread_id, fills, lambda address: fills_on(address, login.websites)
         )

@@ -227,8 +227,10 @@ async def test_the_owner_takes_or_drops_a_change_a_run_proposed_for_their_note(l
             await save_memory(index, "Dot answers in Turkish.", ["core"], None, None, None, False)
         ).record
         dropped: MemoryRecord = (await save_memory(index, "Dot keeps going.", ["core"], None, None, None, False)).record
-        await rewrite_memory_note(index, kept.id, "Dot answers in Turkish, briefly.", ["core"], "run_a", True, None)
-        await rewrite_memory_note(index, dropped.id, "Dot stops at once.", ["core"], "run_b", False, None)
+        await rewrite_memory_note(
+            index, kept.id, "Dot answers in Turkish, briefly.", ["core"], "run_a", True, None, None
+        )
+        await rewrite_memory_note(index, dropped.id, "Dot stops at once.", ["core"], "run_b", False, None, None)
         async with _client(home) as client:
             listed = await client.get("/api/memories/proposed")
             assert listed.status_code == 200, listed.text

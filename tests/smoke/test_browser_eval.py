@@ -29,6 +29,7 @@ from dotagent.agent.gate import RunGate
 from dotagent.agent.owner_words import typed_words
 from dotagent.agent.review import ReviewRequest, ReviewVerdict
 from dotagent.agent.verify import new_facts
+from dotagent.browser.pages import ThreadTabs
 from dotagent.browser.render import render_script_run
 from dotagent.browser.safety import refuse_secret_field
 from dotagent.browser.session import BrowserSession, no_runs_at_work
@@ -333,6 +334,41 @@ async def _run_context(runtime: Runtime) -> ToolContext:
         output_chars=runtime.config.agent.tool_output_chars,
         facts=new_facts,
     )
+
+
+_MARK: str = "() => { document.title = 'ran'; return document.title; }"
+
+
+async def test_a_script_asked_for_one_site_does_not_run_on_another_the_tab_went_to(runtime: Runtime, site: str) -> None:
+    """Item 3711: the call was asked for, and approved, on one origin."""
+    ctx: ToolContext = await _run_context(runtime)
+    await ctx.browser.open_url(ctx.thread_id, f"{site}/", True)
+    prepared: PreparedCall = await runtime.registry.tools["browser_eval"].prepare({"script": _MARK}, ctx)
+    other: str = site.replace("127.0.0.1", "localhost")
+    await ctx.browser.open_url(ctx.thread_id, f"{other}/other", True)
+    with pytest.raises(BrowserError, match="on another site"):
+        await prepared.run(ctx)
+    thread: ThreadTabs = ctx.browser._threads[ctx.thread_id]
+    assert await thread.tabs[thread.active].page.title() == "Other page"
+    assert not thread.scripted
+
+
+async def test_a_script_still_runs_after_the_tab_moved_within_the_site_it_was_asked_for(
+    runtime: Runtime, site: str
+) -> None:
+    ctx: ToolContext = await _run_context(runtime)
+    await ctx.browser.open_url(ctx.thread_id, f"{site}/", True)
+    prepared: PreparedCall = await runtime.registry.tools["browser_eval"].prepare({"script": _MARK}, ctx)
+    await ctx.browser.open_url(ctx.thread_id, f"{site}/next", True)
+    result: ToolResult = await prepared.run(ctx)
+    assert not result.is_error and '"ran"' in result.text, result.text
+
+
+async def test_a_script_asked_before_any_tab_was_open_runs_on_the_blank_one(runtime: Runtime) -> None:
+    ctx: ToolContext = await _run_context(runtime)
+    prepared: PreparedCall = await runtime.registry.tools["browser_eval"].prepare({"script": _MARK}, ctx)
+    result: ToolResult = await prepared.run(ctx)
+    assert not result.is_error and '"ran"' in result.text, result.text
 
 
 async def test_the_tool_is_a_click_of_medium_risk_and_what_it_gives_back_is_untrusted(

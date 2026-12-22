@@ -443,7 +443,9 @@ Both modes share what follows.
   do. A page that answers nothing fails that lookup within two seconds, as a step does; one that has answered is given
   as long as an action to hand the element over, so a busy Chrome is not told the page is stuck. A script that throws
   fails the call with its message; one still running when the wait ends goes on in the page,
-  and the call says so. The page is settled after every script as after a step, so a script that leads the tab elsewhere
+  and the call says so. A script runs only on the origin its call was asked for (item 3711): when the tab has gone to
+  another site by the time the script would start, as while an approval waited, nothing runs and the call fails.
+  The page is settled after every script as after a step, so a script that leads the tab elsewhere
   lets it land, also when the page answers after the script's value came back (item 270), and says where, and the URL
   rules hold after it as after a step: a forbidden address resets the tab and fails the call. The value is fenced as the
   page's text and makes the run untrusted. As an action it is a click of medium risk on the tab's page: the aggressive
@@ -496,7 +498,9 @@ Both modes share what follows.
   main model let it through when the run read outside content (item 525). A card field carries a payment's flag, and
   is handed to you in every mode, `yolo` and free mode too (item 2140). A login of your 1Password is the one other way in, in every
   mode (item 493): `browser_logins` lists the logins Dot may fill (titles and websites), and `browser_fill_login` fills
-  one into the current page, each fill asking you first outside `yolo`. Dot fills it, not the model, and the values
+  one into the current page, each fill asking you first outside `yolo`. A fill is for the login and the page address
+  its call named (item 3711): when the login the call names is another by then, its websites' hosts changed or the
+  page's address did, nothing is filled and the run is told to look again. Dot fills it, not the model, and the values
   show in no result of the chat's tools. The logins of Dot's own vault (Settings › Vault, item 621) are filled the same
   way (its cards are kept there and filled into no page). A new account's password is made by Dot (item 740):
   `browser_create_login`, given the refs of a sign-up form's password field, of the field that repeats it and of the

@@ -59,7 +59,7 @@ async def test_an_owner_correction_of_a_note_this_run_saved_is_handed_to_the_run
             CORRECTED,
         ]
 
-        rewrite = await rewrite_memory_note(index, saved.id, REWRITTEN, [], RUN, False, None)
+        rewrite = await rewrite_memory_note(index, saved.id, REWRITTEN, [], RUN, False, None, None)
         # The owner corrected the note, so the run's rewrite waits for them (audit 2026-11-24, D1): the note keeps
         # the owner's words, and the run is still handed them.
         assert rewrite.proposed is True
