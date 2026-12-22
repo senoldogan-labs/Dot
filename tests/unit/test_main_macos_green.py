@@ -385,6 +385,30 @@ def test_a_stopped_red_stands_whatever_run_comes_after_it(monkeypatch: pytest.Mo
     assert green._cancelled(5)
 
 
+def test_a_run_that_got_no_machine_says_nothing_of_its_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3866: GitHub had no macOS machine for one job and cancelled it, the summary job failed for it, and the
+    issue "main is red on macOS" held every merge though no test had failed. A job that had a machine and was
+    cancelled, or one that failed beside it, is red as before."""
+    unserved: dict[str, object] = {**_cancelled_job("gate (part 2)", "2026-12-05T10:15:00Z"), "runner_id": 0}
+    summary: dict[str, object] = {"name": "ci", "status": "completed", "conclusion": "failure", "runner_id": 41}
+    passed: dict[str, object] = {"name": "gate", "status": "completed", "conclusion": "success", "runner_id": 40}
+    report: dict[str, object] = {"name": "main-health", "status": "in_progress", "conclusion": None}
+    answers: dict[str, object] = {"run": {**_cancelled_run("gate.yml", "push"), "conclusion": "failure"}, "group": []}
+    _fake_github(monkeypatch, answers)
+    said: list[str] = []
+    monkeypatch.setattr(green, "_report", lambda sha, verdict, runs: said.append(verdict))
+    answers["jobs"] = [passed, unserved, summary, report]
+    assert green._cancelled(5)
+    assert green.main(["report", "--sha", "abc", "--this-run", "5"]) == 0
+    assert said == []
+    assert not green.no_machine("ios.yml", [passed, unserved])  # a night with no machine did not pass
+    for red in ({**unserved, "runner_id": 42}, {**unserved, "conclusion": "failure"}):
+        answers["jobs"] = [passed, unserved, red, summary, report]
+        assert not green._cancelled(5)
+    assert green.main(["report", "--sha", "abc", "--this-run", "5"]) == 0
+    assert said == ["red"]
+
+
 def test_a_newer_run_of_its_group_made_by_the_cancel_is_what_makes_a_cancelled_run_replaced() -> None:
     run: dict[str, object] = {"id": 5, "created_at": "2026-12-05T10:00:00Z"}
     cancel: str = "2026-12-05T10:00:17Z"

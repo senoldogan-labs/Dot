@@ -36,6 +36,8 @@ its jobs that did not pass cancelled (its summary job aside, :func:`only_cancell
 main (a push or a run by hand, never a pull request's) made after it and by the time its jobs were cancelled
 (:func:`replaced`), says nothing of its commit (:func:`says_nothing`): it is passed over as if it had not run, by
 ``check``, by ``report`` (its own run's report included, which then leaves the issue as it is) and by :func:`red_now`.
+So is a run of the gate that GitHub had no machine for (:func:`no_machine`); no newer run follows that one by itself, so
+its commit stays pending until the next push or a rerun.
 
 Stdlib only, as the job that runs it installs nothing; GitHub is asked through ``gh``.
 """
@@ -192,6 +194,17 @@ def only_cancelled(workflow: str, jobs: list[dict[str, object]]) -> bool:
     )
 
 
+def no_machine(workflow: str, jobs: list[dict[str, object]]) -> bool:
+    """Whether a run of the gate with its ``jobs`` failed nothing (:func:`only_cancelled`) and every job of it that was
+    cancelled never had a machine (its ``runner_id`` is 0): GitHub cancels one it finds no runner for in a quarter of an
+    hour (item 3866). Such a job did no step, so it says nothing of the commit, as one still in the queue does, whoever
+    ended its wait. Not for the nights' workflows: a night with no machine is still one that did not pass."""
+    waited: list[dict[str, object]] = [
+        job for job in jobs if job.get("name") != REPORT_JOB and job.get("conclusion") == "cancelled"
+    ]
+    return workflow == GATE and only_cancelled(workflow, jobs) and all(job.get("runner_id") == 0 for job in waited)
+
+
 # The events of a run of main in the group a newer run cancels an older one in (gate.yml, ios.yml). A pull request's
 # run is never one: a fork's pull request from a branch named main is listed under `branch=main` too, and any GitHub
 # user can make one (dependabot-merge.yml filters it out for the same reason). ios.yml's whole runs (the night's, by
@@ -273,11 +286,11 @@ def says_nothing(workflow: str, run: dict[str, object], jobs: list[dict[str, obj
     """Whether ``run`` of ``workflow`` on main, with its ``jobs``, says nothing of its commit: cancelled before any of
     its jobs began, as a newer waiting run replaces one (item 1011), or only cancelled (:func:`only_cancelled`, no job
     failed) for a newer run of its group (:func:`_replaced`), as a newer push to main cancels the gate's run, or
-    ios.yml's push run, still going. A run with a failed job, or cancelled with no newer run made (a job that timed
-    out, a stop), is red (item 2500)."""
+    ios.yml's push run, still going, or only cancelled for want of a machine (:func:`no_machine`). A run with a failed
+    job, or cancelled with no newer run made (a job that timed out, a stop), is red (item 2500)."""
     if run.get("conclusion") == "cancelled" and not any(job.get("started_at") for job in jobs):
         return True
-    return only_cancelled(workflow, jobs) and _replaced(workflow, run, jobs)
+    return no_machine(workflow, jobs) or (only_cancelled(workflow, jobs) and _replaced(workflow, run, jobs))
 
 
 def this_run(workflow: str, url: str, jobs: list[dict[str, object]]) -> Run:
@@ -364,7 +377,10 @@ def _runs(sha: str) -> list[Run]:
         _jobs(str(chosen["id"])) if status == "completed" and conclusion not in GREEN else []
     )
     if status == "completed" and conclusion not in GREEN and says_nothing(GATE, chosen, jobs_done):
-        print(f"{GATE}: {url} was cancelled for a newer run of main; it says nothing of {sha}", file=sys.stderr)
+        print(
+            f"{GATE}: {url} was cancelled for a newer run of main or got no machine; it says nothing of {sha}",
+            file=sys.stderr,
+        )
         return []
     failed: tuple[str, ...] = _failed(jobs_done)
     return [Run(workflow=GATE, status=status, conclusion=conclusion, url=url, failed_jobs=failed)]
@@ -527,14 +543,17 @@ def red_now() -> frozenset[int]:
 def _this_run(current: str) -> tuple[str, Run, list[dict[str, object]], bool] | None:
     """The workflow, the run, its jobs and whether it is partial (an iPhone push's short set: ios.yml's whole runs are
     the night's and by hand) of the run ``current`` whose report job asks; ``None`` when it was cancelled for a newer
-    run of main and says nothing of its commit."""
+    run of main, or for want of a machine, and says nothing of its commit."""
     listed: object = json.loads(_gh(["api", f"repos/{{owner}}/{{repo}}/actions/runs/{current}"]))
     if not isinstance(listed, dict):
         raise RuntimeError(f"the run {current} came back as {listed!r}")
     workflow: str = str(listed.get("path", "")).rsplit("/", 1)[-1]
     jobs: list[dict[str, object]] = _jobs(current)
-    if only_cancelled(workflow, jobs) and _replaced(workflow, listed, jobs):
-        print(f"{workflow}: this run was cancelled for a newer run of main; it says nothing", file=sys.stderr)
+    if no_machine(workflow, jobs) or (only_cancelled(workflow, jobs) and _replaced(workflow, listed, jobs)):
+        print(
+            f"{workflow}: this run was cancelled for a newer run of main or got no machine; it says nothing",
+            file=sys.stderr,
+        )
         return None
     partial: bool = workflow == IOS and listed.get("event") == "push"
     return workflow, this_run(workflow, str(listed.get("html_url", "")), jobs), jobs, partial
