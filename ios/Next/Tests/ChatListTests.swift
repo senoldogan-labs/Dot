@@ -358,7 +358,8 @@ final class ChatListTests: XCTestCase {
         XCTAssertEqual(unreadCount(bots: built, groups: [], muted: []), 4)
         XCTAssertEqual(homeFilterCount(.unread, bots: built, groups: [], muted: []), 4, "the pill's one list")
         XCTAssertEqual(waitingWords(rows[0]), String(localized: "Approval needed", comment: "Ask dock title: an approval"))
-        XCTAssertEqual(waitingWords(rows[1]), "Pick a day")
+        XCTAssertEqual(
+            waitingWords(rows[1]), String(localized: "Question", comment: "Status word: Dot asked the owner a question") + " · Pick a day")
         XCTAssertTrue(waitingWords(rows[2]).hasSuffix("· 3"), "no preview: the kind and how many asks")
         let quiet: [Bot] = DotEngine.bots(agents: [], rows: Array(rows.suffix(2)), pinned: [], fallbackDot: dot, gone: [], teams: [])
         XCTAssertTrue(homeRowsWaitingFirst(waitingChats(bots: quiet, groups: [])).isEmpty, "nothing waiting draws no waiting row")

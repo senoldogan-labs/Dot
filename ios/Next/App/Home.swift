@@ -502,14 +502,15 @@ func homeRowsWaitingFirst(_ rows: [UnreadChat]) -> [UnreadChat] {
     return waiting + unique.filter { !needsOwner($0.row) }
 }
 
-/// What a waiting chat asks of the owner (pure, item 3590): a question's topic ("Pick a day"), else the kind's word;
-/// with no preview (an older Mac, or previews off) only the kind and how many asks wait in the chat.
+/// What a waiting chat asks of the owner (pure, item 3590): a question says it is one, then its topic ("Question ·
+/// Pick a day", item 3895), else the kind's word; with no preview (an older Mac, or previews off) only the kind and
+/// how many asks wait in the chat.
 func waitingWords(_ row: ThreadRow) -> String {
     let count: Int = max(row.asks, 1)
     if let ask = row.ask {
         if ask.kind != "question" { return waitingKind(approval: true) }
         let topic: String = (ask.topic ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !topic.isEmpty { return topic }
+        if !topic.isEmpty { return "\(waitingKind(approval: false)) · \(topic)" }
         return "\(waitingKind(approval: false)) · \(count)"
     }
     return "\(waitingKind(approval: row.summary.latestStatus == "blocked")) · \(count)"
@@ -1245,21 +1246,7 @@ struct HomeList: View {
     @ViewBuilder private var unreadPill: some View {
         let count: Int = unreadCount(bots: bots, groups: model.groups, muted: model.mutedBots)
         if count > 0 {
-            Button {
-                model.homeFilter = .unread
-            } label: {
-                HStack(spacing: Space.xs) {
-                    Text(String(localized: "\(count) unread", comment: "Home: the pill that narrows the home to the unread chats; the argument is how many"))
-                        .textRole(.footnote).fontWeight(.medium).tabularNumbers()
-                    Image(systemName: "chevron.right").font(.system(.footnote, weight: .semibold))
-                }
-                .foregroundStyle(Tone.onAction)
-                .padding(.horizontal, Space.m)
-                .frame(minHeight: 36)
-                .background(Tone.action, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("home.unread")
+            UnreadPill(count: count) { model.homeFilter = .unread }
         }
     }
 
@@ -1580,6 +1567,29 @@ func botLabel(_ bot: Bot, muted: Bool = false) -> String {
     return parts.joined(separator: ", ")
 }
 
+/// The "N unread" pill over the home's foot, which narrows the home to the unread chats.
+struct UnreadPill: View {
+    let count: Int
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: Space.xs) {
+                Text(String(localized: "\(count) unread", comment: "Home: the pill that narrows the home to the unread chats; the argument is how many"))
+                    .textRole(.footnote).fontWeight(.medium).tabularNumbers()
+                Image(systemName: "chevron.right").font(.system(.footnote, weight: .semibold))
+            }
+            .foregroundStyle(Tone.onAction)
+            .padding(.horizontal, Space.m)
+            .frame(minHeight: 36)
+            .background(Tone.action, in: Capsule())
+            .contentShape(HitArea())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("home.unread")
+    }
+}
+
 /// The chips over the search (the owner's ask of 2026-11-27, after Grok's): All, Messages, Bots, Files, in a row that
 /// scrolls sideways when the words are large; the chosen one in ink.
 struct SearchChips: View {
@@ -1597,7 +1607,7 @@ struct SearchChips: View {
                             .padding(.horizontal, Space.m)
                             .frame(minHeight: 34)
                             .background(on ? Tone.action : Tone.nested, in: Capsule())
-                            .contentShape(Capsule())
+                            .contentShape(HitArea())
                     }
                     .buttonStyle(.plain)
                     .frame(minHeight: Metric.hit)
