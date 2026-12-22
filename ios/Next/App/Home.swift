@@ -1362,7 +1362,7 @@ struct HiddenBotsSheet: View {
                             BotRowView(bot: bot, muted: model.mutedBots.contains(bot.id), pinned: false, now: .now)
                         }
                         .buttonStyle(.plain)
-                        UnhideButton { unhide(bot) }
+                        UnhideButton(name: bot.record.name) { unhide(bot) }
                             .accessibilityIdentifier("hidden.unhide")
                     }
                     .listRowBackground(Tone.ground)
@@ -1381,7 +1381,7 @@ struct HiddenBotsSheet: View {
                             TeamRowView(group: group, muted: model.mutedBots.contains(group.id), pinned: false, now: .now)
                         }
                         .buttonStyle(.plain)
-                        UnhideButton { unhide(group) }
+                        UnhideButton(name: group.team.record.name) { unhide(group) }
                             .accessibilityIdentifier("hidden.unhide")
                     }
                     .listRowBackground(Tone.ground)

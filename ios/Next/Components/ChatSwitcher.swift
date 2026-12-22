@@ -246,6 +246,7 @@ struct BotChatsSheet: View {
 
     var body: some View {
         ChatListView(scope: chatSwitch.scope, selection: $selection, showsTitle: false)
+            .textArea(.list)
             .onChange(of: selection) { _, thread in
                 guard let thread else { return }
                 if thread != chatSwitch.open { chatSwitch.select(thread) }
