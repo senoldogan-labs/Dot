@@ -1,7 +1,7 @@
 """The nightly health report's way to the owner (item 2486): read the facts of the last 24 hours and of the 24 before
 (:func:`report_of`), keep the report as a line of Dot's own in the chat "Dot'un sağlığı" (``RunManager.keep_notice``,
 as the watchers keep their tells) and tell the owner its first line (:func:`~dotagent.notify.owner.tell_owner`), which
-a tap opens. The scheduler starts it once a day at ``[health] report_time`` (:func:`report_due`)."""
+a tap opens. The scheduler starts it once a day at ``[health] report_time``."""
 
 import asyncio
 import contextlib
@@ -18,7 +18,6 @@ from dotagent.notify.owner import tell_owner
 from dotagent.proactive import NOTICE_SOURCE
 from dotagent.repair.look import LOG_NAME
 from dotagent.runtime import Runtime
-from dotagent.scheduler.timing import daily_due
 from dotagent.store.health import SkippedSchedules, WindowFacts, read_health, read_memory_store_footprint, read_skipping
 
 log = get_logger(__name__)
@@ -53,12 +52,6 @@ def summary_of(database: Path, log_file: Path, now: float) -> HealthSummary:
     current, earlier, skipping = _windows(database, log_file, now)
     summary = summarize_health(current, earlier, skipping.total, now)
     return summary.model_copy(update={"memory_store": read_memory_store_footprint(database)})
-
-
-def report_due(report_time: str, last_at: float, now: float, zone: ZoneInfo) -> bool:
-    """Whether the report is due at ``now``: ``report_time`` is not ``off`` and its daily time after ``last_at`` (the
-    last report, or the daemon's start) has passed (:func:`dotagent.scheduler.timing.daily_due`)."""
-    return daily_due(report_time, last_at, now, zone)
 
 
 async def last_report_at(runtime: Runtime) -> float | None:

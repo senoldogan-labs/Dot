@@ -1,0 +1,43 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "cron": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Cron"
+    },
+    "first_seen": {
+      "title": "First Seen",
+      "type": "number"
+    },
+    "through": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Through"
+    },
+    "zone": {
+      "title": "Zone",
+      "type": "string"
+    }
+  },
+  "required": [
+    "cron",
+    "zone",
+    "first_seen",
+    "through"
+  ],
+  "title": "DailyWindow",
+  "type": "object"
+}
