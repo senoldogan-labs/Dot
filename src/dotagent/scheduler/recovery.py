@@ -24,13 +24,14 @@ from dotagent.core.errors import FailureKind, StoreError
 from dotagent.core.types import FrozenModel
 from dotagent.policy.types import Flag
 from dotagent.runtime import Runtime
+from dotagent.scheduler.records import SCHEDULE_RETRIES_KEY as SCHEDULE_RETRIES_KEY
+from dotagent.scheduler.records import read_record
 from dotagent.scheduler.timing import format_local
 from dotagent.store.db import Store
 from dotagent.store.endings import Ending, classify_ending
 from dotagent.store.models import EventRecord, ResultStep, RunRecord
 from dotagent.tools.delegate import DELEGATE_TOOL
 
-SCHEDULE_RETRIES_KEY: str = "schedule_retries"
 # The event of a try's run, which says what it tries again and why: its run page shows it, and a try is never tried.
 SCHEDULE_RETRY_EVENT: str = "schedule_retry"
 # How long after its end a cut, failed or stalled task is tried again (OpenMausBot waits as long).
@@ -307,12 +308,13 @@ def parse_retries(raw: str | None) -> ScheduleRetries:
 
 
 async def retries_stored(store: Store) -> ScheduleRetries:
-    """The record as the store has it now."""
-    return parse_retries(await store.kv_get(SCHEDULE_RETRIES_KEY))
+    """The record as the store has it now; an unreadable one is moved aside (:func:`read_record`)."""
+    return await read_record(store, SCHEDULE_RETRIES_KEY, parse_retries, NO_RETRIES)
 
 
 async def queue_stored(store: Store, schedule_id: str, pending: PendingRetry) -> None:
     """Keep ``pending`` as the try waiting for ``schedule_id``."""
+    await retries_stored(store)
     await store.kv_update(
         SCHEDULE_RETRIES_KEY, lambda raw: with_pending(parse_retries(raw), schedule_id, pending).model_dump_json()
     )
@@ -320,6 +322,7 @@ async def queue_stored(store: Store, schedule_id: str, pending: PendingRetry) ->
 
 async def drop_stored(store: Store, schedule_id: str, from_run_id: str) -> None:
     """Drop the try of ``from_run_id`` waiting for ``schedule_id``."""
+    await retries_stored(store)
     await store.kv_update(
         SCHEDULE_RETRIES_KEY,
         lambda raw: without_pending(parse_retries(raw), schedule_id, from_run_id).model_dump_json(),
@@ -339,6 +342,7 @@ async def supersede_stored(store: Store, schedule_id: str) -> None:
 async def claim_stored(store: Store, schedule_id: str, from_run_id: str, thread_id: str, now: float) -> bool:
     """Claim the try of ``from_run_id`` for ``schedule_id`` before its run starts (:func:`claimed`), in one write no
     other interleaves; whether it was still waiting, so that only one claim starts it."""
+    await retries_stored(store)
     written: str = await store.kv_update(
         SCHEDULE_RETRIES_KEY,
         lambda raw: claimed(parse_retries(raw), schedule_id, from_run_id, thread_id, now).model_dump_json(),
@@ -349,6 +353,7 @@ async def claim_stored(store: Store, schedule_id: str, from_run_id: str, thread_
 
 async def started_stored(store: Store, schedule_id: str, from_run_id: str, run_id: str) -> None:
     """Keep ``run_id`` as the run of the claimed try of ``from_run_id`` (:func:`with_run`)."""
+    await retries_stored(store)
     await store.kv_update(
         SCHEDULE_RETRIES_KEY,
         lambda raw: with_run(parse_retries(raw), schedule_id, from_run_id, run_id).model_dump_json(),

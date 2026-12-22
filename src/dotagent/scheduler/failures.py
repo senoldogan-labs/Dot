@@ -9,9 +9,10 @@ from pydantic import ValidationError
 from dotagent.core.errors import StoreError
 from dotagent.core.text import redact_secrets, truncate_tail
 from dotagent.core.types import FrozenModel
+from dotagent.scheduler.records import SCHEDULE_FAILURES_KEY as SCHEDULE_FAILURES_KEY
+from dotagent.scheduler.records import read_record
 from dotagent.store.db import Store
 
-SCHEDULE_FAILURES_KEY: str = "schedule_failures"
 _ERROR_CHARS: int = 300
 # A one-time schedule stays due when its run does not start (item 351), and is tried again after a wait that doubles
 # with each failure in a row, from a minute up to an hour; at every tick it made and dropped a chat and wrote the store
@@ -74,8 +75,14 @@ def parse_failures(raw: str | None) -> FiringFailures:
         ) from exc
 
 
+async def failures_stored(store: Store) -> FiringFailures:
+    """The record as the store has it now; an unreadable one is moved aside (:func:`read_record`)."""
+    return await read_record(store, SCHEDULE_FAILURES_KEY, parse_failures, NO_FAILURES)
+
+
 async def record_firing_failure(store: Store, schedule_id: str, at: float, error: str) -> FiringFailure:
     """Count a firing of ``schedule_id`` that failed at ``at`` with ``error``; returns the schedule's failures now."""
+    await failures_stored(store)
     written: str = await store.kv_update(
         SCHEDULE_FAILURES_KEY,
         lambda raw: with_failure(parse_failures(raw), schedule_id, at, error).model_dump_json(),
@@ -85,12 +92,12 @@ async def record_firing_failure(store: Store, schedule_id: str, at: float, error
 
 async def firing_failure(store: Store, schedule_id: str) -> FiringFailure | None:
     """The firings of ``schedule_id`` that failed in a row, ``None`` when its last firing started its run."""
-    return parse_failures(await store.kv_get(SCHEDULE_FAILURES_KEY)).schedules.get(schedule_id)
+    return (await failures_stored(store)).schedules.get(schedule_id)
 
 
 async def record_firing_started(store: Store, schedule_id: str) -> None:
     """Clear the failures of ``schedule_id``, whose firing started its run; nothing is written while it has none."""
-    if schedule_id not in parse_failures(await store.kv_get(SCHEDULE_FAILURES_KEY)).schedules:
+    if schedule_id not in (await failures_stored(store)).schedules:
         return
     await store.kv_update(
         SCHEDULE_FAILURES_KEY, lambda raw: without_failure(parse_failures(raw), schedule_id).model_dump_json()

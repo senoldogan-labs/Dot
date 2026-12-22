@@ -81,6 +81,7 @@ from dotagent.scheduler.owner_wait import owner_wait_of
 from dotagent.scheduler.plans import schedule_zone
 from dotagent.scheduler.precheck import CHECK_TIMEOUT_S, CheckVerdict, failure_line, opening_with_check, run_check
 from dotagent.scheduler.random_cron import stabilize_crons
+from dotagent.scheduler.records import drop_gone_entries
 from dotagent.scheduler.recovery import (
     OUTSIDE_OPENING_REASON,
     SCHEDULE_RETRY_EVENT,
@@ -438,13 +439,15 @@ class Scheduler:
         """Begin ticking in the background; what an earlier process left unfinished (a schedule starting or running a
         run, whose watch went with that process) is marked as interrupted and logged. A run that was under way counts
         as a failure in the schedule's row (item 1105): a schedule whose run brings the daemon down is switched off as
-        one whose runs fail is. That run is tried once more when it may be (item 1206, :meth:`_recover`).
+        one whose runs fail is. That run is tried once more when it may be (item 1206, :meth:`_recover`). What is kept
+        of failed firings and tries of schedules that no longer exist is dropped first (:func:`drop_gone_entries`).
 
         Returns the task of the loop, so the caller can notice when it ends.
         """
         if self._loop is not None:
             raise RunConflict("the scheduler is already running", {})
         store: Store = self._runtime.store
+        await drop_gone_entries(store)
         records = await store.list_schedules()
         for record in records:
             if record.last_status in _UNFINISHED:
@@ -1069,6 +1072,18 @@ class Scheduler:
         return record
 
     async def _fire(self, record: ScheduleRecord, now: float) -> None:
+        """Fire a due schedule (:meth:`_fire_claimed`) holding the claim on its start, taken before anything is awaited,
+        so that a run by hand cannot start between the checks and the start (item 3660). While one is being started
+        the firing stays due, and a later tick weighs it against that run."""
+        if record.id in self._starting:
+            return
+        self._starting.add(record.id)
+        try:
+            await self._fire_claimed(record, now)
+        finally:
+            self._starting.discard(record.id)
+
+    async def _fire_claimed(self, record: ScheduleRecord, now: float) -> None:
         """Start the run of a due schedule; a firing the emergency stop, the pause of the agent it runs as (item 465), a
         run still going or an absence of the daemon longer than ``catch_up_s`` keeps from starting is skipped to the
         schedule's next time, with the reason as its status. A repeating schedule's newest missed firing within
@@ -1083,7 +1098,6 @@ class Scheduler:
         window: FiringWindow = firing_window(record, due, now, zone, self._runtime.config.scheduler)
         if await self._blocked_before_start(record, window, now) or not self._claim_late_slot(window.late, now):
             return
-        self._starting.add(record.id)
         try:
             gates: tuple[CheckVerdict | None, str] | None = await self._firing_gates(record, window, now)
             if gates is None:
@@ -1102,7 +1116,6 @@ class Scheduler:
                 watched,
             )
         finally:
-            self._starting.discard(record.id)
             if window.late and record.id not in self._in_flight:
                 # No run started (the claim was dropped, the start failed): the next late firing need not wait.
                 self._next_late_start = now
@@ -1158,7 +1171,7 @@ class Scheduler:
     async def _hold_in_flight(self, record: ScheduleRecord, window: FiringWindow) -> bool:
         """Follow a hand-resumed firing run if any, then wait or skip while a run of ``record`` is active."""
         await self._adopt_resumed(record)
-        if record.id not in self._in_flight and record.id not in self._starting:
+        if record.id not in self._in_flight:
             return False
         if window.one_time:
             return True
@@ -2003,7 +2016,9 @@ class Scheduler:
                 await self._tell_end(schedule_id, finished, level, failed_in_row, by_hand)
             await self._recover(schedule_id, finished)
         finally:
-            self._in_flight.pop(schedule_id, None)
+            # Only its own entry: a later run of the schedule may be the one at work now.
+            if self._in_flight.get(schedule_id) == run_id:
+                del self._in_flight[schedule_id]
 
     async def _tell_end(
         self, schedule_id: str, finished: RunRecord, level: NotifyLevel, failed_in_row: int | None, by_hand: bool

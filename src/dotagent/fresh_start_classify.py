@@ -70,7 +70,8 @@ KV_RESET: frozenset[str] = frozenset({
     "away.read_at", "channels.imessage.command", "detached_helpers", "emergency_stop_asks", "health.canary_at",
     "health.chat", "health.deployed", "health.report_at", "imessage.pictures", "imessage.sent",
     "memory.embed_model", "memory_document_tidy_day", "owner.section", "plugins.scout",
-    "proactive.watchers.chat", "repair.book", "schedule_failures", "schedule_retries",
+    "proactive.watchers.chat", "repair.book", "schedule_failures", "schedule_failures.unreadable", "schedule_retries",
+    "schedule_retries.unreadable",
     "service.restart_pending", "service.restart_told", "store_id", "task_results_untold", "team_review",
     "thread_revision",
 })  # fmt: skip

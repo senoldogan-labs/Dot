@@ -14,6 +14,7 @@ from dotagent.scheduler.command import command_goal
 from dotagent.scheduler.cron_fields import reject_random_cron
 from dotagent.scheduler.idle import forget_idle
 from dotagent.scheduler.precheck import ready_check
+from dotagent.scheduler.records import drop_gone_entries
 from dotagent.scheduler.timing import (
     Timing,
     format_local,
@@ -276,7 +277,8 @@ async def edit_schedule(
     now: float,
 ) -> ScheduleRecord:
     """Change everything about a schedule but its history. Switched on, it waits for its next firing under the new
-    timing; a schedule switched on that has no firing left is refused."""
+    timing (one whose cron and time zone stay keeps the run it waits for, :meth:`Store.update_schedule`); a schedule
+    switched on that has no firing left is refused."""
     record: ScheduleRecord = await store.get_schedule(schedule_id)
     _check_options(request.options)
     await _check_agent(store, request.options)
@@ -313,6 +315,7 @@ async def remove_schedule(store: Store, schedule_id: str) -> ScheduleRecord:
     await asyncio.to_thread(forget_recordings, job_replays_dir(), schedule_id)
     await forget_state(store, schedule_id)
     await forget_idle(store, schedule_id)
+    await drop_gone_entries(store)
     return record
 
 
