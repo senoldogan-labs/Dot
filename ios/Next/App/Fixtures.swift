@@ -127,7 +127,7 @@
         case rows = "n2-chat-rows"
         case rowsBot = "n2-chat-rows-bot"
         /// The home over the same rows (item 3519 slice 2): its filter words with their counts — needs you,
-        /// working and unread all stand above none — and the "N unread" pill under them.
+        /// working and unread all stand above none.
         case homeFilters = "n2-home-filters"
         /// The home while the Mac is out of reach (item 3593): the one quiet line over the filter words, after the
         /// same five seconds the capsule waits, with the last contact known.
@@ -166,7 +166,7 @@
         /// mode on the chip, the sheet holding the kept approvals, goal mode and plan first.
         case newChatKept = "n2-new-chat-kept"
         /// Two chats wait on the owner (item 3590): one approval, one question with its topic; the band shows both,
-        /// Needs you counts two, Unread wears no number beside the "2 unread" pill.
+        /// Needs you and Unread count two each.
         case homeWaiting = "n2-home-waiting"
         /// The Tasks root (items 3604, 3615 and 3626): two waiting (the newest also recent, and waiting
         /// itself stands on Chats), one working, recent chats capped.

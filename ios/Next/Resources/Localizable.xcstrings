@@ -1620,17 +1620,6 @@
         }
       }
     },
-    "%lld unread": {
-      "comment": "Home: the pill that narrows the home to the unread chats; the argument is how many",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld okunmamış"
-          }
-        }
-      }
-    },
     "%lld unread · %lld working": {
       "comment": "Write picker: a bot's unread and working chat counts; the arguments are how many of each",
       "localizations": {

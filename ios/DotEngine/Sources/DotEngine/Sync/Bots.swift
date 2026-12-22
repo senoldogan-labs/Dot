@@ -272,7 +272,7 @@ public func listsAsRow(_ bot: Bot, pinned: [String]) -> Bool {
 }
 
 /// How many bots other than `current` have something unread or waiting on the owner: the "‹ N" of a bot's chat and the
-/// home's "N unread" pill (with `current` `nil`). A muted bot's unread is not counted, an ask in it is (item 2843).
+/// home's Unread chip (with `current` `nil`). A muted bot's unread is not counted, an ask in it is (item 2843).
 public func unreadBots(_ bots: [Bot], except current: String?, muted: Set<String>) -> Int {
     bots.filter { $0.id != current && (($0.unread > 0 && !muted.contains($0.id)) || $0.asks > 0) }.count
 }
@@ -394,7 +394,7 @@ public func waitingCount(rows: [ThreadRow]) -> Int {
     rows.filter(needsOwner).count
 }
 
-/// How many chats the one Unread list holds (pure, item 3590): Home's "N unread" pill and its Unread filter, the chats
+/// How many chats the one Unread list holds (pure, item 3590): Home's Unread chip and the list it opens, the chats
 /// that wait on the owner and the ordinarily unread together, each once, a muted bot's unread left out.
 public func unreadCount(bots: [Bot], groups: [GroupChat], muted: Set<String>) -> Int {
     unreadChats(bots: bots, groups: groups, muted: muted, except: nil).count

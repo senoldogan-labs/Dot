@@ -1408,7 +1408,6 @@ TR: dict[str, str] = {
     "Open full screen": "Tam ekran aç",
     "Show the live picture": "Canlı görüntüyü göster",
     # G1: the home of bots, a bot's chat and profile, the settings sheet (PLAN §27, items 1881-1885).
-    "%lld unread": "%lld okunmamış",
     "A bot needs a name.": "Bir botun adı olmalı.",
     "Ask it in a chat to do something on a rhythm.": "Bir sohbette ondan bir işi belli aralıklarla yapmasını iste.",
     "Bots": "Botlar",
