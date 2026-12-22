@@ -18,7 +18,7 @@ from dotagent.config import load_default_config
 from dotagent.core.errors import ConfigError
 from dotagent.core.paths import voice_dir, web_research_dir
 from dotagent.dot_app import app_path, app_program, build_path, runtime_path
-from dotagent.phone.ports import DEFAULT_PHONE_PORTS, phone_ports
+from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.policy.paths import expand_protected
 from dotagent.policy.sandbox import (
     CLIPBOARD_SERVICES,
@@ -944,27 +944,6 @@ _CONNECT_ONE: str = (
     "except OSError as e:\n"
     "    print(errno.errorcode.get(e.errno, e.errno))\n"
 )
-
-
-@pytest.mark.skipif(sys.platform != "darwin", reason="the sandbox is macOS's")
-def test_a_port_of_the_configured_phone_addresses_is_denied_too(tmp_path: Path) -> None:
-    """Item 2345: WebDriverAgent at a port of its own (``[phone] wda_urls``) is denied beside 8100 and 9100; a port of
-    no phone address is not."""
-    ports: tuple[int, ...] = phone_ports(("http://100.64.0.9:8200",))
-    words: tuple[str, ...] = build_sandbox(
-        (), (), (), Path(os.path.realpath(tmp_path)) / "LaunchAgents", phone_ports=ports, daemon_port=8765
-    ).commands
-
-    def inside(port: int) -> str:
-        done = subprocess.run(
-            [*words, sys.executable, "-I", "-c", _CONNECT_ONE, str(port)],
-            capture_output=True, text=True, check=False, timeout=60,
-        )  # fmt: skip
-        return done.stdout.strip()
-
-    assert inside(8200) == "EPERM"
-    assert inside(8100) == "EPERM"
-    assert inside(8299) != "EPERM"
 
 
 def test_the_profile_denies_the_daemons_own_port_even_with_no_phone_port() -> None:

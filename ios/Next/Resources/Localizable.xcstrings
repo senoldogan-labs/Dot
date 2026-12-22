@@ -7315,18 +7315,6 @@
         }
       }
     },
-    "Dot asks to use your iPhone": {
-      "comment": "Remote notification: fixed words shown by iOS",
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot iPhone'unu kullanmak istiyor"
-          }
-        }
-      }
-    },
     "Dot assigns work by role in group chats.": {
       "comment": "Group profile: what the group's bots do",
       "localizations": {

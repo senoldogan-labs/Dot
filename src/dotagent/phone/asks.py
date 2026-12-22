@@ -273,29 +273,10 @@ class PhoneLink:
         self._heard: asyncio.Event = asyncio.Event()
         # How a phone not on its screen is woken (item 2335); ``None`` while the daemon sends no APNs push.
         self._waker: Waker | None = None
-        # Whether a run holds the paired phone of an id (item 2370); ``None`` while the phone tools are off.
-        self._held: Callable[[str], bool] | None = None
 
     def wake_with(self, waker: Waker) -> None:
         """Wake the phones with ``waker`` from now on: the daemon's APNs sender, once it has one."""
         self._waker = waker
-
-    def hold_with(self, held: Callable[[str], bool]) -> None:
-        """Ask ``held`` whether a run holds a phone before an ask goes to it (item 2370): the daemon refuses every write
-        of a held phone (item 2338), its answer among them, so an ask to it would wait out its time and fail as though
-        Dot Next had left the screen."""
-        self._held = held
-
-    def _is_held(self, phone_id: str) -> bool:
-        return self._held is not None and self._held(phone_id)
-
-    def _held_refusal(self, ask: PhoneAsk, phone_id: str) -> PhoneUnreachable:
-        return PhoneUnreachable(
-            "the iPhone is held by a task that drives its screen (phone_act), and Dot takes no answer from it until "
-            "the task gives it back. Whether a request it took was done is not known: look before trying again, once "
-            "the phone is given back, or go on without it.",
-            {"ask": ask.kind, "phone": phone_id},
-        )
 
     def can_wake(self) -> bool:
         """Whether an ask of :data:`WAKEABLE_KINDS` can reach a phone that is not on its screen."""
@@ -427,8 +408,6 @@ class PhoneLink:
                 "without it.",
                 {"ask": ask.kind},
             )
-        if self._is_held(phone_id):
-            raise self._held_refusal(ask, phone_id)
         phone: _Phone = self._phones[phone_id]
         pending: _Pending = _Pending(phone_id, ask, asyncio.Event(), asyncio.get_running_loop().create_future())
         self._pending[ask.id] = pending
@@ -441,8 +420,6 @@ class PhoneLink:
                 async with asyncio.timeout(TAKE_S):
                     await pending.taken.wait()
             except TimeoutError as error:
-                if self._is_held(phone_id):
-                    raise self._held_refusal(ask, phone_id) from error
                 raise PhoneUnreachable(
                     "the iPhone did not take the request: Dot Next left the screen. Ask the owner to open it and try "
                     "again.",
@@ -452,8 +429,6 @@ class PhoneLink:
                 async with asyncio.timeout(answer_s):
                     return await pending.answered
             except TimeoutError as error:
-                if self._is_held(phone_id):
-                    raise self._held_refusal(ask, phone_id) from error
                 raise PhoneUnreachable(
                     f"the iPhone took the request but did not answer in {answer_s:.0f} s: Dot Next may have left the "
                     "screen, or a permission question waits for the owner on it. Whether it was done is not known:"

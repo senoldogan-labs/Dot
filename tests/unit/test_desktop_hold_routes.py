@@ -53,7 +53,7 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespa
     (tmp_path / "dot_home" / "payment_keys.json").write_text(json.dumps(keys_file), encoding="utf-8")
     runtime = MagicMock()
     runtime.desktop.remote_hold = RemoteHold(lambda *_: False)
-    runtime.config.server.reach, runtime.config.voice.live, runtime.phone = (), False, None
+    runtime.config.server.reach, runtime.config.voice.live = (), False
     runtime.accounts.come_back = AsyncMock(return_value=None)
     for name in ("kv_delete", "delete_apns_device", "delete_phone_push_subscriptions"):
         setattr(runtime.store, name, AsyncMock())

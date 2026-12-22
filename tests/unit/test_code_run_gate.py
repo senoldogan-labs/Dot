@@ -313,12 +313,7 @@ def test_each_tool_a_code_cannot_call_is_named_has_a_reason_and_is_a_tool_of_dot
     config = load_default_config()
     everything = build_registry(
         _tool_groups(
-            config.model_copy(
-                update={
-                    "desktop": config.desktop.model_copy(update={"enabled": True}),
-                    "phone": config.phone.model_copy(update={"enabled": True}),
-                }
-            ),
+            config.model_copy(update={"desktop": config.desktop.model_copy(update={"enabled": True})}),
             True,
         )
     ).tools

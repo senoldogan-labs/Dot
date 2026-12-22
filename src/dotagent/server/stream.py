@@ -9,9 +9,8 @@ import base64
 import json
 import time
 from collections import OrderedDict
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Container, Iterable, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Container, Iterable, Mapping
 from contextlib import aclosing
-from functools import partial
 from types import TracebackType
 from weakref import ReferenceType, ref
 
@@ -25,9 +24,6 @@ from dotagent.agent.manager import QUEUE_CHANGED_EVENT, TERMINALS_CHANGED_EVENT
 from dotagent.agent.reaction_words import REACTION_ADDED_EVENT, REACTION_REMOVED_EVENT
 from dotagent.agent.rewind import CHAT_REWOUND_EVENT, REWIND_RECEIPT_EVENT
 from dotagent.browser.types import Frame
-from dotagent.core.errors import PhoneError
-from dotagent.core.images import EncodedImage, encode_image
-from dotagent.core.logs import get_logger
 from dotagent.drafts.service import DRAFT_CREATED_EVENT, DRAFT_DECIDED_EVENT
 from dotagent.events import (
     LOOP_STATE_EVENT,
@@ -38,7 +34,6 @@ from dotagent.events import (
     joins_family,
 )
 from dotagent.notify.owner import OWNER_TOLD_EVENT
-from dotagent.phone.desk import PhoneDesk
 from dotagent.scheduler import SCHEDULE_MISSED_EVENT, SCHEDULE_RUN_ENDED_EVENT, SCHEDULE_STOPPED_EVENT
 from dotagent.server.context import ServerContext
 from dotagent.server.routes_data import RULES_CHANGED_EVENT
@@ -47,7 +42,6 @@ from dotagent.store.models import EventRecord, RunRecord
 
 SSE_TYPE: str = "text/event-stream"
 SSE_HEADERS: dict[str, str] = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
-log = get_logger(__name__)
 
 KEEPALIVE: bytes = b": keepalive\n\n"
 # The first bytes of every stream (item 709): WebKit (Safari, the iPhone, Dot.app) hands the page an answer only once
@@ -151,16 +145,6 @@ def _screencast_going(ctx: ServerContext, run_id: str) -> bool:
     return not ctx.stopping.is_set() and run_id in ctx.manager.active_run_ids()
 
 
-def _held_phone(phone: PhoneDesk | None, run_id: str) -> PhoneDesk | None:
-    """``phone`` while ``run_id`` holds it, else ``None``."""
-    return phone if phone is not None and phone.handover.holder(run_id) is not None else None
-
-
-def _phone_chunk_showing(chunk: bytes, *, showing: bool) -> bool:
-    """Whether a cast frame is showing after ``phone_frames`` yields ``chunk``."""
-    return showing or chunk != KEEPALIVE
-
-
 def _browser_cast_chunk(frame: Frame | None, *, has_tab: bool, showing: bool) -> tuple[bytes, bool]:
     """The event chunk for one browser screencast tick and whether a frame is now showing."""
     if not has_tab:
@@ -173,58 +157,23 @@ def _browser_cast_chunk(frame: Frame | None, *, has_tab: bool, showing: bool) ->
 async def follow_screencast(ctx: ServerContext, run_id: str) -> AsyncIterator[bytes]:
     """The frames of the run's browser tab while the run is active and the client reads them; nothing is cast while
     nobody reads. Ends when the run is over or the daemon starts to stop. The browser is the daemon's, the one the run
-    works in, so that the picture and the input from the screen (item 470) come from the same page. While the run holds
-    the owner's iPhone (item 2334) the frames are the phone's instead (:func:`phone_frames`), and the browser's again
-    once it gave the phone back. The existing keep-alive tick also lets the cast signal when its last page closes,
-    without ending the stream: a page opened later can send frames on the same connection."""
+    works in, so that the picture and the input from the screen (item 470) come from the same page. The existing
+    keep-alive tick also lets the cast signal when its last page closes, without ending the stream: a page opened later
+    can send frames on the same connection."""
     run: RunRecord = await ctx.runtime.store.get_run(run_id)
-    phone: PhoneDesk | None = ctx.runtime.phone
     showing: bool = False
-    while _screencast_going(ctx, run_id):
-        if (held := _held_phone(phone, run_id)) is not None:
-            async for chunk in phone_frames(held, run_id, partial(_screencast_going, ctx, run_id)):
-                showing = _phone_chunk_showing(chunk, showing=showing)
-                yield chunk
-            continue
-        async with aclosing(ctx.runtime.browser.screencast(run.thread_id)) as frames:
-            async for frame in frames:
-                if not _screencast_going(ctx, run_id):
-                    return
-                if frame is None and _held_phone(phone, run_id) is not None:
-                    break
-                chunk, showing = _browser_cast_chunk(
-                    frame,
-                    has_tab=ctx.runtime.browser.has_cast_tab(run.thread_id),
-                    showing=showing,
-                )
-                yield chunk
-            else:
+    if not _screencast_going(ctx, run_id):
+        return
+    async with aclosing(ctx.runtime.browser.screencast(run.thread_id)) as frames:
+        async for frame in frames:
+            if not _screencast_going(ctx, run_id):
                 return
-
-
-# The live view of the phone: about two pictures a second, each scaled to this many pixels on its longest side.
-_PHONE_FRAME_S: float = 0.5
-_PHONE_FRAME_EDGE: int = 1280
-_PHONE_FRAME_QUALITY: int = 70
-
-
-async def phone_frames(phone: PhoneDesk, run_id: str, going: Callable[[], bool]) -> AsyncIterator[bytes]:
-    """The phone's screen as frames while ``run_id`` holds it and ``going`` says the stream goes on: a picture the desk
-    gives (:meth:`PhoneDesk.frame`, none of a secrets app or Dot's own, and none once the owner took the phone back) as
-    a JPEG with the address ``iphone://<bundle>``, else a keepalive. A phone that does not answer is a keepalive too."""
-    while going() and phone.handover.holder(run_id) is not None:
-        try:
-            shot: tuple[bytes, str] | None = await phone.frame(run_id)
-        except PhoneError as error:
-            log.info("phone_frame_failed", run_id=run_id, error=error.message)
-            shot = None
-        if shot is None:
-            yield KEEPALIVE
-        else:
-            picture, bundle = shot
-            jpeg: EncodedImage = await asyncio.to_thread(encode_image, picture, _PHONE_FRAME_EDGE, _PHONE_FRAME_QUALITY)
-            yield encode_frame(Frame(url=f"iphone://{bundle}", data=base64.b64decode(jpeg.image.data_b64)))
-        await asyncio.sleep(_PHONE_FRAME_S)
+            chunk, showing = _browser_cast_chunk(
+                frame,
+                has_tab=ctx.runtime.browser.has_cast_tab(run.thread_id),
+                showing=showing,
+            )
+            yield chunk
 
 
 # The events no page draws, kept out of what a page reads of a run (item 1170): the loop's snapshot, the whole context

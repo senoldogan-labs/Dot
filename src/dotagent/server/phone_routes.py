@@ -90,7 +90,6 @@ DELETE /api/memories/{memory_id}
 DELETE /api/payments/passkeys/{passkey_id}
 DELETE /api/phone/apns
 DELETE /api/phone/apns/activity
-DELETE /api/phone/lease
 DELETE /api/phone/live-start-token
 DELETE /api/phone/self
 DELETE /api/prompt/sections/{key}
@@ -166,7 +165,6 @@ GET /api/files/thumbnail # Read the cached thumbnail of a verified Gallery item.
 GET /api/files/web-page
 GET /api/images/{name}
 GET /api/initiative
-GET /api/iphone
 GET /api/judge
 GET /api/keys
 GET /api/licences
@@ -190,7 +188,6 @@ GET /api/palette
 GET /api/payments/keys
 GET /api/phone
 GET /api/phone/asks/next
-GET /api/phone/lease
 GET /api/phone/metrics
 GET /api/phone/push-settings
 GET /api/phone/qr/{code}
@@ -361,7 +358,6 @@ POST /api/phone/apns
 POST /api/phone/apns/activity
 POST /api/phone/asks/{ask_id}
 POST /api/phone/awake
-POST /api/phone/lease/{ask_id}
 POST /api/phone/live-start-token
 POST /api/phone/metrics
 POST /api/phone/payment-key
@@ -467,7 +463,6 @@ PUT /api/memories/owner
 PUT /api/memories/{memory_id}/pin
 PUT /api/phone/access
 PUT /api/phone/push-settings
-PUT /api/phone/take
 PUT /api/prompt/sections/{key}
 PUT /api/recon/runs-add-scopes
 PUT /api/skills/learned/{name}

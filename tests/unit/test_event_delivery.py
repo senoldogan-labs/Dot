@@ -161,14 +161,11 @@ def test_batch_frames_filters_unread_joins_children_and_stops_at_an_already_sent
     assert b"run_finished" not in chunk and b"past end" not in chunk
 
 
-def test_screencast_helpers_track_showing_across_phone_frames_keepalives_and_tab_close() -> None:
+def test_screencast_helpers_track_showing_across_keepalives_and_tab_close() -> None:
     frame: Frame = Frame(url="https://example.test", data=b"\xff\xd8")
     keepalive: bytes = stream.KEEPALIVE
     idle: bytes = stream.CAST_IDLE
     shown: bytes = stream.encode_frame(frame)
-    assert stream._phone_chunk_showing(keepalive, showing=False) is False
-    assert stream._phone_chunk_showing(keepalive, showing=True) is True
-    assert stream._phone_chunk_showing(shown, showing=False) is True
     assert stream._browser_cast_chunk(None, has_tab=False, showing=False) == (keepalive, False)
     assert stream._browser_cast_chunk(None, has_tab=True, showing=False) == (keepalive, False)
     assert stream._browser_cast_chunk(frame, has_tab=True, showing=False) == (shown, True)

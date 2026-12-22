@@ -94,17 +94,7 @@ from dotagent.oauth.accounts import Accounts
 from dotagent.oauth.keychain import Keychain, keychain_file
 from dotagent.payments.keys import PaymentKeys, payment_proven
 from dotagent.phone.asks import PhoneLink
-from dotagent.phone.desk import PhoneDesk
-from dotagent.phone.devicectl import XcrunDevicectl, run_command
-from dotagent.phone.handover import (
-    PHONE_GIVEN_BACK_EVENT,
-    PHONE_TAKE_ASKED_EVENT,
-    PhoneHandover,
-    take_asked_data,
-)
-from dotagent.phone.ports import phone_ports
-from dotagent.phone.types import LeaseEnd, TakeAsk
-from dotagent.phone.wda import WdaClient
+from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.plugins.catalog import PluginShelf, load_plugins, plugin_roots
 from dotagent.plugins.types import PluginCatalog
 from dotagent.policy.paths import expand_protected
@@ -284,8 +274,6 @@ class Runtime:
     notify: Notifier
     # The runs at work in this process and what each holds (item 301), so that they leave each other's alone.
     peers: Peers
-    # The owner's iPhone over WebDriverAgent (docs/phone-control.md); ``None`` while [phone] is off.
-    phone: PhoneDesk | None
     # The asks of the runs to the Dot Next app on the owner's iPhone, while it is open (item 2051, docs/phone.md).
     phone_link: PhoneLink
     # The Mac's dictation model (item 626): what the owner says into a page, and what is said in a video (item 1212).
@@ -364,29 +352,6 @@ def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[Registered
     from dotagent.tools.desktop import build_desktop_tools
 
     return (*core, build_desktop_tools(), (build_apple_tool(),))
-
-
-def _phone(config: AppConfig, bus: EventBus) -> PhoneDesk | None:
-    """The owner's iPhone, reached over WebDriverAgent, while ``[phone] enabled``: a question of the handover goes on
-    the run's events (which push it to the owner's phone), and so does the end of a hold."""
-
-    async def announce(ask: TakeAsk) -> None:
-        await bus.emit(ask.run_id, PHONE_TAKE_ASKED_EVENT, take_asked_data(ask), True)
-
-    async def ended(run_id: str, why: LeaseEnd) -> None:
-        await bus.emit(run_id, PHONE_GIVEN_BACK_EVENT, {"why": why}, True)
-
-    if not config.phone.enabled:
-        return None
-    return PhoneDesk(
-        config.phone,
-        WdaClient(config.phone.wda_urls, config.phone.request_timeout_s),
-        XcrunDevicectl(run_command),
-        time.monotonic,
-        PhoneHandover(time.monotonic, announce, ended),
-        tuple(config.server.reach),
-        asyncio.sleep,
-    )
 
 
 def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
@@ -529,13 +494,12 @@ async def _run_sandbox(config: AppConfig, protected: tuple[Path, ...], dot_paths
     launch_agents: Path = Path(await asyncio.to_thread(os.path.realpath, Path.home() / "Library" / "LaunchAgents"))
     closed: tuple[Path, ...] = await asyncio.to_thread(expand_protected, [], (dot_home(), log_dir()))
     workspace: tuple[Path, ...] = await asyncio.to_thread(expand_protected, [], (workspace_dir(),))
-    ports: tuple[int, ...] = phone_ports(config.phone.wda_urls)
     built: Sandbox = build_sandbox(
-        sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=ports,
+        sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=config.server.port,
     )  # fmt: skip
     paths_open: Sandbox = build_sandbox(
-        sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=ports,
+        sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=DEFAULT_PHONE_PORTS,
         daemon_port=config.server.port, paths_open=True,
     )  # fmt: skip
     # The MCP profile's two (item 3769), which a run's MCP call picks from by its mode as its shell does.
@@ -879,7 +843,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         browsers: BrowserPool = BrowserPool(
             config.browser,
             config.server,
-            phone_ports(config.phone.wda_urls),
+            DEFAULT_PHONE_PORTS,
             downloads_dir(),
             peers.threads,
             owner_hold=owner_hold,
@@ -931,7 +895,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
                 config.web,
                 config.browser.allowed_hosts,
                 config.browser.blocked_hosts,
-                phone_ports(config.phone.wda_urls),
+                DEFAULT_PHONE_PORTS,
             ),
             search_keys=search_keys,
             mcp=mcp,
@@ -954,7 +918,6 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
             undo_dir=undo_dir(),
             notify=show_notification,
             peers=peers,
-            phone=_phone(config, bus),
             phone_link=PhoneLink(time.monotonic),
             transcriber=Transcriber(voice_dir()),
             prices=prices,
@@ -964,9 +927,6 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         # Chrome asks for its Allow again when Dot connects again to the Chrome of the user it lost, maybe behind
         # another window while a step waits on it: the owner is told on the Mac (item 341).
         browsers.main.tell_reconnects(partial(show_notification, "Chrome asks to allow Dot", RECONNECT_NOTICE))
-        if runtime.phone is not None:
-            # The daemon refuses a held phone's answers (item 2338): an ask to it fails at once, saying so (item 2370).
-            runtime.phone_link.hold_with(runtime.phone.handover.leased_phone)
         cleanup.pop_all()
     return runtime
 
@@ -987,8 +947,6 @@ async def close_runtime(runtime: Runtime) -> None:
         closing.push_async_callback(runtime.web.aclose)
         closing.push_async_callback(runtime.mcp.close)
         closing.push_async_callback(runtime.browsers.aclose)
-        if runtime.phone is not None:
-            closing.push_async_callback(runtime.phone.aclose)
         closing.push_async_callback(runtime.desktop.close)
         closing.push_async_callback(runtime.awake.stop)
         closing.push_async_callback(runtime.work_awake.stop)

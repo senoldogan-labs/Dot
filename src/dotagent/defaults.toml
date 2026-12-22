@@ -1304,33 +1304,6 @@ model = "gemini-4-live"
 idle_minutes = 10.0
 most_minutes = 60.0
 
-[phone]
-# The owner's iPhone over WebDriverAgent (docs/phone-control.md, item 1196): off until the runner app is on the phone.
-# wda_urls are the addresses of its server (port 8100), tried in order; udid is the phone's id for `xcrun devicectl
-# list devices`, with which the daemon relaunches runner_bundle, the runner app, when the server stops answering and
-# the phone is in reach of this Mac. Every check_every_s seconds the daemon looks; a phone out of reach for
-# notify_after_s seconds is told to the owner once until it is up again (a locked one is not told: locking it is how the
-# owner uses it). request_timeout_s bounds one request to the phone.
-enabled = false
-wda_urls = []
-udid = ""
-runner_bundle = "dev.dotagent.wda.xctrunner"
-check_every_s = 30.0
-notify_after_s = 300.0
-request_timeout_s = 20.0
-# How a run comes to hold the phone before it reads or drives it (items 2334, 2340): "idle_then_ask" (the default, the
-# owner's choice of 2026-12-01) takes it unasked while it charges, is unlocked and its screen has not changed for idle_s
-# seconds, and asks otherwise; "ask" always sends you a notification, which Dot Next answers after Face ID;
-# "idle_only" takes it only while idle and never asks. A call waits
-# take_wait_s for your answer; a hold lasts lease_minutes at most (1 to 30). max_batch_steps bounds one phone_act,
-# settle_ms is how long a step waits for the screen to settle before the next.
-take = "idle_then_ask"
-take_wait_s = 120.0
-idle_s = 120.0
-lease_minutes = 10
-max_batch_steps = 20
-settle_ms = 500
-
 [code]
 # Code mode (items 1500 to 1507, docs/code-mode.md): the tool code_run, where the model writes Python that calls its
 # tools as functions, filters and loops over what they answer, and prints only what it needs. The code runs in a macOS

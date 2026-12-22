@@ -83,16 +83,6 @@ def key_message(phone_id: str, public_key: str) -> bytes:
     return f"dot-payment-key:{phone_id}:{hashlib.sha256(public_key.encode()).hexdigest()}".encode()
 
 
-def handover_message(ask_id: str) -> bytes:
-    """What a phone's Face ID key signs to hand the phone over to the question ``ask_id`` (item 2342)."""
-    return f"dot-handover:{ask_id}".encode()
-
-
-def take_message(rule: str, at: int) -> bytes:
-    """What a phone's Face ID key signs to set ``[phone] take`` to ``rule`` at the Unix second ``at`` (item 2342)."""
-    return f"dot-take:{rule}:{at}".encode()
-
-
 def mcp_add_message(phone_id: str, nonce: str, expires_at: int, name: str, address: str) -> bytes:
     """What a phone's Face ID key signs to add ``name`` at ``address`` (item 3511): phone, one-use nonce, expiry,
     and the SHA-256 of the name and address, so one yes answers that add alone."""

@@ -39,7 +39,6 @@ async def _app(
     runtime = MagicMock()
     runtime.config.server.reach = ()
     runtime.config.voice.live = False
-    runtime.phone = None
     runtime.accounts.come_back = AsyncMock(return_value=callback)
     runtime.store = store
     runtime.registry.tools = {"web_fetch": object()}

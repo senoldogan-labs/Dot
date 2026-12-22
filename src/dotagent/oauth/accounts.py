@@ -670,8 +670,7 @@ async def keep_revoking(accounts: Accounts, stopping: asyncio.Event) -> None:
     """Ask for the sign-outs the providers did not take (:meth:`Accounts.retry_pending_revokes`) as the daemon starts
     and every :data:`RETRY_EVERY_S` after, until it stops. A round that fails is logged and the next one still runs: a
     fault of Dot's own (a bug, a database error) is logged with its traceback and must not end the task for the rest of
-    the daemon's life, as the phone keeper's rounds do not (item 1313). A round is an hour apart, so no longer wait is
-    added for the ones that fail."""
+    the daemon's life (item 1313). A round is an hour apart, so no longer wait is added for the ones that fail."""
     while not stopping.is_set():
         try:
             await accounts.retry_pending_revokes(time.time())
