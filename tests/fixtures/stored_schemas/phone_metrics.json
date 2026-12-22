@@ -4,6 +4,23 @@
       "additionalProperties": false,
       "description": "One report of the phone's: ``metrickit`` (a day of iOS's measures, with the diagnostics' counts) or ``app`` (one\ntime the app was open, its own counters). A measure a report does not carry is ``None``.",
       "properties": {
+        "answer_ms": {
+          "anyOf": [
+            {
+              "items": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Answer Ms"
+        },
         "app_version": {
           "maxLength": 40,
           "title": "App Version",
@@ -130,6 +147,23 @@
           ],
           "default": null,
           "title": "Disk Writes Mb"
+        },
+        "early_line_ms": {
+          "anyOf": [
+            {
+              "items": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Early Line Ms"
         },
         "ends_at": {
           "minimum": 0,
@@ -304,6 +338,19 @@
           ],
           "default": null,
           "title": "Stream Opens"
+        },
+        "untimed_messages": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Untimed Messages"
         },
         "wifi_mb": {
           "anyOf": [

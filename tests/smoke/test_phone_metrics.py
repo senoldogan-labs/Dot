@@ -94,6 +94,23 @@ async def test_a_phone_sends_its_record_and_reads_its_summary(own_home: Path) ->
         assert (await client.get("/phone/metrics", headers=other)).json()["reports"] == 0
         assert await reports_of(runtime.store, other_id) == []
 
+        # The times of its messages come in a report of their own (item 3890).
+        timed: dict[str, object] = {
+            "source": "app",
+            "begins_at": now - 60,
+            "ends_at": now,
+            "app_version": "1.0 (43)",
+            "os_version": "iOS 26.1",
+            "answer_ms": [1200, 3000, 1800],
+            "early_line_ms": [300],
+            "untimed_messages": 2,
+        }
+        assert (await client.post("/phone/metrics", json={"reports": [timed]}, headers=phone)).status_code == 204
+        summary = (await client.get("/phone/metrics", headers=phone)).json()
+        assert summary["messages_timed"] == 3 and summary["messages_untimed"] == 2
+        assert summary["answer_p50_ms"] == 1800 and summary["answer_p95_ms"] == 3000
+        assert summary["early_line_p50_ms"] == 300
+
         # Removed, the phone's record goes with it.
         assert (await client.delete(f"/phone/phones/{phone_id}", headers=MAC)).status_code == 204
         assert await reports_of(runtime.store, phone_id) == []

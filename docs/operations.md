@@ -108,6 +108,13 @@ row of that stage's 95th against it and exits 1 when one is over, or when the st
 budget nothing answered is not a pass. `uv run dotx perf --budget gap_daemon=0.05` in a job after the night's runs is
 how a step that got slower is caught without a person reading the table.
 
+**A slow message from the iPhone.** Dot Next measures each message from the tap on Send to the first words of the answer
+on screen (Settings › Maintenance, [Dot Next](phone.md)). On the Mac, the log's `first_word_timing` lines split a
+message's time: they start at the request that begins or steers a run (`POST /api/runs`, a chat's queue, a steer) and
+mark `request_received`, `run_started`, `prompt_built`, `provider_first_token` and `first_delta_sent`; a message that
+went into a run at work has `request_received` and `steered` instead. `scripts/first_word_timing.py` drives one run and
+prints them.
+
 **`dotx bench [--iterations N] [--json]`** (item 2196) is what Dot's own pipeline costs on this Mac: the shell guard's
 reading of five lines (a read, a build, a pipeline, a download that is then run, a test run) in the folder it is run
 in, with the default protected locations (not ones changed in Settings), the vault's mask of a
