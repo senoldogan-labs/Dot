@@ -2,8 +2,13 @@
   "$defs": {
     "FiredAs": {
       "additionalProperties": false,
-      "description": "What a firing ran of its schedule: the schedule's name, the fingerprint of what it runs (:func:`what_runs`) and\nwhether that firing left it switched on (a one-time schedule that fired at its time is switched off by it).",
+      "description": "What a firing ran of its schedule: the schedule's name, the fingerprint of what it runs (:func:`what_runs`),\nwhether that firing left it switched on (a one-time schedule that fired at its time is switched off by it) and\nwhether the owner started it by hand, whose end is told whatever the schedule's level of notices.",
       "properties": {
+        "by_hand": {
+          "default": false,
+          "title": "By Hand",
+          "type": "boolean"
+        },
         "name": {
           "title": "Name",
           "type": "string"

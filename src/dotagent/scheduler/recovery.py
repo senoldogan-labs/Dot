@@ -66,12 +66,14 @@ _HAPPENED: dict[RetryWhy, str] = {
 
 
 class FiredAs(FrozenModel):
-    """What a firing ran of its schedule: the schedule's name, the fingerprint of what it runs (:func:`what_runs`) and
-    whether that firing left it switched on (a one-time schedule that fired at its time is switched off by it)."""
+    """What a firing ran of its schedule: the schedule's name, the fingerprint of what it runs (:func:`what_runs`),
+    whether that firing left it switched on (a one-time schedule that fired at its time is switched off by it) and
+    whether the owner started it by hand, whose end is told whatever the schedule's level of notices."""
 
     name: str
     what: str
     stays_on: bool
+    by_hand: bool = False
 
 
 class PendingRetry(FrozenModel):
@@ -247,9 +249,10 @@ def what_runs(record: ScheduleRecord) -> str:
     return hashlib.sha256(dumps_compact(said).encode("utf-8")).hexdigest()
 
 
-def fired_as(record: ScheduleRecord, stays_on: bool) -> FiredAs:
-    """What a firing of ``record`` runs, which leaves it switched on or not (``stays_on``)."""
-    return FiredAs(name=record.name, what=what_runs(record), stays_on=stays_on)
+def fired_as(record: ScheduleRecord, stays_on: bool, by_hand: bool) -> FiredAs:
+    """What a firing of ``record`` runs, which leaves it switched on or not (``stays_on``) and was started by the
+    owner's hand or not (``by_hand``)."""
+    return FiredAs(name=record.name, what=what_runs(record), stays_on=stays_on, by_hand=by_hand)
 
 
 def edited_since(fired: FiredAs | None, record: ScheduleRecord) -> str | None:

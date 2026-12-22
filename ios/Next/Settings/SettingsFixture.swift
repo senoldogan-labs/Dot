@@ -866,7 +866,8 @@
                     one("sch_mail", "Client mail check", "0 */2 * * *", true, now + 1800, now - 5400, "failed", 2, "Every 2 hours"),
                     one("sch_ci", "CI follow-up", "30 9 * * 1-5", false, nil, now - 3 * 86400, "done", 0, "Weekdays at 09:30"),
                     // Its runs go on in a chat of the team Desk: the group chat's Routines (item 2289).
-                    one("sch_week", "Weekly review", "0 18 * * 5", true, now + 2 * 86400, now - 5 * 86400, "done", 0, "Fridays at 18:00")
+                    // Its last time started no task (item 3720): the row and its History say so.
+                    one("sch_week", "Weekly review", "0 18 * * 5", true, now + 2 * 86400, now - 5 * 86400, "failed to fire: the time zone cannot be read", 0, "Fridays at 18:00")
                         .replacingOccurrences(of: #""thread_id":null"#, with: #""thread_id":"thr_desk1""#),
                     // A command each time, with no model (item 2323): its command and its last result.
                     one("sch_games", "Daily games", "0 9 * * *", true, now + 7200, now - 79200, "failed", 1, "Every day at 09:00")

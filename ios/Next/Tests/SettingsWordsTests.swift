@@ -78,6 +78,32 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertTrue(next.hasPrefix(word("Every day at \("08:00")") + " · ") && next.contains("in 1 hour"), next)
     }
 
+    /// Item 3720: a time that started no task and a task cut off read as failures on the row and in the History.
+    func testAScheduleThatDidNotDoItsWorkReadsAsFailed() {
+        let now: Date = Date(timeIntervalSince1970: 1_800_000_000)
+        let app: Bundle = Bundle(for: AppBundleAnchor.self)
+        func word(_ key: String.LocalizationValue) -> String { String(localized: key, bundle: app) }
+        func line(_ status: String, failed: Int) -> String {
+            scheduleLine(
+                ScheduleView(
+                    record: ScheduleRecord(
+                        id: "s", name: "Brief", cron: "0 8 * * *", runAt: nil, goal: "g", mode: "task", enabled: true, lastRunAt: now.timeIntervalSince1970 - 3600,
+                        nextRunAt: now.timeIntervalSince1970 + 3600, lastStatus: status, options: ScheduleOptions(model: nil, effort: nil, approvals: nil, goalMode: nil, timezone: nil, watch: nil, command: nil),
+                        runsFailedInRow: failed, threadId: nil),
+                    when: "Every day at 08:00", nextLocal: nil, lastLocal: nil, runAtInput: nil, zone: "Europe/Helsinki", agent: nil, lastResult: nil),
+                now: now, locale: english)
+        }
+        for status in ["failed to fire: no zone", "failed to start: no model"] {
+            XCTAssertTrue(line(status, failed: 3).contains(word("Last attempt failed")), line(status, failed: 3))
+        }
+        XCTAssertTrue(line("interrupted", failed: 2).contains(word("Failed \(2) times in a row")), line("interrupted", failed: 2))
+        XCTAssertFalse(line("skipped: Scout is paused", failed: 0).contains(word("Last attempt failed")), "a skip is no failure")
+        XCTAssertEqual(historyFailureWords("failed to fire: no zone"), word("Its last attempt could not start: \("no zone")"))
+        XCTAssertEqual(historyFailureWords("interrupted"), word("Its last attempt was cut off before it finished."))
+        XCTAssertNil(historyFailureWords("failed"), "its failed task is in the list")
+        XCTAssertNil(historyFailureWords("done"))
+    }
+
     /// Item 3475: while the Mac's schedule defaults are still being read, a run choice's Default row claims neither a
     /// value nor that the value is unavailable; only a failed read (or a Mac that names none) says unavailable.
     func testAScheduleDefaultRowSaysUnavailableOnlyOnceTheReadFailed() {

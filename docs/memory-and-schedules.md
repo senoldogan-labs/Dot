@@ -632,7 +632,8 @@ earlier runs.
   they did not run (item 3252) — as it does the slots one skip drops after a long absence (the emergency stop, a
   paused bot, a task still going), a check that failed, and a firing whose run could not start, so no missed slot
   is silent. A firing later than `catch_up_s` is skipped and waits for the next; you are told, as you are when a firing's
-  run cannot start (see the notifications under the web UI). A one-time schedule has no next time and is never
+  run cannot start, or a firing fails before it gets that far (`failed to fire: …`, item 3720; see the notifications
+  under the web UI). A one-time schedule has no next time and is never
   dropped: overdue, it fires late, however late, and its run
   reads first when it was due and when it starts. One whose run could not start stays due and is tried again a minute
   later, then after twice as long each time, an hour at the most, unless you switched it off while it was starting. One whose firing a crash cut before its run was under
@@ -690,7 +691,8 @@ earlier runs.
   the row to 0, a run cancelled (stopped by you or the emergency stop) counts neither way, a run that was under way
   when the daemon stopped (a crash, the Mac shut down; Dot's own restarts wait for no run to work) counts as a failure
   once the daemon starts again (item 1105; a run that had ended by itself before the daemon stopped, though the end
-  was not yet written to its schedule, counts as it ended, done or failed, and only once: item 3074), a run started by hand counts as one at its time, and a firing that started
+  was not yet written to its schedule, counts as it ended, done or failed, and only once: item 3074; its end is told
+  then as it would have been when it ended, item 3720), a run started by hand counts as one at its time, and a firing that started
   no run counts not at all. A schedule switched off for its failures keeps saying why until you switch it on again,
   whatever ends after (item 1105). A recurring schedule that
   cannot fire at all (its time zone or its record cannot be read) is tried again a minute later, then twice as long

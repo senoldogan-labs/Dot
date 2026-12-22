@@ -1456,8 +1456,8 @@ click): Dot says when it asks for an approval, a question or your help, and when
 could not wait for (a `yolo` or scheduled run goes on without the answer). Task end notices say when the
 task succeeded, failed or the goal check found it blocked. A stopped task and sub-run ends stay quiet. Task notices
 use fixed copy and open the chat for details. A schedule's run is told at its own notification level, as described
-in [Memory and schedules](memory-and-schedules.md). Dot also tells when a schedule misses a firing that nobody saw (overdue, or its run could not start; told once while the reason stays
-the same, and not at its level "never"); when a repeating schedule is switched off because its runs failed so many times
+in [Memory and schedules](memory-and-schedules.md). Dot also tells when a schedule misses a firing that nobody saw (overdue, its run could not start or the firing itself failed; told once while
+the reason stays the same, and not at its level "never"); when a repeating schedule is switched off because its runs failed so many times
 in a row (five by default, items 458 and 3522, once, naming it and how to switch it back on); and when Dot has
 something to tell you on its own: the first line of the morning brief (item
 570) and what a watcher tells (item 571; see [Dot comes to you](proactive.md)). It says nothing while you are looking at

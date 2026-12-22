@@ -11614,6 +11614,28 @@
         }
       }
     },
+    "Its last attempt could not start: %@": {
+      "comment": "Schedule history: the newest time started no task; the argument is why, in the Mac's words",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son denemesi başlayamadı: %@"
+          }
+        }
+      }
+    },
+    "Its last attempt was cut off before it finished.": {
+      "comment": "Schedule history: the newest task was stopped by Dot's own restart or crash",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son denemesi bitmeden yarıda kesildi."
+          }
+        }
+      }
+    },
     "Its last look failed: %@": {
       "comment": "Watcher: why its last look failed",
       "localizations": {
