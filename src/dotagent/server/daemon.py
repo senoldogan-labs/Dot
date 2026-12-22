@@ -16,7 +16,7 @@ from functools import partial
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI
+from starlette.types import ASGIApp
 
 from dotagent import STARTED_AT
 from dotagent.agent.loop import warm_help_vectors
@@ -124,7 +124,7 @@ class ReadyServer(DotServer):
             await self._ready()
 
 
-def serving_config(app: FastAPI) -> uvicorn.Config:
+def serving_config(app: ASGIApp) -> uvicorn.Config:
     """How the daemon serves. The HTTP parser and the event loop are named, not left to uvicorn's ``auto``: Dot's
     dependencies bring uvicorn's extras (``uvicorn[standard]``, item 583), so ``auto`` would choose httptools and
     uvloop, which are installed now, for the daemon that holds the owner's API token. It serves with h11 and asyncio, as
