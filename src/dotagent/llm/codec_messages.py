@@ -43,6 +43,7 @@ from dotagent.llm.wire import (
     split_instructions,
     tool_call_id_of,
 )
+from dotagent.llm.wire_usage import count, reported
 
 _THINKING_BLOCKS: frozenset[str] = frozenset({"thinking", "redacted_thinking"})
 
@@ -275,16 +276,36 @@ def initial_messages_state(model: str) -> MessagesState:
     return MessagesState(model=model, blocks={}, usage=empty_usage(), stop_reason="", stopped=False)
 
 
+def _write_counts(previous: Usage, usage: JsonObject) -> tuple[int, int | None]:
+    writes: JsonObject = get_obj(usage, "cache_creation")
+    short: int | None = reported(writes.get("ephemeral_5m_input_tokens"))
+    hour: int | None = reported(writes.get("ephemeral_1h_input_tokens"))
+    prior_hour: int | None = previous.cache_write_1h_tokens
+    if short is not None and hour is not None:
+        inferred: int = short + hour
+    elif prior_hour is None:
+        # Without the earlier split, the new detail can be part of the old total, not an addition to it.
+        inferred = max(previous.cache_write_tokens, short or 0, hour or 0)
+    else:
+        inferred = count(max(0, previous.cache_write_tokens - prior_hour), short) + count(prior_hour, hour)
+    written: int = count(inferred, usage.get("cache_creation_input_tokens"))
+    if hour is None:
+        hour = prior_hour if short is None else max(0, written - short)
+    # The total wins: retaining a larger split would restore the discarded tokens on the next partial update.
+    return written, None if hour is None else min(written, hour)
+
+
 def _merge_usage(previous: Usage, usage: JsonObject) -> Usage:
     """Later usage objects are cumulative; a field they leave out keeps its earlier value."""
-    cache_read: int = get_int(usage, "cache_read_input_tokens")
-    cache_written: int = get_int(usage, "cache_creation_input_tokens")
-    total_input: int = get_int(usage, "input_tokens") + cache_read + cache_written
+    written, hour = _write_counts(previous, usage)
+    cached: int = count(previous.cached_tokens, usage.get("cache_read_input_tokens"))
+    prior_plain: int = previous.input_tokens - previous.cached_tokens - previous.cache_write_tokens
     return Usage(
-        input_tokens=total_input or previous.input_tokens,
-        output_tokens=get_int(usage, "output_tokens") or previous.output_tokens,
-        cached_tokens=cache_read or previous.cached_tokens,
-        cache_write_tokens=cache_written or previous.cache_write_tokens,
+        input_tokens=count(prior_plain, usage.get("input_tokens")) + cached + written,
+        output_tokens=count(previous.output_tokens, usage.get("output_tokens")),
+        cached_tokens=cached,
+        cache_write_tokens=written,
+        cache_write_1h_tokens=hour,
     )
 
 

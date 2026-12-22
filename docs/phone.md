@@ -1404,6 +1404,8 @@ stays quiet.
 An alert that surely did not go (no connection to APNs was made, or it answered 429, 500 or 503) is tried three more
 times, the first 10 seconds later, then within 40 seconds of the one before, each phone on its own (item 3880). One that
 may have reached APNs is not sent again, so that it does not come twice. A restart drops the tries left.
+Any push APNs refuses because Dot's sending token has expired, of a Live Activity too, is sent once more at once with a
+new token (item 3663).
 
 The web also carries routine warnings and ends, drafts, the morning brief and watcher notices.
 Dot Next's notification switches cover questions and approvals and the three task outcomes above.
@@ -1927,7 +1929,9 @@ open is this one call, made beside the stream's.
 **`GET /api/threads/view`** answers the chats as the list shows them (`ThreadsView`): `revision`, the shared counter every
 chat's revision is taken from (it moves on a deleted chat too, so it may be above every chat's), and for each chat its `summary`, `revision` and `asks` (how many wait in it, those a run left among them, a helper's counted in its
 parent's chat), plus `ask` when one waits (item 3590): `kind` `question` or `approval`, and for a question its short `topic` from the newest ask's header, empty when it has none. The list reads it in one query beside the counts. The page reads helper counts and switched-on loops together, without loading each
-helper's latest event or each chat's schedule panel. Opening an individual chat still shows the full details.
+helper's latest event or each chat's schedule panel. To show the latest run and exact turn count, it looks up the
+newest visible top-level run for each eligible chat and reads its stored count, instead of ranking the entire run
+history on every read. Opening an individual chat still shows the full details.
 
 **`GET /api/threads/{id}/stream?cursors=<run id>:<event id>,...`** is the chat's event stream. `cursors` names, for
 each run the client shows, the newest event id it holds of that run (take it from `newest_events` for the newest run);
