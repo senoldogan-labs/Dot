@@ -84,6 +84,7 @@ from dotagent.claude_code.versions import thinking_display
 from dotagent.core.errors import (
     ClaudeCodeBroke,
     ClaudeCodeError,
+    ProviderAuthError,
     ProviderRefusedError,
     ProviderTransportError,
     failure_kind,
@@ -769,6 +770,21 @@ def test_a_question_the_models_safeguards_flagged_is_a_refusal_not_a_failure_to_
     broke: Answer = Answer((), (), (), (), (), None, {"type": "result", "is_error": True, "result": "Stream closed"})
     with pytest.raises(ProviderTransportError, match="session failed"):
         reply_of(broke, Question("Be brief.", "Review this.", None), "claude_code:opus", 0.0)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Failed to authenticate: OAuth session expired and could not be refreshed",
+        "Failed to authenticate: your claude.ai login expired. Claude Code tried",
+        "Not logged in · Please run /login",
+    ],
+)
+def test_a_question_after_the_sign_in_ended_says_to_sign_in_and_is_not_tried_again(said: str) -> None:
+    """Item 3753: it was a broken session, which the router asks again."""
+    ended: Answer = Answer((), (), (), (), (), None, {"type": "result", "is_error": True, "result": said})
+    with pytest.raises(ProviderAuthError, match="run 'claude' once in Terminal"):
+        reply_of(ended, Question("Be brief.", "Review this.", None), "claude_code:opus", 0.0)
 
 
 def test_the_thinking_summary_is_asked_for_on_a_version_that_knows_the_flag() -> None:

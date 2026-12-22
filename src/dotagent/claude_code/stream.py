@@ -35,6 +35,14 @@ _LIMIT_WORDS: re.Pattern[str] = re.compile(r"usage limit|limit reached|hit your 
 # The words of a turn's error when the model's provider declined the message itself (item 1761): "Opus 5's safeguards
 # flagged this message (https://www.anthropic.com/legal/aup)", and the older "appears to violate our Usage Policy".
 _REFUSED_WORDS: re.Pattern[str] = re.compile(r"safeguards flagged|violates? our usage policy", re.IGNORECASE)
+# The words of a turn's error when the sign-in to the plan no longer holds (item 3753), as the program says them:
+# "Failed to authenticate: OAuth session expired and could not be refreshed", "... your claude.ai login expired",
+# "... OAuth token revoked", and "Not logged in · Please run /login". Its account file still names the account then.
+_SIGNED_OUT_WORDS: re.Pattern[str] = re.compile(
+    r"failed to authenticate|not logged in|please run /login|login expired"
+    r"|oauth (?:token|session)[^.]{0,20}(?:expired|revoked)",
+    re.IGNORECASE,
+)
 # The reset an older limit error carries after a bar, in epoch seconds.
 _LIMIT_EPOCH: re.Pattern[str] = re.compile(r"\|(\d{9,11})\b")
 
@@ -348,6 +356,19 @@ def limit_said(text: str) -> bool:
 def refusal_said(text: str) -> bool:
     """Whether a turn's error says the model's provider declined the message (:data:`_REFUSED_WORDS`)."""
     return _REFUSED_WORDS.search(text) is not None
+
+
+def signed_out_said(text: str) -> bool:
+    """Whether a turn's error says the sign-in to the plan ended (:data:`_SIGNED_OUT_WORDS`)."""
+    return _SIGNED_OUT_WORDS.search(text) is not None
+
+
+def signed_out_message(said: str) -> str:
+    """What the owner is told when the sign-in ended: what to do, then the program's own words."""
+    return (
+        "Claude Code's sign-in to your Claude plan has ended: run 'claude' once in Terminal on the Mac and sign in "
+        f"again. Claude Code said: {said}"
+    )
 
 
 def limit_resets(window: LimitWindow | None, text: str) -> float | None:
