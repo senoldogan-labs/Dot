@@ -4491,6 +4491,15 @@ async def _emit_steer(runtime: Runtime, run_id: str, sent: UserInput, tainted: b
         await runtime.bus.emit(run_id, STEER_SEEN_EVENT, steer_seen_event(), True)
 
 
+async def _keep_first_steer(agent: AgentRun, sent: UserInput, note: Message) -> None:
+    """Store ``note``, made of ``sent``, the message first in the inbox, in the thread, take it from the inbox and tell
+    the pages of it. A stop before the write leaves it in the inbox for the run's end."""
+    await agent.runtime.store.append_messages(agent.run.thread_id, [note])
+    # With nothing awaited since the write, so it is never in both places.
+    agent.inbox.get_nowait()
+    await _emit_steer(agent.runtime, agent.run.id, sent, agent.gate.tainted)
+
+
 def taken_over(restored: LoopState, opening: RunOpening) -> LoopState:
     """What a run that goes on from another takes over of ``restored``. One the owner resumed by hand starts the rounds
     of the goal check, the plan's reminders and the reminders given once again (items 3070 and 3786): a run that failed
@@ -4961,11 +4970,10 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 agent.gate.take(sent)
                 if sent.said != "":
                     ledger = with_instruction(ledger, sent.said)
-                await runtime.store.append_messages(run.thread_id, [note])
-                # Taken once it is in the thread, with nothing awaited between: a stop before leaves it to the end.
-                agent.inbox.get_nowait()
+                # To its end though the run is stopped meanwhile: a write under way commits though its waiter is
+                # cancelled, and the run's end would then queue a message the thread already holds (item 3849).
+                await uncancelled(_keep_first_steer(agent, sent, note))
                 await _keep_loop()
-                await _emit_steer(runtime, run.id, sent, agent.gate.tainted)
                 held_since = await _mind_hold(agent, sent, held_since, steps)
         except BaseException:
             agent.inbox.holding = False

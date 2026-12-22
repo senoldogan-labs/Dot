@@ -221,6 +221,7 @@ from dotagent.llm.types import (
     WHOLE_RUN_AGENTS,
     ChatProvider,
     Effort,
+    Message,
     ModelInfo,
     OneMessage,
     Speed,
@@ -2747,15 +2748,19 @@ class RunManager:
         kept: list[DetachedHelper] = await kept_detached(store)
         gone: list[str] = []
         threads: set[str] = set()
+        chats: dict[str, list[DetachedHelper]] = {}
         for entry in kept:
-            if entry.helper_run_id in self._detached:
-                continue
-            found: Literal["report", "later", "over"] = await self._take_up_kept(entry)
-            if found == "over":
-                gone.append(entry.helper_run_id)
-            elif found == "report":
-                self._add_untold(entry)
-                threads.add(entry.thread_id)
+            if entry.helper_run_id not in self._detached:
+                chats.setdefault(entry.thread_id, []).append(entry)
+        for thread_id, entries in chats.items():
+            history: list[Message] = await store.load_messages(thread_id, 0)
+            for entry in entries:
+                found: Literal["report", "later", "over"] = await self._take_up_kept(entry, history)
+                if found == "over":
+                    gone.append(entry.helper_run_id)
+                elif found == "report":
+                    self._add_untold(entry)
+                    threads.add(thread_id)
         if gone:
             await forget_detached(store, gone)
         for thread_id in threads:
@@ -2767,13 +2772,15 @@ class RunManager:
                 log.warning("helper_reports_not_told_at_start", thread_id=thread_id, error=exc.message)
         return sum(len(entries) for entries in self._untold.values())
 
-    async def _take_up_kept(self, entry: DetachedHelper) -> Literal["report", "later", "over"]:
+    async def _take_up_kept(
+        self, entry: DetachedHelper, history: Sequence[Message]
+    ) -> Literal["report", "later", "over"]:
         """What the daemon's start does with a kept helper. ``"over"``: its record is gone, or its report stands in its
-        chat already, read by a run whose end was not recorded. ``"later"``: another process drives it still, and its
-        end is heard there (:meth:`_follow_other_end`); or the daemon's own end cut it off (a crash, a stop or a
-        restart) and it is resumed (item 1668, :meth:`_resume_helper`), its chat told when the resumed helper ends.
-        ``"report"``: its chat is to be told from its record, one that could not be resumed as cut off by the restart,
-        with why, not as a failure."""
+        chat already (``history``, the chat's messages), read by a run whose end was not recorded. ``"later"``: another
+        process drives it still, and its end is heard there (:meth:`_follow_other_end`); or the daemon's own end cut it
+        off (a crash, a stop or a restart) and it is resumed (item 1668, :meth:`_resume_helper`), its chat told when the
+        resumed helper ends. ``"report"``: its chat is to be told from its record, one that could not be resumed as cut
+        off by the restart, with why, not as a failure."""
         store: Store = self._runtime.store
         try:
             run: RunRecord = await store.get_run(entry.helper_run_id)
@@ -2782,7 +2789,7 @@ class RunManager:
         if run.status in WORKING_STATUSES:
             self._awaited[run.id] = entry
             return "later"
-        if report_in(await store.load_messages(entry.thread_id, 0), run.id):
+        if report_in(history, run.id):
             return "over"
         if cut_by_restart(run):
             why_not: str | None = await self._resume_helper(entry, run)

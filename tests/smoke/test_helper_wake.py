@@ -40,7 +40,7 @@ from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment,
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
-from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply, user_message
+from dotagent.llm.types import ChatRequest, DeltaSink, Message, ModelInfo, ModelReply, user_message
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
 from dotagent.server.app import create_app
@@ -1298,3 +1298,99 @@ async def test_a_kept_report_that_stands_in_its_chat_is_not_told_again_at_the_st
         assert await manager.tell_helper_reports() == 0
         assert await kept_detached(runtime.store) == []
         assert [run.id for run in await _runs_of_chat(runtime, parent.thread_id)] == [parent.id]
+
+
+async def test_a_message_stored_as_the_stop_arrives_is_not_queued_as_well(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3849: in Dot's own loop the write committed, the stop reached its waiter, and the run's end queued the
+    message the chat already held."""
+    text: str = "Also look at the printer."
+    roles: _Roles = _Roles(main=[_turn("shell", {"command": "sleep 1"})], helpers=[])
+    async with _session(login_env, roles) as (runtime, manager):
+        run: RunRecord = await _at_a_tool(runtime, manager)
+        written = runtime.store.append_messages
+
+        async def stopped_write(thread_id: str, messages: Sequence[Message]) -> None:
+            await written(thread_id, messages)
+            if any(message.content == text for message in messages):
+                manager.cancel(run.id)
+                await asyncio.sleep(0)  # where the stop reaches whoever is cancelled
+
+        monkeypatch.setattr(runtime.store, "append_messages", stopped_write)
+        manager.steer(run.id, text, ())
+        assert (await _ended(manager, run.id)).status == "cancelled"
+        stored: list[Message] = await runtime.store.load_messages(run.thread_id, 0)
+        assert [message.content for message in stored].count(text) == 1
+        assert await runtime.store.list_queued(run.thread_id) == []
+        assert len(await runtime.store.events_of_kind(run.id, "steer", 5)) == 1
+
+
+async def test_the_start_reads_a_chats_history_once_for_all_its_kept_helpers(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3849: each kept helper loaded the whole history of its chat again."""
+    roles: _Roles = _Roles(main=[_finish("Done.")], helpers=[])
+    async with _session(login_env, roles) as (runtime, manager):
+        parent: RunRecord = await _start(manager)
+        assert (await _ended(manager, parent.id)).status == "done"
+        for name in ("first", "second"):
+            entry: DetachedHelper = await _ended_helper(runtime, parent, name)
+            note: str = f"{_NOTE_OPENING}\nDelegated run {entry.helper_run_id} on {SCRIPTED_MODEL} ended as done."
+            await runtime.store.append_messages(parent.thread_id, [user_message(note, ())])
+        loaded: list[str] = []
+        load = runtime.store.load_messages
+
+        async def counted(thread_id: str, keep_recent_images: int) -> list[Message]:
+            loaded.append(thread_id)
+            return await load(thread_id, keep_recent_images)
+
+        monkeypatch.setattr(runtime.store, "load_messages", counted)
+        assert await manager.tell_helper_reports() == 0
+        assert loaded == [parent.thread_id]
+        assert await kept_detached(runtime.store) == []
+
+
+async def test_a_note_a_stopped_run_never_read_is_read_once_by_the_next_run(login_env: dict[str, str]) -> None:
+    """Item 3728: the note is kept in the chat, and the chat's next run reads it from there."""
+    note: str = "[system note] From elsewhere: the venue moved."
+    roles: _Roles = _Roles(main=[_turn("shell", {"command": "sleep 30"}), _finish("Read it.")], helpers=[])
+    async with _session(login_env, roles) as (runtime, manager):
+        run: RunRecord = await _at_a_tool(runtime, manager)
+        manager.note(run.id, note, False, None, None)
+        await manager.stop(run.id)
+        assert (await _ended(manager, run.id)).status == "cancelled"
+        again: RunRecord = await _next_run(manager, run.thread_id)
+        assert (await _ended(manager, again.id)).status == "done"
+        assert (await _thread_text(runtime, run.thread_id)).count(note) == 1
+        assert sum(message.content.count(note) for message in roles.requests[-1].messages) == 1
+
+
+@pytest.mark.parametrize("ending", ["failed", "cancelled"])
+async def test_a_report_a_run_read_before_it_failed_or_was_stopped_is_not_told_again(
+    login_env: dict[str, str], ending: RunStatus
+) -> None:
+    """Item 3728: the run read the report at its next step, then ended other than done."""
+    then: ScriptedTurn = (
+        _turn("finish", {"answer": "Not reached.", "success": False})
+        if ending == "failed"
+        else _turn("shell", {"command": "sleep 30"})
+    )
+    roles: _Roles = _Roles(main=[_turn("shell", {"command": "sleep 1"}), then, _finish("And done.")], helpers=[])
+    async with _session(login_env, roles) as (runtime, manager):
+        run: RunRecord = await _at_a_tool(runtime, manager)
+        entry: DetachedHelper = await _ended_helper(runtime, run, "read")
+        manager._untold[run.thread_id] = [entry]
+        await manager._tell_helper_reports(run.thread_id)
+        if ending == "cancelled":
+
+            async def read_it() -> bool:
+                return len(await runtime.store.events_of_kind(run.id, "tool_call", 5)) == 2
+
+            await _until(read_it, "the run read the report and went on")
+            await manager.stop(run.id)
+        assert (await _ended(manager, run.id)).status == ending
+        assert await kept_detached(runtime.store) == [] and not manager._untold
+        again: RunRecord = await _next_run(manager, run.thread_id)
+        assert (await _ended(manager, again.id)).status == "done"
+        assert (await _thread_text(runtime, run.thread_id)).count("Report of read: all good.") == 1

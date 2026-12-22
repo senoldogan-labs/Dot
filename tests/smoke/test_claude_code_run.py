@@ -16,7 +16,7 @@ import shutil
 import stat
 import sys
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,6 +24,7 @@ import pytest
 import pytest_asyncio
 from structlog.testing import capture_logs
 
+from dotagent.agent.attachments import StoredAttachment
 from dotagent.agent.handover import ChatSession, read_chat, write_chat
 from dotagent.agent.manager import RunManager, message_words
 from dotagent.agent.owed import OUTCOME_REMINDER_EVENT
@@ -2014,3 +2015,62 @@ async def test_work_handed_to_an_agent_runs_in_a_session_of_its_own_and_leaves_t
     finally:
         with contextlib.suppress(RunConflict):
             await room.manager.stop(parent.id)
+
+
+@pytest.mark.parametrize("stop_at", ["before the write", "during the write", "just after the commit"])
+async def test_a_stop_while_the_run_takes_a_message_leaves_it_in_the_chat_or_in_its_queue(
+    room: Room, monkeypatch: pytest.MonkeyPatch, stop_at: str
+) -> None:
+    """Item 3849: the run took the message from its queue and the stop came while it wrote it to the chat: it was in
+    neither place."""
+    text: str = "Also look at the printer."
+    started: RunRecord = await room.manager.start(
+        "Run the slow command.", "task", MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
+    )
+    deadline: float = time.monotonic() + 30
+    while not await room.runtime.store.events_of_kind(started.id, "tool_call", 5):
+        assert time.monotonic() < deadline, "the program never called its command"
+        await asyncio.sleep(0.1)
+
+    async def stop() -> None:
+        room.manager.cancel(started.id)
+        await asyncio.sleep(0)  # where the stop reaches whoever is cancelled
+
+    written = room.runtime.store.append_messages
+    read = run_module.message_with_attachments
+
+    async def stopped_write(thread_id: str, messages: list[Message]) -> None:
+        ours: bool = any(message.content == text for message in messages)
+        if ours and stop_at == "during the write":
+            await stop()
+        await written(thread_id, messages)
+        if ours and stop_at == "just after the commit":
+            await stop()
+
+    async def stopped_read(
+        runtime: Runtime, session_key: str, run_id: str | None, said: str, files: Sequence[StoredAttachment], see: bool
+    ) -> Message:
+        if said == text:
+            await stop()
+        return await read(runtime, session_key, run_id, said, files, see)
+
+    if stop_at == "before the write":
+        monkeypatch.setattr(run_module, "message_with_attachments", stopped_read)
+    else:
+        monkeypatch.setattr(room.runtime.store, "append_messages", stopped_write)
+    room.manager.steer(started.id, text, ())
+    async with asyncio.timeout(30):
+        stopped: RunRecord = await room.manager.wait(started.id)
+    assert stopped.status == "cancelled", stopped.result
+
+    stored: list[str] = [
+        message.content
+        for message in await room.runtime.store.load_messages(stopped.thread_id, 0)
+        if message.content == text
+    ]
+    queued: list[str] = [message.text for message in await room.runtime.store.list_queued(stopped.thread_id)]
+    told: list[EventRecord] = await room.runtime.store.events_of_kind(stopped.id, "steer", 5)
+    if stop_at == "before the write":
+        assert (stored, queued, told) == ([], [text], [])
+    else:
+        assert (stored, queued, len(told)) == ([text], [], 1)

@@ -859,5 +859,5 @@ def test_session_helpers_keep_taint_first_message_session_record_and_unread_orde
     queue.put_nowait("stream-line")
     queue.put_nowait(one)
     inbox.put_nowait(two)
-    return_unread(queue, inbox)
+    return_unread(None, queue, inbox)
     assert queue.empty() and [inbox.get_nowait(), inbox.get_nowait()] == [one, two]

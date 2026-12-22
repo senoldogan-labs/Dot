@@ -842,7 +842,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   queued and starts as the chat's next run. One that reached the run as its end was checked, too late for it to read,
   waits there as the message it was: it starts once the run has ended done or failed, and waits in the held queue
   after an end that holds it (item 3129), keeps the source it was sent from (a spoken one still waits for your tap) and, for a reaction's queued follow-up,
-  the context it follows up (item 2737). So a steer waits on the same one call of the main model a queued message
+  the context it follows up (item 2737). A message the run was taking when it was stopped, not yet written to the
+  chat, goes back the same way; one already written stays in the chat and is not queued again (item 3849). So a steer
+  waits on the same one call of the main model a queued message
   does, and on none where nothing is routed: measured on 2026-11-28 with a scripted router that answers in 0.8 s, 808
   ms for a steer and 811 ms for a queued message (the median of 8 sends each), against 9 ms for a steer straight to
   the run. A held queue and a delegated run take the steer straight to their run (`POST /api/runs/{id}/steer`), as

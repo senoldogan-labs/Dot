@@ -13,6 +13,7 @@ the store's key/value table (:data:`HELPERS_KEY`) until a run the report was han
 between a helper's end and its reading loses nothing.
 """
 
+import re
 import secrets
 from collections.abc import Collection, Sequence
 
@@ -25,7 +26,7 @@ from dotagent.store.db import Store
 from dotagent.store.models import AgentRecord, EventRecord, RunRecord, TeamRecord
 from dotagent.tools.context import DelegateOutcome
 from dotagent.tools.delegate import render_outcome
-from dotagent.tools.team import TEAM_SOURCE, late_reply_opening, render_reply
+from dotagent.tools.team import LATE_REPLY_OPENING_PATTERN, TEAM_SOURCE, late_reply_opening, render_reply
 
 log = get_logger(__name__)
 
@@ -44,8 +45,15 @@ HELPERS_KEY: str = "detached_helpers"
 # The most helpers one chat lets go on at once: a run that asks for no wait in a loop does not fill the Mac with them.
 MOST_DETACHED_PER_CHAT: int = 8
 _NONCE_BYTES: int = 8
-# How every note of Dot's that reports a helper begins.
-_NOTE_START: str = "[system note]"
+# The fixed words of the notes that report a helper (:func:`late_report_note`, :func:`cut_report_note`), which
+# :func:`report_in` finds them by.
+_ENDED_OPENING: str = "[system note] A helper that kept working in the background ended."
+_CUT_OPENING: str = "[system note] A helper that kept working in the background did not fail:"
+_CUT_LAST_WORDS: str = "what it did so far is in its record below."
+_RESUMED_OPENING: str = "A restart of Dot cut this helper off while it worked"
+_OPENING: re.Pattern[str] = re.compile(
+    rf"{re.escape(_ENDED_OPENING)}|{re.escape(_CUT_OPENING)}|{LATE_REPLY_OPENING_PATTERN}"
+)
 
 
 class DetachedHelper(FrozenModel):
@@ -108,14 +116,26 @@ async def in_group_chat(store: Store, thread_id: str, agent_id: str) -> bool:
     return team is not None and agent_id in team.agents
 
 
+def _report_shape(helper_run_id: str) -> re.Pattern[str]:
+    """A note that reports the helper ``helper_run_id`` where a note begins: at the start of a message or, in a message
+    of several reports, after a blank line. Its header stands right under its opening lines."""
+    run: str = re.escape(helper_run_id)
+    resumed: str = rf"(?:\n{re.escape(_RESUMED_OPENING)}[^\n]*)?"
+    ended: str = rf"{re.escape(_ENDED_OPENING)}[^\n]*{resumed}\nDelegated run {run} "
+    replied: str = rf"{LATE_REPLY_OPENING_PATTERN}[^\n]*{resumed}\n[^\n]+ \(run {run}\) ended as "
+    # Why the helper was not resumed may run over lines: the header follows the first closing words after the opening.
+    last: str = re.escape(_CUT_LAST_WORDS)
+    cut: str = rf"{re.escape(_CUT_OPENING)}(?s:(?:(?!{last}).)*){last}\nDelegated run {run} "
+    return re.compile(rf"(?:\A|\n\n)(?:{ended}|{replied}|{cut})")
+
+
 def report_in(messages: Sequence[Message], helper_run_id: str) -> bool:
     """Whether a note of Dot's that reports the helper ``helper_run_id`` stands in ``messages``, a chat's history: a
-    run stores such a note there as it reads it."""
-    marks: tuple[str, str] = (f"Delegated run {helper_run_id} ", f"(run {helper_run_id}) ended")
+    run stores such a note there as it reads it. Only a message that begins as a report is read for one, so another
+    note that quotes a report is none."""
+    shape: re.Pattern[str] = _report_shape(helper_run_id)
     return any(
-        message.role == "user"
-        and message.content.startswith(_NOTE_START)
-        and any(mark in message.content for mark in marks)
+        message.role == "user" and _OPENING.match(message.content) is not None and shape.search(message.content)
         for message in messages
     )
 
@@ -168,9 +188,7 @@ def late_report_note(
     report: str = (
         render_outcome(outcome, nonce, None, None).text if bot is None else render_reply(bot, outcome, nonce).text
     )
-    opening: str = (
-        "[system note] A helper that kept working in the background ended." if bot is None else late_reply_opening(bot)
-    )
+    opening: str = _ENDED_OPENING if bot is None else late_reply_opening(bot)
     step: str = (
         ""
         if entry.step is None
@@ -183,7 +201,7 @@ def late_report_note(
         ""
         if entry.resumed_from is None
         else (
-            f"\nA restart of Dot cut this helper off while it worked (run {entry.resumed_from}) and Dot resumed it: "
+            f"\n{_RESUMED_OPENING} (run {entry.resumed_from}) and Dot resumed it: "
             "the report is the resumed helper's, which went on from where the first one stopped."
         )
     )
@@ -201,9 +219,8 @@ def cut_report_note(outcome: DelegateOutcome, entry: DetachedHelper, why_not: st
     report: str = render_outcome(outcome, secrets.token_hex(_NONCE_BYTES), None, None).text
     step: str = "" if entry.step is None else f"\nIt was started for plan step {entry.step}, which stays as it is."
     return (
-        "[system note] A helper that kept working in the background did not fail: a restart of Dot cut it off before "
-        f"it ended, and it was not resumed ({why_not}). Its work stopped half way: delegate it again if it is still "
-        f"needed; what it did so far is in its record below.\n{report}{step}"
+        f"{_CUT_OPENING} a restart of Dot cut it off before it ended, and it was not resumed ({why_not}). Its work "
+        f"stopped half way: delegate it again if it is still needed; {_CUT_LAST_WORDS}\n{report}{step}"
     )
 
 

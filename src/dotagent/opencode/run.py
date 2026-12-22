@@ -89,6 +89,7 @@ from dotagent.agent.narration import SameCall, opencode_call, tell_call
 from dotagent.agent.prompt import PromptInputs, PromptSection, prompt_sections
 from dotagent.agent.streammask import STREAM_WINDOW_S, StreamMask, delta_event, said_in_harness
 from dotagent.browser.safety import UrlVerdict, browser_host, check_url, host_matches, url_flags
+from dotagent.core.cancel import uncancelled
 from dotagent.core.errors import (
     ApprovalRejected,
     HandedOff,
@@ -598,6 +599,8 @@ class _Follow:
     answer: str = ""
     added: int = 0
     unread_inputs: int = 0
+    # The message :meth:`steer` took and the chat does not hold yet: the run's end gives it back (item 3849).
+    unstored: UserInput | None = None
     asks: set[asyncio.Task[None]] = field(default_factory=set)
     # Set as the run ends: nothing is allowed from then on.
     closing: bool = False
@@ -637,7 +640,7 @@ class _Follow:
         for task in pumps:
             task.cancel()
         await asyncio.gather(*pumps, return_exceptions=True)
-        return_unread(self.queue, self.agent.inbox)
+        return_unread(self.unstored, self.queue, self.agent.inbox)
 
     async def prompt(self, text: str, files: tuple[PromptFile, ...]) -> None:
         self.idle = False
@@ -1067,6 +1070,7 @@ class _Follow:
     async def steer(self, sent: UserInput) -> None:
         """The owner's message while the agent works: kept in the chat and handed to the agent, which reads it once
         its step ends."""
+        self.unstored = sent
         runtime: Runtime = self.runtime
         run_id: str = self.agent.run.id
         note: Message = await message_with_attachments(
@@ -1074,11 +1078,17 @@ class _Follow:
         )
         # As Dot's own loop takes it (item 902): one place for what a message does to the run's trust.
         self.agent.gate.take(sent)
-        await runtime.store.append_messages(self.agent.run.thread_id, [note])
-        await self.emit("steer", steer_event(sent, self.agent.gate.tainted), True)
+        # To its end though the run is stopped meanwhile: a write under way commits though its waiter is cancelled.
+        await uncancelled(self._keep_steer(sent, note))
         await self.prompt(note.content, _prompt_files(sent.files, self.vision))
         # Counted once OpenCode accepted it: a stop meanwhile leaves it to the chat's next run to send (item 2434).
         self.added += 1
+
+    async def _keep_steer(self, sent: UserInput, note: Message) -> None:
+        """Store ``note``, the message ``sent`` made, in the chat and tell the pages of it."""
+        await self.runtime.store.append_messages(self.agent.run.thread_id, [note])
+        self.unstored = None
+        await self.emit("steer", steer_event(sent, self.agent.gate.tainted), True)
 
 
 def _prompt_files(files: tuple[StoredAttachment, ...], vision: bool) -> tuple[PromptFile, ...]:
