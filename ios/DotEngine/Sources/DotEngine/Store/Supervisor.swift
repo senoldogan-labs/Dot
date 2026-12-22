@@ -15,6 +15,9 @@ import os
 ///   replay of what was missed.
 /// - The link: lost, the streams are let go (the picture stays, as not live); back, every wait is cut short; a change
 ///   of interface (Wi-Fi to cellular) opens every stream again.
+/// - A refused key or a Mac too old ends every stream (item 3640). Back in front, or back online, the Mac is asked once,
+///   the list alone, and the open chats follow when its stream opens. A Mac too old is also asked every minute on the
+///   screen, as it may be updating; a refused key is never asked by a clock.
 public actor Supervisor {
     enum Key: Hashable, Sendable {
         case list
@@ -26,7 +29,7 @@ public actor Supervisor {
         case ended(upFor: Double)
         /// The chat is gone: its stream is not opened again.
         case gone
-        /// Nothing more can be done until the owner acts (key refused, daemon too old).
+        /// Nothing streams until the Mac is asked again (key refused, daemon too old).
         case halted
         /// The address did not prove it holds this phone's key, so nothing was sent (item 2957): asked again after a
         /// growing wait, so the app goes on by itself once the address proves itself.
@@ -34,6 +37,7 @@ public actor Supervisor {
     }
 
     public static let tail: Int = 20
+    static let tooOldAskSeconds: Double = 60
 
     private let api: DaemonAPI
     private let store: SyncStore
@@ -57,6 +61,10 @@ public actor Supervisor {
     private var backgroundAt: Double?
     private var lastLink: LinkState
     private var halted: Bool = false
+    /// The open chats wait, after a halt, for the list's stream to open again.
+    private var chatsHeld: Bool = false
+    /// The next time a Mac too old is asked while the app is on the screen.
+    private var laterAsk: Task<Void, Never>?
     /// The revision of each open chat's row it was last marked seen at (item 1905).
     private var seenSent: [String: Int] = [:]
     /// An explicit unread mark on a chat behind its list survives automatic reads until the owner opens it again.
@@ -102,7 +110,8 @@ public actor Supervisor {
         isStopped = true
         let runningLoops: [Task<Void, Never>] = Array(loops.values)
         let runningReaders: [Task<DaemonRequestError?, Never>] = Array(readers.values)
-        let runningTasks: [Task<Void, Never>] = Array(tasks.values)
+        let runningTasks: [Task<Void, Never>] = Array(tasks.values) + [laterAsk].compactMap { $0 }
+        laterAsk = nil
         loops = [:]
         readers = [:]
         beats = [:]
@@ -158,6 +167,8 @@ public actor Supervisor {
     /// address proved itself again (item 2957: the name may lead elsewhere after a suspend).
     public func enterBackground() async {
         backgroundAt = clock.now()
+        laterAsk?.cancel()
+        laterAsk = nil
         paused.formUnion(loops.keys)
         for key in paused { end(key) }
         await phoneAsks?.stop()
@@ -173,9 +184,44 @@ public actor Supervisor {
         await seeOpenChats()
         let resumed: Set<Key> = paused
         paused = []
-        // The list's first: its status read tells a reset daemon before a chat's stream reads anything of it.
-        for key in resumed.sorted(by: { first, _ in first == .list }) where loops[key] == nil && !halted { run(key) }
+        if halted {
+            await askAgain()
+        } else {
+            // The list's first: its status read tells a reset daemon before a chat's stream reads anything of it.
+            for key in resumed.sorted(by: { first, _ in first == .list }) { run(key) }
+        }
         await waker.wake()
+    }
+
+    /// Ends every stream, each giving its slot back, until `askAgain`.
+    private func halt(saying transport: Transport) async {
+        halted = true
+        chatsHeld = true
+        for key in loops.keys { end(key) }
+        laterAsk?.cancel()
+        laterAsk = nil
+        if transport == .daemonTooOld, backgroundAt == nil {
+            laterAsk = Task { [weak self, clock] in
+                do {
+                    try await clock.sleep(seconds: Self.tooOldAskSeconds)
+                } catch {
+                    return
+                }
+                await self?.askAgain()
+            }
+        }
+        await store.set(transport: transport)
+    }
+
+    /// After a halt: the address proves itself again and the list asks the status. A Mac that still refuses halts again.
+    private func askAgain() async {
+        guard halted else { return }
+        await api.connectionBroke()
+        guard halted, !isStopped, backgroundAt == nil else { return }
+        halted = false
+        laterAsk?.cancel()
+        laterAsk = nil
+        run(.list)
     }
 
     private func replaceAll() {
@@ -204,6 +250,8 @@ public actor Supervisor {
             return
         }
         if !was.online {
+            // A halted app is asked again here too: `.offline` has taken the place of what it said.
+            await askAgain()
             for key in loops.keys { immediate.insert(key) }
             await waker.wake()
             await outbox.nudge()
@@ -215,13 +263,13 @@ public actor Supervisor {
     // MARK: Connections
 
     private func run(_ key: Key) {
-        guard !isStopped, loops[key] == nil else { return }
+        guard !isStopped, !halted, loops[key] == nil else { return }
         loops[key] = Task { [weak self] in await self?.loop(key) }
     }
 
     private func loop(_ key: Key) async {
         var attempt: Int = 0
-        while !Task.isCancelled, !halted {
+        while !Task.isCancelled {
             // Save the wake generation before deciding to wait: the link can return while the offline state is published.
             let seen: Int = await waker.current
             if !link.state.online {
@@ -232,7 +280,8 @@ public actor Supervisor {
             let ending: Ending = await connect(key)
             switch ending {
             case .gone, .halted:
-                loops[key] = nil
+                // A cancelled loop had its slot taken by `end`, and it may be another's by now.
+                if !Task.isCancelled { loops[key] = nil }
                 return
             case .unproven:
                 // The transport says "did not prove" meanwhile, not "Reconnecting"; the wait grows as a broken stream's.
@@ -344,6 +393,10 @@ public actor Supervisor {
             await store.set(transport: .up)
             await outbox.nudge()
             guard beats[key] === beat, !Task.isCancelled else { return }
+            if chatsHeld {
+                chatsHeld = false
+                for thread in openCounts.keys { run(.chat(thread)) }
+            }
             await phoneAsks?.streamOpened(connection, quiet: quiet)
         case .chat(let thread):
             await store.chatOpened(thread, connection: connection)
@@ -368,7 +421,7 @@ public actor Supervisor {
         }
     }
 
-    /// A refused key or an old daemon (one with no `/api/proof` too) stop everything until the owner acts; an address
+    /// A refused key or an old daemon (one with no `/api/proof` too) halt every stream; an address
     /// that did not prove it holds this phone's key is `.unproven`, asked again by the loop; `nil` for any other failure.
     private func halt(on error: DaemonRequestError) async -> Ending? {
         if case .unproven = error {
@@ -376,19 +429,16 @@ public actor Supervisor {
             return .unproven
         }
         if case .daemonTooOld = error {
-            halted = true
-            await store.set(transport: .daemonTooOld)
+            await halt(saying: .daemonTooOld)
             return .halted
         }
         guard let code: Int = error.statusCode else { return nil }
         if code == 401 || code == 403 {
-            halted = true
-            await store.set(transport: .keyRefused)
+            await halt(saying: .keyRefused)
             return .halted
         }
         if code == 404, case .status(let path, _, _) = error, path == "/api/threads/stream" || path == "/api/status" {
-            halted = true
-            await store.set(transport: .daemonTooOld)
+            await halt(saying: .daemonTooOld)
             return .halted
         }
         return nil
@@ -587,16 +637,8 @@ public actor Supervisor {
             await store.listFailed()
             // The list's own loop asks the address again (item 2957); this read says why the list is not live meanwhile.
             if case .unproven = error { await store.set(transport: .notYourDot) }
-            if case .daemonTooOld = error {
-                halted = true
-                await store.set(transport: .daemonTooOld)
-                end(.list)
-            }
-            if error.statusCode == 404 {
-                halted = true
-                await store.set(transport: .daemonTooOld)
-                end(.list)
-            }
+            if case .daemonTooOld = error { await halt(saying: .daemonTooOld) }
+            if error.statusCode == 404 { await halt(saying: .daemonTooOld) }
         }
     }
 

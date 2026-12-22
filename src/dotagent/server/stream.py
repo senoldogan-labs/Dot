@@ -454,7 +454,7 @@ async def _next_batch_frames(
 ) -> tuple[bytes, int, bool]:
     """Write ``incoming`` and whatever is waiting with it in one piece, catching up from ``store`` first when the
     subscription dropped events (item 2197)."""
-    batch: list[EventRecord] = [incoming, *feed.waiting()]
+    batch: list[EventRecord] = [*feed.without_holes(incoming), *feed.waiting()]
     replayed: bytes = b""
     if feed.dropped != dropped:
         dropped = feed.dropped

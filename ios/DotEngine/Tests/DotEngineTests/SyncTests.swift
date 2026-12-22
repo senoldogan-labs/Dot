@@ -393,6 +393,57 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(daemon.count("GET", "/api/status"), 1, "a refused key is not asked again by itself")
     }
 
+    /// Item 3640: after the Mac's Dot is updated the app needs no relaunch, and a chat opened meanwhile gets its stream.
+    func testAMacThatWasTooOldIsAskedAgainOnForegroundAndTheOpenChatFollows() async throws {
+        daemon.failNext("GET", path: "/api/status", status: 404, body: #"{"detail":"Not Found"}"#)
+        await rig.supervisor.start()
+        _ = try await snapshot(of: rig.store, "too old") { $0.transport == .daemonTooOld }
+        await rig.supervisor.openChat("thr_1")
+        await settle()
+        XCTAssertEqual(daemon.count("GET", "/api/threads/thr_1/stream"), 0, "nothing streams while halted")
+        await rig.supervisor.enterBackground()
+        await rig.supervisor.enterForeground()
+        _ = try await snapshot(of: rig.store, "up again") { $0.transport == .up && $0.chats["thr_1"]?.freshness == .live }
+    }
+
+    func testAMacTooOldIsAskedAgainWhileTheAppStaysOnTheScreen() async throws {
+        _ = try await openLive()
+        daemon.failNext("GET", path: "/api/status", status: 404, body: #"{"detail":"Not Found"}"#)
+        let sleeps: Int = rig.clock.askedCount
+        daemon.dropStreams()
+        try await rig.clock.advancePastSleep(of: reconnectWait(attempt: 1, jitter: 0), count: 2, since: sleeps)
+        _ = try await snapshot(of: rig.store, "too old") { $0.transport == .daemonTooOld }
+        try await rig.clock.advancePastSleep(of: 60, count: 1, since: sleeps)
+        _ = try await snapshot(of: rig.store, "up again") { $0.transport == .up && $0.chats["thr_1"]?.freshness == .live }
+    }
+
+    /// Without it the screen stays "offline" on a phone that is back online, since `.offline` replaced the halt's words.
+    func testAHaltedAppIsAskedAgainOnceTheLinkIsBack() async throws {
+        daemon.failNext("GET", path: "/api/status", status: 404, body: #"{"detail":"Not Found"}"#)
+        await rig.supervisor.start()
+        _ = try await snapshot(of: rig.store, "too old") { $0.transport == .daemonTooOld }
+        rig.link.report(.down)
+        _ = try await snapshot(of: rig.store, "offline") { $0.transport == .offline }
+        rig.link.report(.up)
+        _ = try await snapshot(of: rig.store, "up again") { $0.transport == .up }
+    }
+
+    func testARefusedKeyIsAskedOnceEachTimeTheAppComesToTheFrontAndNeverByAClock() async throws {
+        daemon.failNext("/api/status", status: 401, body: #"{"detail":"unknown token"}"#)
+        daemon.failNext("/api/status", status: 401, body: #"{"detail":"unknown token"}"#)
+        await rig.supervisor.start()
+        _ = try await snapshot(of: rig.store, "key refused") { $0.transport == .keyRefused }
+        await rig.supervisor.openChat("thr_1")
+        await rig.supervisor.enterBackground()
+        await rig.supervisor.enterForeground()
+        try await daemonState(daemon, "asked once more") { $0.count("GET", "/api/status") == 2 }
+        await settle()
+        rig.clock.advance(600)
+        await settle()
+        XCTAssertEqual(daemon.count("GET", "/api/status"), 2)
+        XCTAssertEqual(daemon.count("GET", "/api/threads/thr_1/stream"), 0, "no chat asks with a refused key")
+    }
+
     // MARK: The outbox in the picture
 
     func testAnUnreachableMacKeepsItsLastContactAndReceivesTheWaitingMessageOnce() async throws {
