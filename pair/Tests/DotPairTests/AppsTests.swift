@@ -50,7 +50,7 @@ private final class AppsReply: URLProtocol, @unchecked Sendable {
     }
 }
 
-private func readAll(_ stream: InputStream) -> String {
+func readAll(_ stream: InputStream) -> String {
     stream.open()
     defer { stream.close() }
     var data = Data()
@@ -63,7 +63,7 @@ private func readAll(_ stream: InputStream) -> String {
     return String(decoding: data, as: UTF8.self)
 }
 
-private func answerWith(_ reply: URLProtocol, _ code: Int, _ body: String) {
+func answerWith(_ reply: URLProtocol, _ code: Int, _ body: String) {
     guard let url = reply.request.url else { return }
     let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!
     reply.client?.urlProtocol(reply, didReceive: response, cacheStoragePolicy: .notAllowed)

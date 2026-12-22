@@ -15,7 +15,7 @@ struct PairPanel: View {
             header
             stopControl
             if let place: SetupPlace = model.setup.place, model.engine == .up {
-                SetupScreen(setup: model.setup, place: place)
+                SetupScreen(setup: model.setup, passwords: model.passwords, place: place)
             } else {
                 center
                 if let failure: StepFailure = model.failure {
