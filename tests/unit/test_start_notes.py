@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from dotagent.agent.loop import HandedNotes, count_start_notes, notes_to_hand
+from dotagent.agent.loop import HandedNotes, count_start_notes, notes_handed_again, notes_to_hand
 from dotagent.config import AppConfig, load_config
 from dotagent.memory.render import render_note
 from dotagent.memory.service import MemoryIndex, Remembered, forget_memory, save_memory, update_memory_note
@@ -120,3 +120,20 @@ async def test_a_quoted_note_forgotten_or_changed_since_recall_is_named_to_disre
         assert set(handed.forgotten) == {gone.id, changed.id}
         assert handed.to_count == (kept.id,)
         assert await store.handed_memory_ids(run.id) == set()
+
+
+async def test_a_note_named_as_forgotten_is_named_again_once_a_compaction_folded_that_line_away(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _room(tmp_path, monkeypatch) as (index, _store, runtime, run):
+        kept, gone, changed = await _recalled(index)
+        carried: str = "\n".join(render_note(record) for record in (kept, gone, changed))
+        await forget_memory(index, gone.id)
+        await update_memory_note(index, changed.id, CHANGED_TO, [])
+        handed: HandedNotes = await notes_to_hand(runtime, run, (kept, gone, changed), carried)
+
+        again: str = await notes_handed_again(runtime, handed, 0, (), carried)
+
+        assert gone.id in again and changed.id in again and kept.id not in again
+        # Named where it stands, it is not named twice.
+        assert await notes_handed_again(runtime, handed, 0, (), f"{carried}\n{again}") == ""

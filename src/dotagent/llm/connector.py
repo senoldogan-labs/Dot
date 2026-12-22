@@ -185,6 +185,17 @@ def budgeted(policy: RetryPolicy) -> RetryPolicy:
     return policy.model_copy(update={"deadline_s": held})
 
 
+def _retried_under(policy: RetryPolicy) -> Callable[[Exception], bool]:
+    """What a call under ``policy`` retries. A server that asked for a longer pause than the policy ever takes is not
+    asked sooner: the error goes to the caller with the wait (items 1306 and 3755)."""
+
+    def retried(error: Exception) -> bool:
+        wait_s: float | None = retry_after_hint(error)
+        return _worth_retrying(error) and (wait_s is None or wait_s <= policy.max_delay_s)
+
+    return retried
+
+
 async def _unless_out_of_reach[T](operation: Callable[[], Awaitable[T]]) -> T:
     """``operation``, whose broken connection is told as one to a server that cannot be connected to when it cannot
     be (:func:`~dotagent.llm.reach.cannot_connect`)."""
@@ -219,7 +230,9 @@ async def retry_with_reset(
         started.append(True)
         return await _unless_out_of_reach(attempt_once)
 
-    return await retry_async(attempt, _worth_retrying, retry_after_hint, budgeted(policy), label, mask_error=mask_error)
+    return await retry_async(
+        attempt, _retried_under(policy), retry_after_hint, budgeted(policy), label, mask_error=mask_error
+    )
 
 
 async def _json_attempt(
@@ -266,7 +279,7 @@ async def post_json(
 
     return await retry_async(
         lambda: _unless_out_of_reach(lambda: _json_attempt(send, context, classify, label)),
-        _worth_retrying,
+        _retried_under(policy),
         retry_after_hint,
         budgeted(policy),
         label,
@@ -291,7 +304,7 @@ async def get_json(
 
     return await retry_async(
         lambda: _unless_out_of_reach(lambda: _json_attempt(send, context, classify, label, mask_error=mask_error)),
-        _worth_retrying,
+        _retried_under(policy),
         retry_after_hint,
         budgeted(policy),
         label,

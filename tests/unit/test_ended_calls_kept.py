@@ -11,6 +11,7 @@ from structlog.testing import capture_logs
 
 from dotagent.agent import loop
 from dotagent.agent.executor import ToolOutcome
+from dotagent.core.errors import RunCancelled
 from dotagent.llm.types import Message
 from dotagent.skills.types import Skill
 from dotagent.store.models import ProofCheck
@@ -113,6 +114,35 @@ async def test_a_cut_proof_check_keeps_the_check_that_had_ended(monkeypatch: pyt
     kept = _kept(store)
     assert [message.tool_call_id for message in kept] == ["call_proof_1_0_run_1"]
     assert kept[0].content == "the first call ended"
+
+
+async def test_a_stop_as_the_last_check_ends_keeps_what_every_check_printed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stop wins over what the checks came to, so the caller never sees their results (item 3795)."""
+    store = _Store()
+    agent = _agent(store)
+
+    async def stopped_as_it_ends(calls: Any, *others: Any) -> list[ToolOutcome]:
+        agent.cancel.set()
+        return [
+            ToolOutcome(
+                call=call, result=ToolResult(text="it ran", images=(), is_error=False), seconds=0.1, action=None
+            )
+            for call in calls
+        ]
+
+    monkeypatch.setattr(loop, "execute_calls", stopped_as_it_ends)
+    checks = (ProofCheck(command="true", timeout_s=10, by="owner"),)
+    with pytest.raises(RunCancelled):
+        await loop._run_proof(
+            agent,
+            [],
+            ToolRegistry(tools={"shell": cast(Any, object())}),
+            cast(Any, SimpleNamespace()),
+            True,
+            checks,
+            1,
+        )
+    assert [(message.tool_call_id, message.content) for message in _kept(store)] == [("call_proof_1_0_run_1", "it ran")]
 
 
 async def test_a_keeping_failure_is_logged_and_the_cut_still_goes_on(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -26,6 +26,12 @@ async def sent_target(store: Store, kind: SendingKind, key: str) -> str | None:
     return await store.settled_sent_target(f"{kind}:{key}", time.time() - _KEPT_S)
 
 
+async def settled_target(store: Store, kind: SendingKind, key: str | None) -> str | None:
+    """:func:`sent_target` of a message that may carry no key. Asked before a message is checked again: a file or a
+    model it names may be gone since its first sending was taken (item 3708)."""
+    return None if key is None else await sent_target(store, kind, key)
+
+
 def accepted_send_error(kind: SendingKind, target: str, stage: str, error: Exception) -> StoreError:
     # Only callers with a server-generated run/queue id use this; never log the key, request text or exception message.
     log.error("accepted_send_follow_up_failed", kind=kind, target=target, stage=stage, error_type=type(error).__name__)

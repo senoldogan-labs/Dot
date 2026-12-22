@@ -42,3 +42,14 @@ public func deliveryVerdict(_ failure: DaemonRequestError, failures: Int) -> Del
     case .undecodable: .refuse
     }
 }
+
+/// Whether a message whose `attempt`-th try ended with `failure` may be at the Mac all the same (pure): no answer, one
+/// that could not be read, a server error, or a refusal of a later try, whose first may have been taken (item 3708). A
+/// full disk (507) is a refusal: the Mac says it before it takes anything.
+public func mayHaveArrived(_ failure: DaemonRequestError, attempt: Int) -> Bool {
+    switch failure {
+    case .transport, .undecodable: true
+    case .status(_, let code, _): (code >= 500 && code != 507) || attempt > 1
+    case .unproven, .proofUnanswered, .daemonTooOld: false
+    }
+}

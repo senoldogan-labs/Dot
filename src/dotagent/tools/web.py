@@ -32,7 +32,7 @@ from dotagent.core.errors import (
     WebError,
     WebHandshakeRefused,
 )
-from dotagent.core.held import read_regular, workspace_folder, write_new
+from dotagent.core.held import read_start, workspace_folder, write_new
 from dotagent.core.text import text_window
 from dotagent.core.types import JsonObject
 from dotagent.llm.router import ModelRef, parse_model_ref
@@ -77,7 +77,7 @@ from dotagent.web.documents import ReadableText, ReadDocument, without_body
 from dotagent.web.extract import Extraction, FieldSpec, extract
 from dotagent.web.keyed import SEARCH_KEYS, WebResearchSearch
 from dotagent.web.ladder import SearchEngine, SearchOutcome
-from dotagent.web.pdf import pdf_to_text
+from dotagent.web.pdf import pdf_to_text, pdf_to_text_within
 from dotagent.web.search import AnthropicSearch, ReadPage, engine_attempts, search, search_ladder
 from dotagent.web.text import DocumentKind, ReadablePage, decode_body, document_kind, html_to_text
 from dotagent.web.types import REFUSED_STATUS, FetchedDocument, SearchHit
@@ -415,11 +415,12 @@ def render_handshake_failure(refused: WebHandshakeRefused, browser_problem: str)
     return f"web_fetch: {refused}\n{browser_problem}\n{NEXT_RUNG}"
 
 
-def render_binary_failure(shown_url: str, media_type: str, size: int) -> str:
+def render_binary_failure(shown_url: str, document: FetchedDocument) -> str:
     """What ``web_fetch`` says when an address answers with binary bytes rather than text or a PDF."""
+    over: str = "over " if document.truncated else ""
     return (
-        f"web_fetch cannot show {shown_url}: it is {media_type or 'of an unknown type'} "
-        f"({size} bytes), not a page, a PDF or a text file."
+        f"web_fetch cannot show {shown_url}: it is {document.media_type or 'of an unknown type'} "
+        f"({over}{len(document.body)} bytes), not a page, a PDF or a text file."
     )
 
 
@@ -473,9 +474,8 @@ async def _fetch_plain_document(
     ctx: ToolContext, args: FetchArgs, url: str, shown_url: str, problem: str
 ) -> FetchedDocument | ToolResult:
     """Fetch ``url`` plainly, or fall back to Dot's browser when the site closes the TLS handshake (item 960)."""
-    config: AppConfig = ctx.runtime.config
     try:
-        return await ctx.runtime.web.get(url, max(config.web.fetch_max_bytes, config.web.pdf_max_bytes))
+        return await ctx.runtime.web.get_page(url)
     except WebHandshakeRefused as refused:
         ctx.refused_hosts.note(url)
         in_browser, problem = await _try_browser_fetch(
@@ -563,7 +563,7 @@ async def _render_fetched_document(
     if not 200 <= document.status < 300:
         return await _fetch_http_failure(ctx, args, url, shown_url, document, kind, problem)
     if kind == "binary":
-        return fail(render_binary_failure(shown_url, document.media_type, len(document.body)))
+        return fail(render_binary_failure(shown_url, document))
     return await _finish_plain_fetch(ctx, args, url, shown_url, document, kind, problem)
 
 
@@ -1029,32 +1029,46 @@ def _source_flags(sources: list[str], ctx: ToolContext) -> tuple[Flag, ...]:
     return tuple(sorted(flags))
 
 
+async def _web_source_text(url: str, ctx: ToolContext) -> str:
+    """The text of a web source: a page, PDF or text file."""
+    max_bytes: int = ctx.runtime.config.web.fetch_max_bytes
+    document: FetchedDocument = await ctx.runtime.web.get_page(url)
+    if not 200 <= document.status < 300:
+        raise WebError(f"HTTP {document.status}", {"url": _clip(url, _SHOWN_URL_CHARS)})
+    kind: DocumentKind = document_kind(document.media_type, document.body[:512])
+    if kind == "binary":
+        raise WebError("not a page, a PDF or a text file", {"url": _clip(url, _SHOWN_URL_CHARS)})
+    if kind == "pdf":
+        # A PDF's text can be many times its bytes; it is held to the characters a page is held to in bytes.
+        return await asyncio.to_thread(pdf_to_text_within, document.body, document.url, max_bytes)
+    return (await _readable(document, kind, max_bytes)).text
+
+
 async def _source_text(source: str, ctx: ToolContext, authorized: ActionInfo) -> str:
     """The text of a source: a page, PDF or text file fetched from the web, or a file (:func:`_local_file`). A file is
     read with no link followed on the way (item 681), and refused when it is not a file the call was allowed to read as
     it was resolved then (``authorized.reads``) or leads now where it was not allowed to read (``authorized.flags``),
-    as a link put on its path since would."""
+    as a link put on its path since would. No more of a file is read than of a page: a longer one is refused."""
     config: AppConfig = ctx.runtime.config
     local: Path | None = await asyncio.to_thread(_local_file, source, ctx)
     if local is None:
-        url: str = checked_url(source, config)
-        document: FetchedDocument = await ctx.runtime.web.get(
-            url, max(config.web.fetch_max_bytes, config.web.pdf_max_bytes)
-        )
-        if not 200 <= document.status < 300:
-            raise WebError(f"HTTP {document.status}", {"url": _clip(url, _SHOWN_URL_CHARS)})
-        kind: DocumentKind = document_kind(document.media_type, document.body[:512])
-        if kind == "binary":
-            raise WebError("not a page, a PDF or a text file", {"url": _clip(url, _SHOWN_URL_CHARS)})
-        return (await _readable(document, kind, config.web.fetch_max_bytes)).text
+        return await _web_source_text(checked_url(source, config), ctx)
     # The file must be one the call was allowed to read as it was resolved then (``reads``, the security review of
     # item 2026: a link put in place of a source since leads elsewhere), and lead nowhere with flags it was not.
     if str(local) not in authorized.reads or not set(read_flags(local, ctx)) <= set(authorized.flags):
         raise ToolInputError(
             f"{source} leads elsewhere now than when the call was allowed; call the tool again", {"source": source}
         )
+    max_bytes: int = config.web.fetch_max_bytes
     try:
-        return (await asyncio.to_thread(read_regular, local)).decode("utf-8")
+        data: bytes = await asyncio.to_thread(read_start, local, max_bytes + 1)
+        if len(data) > max_bytes:
+            raise ToolInputError(
+                f"{source} is over {max_bytes} bytes, the most read of one source; read what you need of it with "
+                "read_file or search_files",
+                {"source": source, "max_bytes": max_bytes},
+            )
+        return data.decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise ToolInputError(f"{source} cannot be read as a text file: {exc}", {"source": source}) from exc
 

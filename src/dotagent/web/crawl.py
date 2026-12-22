@@ -402,7 +402,7 @@ class _Crawl:
         async with self.slots:
             await self._gate(_host_of(url)).turn()
             try:
-                return await self.web.get(url, max(self.config.fetch_max_bytes, self.config.pdf_max_bytes))
+                return await self.web.get_page(url)
             except WebError as error:
                 return SkippedPage(url=url, reason=error.message)
 

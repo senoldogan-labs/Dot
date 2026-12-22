@@ -348,7 +348,90 @@ _OPTION_GRACE_S: float = 1.0
 _OPTION_POLL_S: float = 0.1
 _OPTIONS_ERROR_CHARS: int = 1000
 
-_BODY_TEXT_SCRIPT: str = "() => (document.body ? document.body.innerText : '')"
+# The most characters of a page's or an element's text, and of a script's value, that are read (item 3704). What Dot
+# holds back is masked in what came and only then is it cut: CUT_MARGIN_CHARS, longer than any such value, are read
+# past the bound and dropped with the end, so that no part of one is left there.
+PAGE_TEXT_CHARS: int = 2_000_000
+SCRIPT_VALUE_CHARS: int = 1_000_000
+CUT_MARGIN_CHARS: int = 8_192
+_BODY_TEXT_SCRIPT: str = "(most) => (document.body ? document.body.innerText.slice(0, most) : '')"
+_ELEMENT_TEXT_SCRIPT: str = """(element, most) => {
+  if (!(element instanceof HTMLElement)) throw new Error('Node is not an HTMLElement');
+  return element.innerText.slice(0, most);
+}"""
+# Whether a script's value holds more than ``room`` characters, and the value: as it is when it does not, else a copy
+# cut there. A DOM node, a window and a value that holds nothing of its own (a date) are left for Playwright to write.
+_BOUNDED_VALUE_SCRIPT: str = """(value, room) => {
+  let left = room, cut = false, changed = false;
+  const path = new Set();
+  const kind = (v) => Object.prototype.toString.call(v).slice(8, -1);
+  const text = (s) => {
+    const kept = s.slice(0, Math.max(left, 0));
+    if (kept.length < s.length) cut = true;
+    left -= kept.length + 2;
+    return kept;
+  };
+  const whole = (v, s) => {
+    if (s.length > left) return text(s);
+    left -= s.length;
+    return v;
+  };
+  const shorten = (v) => {
+    if (typeof v === 'string') return text(v);
+    if (typeof v === 'bigint') return whole(v, String(v));
+    if (v === null || typeof v !== 'object') { left -= 1; return v; }
+    if (v.window === v || v instanceof Node) return v;
+    if (['Error', 'RegExp', 'URL'].includes(kind(v))) return whole(v, String(v.stack || v));
+    if (ArrayBuffer.isView(v) || kind(v) === 'ArrayBuffer') {
+      if (v.byteLength <= left) { left -= v.byteLength; return v; }
+      changed = true;
+      return `[${v.byteLength} bytes of binary data left out]`;
+    }
+    if (path.has(v)) { changed = true; return '[circular]'; }
+    path.add(v);
+    let out = v;
+    if (Array.isArray(v)) {
+      out = [];
+      for (const item of v) {
+        if (left <= 0) { cut = true; break; }
+        left -= 1;
+        out.push(shorten(item));
+      }
+    } else if (Object.keys(v).length > 0) {
+      const entries = [];
+      for (const key of Object.keys(v)) {
+        if (left <= 0) { cut = true; break; }
+        let item;
+        try { item = v[key]; } catch (e) { continue; }
+        entries.push([text(key), shorten(item)]);
+      }
+      out = Object.fromEntries(entries);
+    } else if (kind(v) !== 'Date' && typeof v.toJSON === 'function') {
+      out = shorten(v.toJSON());
+    }
+    path.delete(v);
+    return out;
+  };
+  const kept = shorten(value);
+  return [cut, cut || changed ? kept : value];
+}"""
+
+
+def cut_script_value(masked: str) -> str:
+    """``masked``, the JSON of a value cut in the page with what is held back taken out, without its end (where a part
+    of such a value could be) and no longer than :data:`SCRIPT_VALUE_CHARS`."""
+    return masked[: max(len(masked) - CUT_MARGIN_CHARS, 0)][:SCRIPT_VALUE_CHARS]
+
+
+def cut_page_text(masked: str, read_chars: int) -> str:
+    """``masked``, what was read of a text with what is held back taken out: cut, and said to be cut, when
+    ``read_chars``, what was read, is over :data:`PAGE_TEXT_CHARS`."""
+    if read_chars <= PAGE_TEXT_CHARS:
+        return masked
+    kept: str = masked[: max(len(masked) - CUT_MARGIN_CHARS, 0)]
+    return f"{kept}\n[Dot cut the text here: it reads no more than {PAGE_TEXT_CHARS} characters of one]"
+
+
 _VIEWPORT_SCRIPT: str = "() => [window.innerWidth, window.innerHeight]"
 _CONSENT_BANNERS: str = ", ".join(
     (
@@ -2256,25 +2339,32 @@ async def screenshot_jpeg(
 
 
 async def visible_text(page: Page, ref: str | None, timeout_ms: int) -> str:
-    """The rendered text of the whole page, or of the element ``ref``. The whole page is read again on the document
+    """The rendered text of the whole page, or of the element ``ref``, as far as :data:`PAGE_TEXT_CHARS` and its
+    margin (:func:`cut_page_text`). The whole page is read again on the document
     that replaced it while it was read (:func:`_again_after_navigation`, item 1135): a job ad or an application form
     that sends itself on as it loads failed the read; an element's ref belongs to the document it was read on, and its
     read is not repeated."""
+    most: int = PAGE_TEXT_CHARS + CUT_MARGIN_CHARS
     if ref is None:
         text: object = await _again_after_navigation(
-            page, "reading the page text failed", lambda: page.evaluate(_BODY_TEXT_SCRIPT)
+            page, "reading the page text failed", lambda: page.evaluate(_BODY_TEXT_SCRIPT, most)
         )
         return text if isinstance(text, str) else ""
     try:
         locator: Locator = await live_locator(page, ref, "read")
-        return await locator.inner_text(timeout=timeout_ms)
+        inner: object = await locator.evaluate(_ELEMENT_TEXT_SCRIPT, most, timeout=timeout_ms)
+        return inner if isinstance(inner, str) else ""
     except PlaywrightError as error:
         raise _failure("reading the page text failed", page, {"ref": ref}, error) from error
 
 
 # How Playwright begins the error of a script (in the page, or in a frame of it given refs), and the start of a
 # line of its call stack.
-_EVALUATE_PREFIXES: tuple[str, ...] = ("Page.evaluate: ", "Frame.evaluate: ")
+_EVALUATE_PREFIXES: tuple[str, ...] = (
+    "Page.evaluate_handle: ",
+    "Frame.evaluate_handle: ",
+    "JSHandle.evaluate: ",
+)
 _STACK_LINE: str = "    at "
 # What Playwright says when the page navigated while a script ran (only this: a script's own error may say "navigator").
 _CONTEXT_DESTROYED: str = "Execution context was destroyed"
@@ -2344,13 +2434,14 @@ async def _elements_of(page: Page, refs: Sequence[str]) -> tuple[Frame, list[Ele
 
 async def run_script(
     page: Page, script: str, timeout_s: float, refs: Sequence[str], starting: Callable[[], None]
-) -> tuple[ScriptEnd, str]:
+) -> tuple[ScriptEnd, str, bool]:
     """Run ``script`` in the page's own JavaScript world (item 263) and wait at most ``timeout_s`` for its value:
     Playwright calls a function and evaluates anything else, and waits for a promise either gives. With ``refs`` (item
     738), refs of the latest snapshot, the script is a function called with their elements, in that order, in the frame
     they are in: the element a click of a step did not move (a button that listens for other events) is reached
     as it is, not found again by a selector. Returns how it ended and the JSON of its value (``null`` for ``undefined``;
-    a value JSON cannot hold, a DOM node, comes as Playwright writes it) or the message it threw. A script still
+    a value JSON cannot hold, a DOM node, comes as Playwright writes it) or the message it threw, and whether
+    the value was cut at :data:`SCRIPT_VALUE_CHARS` and its margin. A script still
     running when the wait ends goes on in the page. The elements are found before the wait starts: a wait that ends
     while they are found would say a script runs that never began. ``starting`` is called once they are, right before
     the script is given to the page, and what it raises keeps the script out."""
@@ -2366,18 +2457,21 @@ async def run_script(
                     f"(elements) => {{ let __dotScript;\n__dotScript =\n{script}\n;\n"
                     "return __dotScript(...elements); }"
                 )
-                value: object = await frame.evaluate(called, handles)
+                held: JSHandle = await frame.evaluate_handle(called, handles)
             else:
-                value = await page.evaluate(script)
+                held = await page.evaluate_handle(script)
+            # The value stays in the page until what is taken of it is bounded.
+            cut, value = await held.evaluate(_BOUNDED_VALUE_SCRIPT, SCRIPT_VALUE_CHARS + CUT_MARGIN_CHARS)
+            await held.dispose()
     except TimeoutError:
-        return "timeout", ""
+        return "timeout", "", False
     except PlaywrightError as error:
         if page.is_closed():
             raise _failure("the tab closed while the script ran", page, {}, error) from error
         if _CONTEXT_DESTROYED in str(error):
-            return "navigated", ""
-        return "error", _script_error(str(error))
-    return "value", json.dumps(value, ensure_ascii=False, default=str)
+            return "navigated", "", False
+        return "error", _script_error(str(error)), False
+    return "value", json.dumps(value, ensure_ascii=False, default=str), bool(cut)
 
 
 async def put_in_every_frame(pages: Sequence[Page], script: str, timeout_s: float) -> None:

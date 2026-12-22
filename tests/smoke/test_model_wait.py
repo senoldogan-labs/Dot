@@ -31,6 +31,7 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import FileSeed, ScriptedCall, ScriptedTurn
 from dotagent.events import Subscription
 from dotagent.llm.http import wrap_transport_error
+from dotagent.llm.provider_errors import classify_generic
 from dotagent.llm.reach import OFFLINE
 from dotagent.llm.router import ModelRef, ModelRouter, parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
@@ -213,6 +214,13 @@ async def test_a_server_that_fails_with_a_status_retrying_gets_past_is_waited_fo
     assert played.record.status == "done", played.record.result
     assert [event.data["error"] for event in played.kind("model_waiting")] == ["the provider is overloaded"]
     assert len(played.kind("model_back")) == 1
+
+
+async def test_a_server_that_names_a_wait_is_not_asked_sooner(login_env: dict[str, str]) -> None:
+    busy: ProviderHttpError = classify_generic(529, None, 1.5, {})
+    played: Played = await _play(login_env, 4.0, Unreachable(ScriptedProvider(_PROVIDER, TURNS), 1, busy), False)
+    assert played.record.status == "done", played.record.result
+    assert [event.data["retry_in_s"] for event in played.kind("model_waiting")] == [1.5]
 
 
 async def test_a_model_that_stays_out_of_reach_fails_the_run_once_the_wait_is_over(login_env: dict[str, str]) -> None:

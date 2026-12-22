@@ -22,7 +22,7 @@ from dotagent.core.types import FrozenModel
 from dotagent.llm.router import parse_model_ref
 from dotagent.server import UI_SOURCE
 from dotagent.server.context import ServerContext
-from dotagent.server.sending import SendingKind, send_once, sent_target
+from dotagent.server.sending import SendingKind, send_once, sent_target, settled_target
 from dotagent.server.views import (
     MoveRequest,
     QueuedFile,
@@ -241,6 +241,9 @@ async def _place_message(ctx: ServerContext, thread_id: str, sent: QueueMessageR
     again with its ``key`` is not queued twice (:func:`send_once`). Sent with ``steer`` (item 2441), it is routed
     as any message is, and where the router leaves it here it goes into the run at work rather than the queue."""
     store: Store = ctx.runtime.store
+    settled: str | None = await settled_target(store, "queue", sent.key)
+    if settled is not None:
+        return await queue_receipt(ctx, thread_id, settled)
     chosen: MessageChoices = await ctx.manager.chat_message_choices(
         thread_id, sent_choices(sent), sent.model_fields_set
     )

@@ -12,6 +12,7 @@ from dotagent.agent.loop_state import (
     LOOP_STATE_EVENT,
     KeptLoopState,
     LoopState,
+    load_loop_state,
     masked_loop_state,
     remember_loop_state,
 )
@@ -113,9 +114,22 @@ async def test_a_state_stored_already_is_not_stored_again_until_it_or_the_secret
         await store.close()
 
 
-def test_a_snapshot_of_an_older_and_of_a_newer_release_is_read() -> None:
-    """An older one has no facts of the run's calls (item 3786); a newer one may have a field this release has not."""
-    data: dict[str, JsonValue] = _states()[-1].model_dump(mode="json")
+async def test_a_snapshot_of_an_older_and_of_a_newer_release_is_read(tmp_path: Path) -> None:
+    """An older one has no facts of the run's calls (item 3786); a newer one may have a field this release has not, of
+    its own or of the ledger, the ladder and the facts in it (item 3795)."""
+    state: LoopState = _states()[-1]
+    data: dict[str, JsonValue] = state.model_dump(mode="json")
     older: dict[str, JsonValue] = {name: value for name, value in data.items() if name not in ("facts", "used_tools")}
-    assert LoopState.model_validate(older).facts == new_facts()
-    assert LoopState.model_validate({**data, "of_a_later_release": 1}) == _states()[-1]
+    newer: dict[str, JsonValue] = {
+        name: {**value, "of_a_later_release": 1} if isinstance(value, dict) else value for name, value in data.items()
+    }
+    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "images")
+    try:
+        bus: EventBus = EventBus(store)
+        await bus.emit("older", LOOP_STATE_EVENT, older, True)
+        await bus.emit("newer", LOOP_STATE_EVENT, {**newer, "of_a_later_release": 1}, True)
+        read: LoopState | None = await load_loop_state(store, "older")
+        assert read is not None and read.facts == new_facts()
+        assert await load_loop_state(store, "newer") == state
+    finally:
+        await store.close()

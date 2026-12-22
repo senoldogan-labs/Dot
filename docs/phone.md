@@ -554,7 +554,10 @@ the bot's header.
    banner's place at once, keeping one small **Try again**; Diagnose stays in Settings › Mac. Any other failure
    (a refused key, a server error) keeps the banner and the line stands back, so the two never pile up. Messages and supported queue changes go into a durable outbox and
    send in order when the link returns. A message keeps the same idempotency key across retries. If the Mac says it is
-   already sending a message, the phone checks for a receipt instead of posting it again. Stops and answers to cards
+   already sending a message, the phone checks for a receipt instead of posting it again. When a message got no answer,
+   one that could not be read or an error, its receipt is asked before it is called not sent; with none to be had, the
+   phone says that it could not confirm it. A message sent again that the Mac has taken is answered as taken, though its
+   files are gone since (item 3708). Stops and answers to cards
    can pass that message, and a new chat that waits for the chat list; other messages stay in order. What the Mac refuses
    of a stop, a reaction or a queue change is said once in the chat, and a message it did not remove shows again in the
    queue (item 3639). If there is still no receipt after two minutes, the phone

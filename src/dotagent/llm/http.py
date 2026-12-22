@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 import ssl
+import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import aclosing
 
@@ -12,6 +13,7 @@ from pydantic import JsonValue
 
 from dotagent.core.errors import (
     ProviderAuthError,
+    ProviderBusyError,
     ProviderHttpError,
     ProviderIncompleteReplyError,
     ProviderProtocolError,
@@ -22,7 +24,7 @@ from dotagent.core.errors import (
 )
 from dotagent.core.text import framed_lines, redact_secrets, stream_lines, strip_blobs
 from dotagent.core.types import FrozenModel, JsonObject
-from dotagent.llm.provider_errors import StatusClassifier, parse_retry_after, parse_wire_error
+from dotagent.llm.provider_errors import StatusClassifier, WireError, parse_retry_after, parse_wire_error
 
 _RETRYABLE_STATUS: frozenset[int] = frozenset({408, 409, 425, 429, 500, 502, 503, 504, 520, 521, 522, 524, 529})
 # A server asking for a longer pause than this is not slept through inside the connector: the error goes to the run
@@ -145,7 +147,11 @@ async def raise_for_provider_status(response: httpx.Response, context: JsonObjec
     detail: JsonObject = {**context, "response_body": redact_secrets(body)[:4000]}
     if cut:
         detail["response_body_cut"] = True
-    raise classify(response.status_code, parse_wire_error(body), parse_retry_after(response.headers), detail)
+    wire: WireError | None = parse_wire_error(body)
+    wait_s: float | None = parse_retry_after(response.headers, time.time())
+    if wait_s is None and wire is not None:
+        wait_s = wire.retry_after_s
+    raise classify(response.status_code, wire, wait_s, detail)
 
 
 def is_retryable_provider_error(exc: Exception) -> bool:
@@ -162,7 +168,7 @@ def is_retryable_provider_error(exc: Exception) -> bool:
 
 
 def retry_after_hint(exc: Exception) -> float | None:
-    if isinstance(exc, ProviderRateLimitError):
+    if isinstance(exc, ProviderRateLimitError | ProviderBusyError):
         return exc.retry_after_s
     return None
 

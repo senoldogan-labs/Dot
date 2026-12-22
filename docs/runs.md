@@ -1304,7 +1304,8 @@ lists the pages with their depth, size and how they were read, the addresses lef
 addresses were found within the scope but not read. What the pages and their links wrote of the index (their
 addresses, their titles clipped to 200 characters, the addresses left out, the ones `robots.txt` disallows) stands in a
 fence of its own (with the scope's move and the sites its pages linked to outside the scope, by how many links each), and the lines outside it are Dot's; the links listed for a page that is not there, and the JSON of
-the `fields` mode, are fenced the same way (item 554). A page that shows little text without JavaScript (fewer than 400
+the `fields` mode, are fenced the same way (item 554). A page is downloaded up to `[web] fetch_max_bytes` (3 MB) and a PDF up
+to `pdf_max_bytes` (30 MB), told by its type or its first bytes (item 3704). A page that shows little text without JavaScript (fewer than 400
 characters and three or more script tags) is rendered once in Dot's own browser tab and read from the screen
 (`render = "auto"`; `"never"` fetches only, `"always"` renders every page); PDFs are read as `web_fetch` reads them. A
 page that cannot be read (a character set nobody knows, a PDF that is locked or will not open) is left out with its
@@ -1489,7 +1490,9 @@ Markdown files a crawl wrote, read as a file even when the name looks like an ad
 is checked against the source, so the result says per field whether the value is `verified`; a value whose quote the
 source does not hold is kept and marked `verified: false`, a claim to treat as one, and so is a value the main model
 gave without a quote. A file's text goes to the main model, so a file in a protected location is refused, as `read_file`
-refuses it. A source that cannot be read or extracted is listed under "Not extracted" with the reason; while the main
+refuses it. A file over `[web] fetch_max_bytes` (3 MB), and a PDF of the web whose text is longer than that many
+characters, is not extracted, and the reason says how to read it instead (item 3704). A source that cannot be read or
+extracted is listed under "Not extracted" with the reason; while the main
 model is paused after a quota, rate-limit or key error, no source is read or sent to it, and each is listed with the
 pause (item 240); of the sources read at once, those already sent when the pause came are the one exception, as one
 whose text was being read when it came is checked again before it is sent. At most 20 sources and 20 fields per call.
