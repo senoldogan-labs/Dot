@@ -74,6 +74,8 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
         case photoMissing(name: String)
         case attachmentMissing(name: String)
         case uploadCancelled
+        /// The owner pressed Stop in its chat before it left the phone.
+        case heldByStop
         /// The Mac's disk is below the floor Dot keeps free (507): nothing is written until there is room (item 2108).
         case macDiskFull
         /// No answer came, try after try, while the link read as up (item 2108).
@@ -99,11 +101,14 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
     /// steer kept by a build before routing, which still goes straight to its run, so that a steer whose answer was lost
     /// is never sent again under another of the daemon's kinds of key (plan §11). Fixed when the item is made.
     public let routesSteer: Bool?
+    /// Whether the message was on its way to the Mac at least once: set before its key is sent, after its files are up. `nil`
+    /// for an item kept by a build before this was recorded.
+    var keyLeft: Bool?
     /// A separate, durable budget starts on the first 'being sent already' reply.
     var receiptDeadline: Double?
 
     private enum CodingKeys: String, CodingKey {
-        case id, action, kind, createdAt, attempts, phase, failure, routesSteer, receiptDeadline
+        case id, action, kind, createdAt, attempts, phase, failure, routesSteer, keyLeft, receiptDeadline
     }
 
     public init(id: String, action: Action, createdAt: Double) {
@@ -115,6 +120,7 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
         self.action = action
         self.kind = Self.kind(of: action)
         self.routesSteer = routesSteer
+        self.keyLeft = false
         self.createdAt = createdAt
         self.attempts = 0
         self.phase = .waiting
@@ -166,6 +172,17 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
 
     public var isMessage: Bool { kind != nil }
 
+    /// Whether the Mac cannot have the message: nothing but its files has left the phone.
+    var isStillHere: Bool { isMessage && !(keyLeft ?? (attempts > 0)) }
+
+    /// Whether it makes a message of the Mac's queue start or reach the work.
+    var startsQueued: Bool {
+        switch action {
+        case .sendQueuedNow, .steerQueued, .resumeQueue: true
+        default: false
+        }
+    }
+
     /// How many of the message's files the Mac has kept so far (item 2109).
     public var uploadedCount: Int {
         switch action {
@@ -200,6 +217,7 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
         copy.phase = phase
         copy.failure = failure
         copy.failures = failures
+        copy.keyLeft = keyLeft
         copy.receiptDeadline = receiptDeadline
         return copy
     }
@@ -219,6 +237,7 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
         copy.phase = phase
         copy.failure = failure
         copy.failures = failures
+        copy.keyLeft = keyLeft
         copy.receiptDeadline = receiptDeadline
         return copy
     }

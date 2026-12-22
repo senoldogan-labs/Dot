@@ -15,6 +15,12 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(helperReportHead(HelperReport(report: "Done.", agentId: "agt_1", agentName: "X Radar")), "X Radar reported back")
     }
 
+    /// A press the owner's own Stop dropped on the phone is not laid at the Mac's door (item 3889).
+    func testAPressDroppedByAStopSaysSo() throws {
+        let press = OutboxItem(id: "k", action: .resumeQueue(thread: "thr_1"), createdAt: 0)
+        XCTAssertEqual(refusedDoingWords(try XCTUnwrap(RefusedDoing(press, failure: .heldByStop))), "That did not go through: you pressed Stop first")
+    }
+
     func testApprovalTargetShowsInvisibleFormatting() {
         XCTAssertEqual(
             reviewedApprovalText("Türkçe\u{202E}中文\u{00AD}\u{E0100}"),
