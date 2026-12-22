@@ -88,6 +88,8 @@ def _real_facts() -> TargetFacts:
 
         listed: tuple[AppInfo, ...] = apps.list_apps()
         windows: tuple[WindowInfo, ...] = screen.windows_on_screen()
+        if not windows:  # the menu bar alone is one: a list of none was not read (item 3825)
+            raise DesktopError("macOS listed no window on the screen", {})
         front: AppInfo | None = next((app for app in listed if app.frontmost), None)
         return TargetFacts(
             screen.screen_state(windows),

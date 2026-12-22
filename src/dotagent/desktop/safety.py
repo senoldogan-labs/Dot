@@ -127,7 +127,8 @@ _SECRETS_NAME_PARTS: tuple[str, ...] = (
 )
 _SECRETS_NAMES: frozenset[str] = frozenset({"passwords"})
 _SETTINGS_BUNDLES: frozenset[str] = frozenset({"com.apple.systempreferences"})
-# The programs in whose windows macOS asks for a permission, a password or Touch ID. Not every one is registered as an
+# The programs in whose windows macOS asks for a permission, a password, Touch ID or a go to open a downloaded
+# program. Not every one is registered as an
 # application, so each is known by the name of its process too, which macOS does not translate.
 _PROMPT_BUNDLES: frozenset[str] = frozenset(
     {
@@ -136,6 +137,8 @@ _PROMPT_BUNDLES: frozenset[str] = frozenset(
         "com.apple.securityagent",
         "com.apple.localauthentication.uiagent",
         "com.apple.localauthenticationremoteservice",
+        "com.apple.coreservices.uiagent",
+        "com.apple.corelocationagent",
     }
 )
 _PROMPT_NAMES: frozenset[str] = frozenset(
@@ -145,6 +148,8 @@ _PROMPT_NAMES: frozenset[str] = frozenset(
         "securityagent",
         "coreautha",
         "localauthenticationremoteservice",
+        "coreservicesuiagent",
+        "corelocationagent",
     }
 )
 # Dot's own desktop shell (``identifier`` of desktop/src-tauri/tauri.conf.json): its window shows the approvals, the
