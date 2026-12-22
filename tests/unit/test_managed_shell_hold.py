@@ -105,7 +105,8 @@ async def test_busy_then_inert_lease_does_not_unpause_the_agent(tmp_path, monkey
     with pytest.raises(HoldRefused, match="finishing"):
         w.take()
     w.publish.set()
-    assert await asyncio.wait_for(w.signals.get(), 2) is True
+    # A command with its own answer has no receipt any more; what it left running is stopped for the owner all the same.
+    assert await asyncio.wait_for(w.signals.get(), 2) is not background
     if not background:
         with pytest.raises(owned_shell.DesktopInputPaused, match="before releasing"):
             await work
