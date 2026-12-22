@@ -50,7 +50,7 @@ final class PairedStateTests: XCTestCase {
             let session: URLSession = URLSession(configuration: configuration)
             let host: DaemonHost = DaemonHost(name: "other.tail0a1b2.ts.net", origin: URL(string: "https://other.tail0a1b2.ts.net")!)
             let api: DaemonAPI = DaemonAPI(host: host, key: StubMac.key, session: session, streamSession: session)
-            let asks: PhoneAskLoop = PhoneAskLoop(api: api, handler: PhoneAsks(), clock: SystemClock())
+            let asks: PhoneAskLoop = PhoneAskLoop(api: api, handler: PhoneAsks(isOnScreen: PhoneAsks.appIsOnScreen), clock: SystemClock())
             let engine: Engine = Engine(
                 api: api, folder: folder, link: LinkWatcher(initial: .down), clock: SystemClock(), jitter: { 0 }, phoneAsks: asks)
             return .ready(host, engine, asks)
