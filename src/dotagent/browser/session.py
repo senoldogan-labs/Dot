@@ -4722,7 +4722,7 @@ class BrowserSession:
             return await self._assemble(thread, fresh, capture, capture.rendered, "full")
 
     async def fill_from_vault(
-        self, thread_id: str, fills: Sequence[VaultFill], fills_on: Callable[[str], bool]
+        self, thread_id: str, fills: Sequence[VaultFill], fills_on: Callable[[str], bool], asked: str | None
     ) -> PageView:
         """Fill a login of the owner's password manager or of Dot's vault into the thread's current tab (items 493 and
         621), each part into its field, once the page is one of the login's sites (``fills_on`` of its address) and
@@ -4734,11 +4734,19 @@ class BrowserSession:
         hidden, in every mode, and with the value of every field Dot filled. From the first value on, what Dot does by
         what a value is (keeping it out of the addresses a page sends, marking a field again) is done to the
         documents of the origin of the field it was typed into, in this tab, alone (:class:`HeldValue`): no script of
-        a run runs in the tab while it is open, and no other tab is held to the value."""
+        a run runs in the tab while it is open, and no other tab is held to the value. ``asked`` is the address the
+        fill was asked for, when it was asked for one: a page that wrote itself another since is not filled, even on
+        the same site (item 3813)."""
         async with self._locked(thread_id) as thread:
             tab: Tab = await self._current_tab(thread)
             await self._enforce_landing(tab)
             self._refuse_fill(tab.page.url, fills_on, [fill.kind for fill in fills])
+            if asked is not None and tab.page.url != asked:
+                raise BrowserError(
+                    "nothing was filled: the page changed since this call was asked for; look at the page and call "
+                    "again",
+                    {"asked": asked, "url": tab.page.url},
+                )
             if thread.scripted:
                 # A script may have left a listener that copies what is typed: in its page, in a tab it opened, in a
                 # page Chrome brings back from its cache.
@@ -4914,7 +4922,8 @@ class BrowserSession:
                 # The cookies of the page the script runs in: held before it runs as well as after, so that one it
                 # deletes or overwrites is hidden too, and for the rest of the chat (item 533).
                 self._cookie_values.setdefault(thread_id, set()).update(await cookie_secrets(tab.page, address))
-            # Last, with no wait between this and the script.
+            # Last before the script. Finding the elements of ``refs`` waits on the page, but they are of this document:
+            # one the tab went to meanwhile is given neither them nor the script.
             _require_asked_page(tab.page.url, asked_page)
             thread.scripted = True
             tab.page.on("request", seen)

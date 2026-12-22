@@ -106,7 +106,7 @@ class _Browser:
     async def fresh_for_login(self, thread_id: str, fills_on: object, kinds: object) -> PageView | None:
         return None  # no script ran in the chat's tabs
 
-    async def fill_from_vault(self, thread_id: str, fills: object, allowed: object) -> PageView:
+    async def fill_from_vault(self, thread_id: str, fills: object, allowed: object, asked: object) -> PageView:
         return _view()
 
 

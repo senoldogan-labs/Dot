@@ -50,7 +50,7 @@ from dotagent.memory.words import lowercase, search_terms
 from dotagent.secrets import mask_filled
 from dotagent.store.db import MemoryBrief, Store
 from dotagent.store.kinds import REVIEW_PLAN, KindPlan, MemoryKind, NoteKind, kind_rank
-from dotagent.store.models import AwakeNotes, MemoryRecord, MemoryRewrite, MemoryScore
+from dotagent.store.models import AwakeNotes, MemoryRecord, MemoryRewrite, MemoryScore, SeenNote
 
 log = get_logger("dotagent.memory")
 
@@ -901,7 +901,7 @@ async def rewrite_memory_note(
     run_id: str,
     tainted: bool,
     new_expiry: float | None,
-    seen_at: float | None,
+    seen: SeenNote | None,
 ) -> MemoryRewrite:
     """A run's rewrite of a note. A note the owner wrote, pinned or corrected on the Memory page keeps its words,
     author, mark and time, and the rewrite waits beside it for the owner as a proposal, marked as from outside content
@@ -912,12 +912,12 @@ async def rewrite_memory_note(
     that had read content third parties can author leaves the note tainted, and a clean one leaves the mark a note
     had. ``new_expiry`` is when the corrected fact stops holding, so that it does not run out on the old clock (item
     1143); ``None`` keeps the time the note had, a lasting note lasting. The store judges which of the two in the write
-    itself. ``seen_at`` is the ``updated_at`` of the note the rewrite was judged for (item 3711): a note changed since
-    is a conflict, and nothing is written; ``None`` for a rewrite of the note as it stands."""
+    itself. ``seen`` is the note as the rewrite was judged for it (items 3711 and 3813): one whose words or tags changed
+    since is a conflict, and nothing is written; ``None`` for a rewrite of the note as it stands."""
     await index.store.get_memory(memory_id)
     text, vector = await _embedded(index, content)
     return await index.store.update_memory(
-        memory_id, text, normalize_tags(tags), vector, run_id, tainted, new_expiry, seen_at
+        memory_id, text, normalize_tags(tags), vector, run_id, tainted, new_expiry, seen
     )
 
 
@@ -928,14 +928,14 @@ async def propose_memory_rewrite(
     tags: Sequence[str],
     run_id: str,
     tainted: bool,
-    seen_at: float | None,
+    seen: SeenNote | None,
 ) -> MemoryRecord:
     """A run's rewrite of a note that waits for the owner whoever wrote the note (item 1865: the run is a scheduled
     task's, a watcher's or a helper's, which change no note on their own): the text is checked as a note's is, and the
     owner takes it or drops it as the change proposed for one of their notes (:func:`take_proposed_change`).
-    ``seen_at`` as for :func:`rewrite_memory_note`."""
+    ``seen`` as for :func:`rewrite_memory_note`."""
     text: str = checked_text(content, index.config.max_chars)
-    return await index.store.propose_memory_change(memory_id, text, normalize_tags(tags), run_id, tainted, seen_at)
+    return await index.store.propose_memory_change(memory_id, text, normalize_tags(tags), run_id, tainted, seen)
 
 
 async def take_proposed_change(index: MemoryIndex, memory_id: str, at: float) -> MemoryRecord:

@@ -163,6 +163,7 @@ from dotagent.store.models import (
     ScheduleFiring,
     ScheduleOptions,
     ScheduleRecord,
+    SeenNote,
     SentClaim,
     SentMessage,
     ShownPage,
@@ -1302,6 +1303,14 @@ def _merged_sources(text: str | None, memory_id: str) -> tuple[MergedSource, ...
         ) from exc
 
 
+def _as_seen(seen: SeenNote | None) -> tuple[float | None, float | None, str | None, str | None]:
+    """The parameters of :data:`_AS_SEEN`; ``None`` holds the write to nothing."""
+    if seen is None:
+        return None, None, None, None
+    tags: str | None = None if seen.tags is None else ",".join(seen.tags)
+    return seen.updated_at, seen.updated_at, tags, tags
+
+
 def _memory(row: aiosqlite.Row) -> MemoryRecord:
     tags: str = row["tags"]
     return MemoryRecord(
@@ -1650,6 +1659,9 @@ _ADDED_MEMORY_COLUMNS: tuple[tuple[str, str], ...] = (
 # The notes the owner wrote or approved, as a condition on ``memories`` with the owner's correction mark as its one
 # parameter: their own, one they pinned, one whose words they corrected on the Memory page.
 _OWNER_APPROVED: str = "(source_run IS NULL OR pinned_at IS NOT NULL OR edited_by = ?)"
+# That a note stands as a write was judged for it, as a condition on ``memories``; its parameters are
+# :func:`_as_seen`'s.
+_AS_SEEN: str = "(? IS NULL OR updated_at = ?) AND (? IS NULL OR tags = ?)"
 # The status of a schedule switched off because the agent its runs ran as was deleted (item 462); switching it on
 # again, as Dot or as another agent, clears it as it clears item 458's.
 AGENT_DELETED_STATUS: str = "switched off: its agent was deleted"
@@ -8083,7 +8095,7 @@ class Store:
         source_run: str,
         tainted: bool,
         new_expiry: float | None,
-        seen_at: float | None,
+        seen: SeenNote | None,
     ) -> MemoryRewrite:
         """A run's rewrite of a memory's text and tags. A note the owner wrote, pinned or corrected
         (:data:`_OWNER_APPROVED`) keeps its words, author, mark and time: the rewrite waits beside it as a proposal of
@@ -8092,11 +8104,12 @@ class Store:
         written now by ``source_run``: a tainted run's rewrite marks it tainted, a clean one leaves the mark it had, the
         owner's correction mark comes off (this text is the run's), and ``new_expiry`` is when it now stops holding
         (``None`` keeps the time it had). Which of the two is judged in the write itself, so that a pin made while the
-        rewrite waits on its embedding holds. With ``seen_at``, the ``updated_at`` of the note the rewrite was judged
-        for (item 3711), a note changed since is a conflict and nothing is written, a proposal neither."""
+        rewrite waits on its embedding holds. With ``seen``, the note as the rewrite was judged for it (item 3711), a
+        note changed since is a conflict and nothing is written, a proposal neither. Its tags count besides its
+        ``updated_at``, which a retag leaves as it is (:meth:`set_memory_tags`, item 3813)."""
         proposed = await self._db.execute(
             "UPDATE memories SET proposed_content = ?, proposed_tags = ?, proposed_by = ?, proposed_tainted = ?,"
-            f" proposed_at = ? WHERE id = ? AND {_OWNER_APPROVED} AND (? OR updated_at = ?)",
+            f" proposed_at = ? WHERE id = ? AND {_OWNER_APPROVED} AND {_AS_SEEN}",
             (
                 content,
                 ",".join(tags),
@@ -8105,8 +8118,7 @@ class Store:
                 time.time(),
                 memory_id,
                 OWNER_EDIT,
-                seen_at is None,
-                seen_at,
+                *_as_seen(seen),
             ),
         )
         if proposed.rowcount == 1:
@@ -8122,7 +8134,7 @@ class Store:
             int(tainted),
             None,
             new_expiry,
-            seen_at=seen_at,
+            seen=seen,
         )
         return MemoryRewrite(record=record, proposed=False)
 
@@ -8174,15 +8186,15 @@ class Store:
         tags: Sequence[str],
         source_run: str,
         tainted: bool,
-        seen_at: float | None,
+        seen: SeenNote | None,
     ) -> MemoryRecord:
         """Keep a run's rewrite of note ``memory_id`` beside it as the change proposed to the owner, whoever wrote the
         note (item 1865: a scheduled task, a watcher's task or a helper changes no note on its own); the note stays.
-        ``seen_at`` as for :meth:`update_memory`."""
+        ``seen`` as for :meth:`update_memory`."""
         updated = await self._db.execute(
             "UPDATE memories SET proposed_content = ?, proposed_tags = ?, proposed_by = ?, proposed_tainted = ?,"
-            " proposed_at = ? WHERE id = ? AND (? OR updated_at = ?)",
-            (content, ",".join(tags), source_run, int(tainted), time.time(), memory_id, seen_at is None, seen_at),
+            f" proposed_at = ? WHERE id = ? AND {_AS_SEEN}",
+            (content, ",".join(tags), source_run, int(tainted), time.time(), memory_id, *_as_seen(seen)),
         )
         if updated.rowcount == 0:
             await self.get_memory(memory_id)
@@ -8222,8 +8234,9 @@ class Store:
         """The user's rewrite of a memory's text and tags, as :meth:`update_memory`; in the same write the mark of
         having been saved while reading outside content comes off, as the user vouches for the text they save (item
         384), and the note is marked as the owner's correction so a run that wrote it is handed the new text."""
+        seen: SeenNote | None = None if seen_at is None else SeenNote(updated_at=seen_at, tags=None)
         return await self._rewrite_memory(
-            memory_id, content, tags, vector, source_run, "?", 0, OWNER_EDIT, None, seen_at=seen_at
+            memory_id, content, tags, vector, source_run, "?", 0, OWNER_EDIT, None, seen=seen
         )
 
     async def _rewrite_memory(
@@ -8238,7 +8251,7 @@ class Store:
         edited_by: str | None,
         new_expiry: float | None,
         *,
-        seen_at: float | None = None,
+        seen: SeenNote | None = None,
     ) -> MemoryRecord:
         """The statements of a rewrite, committed together; ``mark`` is how the note's mark is set from ``tainted``,
         ``edited_by`` is who corrected it apart from the author (``None`` when the rewrite is a run's), and
@@ -8252,7 +8265,7 @@ class Store:
             f"UPDATE memories SET content = ?, tags = ?, updated_at = ?, source_run = ?, tainted = {mark},"
             " edited_by = ?, expires_at = CASE WHEN pinned_at IS NOT NULL OR source_run IS NULL THEN expires_at"
             " ELSE COALESCE(?, expires_at) END, origin = CASE WHEN source_run IS ? THEN origin ELSE ? END WHERE id = ?"
-            " AND (? OR updated_at = ?)",
+            f" AND {_AS_SEEN}",
             (
                 content,
                 tag_text,
@@ -8264,12 +8277,11 @@ class Store:
                 source_run,
                 origin,
                 memory_id,
-                seen_at is None,
-                seen_at,
+                *_as_seen(seen),
             ),
         )
         if updated.rowcount == 0:
-            if seen_at is not None:
+            if seen is not None:
                 await self.get_memory(memory_id)
                 raise RunConflict("this note changed; read it again", {"memory_id": memory_id})
             # The note was deleted while its rewrite waited on the embedding (item 556): nothing of it is written, as
