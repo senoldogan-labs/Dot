@@ -1,7 +1,6 @@
 """Read a proved gallery or Saved asset, keeping the checked file open until its bytes are served."""
 
 import asyncio
-import base64
 import os
 import threading
 from collections import OrderedDict
@@ -17,7 +16,7 @@ from starlette.background import BackgroundTask
 from dotagent.agent.attachments import MAX_ATTACHMENT_BYTES
 from dotagent.core.errors import InvalidValueError, NotFoundError, ToolExecutionError
 from dotagent.core.held import held_folder, open_regular
-from dotagent.core.images import encode_image
+from dotagent.core.images import THUMBNAIL_SOURCE_PIXELS, SourcePixelLimitError, encode_jpeg
 from dotagent.previews.paths import HEAD_BYTES, image_type, located_file, playable_type
 from dotagent.store.models import GalleryAsset, GalleryKind
 
@@ -105,7 +104,9 @@ def _draw_thumbnail(file: BufferedReader) -> bytes:
     if len(data) > MAX_ATTACHMENT_BYTES:
         raise InvalidValueError("This photo is too large for a thumbnail.", {})
     try:
-        return base64.b64decode(encode_image(data, _THUMB_EDGE, 75).image.data_b64)
+        return encode_jpeg(data, _THUMB_EDGE, 75, THUMBNAIL_SOURCE_PIXELS).data
+    except SourcePixelLimitError as error:
+        raise InvalidValueError("This photo is too large for a thumbnail.", {}) from error
     except ToolExecutionError as error:
         raise InvalidValueError("This photo could not be opened.", {}) from error
 

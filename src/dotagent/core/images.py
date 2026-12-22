@@ -2,10 +2,11 @@
 
 import base64
 import io
+import struct
 import threading
 import zlib
 
-from PIL import Image
+from PIL import ExifTags, Image, ImageOps
 
 from dotagent.core.errors import ToolExecutionError
 from dotagent.core.types import FrozenModel
@@ -15,6 +16,12 @@ from dotagent.llm.types import ImageData
 # ValueError for a chunk that is cut short or a text that inflates past its limit (Pillow 13 raises it where 12 raised
 # an OSError), and DecompressionBombError for a picture that says it is larger than Pillow will draw.
 UNREADABLE_IMAGE: tuple[type[Exception], ...] = (OSError, ValueError, Image.DecompressionBombError)
+
+
+# The largest canvas a thumbnail is drawn from: fits a 48-megapixel camera photo.
+THUMBNAIL_SOURCE_PIXELS: int = 64_000_000
+# The largest canvas a picture for a model is read from: where Pillow itself refuses one, so a long screenshot goes.
+MODEL_SOURCE_PIXELS: int = 178_956_970
 
 
 class EncodedImage(FrozenModel):
@@ -36,29 +43,81 @@ def _flatten(picture: Image.Image) -> Image.Image:
     return picture.convert("RGB")
 
 
-def encode_image(data: bytes, max_edge: int, quality: int) -> EncodedImage:
-    """Decode ``data``, shrink so the longest edge is at most ``max_edge``, and re-encode as JPEG."""
+class SourcePixelLimitError(ToolExecutionError):
+    """The photo's canvas exceeds the preview budget."""
+
+
+class JpegPreview(FrozenModel):
+    """JPEG bytes and their dimensions in display orientation, before and after shrinking."""
+
+    data: bytes
+    width: int
+    height: int
+    source_width: int
+    source_height: int
+
+
+def _shrink_for_preview(picture: Image.Image, max_edge: int) -> Image.Image:
+    # Indexed and one-bit readers force nearest-neighbour sampling, even when asked for Lanczos. Blend colours,
+    # not indices. Leave JPEG untouched so thumbnail can request a reduced decode from its reader.
+    if picture.mode in ("P", "1") and max(picture.size) > max_edge:
+        has_alpha = "transparency" in picture.info or (picture.palette is not None and picture.palette.mode == "RGBA")
+        picture = picture.convert("RGBA" if has_alpha else ("L" if picture.mode == "1" else "RGB"))
+    elif picture.mode.startswith("I") and max(picture.size) > max_edge:
+        # Pillow cannot shrink a 16-bit scan in steps, as it does one much larger than asked for.
+        picture = _flatten(picture)
+    picture.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+    return picture
+
+
+def _turned(picture: Image.Image) -> tuple[Image.Image, bool]:
+    """``picture`` as its camera says it stands, and whether its sides changed places. A picture whose camera data
+    cannot be read is good all the same: it stays as it is."""
+    try:
+        sideways: bool = picture.getexif().get(ExifTags.Base.Orientation) in (5, 6, 7, 8)
+        return ImageOps.exif_transpose(picture), sideways
+    except (SyntaxError, struct.error, ValueError, TypeError, KeyError):
+        return picture, False
+
+
+def encode_jpeg(data: bytes, max_edge: int, quality: int, most_pixels: int) -> JpegPreview:
+    """Bound the source before decoding; let readers that support it decode near the requested size."""
     try:
         with Image.open(io.BytesIO(data)) as opened:
             source_width, source_height = opened.size
-            picture: Image.Image = _flatten(opened)
+            if source_width * source_height > most_pixels:
+                raise SourcePixelLimitError(
+                    "the image exceeds the source pixel limit",
+                    {"width": source_width, "height": source_height, "limit": most_pixels},
+                )
+            preview = _shrink_for_preview(opened, max_edge)
+            preview.load()
+            preview, sideways = _turned(preview)
+            if sideways:
+                source_width, source_height = source_height, source_width
+            flat = preview if preview.mode == "RGB" else _flatten(preview)
+            buffer = io.BytesIO()
+            flat.save(buffer, format="JPEG", quality=quality, optimize=True)
+            return JpegPreview(
+                data=buffer.getvalue(),
+                width=flat.width,
+                height=flat.height,
+                source_width=source_width,
+                source_height=source_height,
+            )
     except UNREADABLE_IMAGE as exc:
         raise ToolExecutionError("the data is not a readable image", {"bytes": len(data), "error": str(exc)}) from exc
-    longest: int = max(source_width, source_height)
-    if longest > max_edge:
-        ratio: float = max_edge / longest
-        picture = picture.resize(
-            (max(1, round(source_width * ratio)), max(1, round(source_height * ratio))), Image.Resampling.LANCZOS
-        )
-    buffer: io.BytesIO = io.BytesIO()
-    picture.save(buffer, format="JPEG", quality=quality, optimize=True)
-    encoded: str = base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def encode_image(data: bytes, max_edge: int, quality: int) -> EncodedImage:
+    """Encode the JPEG as base64 only for callers that send an image to a model."""
+    preview = encode_jpeg(data, max_edge, quality, MODEL_SOURCE_PIXELS)
     return EncodedImage(
-        image=ImageData(media_type="image/jpeg", data_b64=encoded),
-        width=picture.width,
-        height=picture.height,
-        source_width=source_width,
-        source_height=source_height,
+        image=ImageData(media_type="image/jpeg", data_b64=base64.b64encode(preview.data).decode("ascii")),
+        width=preview.width,
+        height=preview.height,
+        source_width=preview.source_width,
+        source_height=preview.source_height,
     )
 
 

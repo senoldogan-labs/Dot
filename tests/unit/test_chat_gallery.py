@@ -16,7 +16,7 @@ from pytest import MonkeyPatch
 
 from dotagent.agent.attachments import attachment_summary, store_attachment
 from dotagent.core.errors import InvalidValueError, NotFoundError
-from dotagent.core.images import EncodedImage
+from dotagent.core.images import JpegPreview
 from dotagent.llm.types import ImageData
 from dotagent.previews import delivery
 from dotagent.previews.quicklook import open_quick_look
@@ -118,14 +118,14 @@ async def test_gallery_pages_are_scoped_and_gallery_save_uses_saved_outputs(
             image = next(item for item in items if item["source_ref"] == photo.id)
             assert image["message_id"] == f"u:{ours.id}"
             images_encoded = 0
-            encode = delivery.encode_image
+            encode = delivery.encode_jpeg
 
-            def count_encoding(data: bytes, max_edge: int, quality: int) -> EncodedImage:
+            def count_encoding(data: bytes, max_edge: int, quality: int, most_pixels: int) -> JpegPreview:
                 nonlocal images_encoded
                 images_encoded += 1
-                return encode(data, max_edge, quality)
+                return encode(data, max_edge, quality, most_pixels)
 
-            monkeypatch.setattr(delivery, "encode_image", count_encoding)
+            monkeypatch.setattr(delivery, "encode_jpeg", count_encoding)
             thumbs = await asyncio.gather(*(client.get(image["thumbnail_url"]) for _ in range(3)))
             assert all(thumb.status_code == 200 and thumb.headers["content-type"] == "image/jpeg" for thumb in thumbs)
             assert images_encoded == 1
@@ -281,9 +281,9 @@ async def test_thumbnails_draw_on_their_own_bounded_pool(tmp_path: Path, monkeyp
     release = threading.Event()
     full = asyncio.Event()
     loop = asyncio.get_running_loop()
-    encode = delivery.encode_image
+    encode = delivery.encode_jpeg
 
-    def slow_encoding(data: bytes, max_edge: int, quality: int) -> EncodedImage:
+    def slow_encoding(data: bytes, max_edge: int, quality: int, most_pixels: int) -> JpegPreview:
         nonlocal drawing, most
         with count:
             drawing += 1
@@ -293,9 +293,9 @@ async def test_thumbnails_draw_on_their_own_bounded_pool(tmp_path: Path, monkeyp
         release.wait(10)
         with count:
             drawing -= 1
-        return encode(data, max_edge, quality)
+        return encode(data, max_edge, quality, most_pixels)
 
-    monkeypatch.setattr(delivery, "encode_image", slow_encoding)
+    monkeypatch.setattr(delivery, "encode_jpeg", slow_encoding)
     pending = [asyncio.create_task(delivery.serve_thumbnail(asset, tmp_path, images)) for asset in assets]
     await asyncio.wait_for(full.wait(), 5)
     # Every thumbnail asked for at once leaves the threads the rest of the API runs on free.
