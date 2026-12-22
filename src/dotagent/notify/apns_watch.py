@@ -70,6 +70,7 @@ from dotagent.notify.push import (
     PUSH_KINDS,
     PushGroup,
     PushMessage,
+    followed_end,
     message_group,
     notice_message,
     push_message,
@@ -627,6 +628,8 @@ class ApnsWatch:
             await self.alert(notice, event.kind)
 
     async def _alert_for_run(self, event: EventRecord, run: RunRecord) -> None:
+        if await followed_end(self._store, event, run):
+            return
         alert: ApprovalAlert | PushMessage | None = run_alert(event, run, self._sender.topic)
         if isinstance(alert, ApprovalAlert):
             preview: TaskPreview | None = (

@@ -745,7 +745,8 @@ earlier runs.
   schedule's **History** (the newest 20 of its skips, switch-offs and tasks not tried again), and you are told of it as
   of a missed firing, once while it goes on skipping for the same reason, but not at the level "never". While a run of
   the schedule works, its status stays `running`, by which a start of Dot finds a run it cut off; the count shows
-  beside that too (item 3732).
+  beside that too (item 3732), and in `dotx schedule list` a single skip as "(1 skipped meanwhile)", which the status
+  cannot say then (item 3855).
 - How the end of a schedule's run is told on your phone and desktop (item 461): **Notifications** in its form, else
   `[scheduler] notify` (`always`, every end, by default, but one that found nothing new: a run told it is a schedule's
   says so when nothing changed for you since its last run, with `nothing_new` in its finish, and that end, done and
@@ -758,6 +759,10 @@ earlier runs.
   runs, no missed or skipped firing, no switch-off and no task not tried again, which its row, its **History** and the
   run's page still show (item 3732). A run started with **Run now** is told at every level, whatever it found, as are a
   question, an approval and a draft; a schedule deleted while its run works tells that run's end at the level it had.
+  A run the daemon's end cut and you resumed is the schedule's too: your phone tells its end once, at the schedule's
+  level, not as the end of a task of yours as well (item 3855). It is told as any task of yours when the scheduler
+  could not take it before it ended, as while the schedule works on another run, and the notification an open browser
+  shows goes by the old rule.
 - A schedule runs as Dot or as one of your bots (item 462): **Bot** in its form, Dot by default. Its runs carry the
   bot, as a chat with it does (see [Bots](agents-and-campaigns.md)): its instructions, its tools only,
   its face on the row and an "As <name>" chip under its Details. Its model is the schedule's own, else the configured one (a bot has no model of its own, item 2734); its reasoning level and approvals are the schedule's own where it

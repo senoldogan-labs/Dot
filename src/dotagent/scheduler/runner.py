@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from dotagent.agent import team_review_service
@@ -9,7 +10,7 @@ from dotagent.agent.chat_title import thread_title
 from dotagent.agent.helpers import SCHEDULE_EFFORT_EVENT
 from dotagent.agent.manager import RunManager, agent_bounds
 from dotagent.agent.owner_words import typed_words
-from dotagent.agent.resume import RESUME_SOURCE, cut_off_by, origin_run
+from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT, cut_off_by, origin_run
 from dotagent.agent.team_review import review_due
 from dotagent.config import PrReviewConfig, SchedulerConfig, UpdatesConfig
 from dotagent.core.errors import (
@@ -28,7 +29,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path, workspace_dir
 from dotagent.core.types import FrozenModel
 from dotagent.desktop.remote_hold import DesktopInputPaused
-from dotagent.events import SYSTEM_RUN_ID
+from dotagent.events import SYSTEM_RUN_ID, Subscription
 from dotagent.health.night import last_report_at, nightly_report, report_due
 from dotagent.llm.router import ModelRef, parse_model_ref
 from dotagent.llm.types import Effort, Speed
@@ -49,6 +50,7 @@ from dotagent.repair.problems import BOOK_KEY, Book, read_book
 from dotagent.restart_notice import tell_if_due
 from dotagent.runtime import Runtime
 from dotagent.scheduler import (
+    SCHEDULE_FOLLOWS_EVENT,
     SCHEDULE_MISSED_EVENT,
     SCHEDULE_RUN_ENDED_EVENT,
     SCHEDULE_SOURCE,
@@ -393,6 +395,20 @@ def late_slot_ready(now: float, next_late_start: float) -> float | None:
     return None if now < next_late_start else now + CATCH_UP_GAP_S
 
 
+async def _auxiliary(part: Callable[[float], Awaitable[None]], now: float) -> None:
+    """Do ``part``, which fires no schedule. Whatever fails in it is logged with its name and never ends the loop."""
+    try:
+        await part(now)
+    except Exception as exc:
+        log.warning(
+            "scheduler_auxiliary_part_failed",
+            part=part.__name__,
+            error=repr(exc),
+            note="the loop goes on; this part is tried again at the next tick",
+            exc_info=True,
+        )
+
+
 class Scheduler:
     """Looks for due schedules every ``tick_s`` seconds and starts a run for each, in the chat a firing goes in
     (:meth:`_firing_chat`).
@@ -656,16 +672,7 @@ class Scheduler:
             self._update_programs_if_due,
             self._health_if_due,
         ):
-            try:
-                await part(now)
-            except Exception as exc:
-                log.warning(
-                    "scheduler_auxiliary_part_failed",
-                    part=part.__name__,
-                    error=repr(exc),
-                    note="the loop goes on; this part is tried again at the next tick",
-                    exc_info=True,
-                )
+            await _auxiliary(part, now)
         try:
             await self._backfill_memory(now)
         except Exception as exc:
@@ -1053,17 +1060,31 @@ class Scheduler:
         with the last one's failures."""
         tick_s: float = self._runtime.config.scheduler.tick_s
         failed: int = 0
+        async with self._runtime.bus.subscribe_kinds(frozenset({RESUMED_EVENT})) as resumed:
+            while True:
+                try:
+                    await self.tick(time.time())
+                except ExceptionGroup:
+                    failed += 1
+                    if failed >= FAILED_TICKS_TO_END:
+                        raise
+                    log.warning("scheduler_tick_failed", failed_in_a_row=failed, ends_at=FAILED_TICKS_TO_END)
+                else:
+                    failed = 0
+                await self._rest(resumed, tick_s)
+
+    async def _rest(self, resumed: Subscription, rest_s: float) -> None:
+        """Wait ``rest_s`` seconds for the next tick, following a run resumed meanwhile at once
+        (:meth:`_follow_resumed`, item 3855): one that ended before the next tick never reached its schedule. What
+        fails there is logged, and the next tick looks again."""
+        until: float = asyncio.get_running_loop().time() + rest_s
         while True:
             try:
-                await self.tick(time.time())
-            except ExceptionGroup:
-                failed += 1
-                if failed >= FAILED_TICKS_TO_END:
-                    raise
-                log.warning("scheduler_tick_failed", failed_in_a_row=failed, ends_at=FAILED_TICKS_TO_END)
-            else:
-                failed = 0
-            await asyncio.sleep(tick_s)
+                async with asyncio.timeout_at(until):
+                    await resumed.queue.get()
+            except TimeoutError:
+                return
+            await _auxiliary(self._follow_resumed, time.time())
 
     async def _fire_alone(self, record: ScheduleRecord, now: float) -> None:
         """Fire one schedule as the store has it now: one deleted, switched off or moved since the tick listed it does
@@ -1366,12 +1387,14 @@ class Scheduler:
     async def _adopt_resumed(self, record: ScheduleRecord) -> None:
         """Keep as the schedule's run at work one that was resumed by hand (item 553): the daemon's end cut a firing's
         run, the owner pressed Resume, and the run that goes on from it works in the schedule's chat though this
-        scheduler did not start it. Left alone, the schedule fires beside it and its end never reaches the schedule."""
+        scheduler did not start it. Left alone, the schedule fires beside it and its end never reaches the schedule. The
+        run keeps that the schedule tells its end (:data:`SCHEDULE_FOLLOWS_EVENT`) before it is watched."""
         if record.id in self._in_flight:
             return
         resumed: RunRecord | None = await self._resumed_firing(record)
         if resumed is None:
             return
+        await self._runtime.bus.emit(resumed.id, SCHEDULE_FOLLOWS_EVENT, {"schedule_id": record.id}, True)
         log.info("schedule_resumed_run_followed", schedule_id=record.id, run_id=resumed.id)
         await self._track(record.id, resumed, self._level(record))
 

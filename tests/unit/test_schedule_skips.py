@@ -87,6 +87,9 @@ async def test_the_schedules_line_says_how_many_firings_were_skipped_in_a_row_fr
         assert one.endswith(f": {_BUSY}"), one
         five: str = render_schedule(record.model_copy(update={"skipped_in_row": 5}), zone)
         assert five.endswith(f": {_BUSY} (5 skipped in a row)"), five
+        # Beside a run at work the status says nothing of a skip, so even one is said (item 3855).
+        beside: str = render_schedule(record.model_copy(update={"skipped_in_row": 1, "last_status": "running"}), zone)
+        assert beside.endswith(": running (1 skipped meanwhile)"), beside
         never: str = render_schedule(
             record.model_copy(update={"skipped_in_row": 3, "last_run_at": None, "last_status": _BUSY}), zone
         )

@@ -383,9 +383,12 @@ def render_schedule(record: ScheduleRecord, zone: ZoneInfo) -> str:
         last: str = f"last {format_local(record.last_run_at, zone)}: {record.last_status}"
     else:
         last = f"last: {record.last_status}" if record.last_status != "" else "never ran"
-    # A run at work keeps the status "running" over the firings skipped beside it (item 3732).
+    # A run at work keeps the status "running" over the firings skipped beside it (item 3732), so there even one is
+    # said (item 3855); a single one is otherwise the last status's to say.
     if record.skipped_in_row > 1 and record.last_status.startswith(("skipped", "running")):
         last = f"{last} ({record.skipped_in_row} skipped in a row)"
+    elif record.skipped_in_row == 1 and record.last_status == "running":
+        last = f"{last} (1 skipped meanwhile)"
     return (
         f'{record.id} "{record.name}" · {schedule_timing(record, zone)} ({zone.key}) · {options_text(record)} · '
         f"{upcoming} · {last}"
