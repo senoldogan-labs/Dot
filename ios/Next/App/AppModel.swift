@@ -1469,7 +1469,7 @@ extension AppModel {
         guard let engine else { return nil }
         do {
             let data: Data = try await engine.api.attachmentPicture(id)
-            guard let image: UIImage = ImageSizing.decoded(data, longest: ImageSizing.display) else { return nil }
+            guard let image: UIImage = await ImageSizing.preparedMediaPreview(data, longest: ImageSizing.display) else { return nil }
             images.setObject(image, forKey: key, cost: imageCost(image))
             return image
         } catch {
@@ -1478,13 +1478,13 @@ extension AppModel {
         }
     }
 
-    /// The picture of an image a message carried as the Mac keeps it, at its own size, for the full-screen photo (item
+    /// The picture of an image a message carried decoded for the full-screen photo (item
     /// 2752): ``attachmentPicture`` is the tile's, decoded smaller. Not kept: it is read again each time it is opened.
     func wholeAttachmentPicture(_ id: String) async -> UIImage? {
         guard let engine else { return nil }
         do {
             let data: Data = try await engine.api.attachmentPicture(id)
-            guard let image: UIImage = UIImage(data: data) else {
+            guard let image = await ImageSizing.preparedMediaPreview(data, longest: ImageSizing.zoom) else {
                 logger.warning("an attached picture is no image id=\(id, privacy: .public) bytes=\(data.count, privacy: .public)")
                 return nil
             }
