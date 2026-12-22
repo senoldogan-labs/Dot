@@ -24,6 +24,7 @@ from pydantic import ConfigDict, ValidationError
 
 from dotagent.claude_code.env import claude_env
 from dotagent.core.errors import ClaudeCodeError
+from dotagent.core.files import write_whole
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import claude_code_dir
 from dotagent.core.types import FrozenModel
@@ -177,12 +178,10 @@ def kept_models() -> PlanModels | None:
 
 
 def keep_models(models: PlanModels) -> None:
-    """Keep ``models`` whole: written beside the kept file and moved over it, so a reader never meets half of it."""
+    """Keep ``models`` whole, also when another process of Dot keeps its own list at the same moment."""
     path: Path = _models_file()
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    written: Path = path.with_suffix(".json.new")
-    written.write_text(models.model_dump_json(indent=2) + "\n", encoding="utf-8")
-    os.replace(written, path)
+    write_whole(path, models.model_dump_json(indent=2) + "\n")
 
 
 def fast_model(name: str) -> bool:

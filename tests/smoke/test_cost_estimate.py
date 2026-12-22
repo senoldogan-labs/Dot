@@ -3,7 +3,9 @@ tokens are read by the model of each call, at its tier, and what a run counts be
 with its ETag and kept, a 304 keeps it with a new date, and a list that fails is tried three times and then raised, the
 kept one staying."""
 
+import asyncio
 import http.server
+import json
 import threading
 import time
 from collections.abc import Iterator
@@ -13,7 +15,7 @@ import pytest
 
 from dotagent.core.errors import PricingError
 from dotagent.llm import price_list
-from dotagent.llm.price_list import PriceList, read_book
+from dotagent.llm.price_list import PriceList, keep_prices, read_book
 from dotagent.llm.pricing import CostEstimate, PriceBook, TokenUse, estimate, read_catalogue, tier_sizes
 from dotagent.store.db import Store
 from dotagent.store.models import RunRecord
@@ -28,6 +30,8 @@ class _Served:
 
     def __init__(self) -> None:
         self.status: int = 200
+        self.body: str = _TEXT
+        self.etag: str = _ETAG
         self.asked: list[str | None] = []
 
 
@@ -41,13 +45,13 @@ def _handler(served: _Served) -> type[http.server.BaseHTTPRequestHandler]:
                 self.end_headers()
                 self.wfile.write(b"down for maintenance")
                 return
-            if etag == _ETAG:
+            if etag == served.etag:
                 self.send_response(304)
                 self.end_headers()
                 return
-            body: bytes = _TEXT.encode("utf-8")
+            body: bytes = served.body.encode("utf-8")
             self.send_response(200)
-            self.send_header("ETag", _ETAG)
+            self.send_header("ETag", served.etag)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -97,6 +101,48 @@ async def test_the_list_is_fetched_with_its_etag_kept_and_a_failure_tried_three_
     assert prices.book == again and read_book(path) == again
     # A list that is switched off is never due.
     assert not PriceList(path, "").due(10**10)
+
+
+async def test_a_list_that_lost_its_prices_is_not_taken_for_todays_until_it_has_said_so_for_a_week(
+    tmp_path: Path, served: tuple[_Served, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3767: such a list replaced the good one, and every estimate read "cost unknown" for a day."""
+    state, url = served
+    monkeypatch.setattr(price_list, "FIRST_WAIT_S", 0.01)
+    path: Path = tmp_path / "prices.json"
+    prices: PriceList = PriceList(path, url)
+    good: PriceBook = await prices.refresh(0.0)
+    whole: dict[str, dict[str, object]] = json.loads(state.body)
+    whole["anthropic"]["models"] = {}
+    state.body, state.etag = json.dumps(whole), '"broken"'
+    with pytest.raises(PricingError, match="lost most") as failed:
+        await prices.refresh(100.0)
+    assert failed.value.context["lost"] == {"anthropic": "0 of 1"}
+    assert prices.book == good and read_book(path) == good
+    later: PriceBook = await prices.refresh(price_list.DOUBT_S + 1)
+    assert set(later.prices) == {"openai", "openrouter", "opencode"}
+
+
+async def test_a_full_disk_does_not_end_the_daily_fetch(
+    tmp_path: Path, served: tuple[_Served, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3767: the error ended the task that fetches, and no price was read again until Dot was restarted."""
+    loop, tried = asyncio.get_running_loop(), asyncio.Event()
+
+    def full(path: Path, text: str) -> None:
+        loop.call_soon_threadsafe(tried.set)
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(price_list, "write_whole", full)
+    prices: PriceList = PriceList(tmp_path / "prices.json", served[1])
+    stopping: asyncio.Event = asyncio.Event()
+    task: asyncio.Task[None] = asyncio.create_task(keep_prices(prices, stopping))
+    await asyncio.wait_for(tried.wait(), 10)
+    assert prices.book is not None
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(asyncio.shield(task), 0.2)
+    stopping.set()
+    await task
 
 
 async def _run(store: Store, model: str, parent: str | None) -> RunRecord:

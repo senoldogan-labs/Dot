@@ -159,7 +159,7 @@ def _price(model: object) -> Price | None:
 
 def read_catalogue(text: str) -> dict[str, dict[str, Price]]:
     """The prices of :data:`PRICED_PROVIDERS` in the catalogue ``text`` (models.dev's ``api.json``); a ``ValueError``
-    when it is not a JSON object or holds none of them."""
+    when it is not a JSON object or prices no model of any of them."""
     whole: object = json.loads(text)
     if not isinstance(whole, dict):
         raise ValueError("the catalogue is not a JSON object")
@@ -174,9 +174,10 @@ def read_catalogue(text: str) -> dict[str, dict[str, Price]]:
             price: Price | None = _price(entry)
             if isinstance(model_id, str) and price is not None:
                 kept[model_id] = price
-        prices[name] = kept
+        if kept:
+            prices[name] = kept
     if not prices:
-        raise ValueError("the catalogue holds none of the providers Dot prices")
+        raise ValueError("the catalogue prices no model of the providers Dot reads")
     return prices
 
 
