@@ -1059,8 +1059,9 @@ final class ChatUITests: XCTestCase {
             "n2-first-message",
             defaults: ["-DotNextBotChat", "YES", "-showMascot", "YES", "-colorScheme", "dark"])
         XCTAssertTrue(app.buttons["botChat.pill"].waitForExistence(timeout: 10), "Dot's header stands")
+        // The owner's bubble: VoiceOver says "You: " before the words.
         XCTAssertTrue(
-            app.staticTexts["Hello Dot, what can you do for me?"].waitForExistence(timeout: 10),
+            app.staticTexts["You: Hello Dot, what can you do for me?"].waitForExistence(timeout: 10),
             "the first message stands")
         XCTAssertFalse(app.descendants(matching: .any)["chat.hero"].exists, "no hero under the header's mascot")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
