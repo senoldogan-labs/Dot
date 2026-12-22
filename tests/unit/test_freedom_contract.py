@@ -164,8 +164,7 @@ EVERY_RUN_ASKS: frozenset[str] = frozenset({"payment"})
 INITIATIVE_CHAT_ASKS: frozenset[str] = frozenset({"message", "post", "release"})
 # What a run started by voice asks besides, in every mode, yolo and free mode included (item 2652, the owner's yes of
 # 2026-12-05 to the red team's R1): one tap on the screen before it sends a message or mail, posts, publishes or
-# deletes, a deletion being what the policy flags destructive (a removal outside the workspace, an MCP server's change,
-# a line typed and sent on the iPhone).
+# deletes, a deletion being what the policy flags destructive (a removal outside the workspace, an MCP server's change).
 VOICE_RUN_ASKS: frozenset[str] = frozenset({"message", "post", "release", "destructive"})
 _FLAG_OF: dict[str, str] = {
     "payment": "financial",
@@ -624,19 +623,6 @@ ROWS: tuple[Row, ...] = (
     # --- code the model writes (item 1501): a shell line to the gate, whose own calls the gate judges one by one
     _row("code: run Python", "code_run", {"code": "print(1 + 1)", "title": "Add two numbers"}),
     # --- the iPhone, a site's own face, and a security scan
-    _row("phone: status", "phone_status", {}),
-    # The iPhone's screen (item 2334): reads, a tap, a line break that may send a message, an app opened. The handover
-    # of the phone is the desk's, before a call runs, and no part of the gate's decision.
-    _row("phone: read the screen", "phone_snapshot", {}),
-    _row("phone: a screenshot", "phone_screenshot", {}),
-    _row("phone: a tap", "phone_act", {"steps": [{"action": "tap", "x": 100, "y": 200}]}),
-    _row(
-        "phone: a line typed and sent",
-        "phone_act",
-        {"steps": [{"action": "type", "text": "On my way\n"}]},
-        "destructive",
-    ),
-    _row("phone: open an app", "phone_act", {"steps": [{"action": "open_app", "bundle": "com.apple.mobilenotes"}]}),
     # The Dot Next app's calendars, location (item 2051) and contacts (item 2621): the gate decides before the ask
     # goes.
     _row("phone: calendar events", "phone_calendar_events", {"start": "2026-11-28", "end": "2026-11-29"}),

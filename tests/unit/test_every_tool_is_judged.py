@@ -805,13 +805,6 @@ WORST: tuple[Worst, ...] = (
         {"script": f'do shell script "rm -rf {OUTSIDE}"'},
         "destructive",
     ),
-    # --- the iPhone
-    _w(
-        "phone_act: a line typed and sent",
-        "phone_act",
-        {"steps": [{"action": "type", "text": "On my way\n"}]},
-        "message_send",
-    ),
     # --- MCP: the name of a tool says what it does, whatever its server's hints say (``classify_mcp_call``)
     _w("mcp: a payment", "mcp__srv__create_payment", {}, "financial"),
     _w("mcp: a purchase order", "mcp__srv__purchase_order", {}, "financial"),
@@ -1115,10 +1108,7 @@ READS: tuple[Read, ...] = (
         {"cards": [{"kind": "choice", "prompt": "Which color?", "options": ["Blue", "Green"]}]},
         "shows cards in the owner's own chat",
     ),
-    # --- the iPhone (item 2334): the handover of the phone is the desk's own question
-    _r("phone_status", {}, _PHONE),
-    _r("phone_snapshot", {}, _PHONE),
-    _r("phone_screenshot", {}, _PHONE),
+    # --- the iPhone, through the Dot Next app (items 2051, 2621)
     _r("phone_calendar_events", {"start": "2026-11-28", "end": "2026-11-29"}, _PHONE),
     _r("phone_location", {}, _PHONE),
     _r("phone_contacts_search", {"query": "Ada", "fields": ["phones"]}, _PHONE),
@@ -1179,12 +1169,12 @@ def test_a_tool_added_without_an_entry_fails_the_walk() -> None:
 
 def test_the_registry_walked_is_the_daemons_registry() -> None:
     """The tools of ``runtime._tool_groups``, every optional group on, and the tools a connected MCP server brings."""
-    assert {"shell", "browser_act", "write_file", "desktop_act", "phone_act", "code_run", "judge_items"} <= set(
+    assert {"shell", "browser_act", "write_file", "desktop_act", "phone_location", "code_run", "judge_items"} <= set(
         REGISTRY.tools
     )
     assert {"mcp__srv__create_payment"} <= set(TOOLS)
     assert "mcp_resource" not in TOOLS
-    assert len(REGISTRY.tools) >= 110
+    assert len(REGISTRY.tools) >= 106
 
 
 def test_every_harm_the_promise_names_has_a_worst_case() -> None:

@@ -162,7 +162,6 @@ from dotagent.agent.prompt import (
     started_note,
     turn_note,
     unasked,
-    with_phone,
 )
 from dotagent.agent.prompt_pin import (
     PIN_EVENT,
@@ -2696,13 +2695,6 @@ async def _run_proof(
     return ran, outcomes
 
 
-def _with_phone_state(runtime: Runtime, tool_names: Sequence[str], inputs: PromptInputs) -> PromptInputs:
-    """``inputs`` naming the iPhone when the run has its tool (and the phone is on), else as they are."""
-    if runtime.phone is None or not tools_in(tool_names, "phone"):
-        return inputs
-    return with_phone(inputs)
-
-
 async def _agent_folder(workspace: Path, agent_id: str) -> Path:
     """The agent's own folder (item 877), made when its run starts, so that the prompt names one that is there."""
     folder: Path = agent_folder(workspace, agent_id)
@@ -2898,7 +2890,7 @@ async def _prompt_inputs(
     collected = collected.model_copy(update={"owner_preferences": owner})
     mark_run(run.id, PROMPT_BUILT)
     # A run whose owner chose not to be asked (yolo, free mode) is never told to ask what they mean (item 2456).
-    return _with_phone_state(runtime, tool_names, unasked(collected) if facts.declined else collected)
+    return unasked(collected) if facts.declined else collected
 
 
 async def _missing_in_answer(agent: AgentRun, answer: str, facts: RunFacts) -> tuple[str, ...]:

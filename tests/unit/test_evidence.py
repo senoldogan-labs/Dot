@@ -10,13 +10,11 @@ from dotagent.agent.verify import OpenAct, RunFacts, new_facts, script_reads, wi
 from dotagent.core.outcomes import StepTally
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData, ToolCall
-from dotagent.phone.types import ActOutcome, PhoneScreen, StepReport
 from dotagent.policy.types import ActionInfo, ActionKind, Flag
 from dotagent.scheduler.recovery import retry_why
 from dotagent.store.endings import UNVERIFIED_MARK, classify_ending
 from dotagent.store.models import RunRecord
 from dotagent.tools.base import ToolResult, fail, ok
-from dotagent.tools.phone import tally_of_batch
 
 _HELD: StepTally = StepTally(verified=2, contradicted=0, uncertain=0, not_checked=0, failed=0)
 _UNCHECKED: StepTally = StepTally(verified=0, contradicted=0, uncertain=0, not_checked=1, failed=0)
@@ -114,50 +112,6 @@ def test_an_act_on_a_page_or_the_screen_stays_open_until_a_later_call_looks() ->
     typed: ToolOutcome = _ran("desktop_act", "desktop_input", "TextEdit", ok("typed"), (), {})
     assert [act.kind for act in _open([typed])] == ["screen"]
     assert _open([typed, _ran("desktop_look", "desktop_observe", "TextEdit", ok("seen"), (), {})]) == ()
-
-
-def test_a_phone_batch_that_showed_the_screen_after_is_its_own_look_and_the_macs_screen_is_no_look_at_the_phone() -> (
-    None
-):
-    """Item 2493: a ``phone_act`` batch shows the iPhone's screen after its steps with its result, so it leaves nothing
-    open; one whose screen could not be shown leaves the iPhone open until a look at the iPhone, which a look at the
-    Mac's screen is not, as a look at the iPhone is none at the Mac's."""
-    went: ToolResult = ToolResult(text="ok", images=(), is_error=False, tally=tally_of_batch(_batch(seen=True)))
-    unseen: ToolResult = ToolResult(text="ok", images=(), is_error=False, tally=tally_of_batch(_batch(seen=False)))
-    phone_act: ToolOutcome = _ran("phone_act", "desktop_input", "iPhone", went, (), {})
-    blind_act: ToolOutcome = _ran("phone_act", "desktop_input", "iPhone", unseen, (), {})
-    mac_look: ToolOutcome = _ran("desktop_snapshot", "desktop_observe", "Finder", ok("seen"), (), {})
-    phone_look: ToolOutcome = _ran("phone_snapshot", "desktop_observe", "iPhone", ok("seen"), (), {})
-    assert _open([phone_act]) == ()
-    assert [act.kind for act in _open([blind_act])] == ["phone"]
-    assert [act.kind for act in _open([blind_act, mac_look])] == ["phone"]
-    assert _open([blind_act, phone_look]) == ()
-    assert _open([blind_act, phone_act]) == ()
-    typed: ToolOutcome = _ran("desktop_act", "desktop_input", "TextEdit", ok("typed"), (), {})
-    assert [act.kind for act in _open([typed, phone_look])] == ["screen"]
-    # A batch of only ``home`` or ``open_app`` is ``app_control`` to the policy; its tally shows the screen as well.
-    home: ToolOutcome = _ran("phone_act", "app_control", "iPhone", went, (), {})
-    assert _open([blind_act, home]) == ()
-    blind_home: ToolOutcome = _ran("phone_act", "app_control", "iPhone", unseen, (), {})
-    assert [act.kind for act in _open([blind_act, blind_home])] == ["phone"]
-
-
-def _batch(seen: bool) -> ActOutcome:
-    screen: PhoneScreen | None = (
-        PhoneScreen(
-            app_name="Notes",
-            app_bundle="com.apple.mobilenotes",
-            width=390,
-            height=844,
-            keyboard=None,
-            elements=(),
-            titles=(),
-        )
-        if seen
-        else None
-    )
-    report: StepReport = StepReport(index=1, summary="tap", sent="sent", ok=True, error=None, refusal=None)
-    return ActOutcome(steps=1, reports=(report,), screen=screen, screen_error=None if seen else "locked")
 
 
 def _script(script: str) -> ToolOutcome:

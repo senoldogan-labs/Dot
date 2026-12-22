@@ -108,9 +108,6 @@ class PromptInputs(FrozenModel):
     # Where the run's scripts reach its Chrome with the DevTools Protocol (item 265): Dot's own Chrome with a port set,
     # else None.
     devtools: str | None
-    # Whether the run has the phone tool and the iPhone is on. Never its state, which would change the prompt each time
-    # the phone locks (item 1217).
-    phone: bool
     # How much the prompt says of how to work and of each kind of tool (item 280, ``[agent] prompt``).
     style: PromptStyle
     owner_preferences: tuple[tuple[str, str], ...] = ()
@@ -879,14 +876,6 @@ _DELEGATED: str = (
 # The same for a delegated run with no finish to call (item 3655): it ends with its plain-text answer.
 _DELEGATED_PLAIN: str = _DELEGATED.split(" When your part ends")[0]
 
-# The owner's iPhone, told to a run that has the phone tool. Its state is not in the sentence (item 1217): it changed
-# each time the phone locked or unlocked, and a system prompt that changes is read again at full price, not from the
-# provider's cache (8 of 26 cold first steps within an hour, 2026-11-17); phone_status says it when it matters.
-_PHONE: str = (
-    "The owner's iPhone answers over WebDriverAgent, and phone_status says whether it is reachable and whether it is "
-    "locked. A locked phone can be neither read nor driven: the owner unlocks it. Read and drive it only with the "
-    "phone_* tools, which ask the owner to hand it over first; never reach WebDriverAgent another way."
-)
 # Where the run's scripts reach Dot's own Chrome (item 265), told to a run with a tool that runs its scripts.
 _DEVTOOLS: str = (
     "Dot's Chrome also takes DevTools connections at {address} once one of your browser calls has started it: a "
@@ -1073,8 +1062,6 @@ def _environment(inputs: PromptInputs) -> str:
     # Only a run that can delegate is told to split: a delegated run cannot delegate again.
     if inputs.split and DELEGATE_TOOL in inputs.tool_names:
         lines.append(f"- {_SPLIT_TEXT}")
-    if inputs.phone:
-        lines.append(f"- {_PHONE}")
     if inputs.devtools is not None and not _SCRIPT_TOOLS.isdisjoint(inputs.tool_names):
         lines.append(f"- {_DEVTOOLS.format(address=inputs.devtools)}")
     lines.extend(_asking_lines(inputs))
@@ -1550,7 +1537,7 @@ def rules_text(inputs: PromptInputs) -> str:
     """What of the system prompt of ``inputs`` is rules (item 2268): every part that is not ``listed``, and the lines
     of the environment that say how the run works (its mode, its approvals, its working directory), which stand in a
     listed part beside the day. Two runs of a chat whose rules are the same may keep the same instructions."""
-    how: PromptInputs = inputs.model_copy(update={"today_text": "", "phone": False, "devtools": None})
+    how: PromptInputs = inputs.model_copy(update={"today_text": "", "devtools": None})
     return "\n\n".join([*(part.text for part in prompt_sections(inputs) if not part.listed), _environment(how)])
 
 
@@ -1746,12 +1733,6 @@ def unasked(inputs: PromptInputs) -> PromptInputs:
     return inputs.model_copy(update={"can_ask": False})
 
 
-def with_phone(inputs: PromptInputs) -> PromptInputs:
-    """``inputs`` for a run that has the phone tool: the environment names the iPhone, never its state, which would
-    change the prompt each time the phone locks (item 1217)."""
-    return inputs.model_copy(update={"phone": True})
-
-
 def collect_prompt_inputs(
     mode: RunMode,
     source: str,
@@ -1803,6 +1784,5 @@ def collect_prompt_inputs(
         team=tuple(team),
         lead=lead,
         devtools=devtools,
-        phone=False,
         style=style,
     )
