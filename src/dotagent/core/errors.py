@@ -482,6 +482,11 @@ class RestartingError(RunConflict):
         super().__init__(message, {**(context or {}), "code": "restarting", "retry": True})
 
 
+class StartStopped(RunConflict):
+    """A run did not start because the owner stopped its chat or everything while it was being started (item 3722). A
+    caller that queues a message a busy chat refused does not queue one a stop refused."""
+
+
 class HopLimitReached(RunConflict):
     """A hand-off from one agent to another was not made: it is further from the message of a person, a schedule or a
     watcher than ``[agent] max_hops`` allows (item 1741). The owner has a card for it; the run it came from goes on."""

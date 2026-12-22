@@ -47,7 +47,7 @@ from dotagent.channels.progress import APART_S, FIRST_AFTER_S, Progress, first_s
 from dotagent.channels.text import as_plain_text, cut_answer, cut_with_link, one_line
 from dotagent.channels.types import TITLES, Channel, ChannelId, is_stop
 from dotagent.channels.words import ENGLISH, SpokenLanguage, Words
-from dotagent.core.errors import DotError, NotFoundError, RunConflict
+from dotagent.core.errors import DotError, NotFoundError, RunConflict, StartStopped
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path
 from dotagent.core.text import redact_json, redact_known
@@ -323,6 +323,10 @@ class ChannelRouter:
                     owner_words=message_words(text, channel_id),
                     mode_audit=mode_audit,
                 )
+            except StartStopped:
+                # A stop came while it was starting: queued, it would start after that stop (item 3722). The owner is
+                # told it did not run.
+                raise
             except RunConflict:
                 # A run started on the chat since the newest one was read (the owner typed in its page), or Dot is
                 # restarting (item 3439, a RestartingError): queued, and marked under the fence for the next start.
