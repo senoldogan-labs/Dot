@@ -23,6 +23,7 @@ from dotagent.core.types import JsonObject
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
+from dotagent.server.routes_vaultitems import _NOTES_HELD
 from dotagent.vault import shown
 from dotagent.vault.items import VaultItems
 
@@ -248,6 +249,41 @@ async def test_the_eye_notes_that_a_secret_may_be_on_the_screen_and_a_refusal_do
     assert (await client.post(f"/api/vault/items/{item_id}/reveal", json={"part": "password"})).status_code == 200
     assert shown.on_screen()
     await _remove_all(client)
+
+
+async def test_the_pages_note_marks_the_screen_from_this_mac_alone_and_takes_no_value(
+    parts: tuple[httpx.AsyncClient, MemorySecretStore, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A form that shows what the owner types asks no eye: its note alone marks the screen (item 3772), for the time
+    the eye's does, and holds its answer as long as asked, so that the page renews without a timer."""
+    client, _, _ = parts
+    monkeypatch.setattr(shown, "_until", 0.0)
+    refused = await client.post("/api/vault/shown", json={"answer_after_s": 0}, headers={"Host": PHONE})
+    carried = await client.post("/api/vault/shown", json={"answer_after_s": 0, "value": NUMBER})
+    too_long = await client.post("/api/vault/shown", json={"answer_after_s": shown.NOTE_HELD_MOST_S + 1})
+    assert (refused.status_code, carried.status_code, too_long.status_code) == (403, 422, 422)
+    assert not shown.on_screen()
+    began: float = time.monotonic()
+    assert (await client.post("/api/vault/shown", json={"answer_after_s": 0.3})).status_code == 204
+    assert time.monotonic() - began >= 0.3
+    assert shown.on_screen()
+    monkeypatch.setattr(time, "monotonic", lambda: began + shown.COVERED_FOR_S + 1)
+    assert not shown.on_screen()
+
+
+async def test_notes_past_the_most_held_mark_the_screen_and_are_answered_at_once(
+    parts: tuple[httpx.AsyncClient, MemorySecretStore, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = parts
+    held: list[asyncio.Task[httpx.Response]] = [
+        asyncio.create_task(client.post("/api/vault/shown", json={"answer_after_s": 1.5})) for _ in range(_NOTES_HELD)
+    ]
+    await asyncio.sleep(0.5)
+    monkeypatch.setattr(shown, "_until", 0.0)
+    began: float = time.monotonic()
+    assert (await client.post("/api/vault/shown", json={"answer_after_s": 1.5})).status_code == 204
+    assert time.monotonic() - began < 0.5 and shown.on_screen()
+    assert {answer.status_code for answer in await asyncio.gather(*held)} == {204}
 
 
 async def test_a_website_that_cannot_be_read_or_has_a_password_in_it_is_refused_in_words_and_never_quoted(

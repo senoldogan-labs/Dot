@@ -66,6 +66,14 @@ from dotagent.scheduler.plans import (
     disable_schedule,
     edit_schedule,
     enable_schedule,
+    remove_schedule,
+)
+from dotagent.scheduler.precheck import CheckVerdict
+from dotagent.scheduler.recovery import (
+    SCHEDULE_RETRIES_KEY,
+    PendingRetry,
+    queue_stored,
+    retries_stored,
 )
 from dotagent.scheduler.runner import (
     BUSY_STATUS,
@@ -2220,3 +2228,198 @@ async def test_the_pr_reviewer_passes_every_interval_while_enabled_and_in_the_da
     assert second is not None and second is not first
     await second
     assert passes == [10, 10]
+
+
+# ------------------------------------------------------------------------------------ fired once (item 3660)
+
+
+async def test_a_run_by_hand_while_a_due_firing_is_being_weighed_starts_no_second_run(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3660: the firing claimed its start only after it had looked whether its chat is busy, so Run now could start
+    a run during that look and the firing then started another."""
+    own: ScheduleRequest = _cron("Raced", "*/5 * * * *").model_copy(
+        update={"options": UNSET_OPTIONS.model_copy(update={"same_chat": True})}
+    )
+    record: ScheduleRecord = await _schedule(runtime, own)
+    due: float = _planned(record)
+    store: Store = runtime.store
+    thread: ThreadRecord = await store.create_thread("Raced chat", SCHEDULE_SOURCE)
+    earlier: RunRecord = await store.create_run(
+        thread.id, "An earlier task", "research", f"ollama:{MODEL}", None, SCHEDULE_SOURCE, "medium",
+        "standard", None, "ask", False, None, None,
+    )  # fmt: skip
+    await store.finish_run(earlier.id, "done", "pong")
+    await store.record_schedule_hand_run(record.id, due - 600, thread.id, earlier.id)
+    looking: asyncio.Event = asyncio.Event()
+    answer: asyncio.Event = asyncio.Event()
+    look: Callable[[str], Awaitable[bool]] = store.chat_has_working_run
+
+    async def slow_look(thread_id: str) -> bool:
+        looking.set()
+        await answer.wait()
+        return await look(thread_id)
+
+    monkeypatch.setattr(store, "chat_has_working_run", slow_look)
+    manager: _Starts = _Starts(runtime)
+    scheduler: Scheduler = Scheduler(runtime, manager)
+    try:
+        ticking: asyncio.Task[None] = asyncio.create_task(scheduler.tick(due + 1))
+        await asyncio.wait_for(looking.wait(), RUN_TIMEOUT_S)
+        by_hand: list[RunRecord | BaseException] = await asyncio.gather(
+            scheduler.fire_by_hand(record.id, due + 1), return_exceptions=True
+        )
+        answer.set()
+        await ticking
+    finally:
+        await scheduler.drain()
+    assert len(manager.started) == 1, manager.started
+    assert isinstance(by_hand[0], RunConflict), by_hand
+
+
+async def test_an_edit_that_keeps_the_times_keeps_a_due_firing(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3660: every edit computed the next run anew, so a change of the name dropped a firing that was due and
+    held. Another cron or time zone still computes it anew."""
+    created: ScheduleRecord = await _schedule(runtime, _cron("Held", "0 9 * * *"))
+    held: float = time.time() - 120
+    await runtime.store.set_schedule_enabled(created.id, True, held)
+
+    async def edited(request: ScheduleRequest) -> float:
+        changed: ScheduleRecord = await edit_schedule(
+            runtime.store,
+            runtime.config.scheduler,
+            runtime.schedule_zone,
+            created.id,
+            request,
+            True,
+            time.time(),
+        )
+        return _planned(changed)
+
+    assert await edited(_cron("Held, renamed", "0  9 * * *")) == held
+    assert await edited(_cron("Held, later", "0 10 * * *")) > time.time()
+    await runtime.store.set_schedule_enabled(created.id, True, held)
+    zoned: ScheduleOptions = UNSET_OPTIONS.model_copy(update={"timezone": OTHER_ZONE})
+    assert await edited(_cron("Held, elsewhere", "0 10 * * *").model_copy(update={"options": zoned})) > time.time()
+    # A firing claimed while the edit was being checked moved the schedule on, and the edit does not move it back.
+    write = runtime.store.update_schedule
+    claimed: float = time.time() + 7200
+
+    async def fires_meanwhile(*args: object) -> ScheduleRecord:
+        await runtime.store.set_schedule_enabled(created.id, True, claimed)
+        return await write(*args)  # type: ignore[arg-type]  # passed through as the edit gave them
+
+    await runtime.store.set_schedule_enabled(created.id, True, held)
+    monkeypatch.setattr(runtime.store, "update_schedule", fires_meanwhile)
+    same: ScheduleRequest = _cron("Held, raced", "0 10 * * *").model_copy(update={"options": zoned})
+    assert await edited(same) == claimed
+
+
+async def test_unreadable_records_of_failures_and_tries_are_set_aside_and_every_due_schedule_fires(
+    runtime: Runtime,
+) -> None:
+    """Item 3660: an unreadable record failed every tick, the daemon ended after twenty, a restart too."""
+    first: ScheduleRecord = await _schedule(runtime, _cron("First", "0 9 * * *"))
+    second: ScheduleRecord = await _schedule(runtime, _cron("Second", "0 10 * * *"))
+    for record in (first, second):
+        await runtime.store.set_schedule_enabled(record.id, True, time.time() - 1)
+    await runtime.store.kv_set(SCHEDULE_FAILURES_KEY, '{"schedules":3}')
+    await runtime.store.kv_set(SCHEDULE_RETRIES_KEY, "not a record")
+    manager: _Starts = _Starts(runtime)
+    scheduler: Scheduler = Scheduler(runtime, manager)
+    with capture_logs() as logs:
+        try:
+            await scheduler.start()
+            for record in (first, second):
+                await _until_over(runtime, record.id)
+            assert scheduler.running()
+        finally:
+            await scheduler.stop()
+            await scheduler.drain()
+    assert len(manager.started) == 2
+    assert await runtime.store.kv_get(f"{SCHEDULE_FAILURES_KEY}.unreadable") == '{"schedules":3}'
+    assert await runtime.store.kv_get(f"{SCHEDULE_RETRIES_KEY}.unreadable") == "not a record"
+    assert parse_failures(await runtime.store.kv_get(SCHEDULE_FAILURES_KEY)).schedules == {}
+    assert (await retries_stored(runtime.store)).pending == {}
+    moved: list[str] = [entry["key"] for entry in logs if entry["event"] == "schedule_record_unreadable"]
+    assert sorted(moved) == [SCHEDULE_FAILURES_KEY, SCHEDULE_RETRIES_KEY]
+
+
+async def test_the_failures_and_tries_of_a_schedule_go_with_it(runtime: Runtime) -> None:
+    """Item 3660: what was kept of a deleted schedule stayed for good. Removing one drops it, and a start drops what an
+    earlier process left of schedules that are gone. A try still waiting stays for the scheduler to tell of at its time
+    (item 3685), which then drops it."""
+    removed: ScheduleRecord = await _schedule(runtime, _cron("Removed", "0 9 * * *"))
+    stays: ScheduleRecord = await _schedule(runtime, _cron("Stays", "0 10 * * *"))
+    waiting: PendingRetry = PendingRetry(from_run_id="run_1", why="stalled", due_at=time.time() + 3600, ended_at=0.0)
+
+    async def keep(schedule_id: str) -> None:
+        await record_firing_failure(runtime.store, schedule_id, time.time(), "broke")
+        await queue_stored(runtime.store, schedule_id, waiting)
+
+    async def kept() -> tuple[set[str], set[str]]:
+        failures: FiringFailures = parse_failures(await runtime.store.kv_get(SCHEDULE_FAILURES_KEY))
+        return set(failures.schedules), set((await retries_stored(runtime.store)).pending)
+
+    await runtime.store.kv_delete(SCHEDULE_FAILURES_KEY)
+    await runtime.store.kv_delete(SCHEDULE_RETRIES_KEY)
+    for schedule_id in (removed.id, stays.id):
+        await keep(schedule_id)
+    await remove_schedule(runtime.store, removed.id)
+    assert await kept() == ({stays.id}, {stays.id, removed.id})
+    await keep("sch_gone")
+    scheduler: Scheduler = Scheduler(runtime, _Starts(runtime))
+    await scheduler.start()
+    await scheduler.stop()
+    assert await kept() == ({stays.id}, {stays.id, removed.id, "sch_gone"})
+    await scheduler.tick(time.time() + 3601)
+    assert removed.id not in (await kept())[1] and "sch_gone" not in (await kept())[1]
+
+
+async def test_a_firing_after_a_slow_check_is_judged_at_its_own_time(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3685: the due schedules fired one after another with the tick's time read once, so one behind a slow check
+    took an old time: its next run was already past, and it fired again at once."""
+    slow: ScheduleRecord = await _schedule(runtime, _cron("Slow check", "*/5 * * * *"))
+    behind: ScheduleRecord = await _schedule(runtime, _cron("Behind it", "*/5 * * * *"))
+    checked: ScheduleOptions = slow.options.model_copy(update={"precheck": "slow.sh"})
+    await runtime.store.update_schedule(slow.id, slow.name, slow.cron, None, slow.goal, slow.mode, checked, True, None)
+    real: Callable[[], float] = time.time
+    passed: list[float] = [0.0]
+    monkeypatch.setattr(time, "time", lambda: real() + passed[0])
+
+    async def takes_ten_minutes(*args: object) -> CheckVerdict:
+        passed[0] += 600.0
+        return CheckVerdict(wake=True, output="", took_s=600.0)
+
+    monkeypatch.setattr("dotagent.scheduler.runner.run_check", takes_ten_minutes)
+    began: float = real()
+    await runtime.store.set_schedule_enabled(slow.id, True, began - 2)
+    await runtime.store.set_schedule_enabled(behind.id, True, began - 1)
+    manager: _Starts = _Starts(runtime)
+    scheduler: Scheduler = Scheduler(runtime, manager)
+    try:
+        with capture_logs() as logs:
+            await scheduler.tick(began)
+        for record in (slow, behind):
+            fired: ScheduleRecord = await runtime.store.get_schedule(record.id)
+            assert fired.last_run_at is not None and fired.last_run_at >= began + 600, fired
+            assert _planned(fired) > began + 600, fired
+        # The second one's window is of the later time too: it takes the newest slot due by then, not the one the tick
+        # found due.
+        taken: list[float] = [
+            entry["newest_due_at"]
+            for entry in logs
+            if entry["event"] == "schedule_missed" and entry["schedule_id"] == behind.id
+        ]
+        assert len(taken) == 1 and taken[0] > began, logs
+        await _until_over(runtime, slow.id)
+        await _until_over(runtime, behind.id)
+        await scheduler.drain()
+        await scheduler.tick(time.time())
+        assert len(manager.started) == 2, manager.started
+    finally:
+        await scheduler.drain()

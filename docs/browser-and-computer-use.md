@@ -875,7 +875,8 @@ why, on the web (`timeline.js`) and in Dot Next (`TranscriptItem.jobReplay`).
 
 ## Computer use
 
-A signed request for live Mac control pauses new daemon desktop actions while existing actions finish.
+A signed request for live Mac control pauses new daemon desktop, browser and shell actions while existing ones
+finish.
 A verified take asks managed workers to stop and gives them up to five seconds to return from that request.
 A stalled worker keeps new managed actions paused until it returns, and its tracked background driver is retired.
 An already-issued OS call can still finish; this is not machine-wide exclusivity. The hold can be granted before a
@@ -898,10 +899,32 @@ added) still matches and each group's absence is confirmed. If any receipt was u
 recovery guidance after independently confirming no related work is running. The local log names lost evidence and
 reports a prolonged wait once. A stuck observation does not hold up shutdown; an already admitted receipt removal
 that fails to return keeps input paused. The check cannot see work that changes
-groups, creates a new session, or is handed to another application. The command check in `wait_until` uses a separate runner and is not covered.
+groups, creates a new session, or is handed to another application. The command checks of `wait_until` run as `shell`'s
+commands do, under all of this ([waits](runs.md)).
 Actions already handed to apps, terminal and CLI calls, and daemon scripts for drafts,
 channels and notifications are outside this guard. A failsafe file written outside the Stop route does not revoke
 a lease; its expiry still applies. These routes never send phone input.
+
+**The browser pauses with the desktop (item 3773).** While the Mac is held, a call that changes a page or which tab is
+shown gets the desktop's "Desktop input paused" answer and does nothing: opening, going back, a batch, a script, a
+scroll, a resize, a tab switch or close, an upload, a login fill, a human check, a replayed site action, a page a crawl
+renders in the run's tab, and a sign-in opened from Settings › Connect apps. A call prepared, or a card answered, before
+the hold has to be made again after it. A hold asked for while such a call is at work is given once the step under way
+has ended, however long the page keeps it waiting (a control that is not ready, a page that loads slowly): a press Dot
+handed to Chrome cannot be called back, and it must not land under your hand. The steps a batch has left are not sent, a
+value not yet typed stays untyped, and a human check gets no further press. A call that waits for a card of yours holds
+nobody up, and does not go on if a hold came meanwhile. A payment refused at that last moment is counted as one that may have
+been made, and a site action's resume token is used up: the call is made again. A script is waited for as a desktop action is, five seconds at
+most: one that has not begun by then never does, and one that runs on in the page keeps Dot's desktop, browser and shell
+actions paused until it returns, after you let go too.
+
+Reading goes on: snapshot, find, links, text, records, requests, console, screenshot, waiting for a text, the saved
+logins, and the web tools' reads in a background tab of their own. A read in a chat with no tab yet still opens a blank
+one, but none starts Dot's own Chrome. A page at a URL the rules forbid is not read, and is left as it is until the hold
+is over. The tabs of a run that ends, and those that stood unused, are closed after the hold, and Dot's own Chrome is
+neither closed nor handed to another Dot process during it. What Dot put into a page stays at work: a dialog of the page
+is answered as at any other time, and a cookie banner is declined. Your own use of a page you took over is not paused. A headless browser is
+paused like a visible one: the Watch view shows its page, and it acts on your accounts all the same.
 
 The desktop tools see and drive any application through the accessibility tree and, where an application has none,
 through screenshots and coordinates. macOS must grant the app that runs Dot three permissions: **Accessibility**,

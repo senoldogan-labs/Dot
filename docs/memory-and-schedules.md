@@ -598,9 +598,10 @@ chat of its own titled `<name> · <time> · by hand` (or in the schedule's chat,
 message says it was started by hand.
 Nothing of when the schedule fires next nor of whether it is switched on changes: a one-time schedule is still due at
 its moment. It does not start while the emergency stop is engaged, nor while a run of the schedule is at work or being
-started (409), in a daemon that runs no scheduler either; a repeating schedule's firing whose time comes meanwhile is
-skipped as for a run still going, and a one-time schedule waits, still due, and fires once that run has ended. A start
-the daemon refuses leaves no chat behind and is no missed firing. A schedule's row is its name and one line of when it
+started (409), in a daemon that runs no scheduler either, and so it is refused while a due firing is being started (item
+3660). A firing that comes due while a start by hand is under way stays due; with that run at work, a repeating
+schedule's is then skipped as for a run still going, and a one-time schedule waits, still due, and fires once that run
+has ended. A start the daemon refuses leaves no chat behind and is no missed firing. A schedule's row is its name and one line of when it
 runs, when next and last, and how it last went (item 1136); **Details** at the end of that line opens how its tasks
 start (its mode, bot, approvals, model, reasoning and the rest), its goal and its **History**, which lists its last runs, at
 its time and by hand, newest first, one at work among them, each with how it went, when, its chat and the first line of
@@ -633,13 +634,17 @@ earlier runs.
   reads first when it was due and when it starts. One whose run could not start stays due and is tried again a minute
   later, then after twice as long each time, an hour at the most, unless you switched it off while it was starting. One whose firing a crash cut before its run was under
   way is due again at the time it fired once the scheduler starts, unless its run had been made (item 386).
+- Schedules due together fire one after another, each judged at the time its turn comes, and again once its check and
+  its look at watched sources are done (item 3685): how late it is, what it missed and when it fires next are of that
+  time, so a schedule behind a slow check does not fire twice in a row.
 - A schedule's task is tried once more on its own (item 1206, `scheduler/recovery.py`) when Dot's restart or crash cut
   it off, an error of the model service that may pass ended it (a broken connection, a 429 or 5xx, an answer out of
   form, a Claude Code session that broke off or went silent, or whose bridge listed fewer tools than the task needs:
   item 1400), or it stopped without getting anywhere (the progress
   watchdog, empty replies): 15 seconds after its end, or at the next start of Dot. One the Claude plan's usage limit
   stopped starts again a minute after the plan's reset, when that is at most 12 hours away. The schedule says
-  `retrying at …` meanwhile. The try is a new task of the schedule, started as a firing is, with its own choices, in
+  `retrying at …` meanwhile. The try is kept before anything else is written of the task's end, so a failure or a
+  restart there does not lose it (item 3685). The try is a new task of the schedule, started as a firing is, with its own choices, in
   the chat a firing goes in (one made for it is titled `… · retry`, which its **History** lists); its first message
   says what it tries again and why, and its page shows a line that leads to that task. It starts from the beginning
   rather than going on from the cut task's last step, which a half-done call would invite it to repeat.
@@ -652,10 +657,13 @@ earlier runs.
   input. Each of those is told to you (a notification whose tap opens the task, whatever the schedule's level of
   notices), and the schedule says
   `not tried again: …`; so is a try that could not start, one that Dot was off for longer than `catch_up_s` past its
-  time, and one due while the emergency stop is engaged. A firing of the schedule (on time, late, by hand or by the
-  market) replaces a try still waiting, and a try waiting while a run of the schedule works, or for a schedule
-  switched off, deleted, whose bot is paused or deleted (a one-time schedule that already fired too) or whose command
-  cannot be read, is dropped. A try is claimed in the store before its run starts, so a
+  time, and one due while the emergency stop is engaged. So is a try whose schedule was switched off, deleted or
+  changed in what it runs (its goal, mode, command, skills or bot) since its task ran, while it worked too; a changed
+  name, time, model or approval setting is no such change, and the try takes the schedule as it is then (item 3685). A
+  firing of the schedule (on time, late, by hand or by the market) replaces a try still waiting, and a try waiting
+  while another run of the schedule works, or for a schedule whose bot is paused or deleted or whose command cannot be
+  read, is dropped. A try due while a run works in the chat it goes on in waits, however long, until the chat is free
+  (the schedule says `waiting: a run is working in its chat`). A try is claimed in the store before its run starts, so a
   crash loses it rather than starting it twice. Its failure counts in the schedule's row of failures as any run's.
   Your stop, the emergency stop, a run's limit of minutes or tokens, its own report of failure and a lasting error (a
   key, credits, a message the model's safeguards flagged, which the same model declines again: item 1761) are not
@@ -667,6 +675,11 @@ earlier runs.
   parts are logged at every tick they fail, by name, and never end it: a record of them that cannot be read does not
   restart the daemon and mark every long run
   interrupted (item 688).
+- The record of firings that failed and the record of tries each hold every schedule's entry. One that cannot be read
+  is kept as it was in the store's key/value table (`schedule_failures.unreadable`, `schedule_retries.unreadable`; the
+  next one replaces it), begun again empty and logged as `schedule_record_unreadable`, so the schedules go on; the
+  counts and the waiting tries it held are gone. A deleted schedule's entries go with it (item 3660), but for a try
+  still waiting, which goes at its time, once you are told of it (item 3685).
 - A repeating schedule whose runs end failed so many times in a row is switched off, says so as its status ("switched
   off: its last 3 tasks failed") and tells you once, naming it and how to switch it back on (items 458 and 3522):
   **Switch off after** in its form (3, 5, 10, 20, never), else `[scheduler] stop_after_failures` (5 by default; 0 is
@@ -686,7 +699,8 @@ earlier runs.
   no switch to press (item 723); it read "switched off", as one you had switched off, and switching it on was refused.
   **Edit** gives it a new time. One you switched off before its time still says "switched off". A one-time schedule due
   and still waiting (its bot paused, the emergency stop, a start tried again) can have its goal or name edited, and
-  keeps waiting.
+  keeps waiting. So does a repeating one that is on: an edit that leaves its cron and time zone keeps the next run it
+  waits for, one already due among them (item 3660); another cron or time zone counts from now.
 - Saving a schedule's form keeps it switched on or off as it is then, unless you moved the form's own switch (item
   723): the form sent the switch as it was when it opened, so a schedule switched on in the list meanwhile went off
   again (`PATCH /api/schedules/{id}` without `enabled` keeps it as it is).

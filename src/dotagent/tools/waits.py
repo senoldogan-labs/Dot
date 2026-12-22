@@ -20,6 +20,8 @@ What holds:
   followed along its path: a link that came there since the call was allowed ends the wait unread. Only whether it is
   there and holds ``contains`` comes back.
 - The run is stopped as any call is: the emergency stop and the owner's stop end the wait at once.
+- A command is run as ``shell`` runs one (item 3773): none starts while the owner holds the Mac from the phone, one
+  at work is stopped when a hold begins, and the wait asks its check again until the hold ends or its time does.
 - The owner's own message to the run ends the wait (item 1685), not as a failure: the model reads it with the result
   rather than when the condition holds or the minutes run out (a run sat 13.7 minutes in a wait while the owner's
   words waited). A note about a reaction, a helper's report or a work order does not end it, and a wait does not end
@@ -43,12 +45,14 @@ from pydantic import AliasChoices, Field, model_validator
 
 from dotagent.core.errors import DotError, PrivateHostRefused, ToolExecutionError, ToolInputError
 from dotagent.core.text import truncate_middle
+from dotagent.desktop.remote_hold import DesktopInputPaused
 from dotagent.policy.shell import assess_shell
 from dotagent.policy.types import ActionInfo
 from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResult, make_path_tool
 from dotagent.tools.context import OwnerWords, ToolContext, run_sandbox
 from dotagent.tools.files import _opened, read_action, resolve_path
-from dotagent.tools.shell import ShellArgs, classify_shell, refuse_long_line, run_command
+from dotagent.tools.owned_shell import Ending, managed_command
+from dotagent.tools.shell import OutputWindow, ShellArgs, classify_shell, refuse_long_line
 from dotagent.tools.third_party import holds_third_party, mentions_third_party
 from dotagent.tools.wait_ends import WaitEnds
 from dotagent.tools.web import checked_address
@@ -238,12 +242,35 @@ def _command_check(args: WaitArgs, ctx: ToolContext, command: str) -> Check:
 
     async def check(left_s: float) -> tuple[bool, str, bool]:
         limit_s: float = max(float(_LEAST_EVERY_S), left_s)
-        code, output, _seconds, timed_out = await run_command(
-            command, run_sandbox(ctx).commands, cwd, ctx.runtime.shell_env, limit_s, ctx.run_id
-        )
-        held: bool = not timed_out and code == 0 and (args.contains is None or args.contains in output)
+        window: OutputWindow = OutputWindow()
+        # As a shell call's command (item 3773): none starts while the owner holds the Mac, one at work is stopped when
+        # a hold begins, and the restart fence knows it.
+        try:
+            code, ending = await managed_command(
+                (*run_sandbox(ctx).commands, "/bin/zsh", "-c", command),
+                cwd,
+                ctx.runtime.shell_env,
+                ctx.run_id,
+                limit_s,
+                window.feed,
+                ctx.runtime.desktop.remote_hold,
+            )
+        except DesktopInputPaused as paused:
+            # The owner holds the Mac: the check did not hold, and is asked again after ``every_s``. The wait's time
+            # keeps running, as nothing on the desktop's side stretches a limit for a hold either.
+            return False, paused.message, False
+        output: str = window.render()
+        if ending is Ending.STOP_UNCONFIRMED:
+            # Another check would run beside the one still there.
+            raise ToolExecutionError(
+                f"the check's command was stopped after {_minutes(limit_s)}, but its processes are not confirmed gone, "
+                "so Dot stopped waiting; Dot keeps stopping them. Look at them before you wait on this command again",
+                {"after_s": round(limit_s)},
+            )
+        exited: bool = ending is Ending.EXITED
+        held: bool = exited and code == 0 and (args.contains is None or args.contains in output)
         tail: str = truncate_middle(output.strip(), _SEEN_CHARS)
-        head: str = f"timed out after {_minutes(limit_s)}" if timed_out else f"exit {code}"
+        head: str = f"exit {code}" if exited else f"timed out after {_minutes(limit_s)}"
         return held, f"{head}{': ' + tail if tail else ''}", untrusted
 
     return check

@@ -73,6 +73,7 @@ from dotagent.store.maintenance import prune_loop_states, reclaim_space_at_start
 from dotagent.store.models import RunRecord
 from dotagent.store.provenance import MAIN_CHAT_RUNS
 from dotagent.store.space import floor_bytes, watch_space
+from dotagent.vault.shown import note_shown
 
 log = get_logger(__name__)
 
@@ -470,7 +471,12 @@ async def _start_apns(
 
 
 async def _recover_and_seed(runtime: Runtime, manager: RunManager, same_chat: bool, unclean: bool) -> int:
-    """Close interrupted runs, tidy the store, seed bot and team main chats, and report an unclean stop."""
+    """Mark the screen, close interrupted runs, tidy the store, seed main chats, and report an unclean stop.
+
+    The screen is marked first, before any run resumes or the server answers: a page may have shown a value of the
+    vault as the last daemon ended (item 3772).
+    """
+    note_shown()
     recovered: int = await manager.recover()
     await reconcile_shell_startup(runtime.desktop.remote_hold)  # Legacy sweep first; only new readback proves absence.
     await prune_loop_states(runtime.store)

@@ -9366,7 +9366,10 @@ class Store:
     ) -> ScheduleRecord:
         """Replace what a schedule does and when; its history (last run, thread, status) stays, its row of failed runs
         and its row of skipped firings (item 1401) start afresh, and one switched on no longer says it was switched off
-        for them (item 458), as the form's switch is this way and not ``enable``'s."""
+        for them (item 458), as the form's switch is this way and not ``enable``'s. A repeating schedule that was on and
+        stays on keeps the next run it waits for while its cron and time zone stay, rather than ``next_run_at``, so
+        that an edit drops no due firing; decided here from the row as written, so that it undoes no firing claimed
+        meanwhile (item 3660)."""
         reject_random_cron(cron)
         on: int = 1 if enabled else 0
         await self._db.execute(
@@ -9374,11 +9377,26 @@ class Store:
             " approvals = ?, goal_mode = ?, timezone = ?, history_runs = ?, same_chat = ?, speed = ?,"
             " stop_after_failures = ?, notify = ?, agent_id = ?, skills = ?, from_outside = ?, precheck = ?,"
             " watch = ?, command = ?, made_by_run = ?, enabled = ?,"
-            " next_run_at = ?,"
+            " next_run_at = CASE WHEN ? = 1 AND enabled = 1 AND cron = ? AND timezone IS ? AND next_run_at IS NOT NULL"
+            " THEN next_run_at ELSE ? END,"
             " runs_failed_in_row = 0, skipped_in_row = 0,"
             " last_status = CASE WHEN last_status = 'starting' OR (? = 1 AND last_status LIKE 'switched off:%')"
             " THEN '' ELSE last_status END WHERE id = ?",
-            (name, cron, run_at, goal, mode, *_option_values(options), on, next_run_at, on, schedule_id),
+            (
+                name,
+                cron,
+                run_at,
+                goal,
+                mode,
+                *_option_values(options),
+                on,
+                on,
+                cron,
+                options.timezone,
+                next_run_at,
+                on,
+                schedule_id,
+            ),
         )
         await self._db.commit()
         return await self.get_schedule(schedule_id)

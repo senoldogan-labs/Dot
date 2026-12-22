@@ -1166,6 +1166,9 @@ first; item 848: a row shows one action). The list scrolls in its card and draws
   ("Delete 12 items?") and removes the items and their Keychain items, 40 at a time; a Keychain that refuses part way
   leaves the rest as they were and says how many went.
 
+While a dialog shows a secret, typed or saved, a run's screenshots and looks and the live screen leave Dot's windows
+out, and a box that cannot tell the daemon stays hidden (item 3772, [Safety](safety.md#safety)).
+
 - **New login** (a dialog, item 615): Website (the site's address alone: one with a user name or a password in it is
   refused), Username or email (optional), Password (dots until the eye is pressed), Notes (optional); **Save login**
   stays off until there are a site and a password. The foot says Dot can use the login to sign in for you.
@@ -1207,11 +1210,13 @@ with `counts`) and `GET /vault/items/{id}` answer no secret; `POST
 /vault/items` and `PUT /vault/items/{id}` take a `kind` (`login`, `card` or `contact`) and the values, a part left out
 of a `PUT` being kept; `DELETE /vault/items/{id}` removes the Keychain item and the record; `POST
 /vault/items/{id}/reveal` (`{"part": "password"}`) answers that one part, once, to a request that names this Mac's own
-address (403 from a phone); `POST /vault/items/remove` (`{"ids": ["…"]}`, item 768) removes several items, their
-Keychain items and their records, passing over an id the vault does not hold, and answers how many went and, when the
-Keychain refused part way, why it stopped (`{"removed": 40, "stopped": "…"}`); `POST /vault/items/import` (`{"csv":
-"…"}`) and `POST /vault/card-photo` (`{"image": "<base64>"}`) read what they are given in memory. An error names what
-failed and never a value.
+address (403 from a phone); `POST /vault/shown` (`{"answer_after_s": 3}`, item 3772) is that page's word that it shows
+a value, never the value: it marks the screen for thirty seconds and answers 204 after at most that many seconds (3 at
+the most; at once when sixteen answers are held already), and the page asks again as it answers; `POST
+/vault/items/remove` (`{"ids": ["…"]}`, item 768) removes several items, their Keychain items and their records,
+passing over an id the vault does not hold, and answers how many went and, when the Keychain refused part way, why it
+stopped (`{"removed": 40, "stopped": "…"}`); `POST /vault/items/import` (`{"csv": "…"}`) and `POST /vault/card-photo`
+(`{"image": "<base64>"}`) read what they are given in memory. An error names what failed and never a value.
 
 **First steps** (item 811). While Dot is fresh (its first run is not 14 days old, or it has none) and a step is left,
 Settings lists the first steps under its list on a phone and at the head of General in a wider window (the home no
@@ -1782,7 +1787,7 @@ The REST API (all under `/api`; bodies and replies are JSON, event streams are s
 | `POST /plugin-gallery/{id}/revert` | put back the version an update from a proposal replaced; the updated one goes to the Trash (409 when no earlier version is kept) |
 | `DELETE /installed-plugins/{name}` | take a plugin out of Dot (item 497): its MCP servers stop, its skills leave the runs that start after (Dot reads its plugins again, item 542), and its folder in Dot's plugins goes to the Trash (409 for one of `[plugins] dirs`; of a plugin whose folder went without Dot, only the servers are stopped) |
 | `GET /accounts`, `POST /accounts/{provider}/start`, `DELETE /accounts/{provider}/{address}` | the accounts of Google and Microsoft signed in through their own sign-ins and whether the client you registered with each is saved (item 422); start a sign-in, only from this Mac's own address with the installation's token (the provider's page to open; 422 when the client is not saved); sign an account out |
-| `GET /vault/items`, `GET\|PUT\|DELETE /vault/items/{id}`, `POST /vault/items`, `POST /vault/items/{id}/reveal`, `POST /vault/items/remove`, `POST /vault/items/import`, `POST /vault/card-photo` | Dot's own vault of logins, cards and contacts (item 621, Settings › Vault, [above](#settings--vault)): the list and one item with no secret in either; make, change and delete an item (its secrets in the Keychain, its record in the database; a delete takes both), or several at once (item 768); the eye, one secret part, once, only from this Mac's own address and with the installation's token, never a phone's key (403 otherwise, item 678); an import of a CSV export and the reading of a card's photo, both in memory (422 with why for a file that is no list of logins, a card whose number or expiry is not good, a site that is no web address) |
+| `GET /vault/items`, `GET\|PUT\|DELETE /vault/items/{id}`, `POST /vault/items`, `POST /vault/items/{id}/reveal`, `POST /vault/shown`, `POST /vault/items/remove`, `POST /vault/items/import`, `POST /vault/card-photo` | Dot's own vault of logins, cards and contacts (item 621, Settings › Vault, [above](#settings--vault)): the list and one item with no secret in either; make, change and delete an item (its secrets in the Keychain, its record in the database; a delete takes both), or several at once (item 768); the eye, one secret part, once, only from this Mac's own address and with the installation's token, never a phone's key (403 otherwise, item 678); the page's note that it shows a value, held to the same (item 3772); an import of a CSV export and the reading of a card's photo, both in memory (422 with why for a file that is no list of logins, a card whose number or expiry is not good, a site that is no web address) |
 | `GET /vault`, `POST /vault/connect`, `POST /vault/token` (`{"token": "ops_…"}`), `DELETE /vault` | the owner's 1Password (item 493): whether `op` is installed, whether 1Password's app is (`app`, item 791), and whether Dot holds a service account's token, and the vaults it reads with how many logins each; Connect, which makes the vault "Shared with Dot" and a service account that only reads it through the owner's `op` and the 1Password app, which asks first; a token of the owner's, kept once it reads a vault (422 for one that is no `ops_` token); both only from this Mac's own address with the installation's token; Disconnect, which forgets the token. No token and no value is ever answered |
 | `GET /oauth/callback` (public, outside `/api`)                                  | where a service's sign-in page sends the browser back; hands the code to the sign-in that waits with its `state`, an account's of Google or Microsoft first, else an MCP server's, and answers a page of Dot's own look that names the account or service and says how it came out (item 437; 400 for a state nobody waits for, for an account's that failed, and for one that waited more than 10 minutes; what the address carries is shown only for a state that waits) |
 | `GET /assistant/first-steps` | the first steps of a fresh Dot (item 811): `fresh`, and each step's `id` and `done` |

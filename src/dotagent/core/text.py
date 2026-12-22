@@ -65,8 +65,9 @@ _SECRET_FIELDS: tuple[re.Pattern[str], ...] = (
     re.compile(rf"(?i)(?<![\w.\-])(?P<name>{_SECRET_NAME})(?P<between>[\"']?\s*[:=]\s*){_SECRET_VALUE}"),
     re.compile(rf"(?i)(?<![\w.\-])(?P<name>--?{_SECRET_NAME})(?P<between>\s+)(?!-){_SECRET_VALUE}"),
 )
-# The name of a field whose value is a secret whatever it looks like (a JSON object's key).
-_SECRET_FIELD: re.Pattern[str] = re.compile(rf"(?i)-*{_SECRET_NAME}")
+# The name of a field whose value is a secret whatever it looks like (a JSON object's key): the whole name, or its last
+# words (``API token``), as a line's name is read.
+_SECRET_FIELD: re.Pattern[str] = re.compile(rf"(?i)(?<![\w.\-])-*{_SECRET_NAME}\Z")
 # Shell-shaped words for display redaction. Quoted and escaped pieces can be adjacent in the same word.
 _WORD: str = r"""(?:'[^'\n]*+'|"(?:[^"\\\n]++|\\[^\n])*+"|\\[^\n]|[^\s'"\\|;&]++)++"""
 _COMMAND_PART: re.Pattern[str] = re.compile(rf"""(?:{_WORD}|[^\S\n]++|['"\\])++""")
@@ -457,14 +458,14 @@ def strip_blobs_keep_text(value: JsonValue, text_chars: int) -> JsonValue:
 
 def redact_json(value: JsonValue, known: Sequence[str] = ()) -> JsonValue:
     """Mask secrets inside every string of a JSON value, ``known`` (the secrets Dot holds) word for word too
-    (:func:`redact_known`), and the whole string of a field whose name names a secret (``{"password": "hunter2"}``),
-    however it looks."""
+    (:func:`redact_known`), and the whole value of a field whose name names a secret (``{"password": "hunter2"}``,
+    ``{"pin_token": 1234}``), however it looks."""
     return redact_json_by(value, lambda text: redact_known(text, known))
 
 
 def redact_json_by(value: JsonValue, mask: Callable[[str], str]) -> JsonValue:
     """:func:`redact_json` with each string masked by ``mask`` in place of :func:`redact_known`: a caller that masks the
-    same strings again and again (a run's loop state, item 2320) gives one that recalls what it masked. The whole string
+    same strings again and again (a run's loop state, item 2320) gives one that recalls what it masked. The whole value
     of a field whose name names a secret is masked as :func:`redact_json` masks it."""
     if isinstance(value, str):
         return mask(value)
@@ -481,21 +482,19 @@ def redact_json_by(value: JsonValue, mask: Callable[[str], str]) -> JsonValue:
 def _secret_field(key: str, item: JsonValue) -> bool:
     """Whether the field ``key`` holds a secret whatever it looks like: its name names one, but for the working
     folder's (``PWD``) given a path, as in a line (:func:`secret_value`)."""
-    if _SECRET_FIELD.fullmatch(key) is None:
+    if _SECRET_FIELD.search(key) is None:
         return False
     return not (isinstance(item, str) and _FOLDER_NAME.search(key) is not None and item.startswith(("/", "~")))
 
 
 def _mask_whole(value: JsonValue) -> JsonValue:
-    """``value``, the value of a field that names a secret, with every string in it masked, however deep a list or an
-    object holds it (``{"token": ["abcdef123456"]}``); an empty string, a number and the rest stay."""
-    if isinstance(value, str):
-        return "***" if value else value
+    """``value``, the value of a field that names a secret, with every string, number and flag in it masked, however
+    deep a list or an object holds it (``{"token": ["abcdef123456"]}``); an empty string and ``None`` stay."""
     if isinstance(value, list):
         return [_mask_whole(item) for item in value]
     if isinstance(value, dict):
         return {key: _mask_whole(item) for key, item in value.items()}
-    return value
+    return value if value is None or value == "" else "***"
 
 
 def estimate_text_tokens(text: str) -> int:

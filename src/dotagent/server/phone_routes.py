@@ -59,6 +59,7 @@ POST /api/providers/custom/test
 POST /api/rules/{rule_id}/move
 POST /api/vault/connect
 POST /api/vault/items/{item_id}/reveal
+POST /api/vault/shown
 POST /api/vault/token
 POST /api/voice/allow
 PUT /api/providers/custom/{name}

@@ -753,6 +753,92 @@ async def test_a_secret_the_eye_showed_is_not_left_in_the_page_once_it_is_hidden
         await page.close()
 
 
+async def test_a_form_that_shows_what_is_typed_tells_the_daemon_for_as_long_as_it_shows_it(
+    browser: Browser, address: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A number typed into a new card is on the screen with no eye pressed (item 3772): the page's note marks it, goes
+    on while the form is open, and sends a last one as the form closes. A contact's form has no secret and says
+    nothing."""
+    monkeypatch.setattr(shown, "_until", 0.0)
+    page: Page = await _open(browser, address)
+    try:
+        notes: list[str] = []
+        page.on(
+            "request", lambda request: notes.append(request.post_data or "") if "/vault/shown" in request.url else None
+        )
+        contact: Locator = await _new_item(page, "Contact")
+        await contact.get_by_role("button", name="Cancel").click()
+        await expect(contact).to_have_count(0)
+        assert notes == [] and not shown.on_screen()
+        dialog: Locator = await _new_item(page, "Card")
+        for label in ("Card number", "Expiry (MM / YY)", "Name on the card (optional)"):
+            await expect(dialog.get_by_label(label, exact=True)).to_have_attribute("type", "text")
+        assert shown.on_screen()
+        await dialog.get_by_label("Card number", exact=True).fill(NUMBER)
+        # Renewed as it is answered, so that the mark outlasts its thirty seconds while the form stays open.
+        for _ in range(100):
+            if len(notes) > 2:
+                break
+            await page.wait_for_timeout(100)
+        assert len(notes) > 2, notes
+        await dialog.get_by_role("button", name="Cancel").click()
+        await page.get_by_role("button", name="Discard").click()
+        await expect(dialog).to_have_count(0)
+        # The last one, which covers the screen for the whole time from here. It goes after the proof the page asks of
+        # the daemon, a moment after the dialog is gone.
+        for _ in range(100):
+            if notes[-1] == '{"answer_after_s":0}':
+                break
+            await page.wait_for_timeout(100)
+        assert notes[-1] == '{"answer_after_s":0}', notes
+        sent: int = len(notes)
+        await page.wait_for_timeout(4_000)
+        assert len(notes) == sent, "a closed form says no more"
+    finally:
+        await page.close()
+
+
+async def test_a_form_that_cannot_tell_the_daemon_shows_nothing_and_one_that_loses_it_hides_what_it_showed(
+    browser: Browser, address: str
+) -> None:
+    page: Page = await _open(browser, address)
+    try:
+        cut: list[bool] = [True]
+
+        async def note(route: Route) -> None:
+            await (route.abort() if cut[0] else route.continue_())
+
+        await page.route("**/api/vault/shown", note)
+        dialog: Locator = await _new_item(page, "Card")
+        number: Locator = dialog.get_by_label("Card number", exact=True)
+        expiry: Locator = dialog.get_by_label("Expiry (MM / YY)", exact=True)
+        name: Locator = dialog.get_by_label("Name on the card (optional)", exact=True)
+        await expect(dialog.get_by_role("alert")).to_be_visible()
+        await number.fill(NUMBER)
+        await expiry.fill("08/39")
+        for box in (number, expiry, name):
+            await expect(box).to_have_attribute("type", "password")
+        assert "4242 4242" not in await _tree(page) and "08/39" not in await _tree(page)
+        # The daemon back, the box asks again when it gets the focus.
+        cut[0] = False
+        await name.focus()
+        await number.focus()
+        await expect(number).to_have_attribute("type", "text")
+        await expect(number).to_have_value(NUMBER)
+        # Lost again, what was shown is hidden before the note can lapse.
+        cut[0] = True
+        await expect(number).to_have_attribute("type", "password", timeout=15_000)
+        assert "4242 4242" not in await _tree(page)
+        await dialog.get_by_role("button", name="Cancel").click()
+        await page.get_by_role("button", name="Discard").click()
+        login: Locator = await _new_item(page, "Login")
+        notes: Locator = login.get_by_label("Notes (optional)")
+        await expect(login.get_by_role("alert")).to_be_visible()
+        assert await notes.evaluate("(element) => element.readOnly") is True
+    finally:
+        await page.close()
+
+
 async def test_an_import_of_a_made_csv_says_what_it_did_and_to_delete_the_file(
     browser: Browser, address: str, parts: tuple[Runtime, MemorySecretStore]
 ) -> None:

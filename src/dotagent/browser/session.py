@@ -17,8 +17,8 @@ import re
 import secrets
 import time
 from collections import Counter
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Mapping, Sequence
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -159,6 +159,7 @@ from dotagent.browser.types import (
     PageView,
     Screenshot,
     ScriptRun,
+    SecretField,
     SecretFieldCheck,
     Step,
     StepReport,
@@ -218,7 +219,8 @@ from dotagent.core.outcomes import (
 from dotagent.core.secret_forms import forget_forms
 from dotagent.core.text import truncate_middle
 from dotagent.core.types import JsonObject
-from dotagent.desktop.remote_hold import RemoteHold
+from dotagent.desktop.call_stop import WorkerStop
+from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
 from dotagent.desktop.types import AppInfo
 from dotagent.policy.elements import Element
 from dotagent.secrets import FILLED_KEPT_S
@@ -284,6 +286,8 @@ async def _landing_after(landing: Awaitable[None], done: str | None) -> None:
 
 
 _REAP_INTERVAL_S: float = 60.0
+# The longest one part of the reaper's round may take: a hold of the Mac asked for meanwhile waits for it (item 3773).
+_TIDY_MOST_S: float = 60.0
 # The screencast of a tab (``screencast``): JPEG quality, the longest edge, and how often a silent cast says so.
 # 80 rather than 50 (item 1071): a page's small print zoomed on a phone stayed blotted at 50.
 _CAST_QUALITY: int = 80
@@ -1288,14 +1292,29 @@ def _rendered_document(
 
 
 async def _close_given_up(launching: asyncio.Task[BrowserContext]) -> None:
-    """Close the Chrome of a launch that was given up, once the launch is over; a launch that failed started none."""
+    """Close the Chrome of a launch that was given up, once the launch is over, in ``_TIDY_MOST_S`` at most; a launch
+    that failed started none."""
     try:
-        context: BrowserContext = await launching
+        async with asyncio.timeout(_TIDY_MOST_S):
+            context: BrowserContext = await launching
+            await context.close()
+    except TimeoutError:
+        _log.warning("browser_launch_given_up_not_closed", waited_s=_TIDY_MOST_S)
+        return
     except PlaywrightError as error:
         _log.info("browser_launch_given_up_failed", error=truncate_middle(str(error), _LAUNCH_ERROR_CHARS))
         return
-    await context.close()
     _log.info("browser_launch_given_up_closed")
+
+
+async def _to_its_end(work: Coroutine[object, object, None]) -> None:
+    """Wait for ``work`` to its end though the caller is cancelled again meanwhile, so that what the caller holds for it
+    (an admission of the owner's hold, a lock) is held as long as it runs."""
+    task: asyncio.Task[None] = asyncio.create_task(work)
+    while not task.done():
+        with suppress(asyncio.CancelledError):
+            await asyncio.wait({task})
+    task.result()
 
 
 @dataclass(frozen=True)
@@ -1496,8 +1515,11 @@ class BrowserSession:
     async def _launch_own(self) -> _Opened:
         """Start Dot's own Chrome (:meth:`_start_own`) with the profile held for the start (item 554): an import of
         sign-ins (``dotx browser import-chrome``) swaps files into a profile that no Chrome has open, and runs not at
-        all while a Chrome is starting on it; a start is refused while an import is under way."""
-        with held_for_start(self._profile):
+        all while a Chrome is starting on it; a start is refused while an import is under way. So is one while the owner
+        holds the Mac from the phone (item 3773), for a read either: its window would open under their hand. A hold
+        asked for meanwhile waits for the start. The Chrome of the user is only connected to, which may wait for the
+        owner's Allow: no hold waits for that."""
+        with self._owner_hold.admit(self._owner_hold.ticket()), held_for_start(self._profile):
             return await self._start_own()
 
     async def _observe_startup_front(self) -> tuple[AppInfo, FocusPermit] | None:
@@ -1574,8 +1596,9 @@ class BrowserSession:
             context: BrowserContext = await asyncio.shield(launching)
         except asyncio.CancelledError:
             # Given up while Chrome starts (its run stopped): the launch goes on in the driver, and the Chrome it starts
-            # would keep the profile locked with nothing to close it.
-            await _close_given_up(launching)
+            # would keep the profile locked with nothing to close it. A second cancellation (Dot stops) waits for that
+            # too: a hold given before it is closed would have a window of Dot's open under the owner's hand.
+            await _to_its_end(_close_given_up(launching))
             raise
         except PlaywrightError as error:
             raise BrowserError(
@@ -2042,23 +2065,28 @@ class BrowserSession:
             self._let_go_of_values()
             now: float = time.monotonic()
             for thread_id in threads_to_release(self._threads, now - self._config.tab_idle_s, now, self._kept()):
-                _log.info("browser_idle_thread_released", thread_id=thread_id)
-                try:
-                    await self.release_thread(thread_id)
-                except Exception:  # noqa: BLE001 - logged with its traceback
-                    _log.exception("browser_idle_release_failed", thread_id=thread_id)
-            try:
-                await self.close_idle_background_tabs()
-            except Exception:  # noqa: BLE001 - logged with its traceback
-                _log.exception("browser_idle_tabs_close_failed")
-            try:
-                await self._close_strays()
-            except Exception:  # noqa: BLE001 - logged with its traceback
-                _log.exception("browser_stray_close_failed")
-            try:
-                await self._close_unused()
-            except Exception:  # noqa: BLE001 - logged with its traceback
-                _log.exception("browser_idle_close_failed", profile=str(self._profile))
+                await self._tidy(partial(self._release_idle, thread_id), "browser_idle_release_failed")
+            await self._tidy(self.close_idle_background_tabs, "browser_idle_tabs_close_failed")
+            await self._tidy(self._close_strays, "browser_stray_close_failed")
+            await self._tidy(self._close_unused, "browser_idle_close_failed")
+
+    async def _release_idle(self, thread_id: str) -> None:
+        _log.info("browser_idle_thread_released", thread_id=thread_id)
+        await self.release_thread(thread_id)
+
+    async def _tidy(self, work: Callable[[], Awaitable[None]], failed: str) -> None:
+        """Do ``work``, a part of what the idle reaper closes, unless the owner holds the Mac from the phone (item
+        3773): they may be using one of these tabs, and the next round after the hold does it. A hold asked for
+        meanwhile waits for it, ``_TIDY_MOST_S`` at most. A failure is logged under ``failed``, and the next round
+        tries again."""
+        try:
+            with self._owner_hold.admit(self._owner_hold.ticket()):
+                async with asyncio.timeout(_TIDY_MOST_S):
+                    await work()
+        except DesktopInputPaused:
+            return
+        except Exception:  # noqa: BLE001 - logged with its traceback
+            _log.exception(failed, profile=str(self._profile))
 
     def _let_go_of_values(self) -> None:
         """Forget the values filled into pages that nothing masks any more (item 3829), here as the masks of the process
@@ -2105,11 +2133,15 @@ class BrowserSession:
             try:
                 if not await asyncio.to_thread(handover_asked, self._profile):
                     continue
-                async with self._launch_lock:
-                    if self._context is None or self._closed or not self._free_now():
-                        continue
-                    await self._let_go()
+                # Not while the owner holds the Mac (item 3773): the one that asks waits, or fails and says so.
+                with self._owner_hold.admit(self._owner_hold.ticket()):
+                    async with self._launch_lock:
+                        if self._context is None or self._closed or not self._free_now():
+                            continue
+                        await self._let_go()
                 _log.info("browser_handed_over", profile=str(self._profile))
+            except DesktopInputPaused:
+                continue
             except Exception:  # noqa: BLE001 - logged with its traceback
                 _log.exception("browser_hand_over_failed", profile=str(self._profile))
 
@@ -2205,10 +2237,21 @@ class BrowserSession:
         (item 423): every one of them when ``keep_s`` is 0, else every one but the current tab, which stays ``keep_s``
         seconds more (a page the owner is to sign in or type a code in, or one they keep to look at) and then closes,
         unless a call of the chat used it meanwhile. Nothing is closed while a run works in the chat. Only the chat's
-        own tabs are closed: those of other chats and tasks, at work or not, and the owner's tabs are not touched."""
+        own tabs are closed: those of other chats and tasks, at work or not, and the owner's tabs are not touched.
+        While the owner holds the Mac from the phone nothing is closed (item 3773): the idle reaper releases the tabs
+        once the hold is over and ``keep_s`` is past."""
         thread: ThreadTabs | None = self._threads.get(thread_id)
         if thread is None or thread_id in self._kept():
             return
+        try:
+            with self._owner_hold.admit(self._owner_hold.ticket()):
+                await self._close_after_run(thread_id, thread, keep_s)
+        except DesktopInputPaused:
+            thread.release_at = time.monotonic() + keep_s
+            _log.info("browser_run_tabs_kept_for_the_hold", thread_id=thread_id, keep_s=keep_s)
+
+    async def _close_after_run(self, thread_id: str, thread: ThreadTabs, keep_s: float) -> None:
+        """:meth:`end_of_run`, once it may close tabs."""
         if keep_s == 0:
             async with thread.lock:
                 if self._threads.get(thread_id) is not thread or thread_id in self._kept():
@@ -2309,13 +2352,19 @@ class BrowserSession:
                 # Its opener left the chat while it was registered (item 697): the chat's tabs were made new for a
                 # login, given back clean to the owner or let go of. A page a script of the run may have reached is not
                 # taken into a chat that is clean now; it closes, as its opener did.
-                with contextlib.suppress(PlaywrightError):
-                    await page.close()
+                try:
+                    with self._owner_hold.unless_held(), contextlib.suppress(PlaywrightError):
+                        await page.close()
+                except DesktopInputPaused:
+                    self._stray_scratch.add(page)  # closed by the reaper once the hold is over
                 return
             thread.tabs.append(tab)
             add_note(opener_tab, f"a new tab opened as tab {len(thread.tabs)}")
-            await self._enforce_cap(thread)
-            await self._leave_refused_popup(opener_tab, tab)
+            # During a hold the page is the owner's own: the next tab brings the count down again, and the next read or
+            # step of the tab asks again whether it may be there (item 3773).
+            with contextlib.suppress(DesktopInputPaused), self._owner_hold.unless_held():
+                await self._enforce_cap(thread)
+                await self._leave_refused_popup(opener_tab, tab)
         finally:
             taken_in(opener_tab, tab)
 
@@ -2542,6 +2591,37 @@ class BrowserSession:
                 thread.last_used = time.monotonic()
                 if thread.tabs:
                     thread.tabs[thread.active].last_used = thread.last_used
+
+    @asynccontextmanager
+    async def _acting(self, thread_id: str, *, opens: bool) -> AsyncIterator[ThreadTabs]:
+        """:meth:`_locked` for a call that changes what a page shows: refused while the owner holds the Mac from the
+        phone, and waited for to its end by a hold asked for meanwhile (item 3773). Playwright waits for a control
+        before it presses it, and nothing can call that press back, so a hold given after some seconds could still see
+        it land; the steps not begun are refused, so what is waited for is one of them. Asked before Chrome is started
+        for it, and again under the chat's lock, which it may have waited for."""
+        self._owner_hold.ticket()
+        async with self._locked(thread_id, opens=opens) as thread:
+            with self._owner_hold.admit(self._owner_hold.ticket()):
+                yield thread
+
+    @asynccontextmanager
+    async def _scripting(self, thread_id: str) -> AsyncIterator[ThreadTabs]:
+        """:meth:`_acting` for a script, which may run for minutes and cannot be stopped once it has begun: a hold waits
+        for it as for a desktop input, five seconds at most, and one that has not begun by then is refused."""
+        self._owner_hold.ticket()
+        async with self._locked(thread_id) as thread:
+            with self._owner_hold.working(self._owner_hold.ticket(), WorkerStop()):
+                yield thread
+
+    def _still_ours(self) -> None:
+        """Raise when a hold was asked for since the call began: asked right before what cannot be called back."""
+        self._owner_hold.ticket()
+
+    async def _blank_refused(self, page: Page) -> None:
+        """:meth:`_blank` for a page at a URL the rules forbid; raises while the owner holds the Mac from the phone: the
+        page they are on is not taken from them, and nothing of it is read (item 3773)."""
+        with self._owner_hold.unless_held():
+            await self._blank(page)
 
     # ------------------------------------------------------------------ observation
 
@@ -3071,12 +3151,13 @@ class BrowserSession:
         landed: str = tab.page.url
         config: BrowserConfig = self._config
         if landed.startswith(_ERROR_PAGE):
-            refused: _Refusal | None = self._refusals.pop(tab.page, None)
+            refused: _Refusal | None = self._refusals.get(tab.page)
             if refused is None:
                 if _LOAD_FAILED_NOTE not in tab.notes:
                     add_note(tab, _LOAD_FAILED_NOTE)
                 return
-            await self._blank(tab.page)
+            await self._blank_refused(tab.page)
+            self._refusals.pop(tab.page, None)
             raise ForbiddenUrlError(
                 "the page was sent to a URL that may not be opened; the request was refused and the tab was reset to "
                 "a blank page",
@@ -3090,7 +3171,7 @@ class BrowserSession:
             self._refusals.pop(tab.page, None)
             await self._leave_refused_frames(tab, after_read)
             return
-        await self._blank(tab.page)
+        await self._blank_refused(tab.page)
         raise ForbiddenUrlError(
             "the page ended up on a URL that may not be opened; the tab was reset to a blank page",
             landed,
@@ -3119,11 +3200,12 @@ class BrowserSession:
             if verdict.allowed:
                 continue
             try:
-                await frame.goto("about:blank", wait_until="commit", timeout=_ms(config.navigation_timeout_s))
+                with self._owner_hold.unless_held():
+                    await frame.goto("about:blank", wait_until="commit", timeout=_ms(config.navigation_timeout_s))
             except PlaywrightError as error:
                 if frame.is_detached():
                     continue
-                await self._blank(tab.page)
+                await self._blank_refused(tab.page)
                 raise ForbiddenUrlError(
                     "a frame of the page is on a URL that may not be opened and could not be left; the tab was reset "
                     "to a blank page",
@@ -3207,7 +3289,7 @@ class BrowserSession:
         (item 1319); in Dot's own Chrome only, where the requests are Dot's to answer. The browser tools never ask."""
         # The rules on the address first: a refused one leaves the chat's tabs as they were, the filled one too.
         self._require_allowed(url)
-        async with self._locked(thread_id, opens=True) as thread:
+        async with self._acting(thread_id, opens=True) as thread:
             tab: Tab = await self._current_tab(thread)
             if tab.vault_held:
                 tab = await self._replace_held(thread, tab)
@@ -3238,7 +3320,7 @@ class BrowserSession:
     async def new_tab(self, thread_id: str, url: str, hide_secrets: bool) -> PageView:
         """Open ``url`` in a new tab that becomes the current one."""
         self._require_allowed(url)
-        async with self._locked(thread_id, opens=True) as thread:
+        async with self._acting(thread_id, opens=True) as thread:
             tab: Tab = await self._create_tab(thread)
             return await self._load(thread, tab, url, hide_secrets)
 
@@ -3311,7 +3393,7 @@ class BrowserSession:
                 "emulation on it. Look at the page at a phone's size with Dot's own Chrome (Settings › Browser)",
                 {"mode": self._config.mode},
             )
-        async with self._locked(thread_id) as thread:
+        async with self._acting(thread_id, opens=False) as thread:
             tab: Tab = await self._current_tab(thread)
             if width is None and tab.viewport is None:
                 return await self._viewport(tab)
@@ -4065,6 +4147,11 @@ class BrowserSession:
         stopped: str | None = None
         unverified: int | None = None
         left: _Waits = _Waits(expected=_EXPECT_BATCH_S, sent=_SENT_BATCH_S)
+
+        async def asked_again(field: SecretField, text: str | None) -> None:
+            with self._owner_hold.set_aside():  # the question may wait for the owner's answer
+                await secret_field(field, text)
+
         written: tuple[str, ...] = tuple(step.text for step in steps if step.text is not None)
         for index, step in enumerate(steps, start=1):
             if stopped is None and unverified is not None and step.acts_on_what_was_left():
@@ -4082,9 +4169,15 @@ class BrowserSession:
             sends: _Sends = _Sends(tab.page)
             sends.start()
             try:
+                self._owner_hold.ticket()
                 made: _StepMade = await self._run_one(
-                    thread, tab, index, step, secret_field, sends, left, written, approved, thread_id
+                    thread, tab, index, step, asked_again, sends, left, written, approved, thread_id
                 )
+            except DesktopInputPaused as pause:
+                # As a desktop batch: this step and the rest are not sent.
+                stopped = pause.message
+                reports.append(_not_done(index, step, "skipped", stopped, "not_sent"))
+                continue
             finally:
                 sends.stop()
                 # Every step Dot ran ends with its look (item 1744): what it set off is not the page changing by itself.
@@ -4534,10 +4627,17 @@ class BrowserSession:
 
         ``guard`` is put to before every press, with the pixel it would land on, so that its caller weighs the click as
         the policy weighs a ``click_at`` (item 1252)."""
-        async with self._locked(thread_id) as thread:
+        async with self._acting(thread_id, opens=False) as thread:
             tab: Tab = await self._current_tab(thread)
             await self._enforce_landing(tab)
-            outcome: HumanCheckOutcome = await pass_human_check(tab.page, timeout_s, guard)
+
+            async def still_ours(x: float, y: float) -> None:
+                self._owner_hold.ticket()
+                if guard is not None:
+                    with self._owner_hold.set_aside():
+                        await guard(x, y)
+
+            outcome: HumanCheckOutcome = await pass_human_check(tab.page, timeout_s, still_ours)
             if outcome.result != "passed":
                 return outcome
             # A page whose check passed often loads again on its own: the view is read once it has.
@@ -4577,7 +4677,7 @@ class BrowserSession:
         2647): right before a step acts on a ref of ``approved``, the page is read again, and a step whose element no
         longer has the role and name the card named (a page that swapped "Cancel" for "Delete account" while the card
         waited) is not sent, and the batch stops there saying so."""
-        async with self._locked(thread_id) as thread:
+        async with self._acting(thread_id, opens=False) as thread:
             tab: Tab = await self._current_tab(thread)
             # Before a step as well as after (item 554): a page that went to a URL the rules forbid since it was last
             # read takes no click.
@@ -4610,7 +4710,7 @@ class BrowserSession:
         hide_secrets: bool,
     ) -> PageView:
         """Scroll the current tab by ``pixels``, or by most of the page area the model sees when ``pixels`` is None."""
-        async with self._locked(thread_id) as thread:
+        async with self._acting(thread_id, opens=False) as thread:
             tab: Tab = await self._current_tab(thread)
             await self._enforce_landing(tab)
             viewport: Viewport = await self._viewport(tab)
@@ -4734,7 +4834,7 @@ class BrowserSession:
         thread: ThreadTabs | None = self._threads.get(thread_id)
         if thread is None or not thread.scripted:
             return None
-        async with self._locked(thread_id, opens=True) as thread:
+        async with self._acting(thread_id, opens=True) as thread:
             if not thread.scripted or not thread.tabs:
                 return None
             address: str = thread.tabs[thread.active].page.url
@@ -4774,7 +4874,7 @@ class BrowserSession:
         fill was asked for: a page that wrote itself another since is not filled, even on the same site (item 3813).
         It is read just before the first value goes in, once its field was waited for and passed, and not again: a
         sign-in page may change its own address as its first field is typed into (item 3815)."""
-        async with self._locked(thread_id) as thread:
+        async with self._acting(thread_id, opens=False) as thread:
             tab: Tab = await self._current_tab(thread)
             await self._enforce_landing(tab)
             self._refuse_fill(tab.page.url, fills_on, [fill.kind for fill in fills])
@@ -4792,6 +4892,7 @@ class BrowserSession:
                 def typing(
                     document: str, typed: str = value, kind: VaultFieldKind = fill.kind, first: bool = place == 0
                 ) -> None:
+                    self._owner_hold.ticket()  # the wait for the field may have been long
                     if first and tab.page.url != asked:
                         raise BrowserError(
                             "nothing was filled: the page changed since this call was asked for; look at the page and "
@@ -4919,7 +5020,7 @@ class BrowserSession:
         card field, which a script reads whole, an autofilled value too, and what it gives back shows the cookies of the
         site as ``[hidden]``. It is refused, and nothing runs, when ``asked_page`` says no to the address the tab is on
         as the script is about to start: the call was judged for another page (item 3711)."""
-        async with self._locked(thread_id) as thread:
+        async with self._scripting(thread_id) as thread:
             # A script can read a field a login was filled into, and send it anywhere; a tab of the same thread can
             # reach that page as its opener does (item 493).
             # The refusal names the tabs by their numbers (item 1100): told only "close it", a run closed the other
@@ -4969,7 +5070,7 @@ class BrowserSession:
             try:
                 before: _Watch = self._watch(thread, tab)
                 started: float = time.monotonic()
-                end, text = await run_script(tab.page, script, timeout_s, refs)
+                end, text = await run_script(tab.page, script, timeout_s, refs, self._still_ours)
                 if hide_secrets:
                     self._cookie_values.setdefault(thread_id, set()).update(await cookie_secrets(tab.page, address))
                 seconds: float = time.monotonic() - started
@@ -5017,7 +5118,7 @@ class BrowserSession:
             )
 
     async def back(self, thread_id: str, hide_secrets: bool) -> PageView:
-        async with self._locked(thread_id) as thread:
+        async with self._acting(thread_id, opens=False) as thread:
             tab: Tab = await self._current_tab(thread)
             tab.status = await go_back(tab.page, _ms(self._config.navigation_timeout_s))
             await self._settle(tab)
@@ -5026,7 +5127,7 @@ class BrowserSession:
             return await self._assemble(thread, tab, capture, capture.rendered, "full")
 
     async def switch_tab(self, thread_id: str, index: int, hide_secrets: bool) -> PageView:
-        async with self._locked(thread_id) as thread:
+        async with self._acting(thread_id, opens=False) as thread:
             self._require_tab_index(thread_id, thread, index)
             thread.active = index - 1
             tab: Tab = thread.tabs[thread.active]
@@ -5038,7 +5139,7 @@ class BrowserSession:
     async def close_tab(self, thread_id: str, index: int | None, hide_secrets: bool) -> PageView:
         """Close the chat's tab ``index``, or every tab of the chat but its current one when ``index`` is ``None``
         (item 696), and show the tab that is current then. Only the chat's own tabs are counted and closed."""
-        async with self._locked(thread_id) as thread:
+        async with self._acting(thread_id, opens=False) as thread:
             if index is None:
                 current: Tab = await self._current_tab(thread)
                 for other in [tab for tab in thread.tabs if tab is not current]:
@@ -5062,7 +5163,7 @@ class BrowserSession:
         (:func:`upload_files`). A control the page drew anew since the view that showed ``ref`` (a composer redraws its
         toolbar, also while the step waits for its yes) is the one alike control the page shows now
         (:meth:`_redrawn`, item 1199)."""
-        async with self._locked(thread_id) as thread:
+        async with self._acting(thread_id, opens=False) as thread:
             tab: Tab = await self._current_tab(thread)
             await self._enforce_landing(tab)
             given: str = ref
