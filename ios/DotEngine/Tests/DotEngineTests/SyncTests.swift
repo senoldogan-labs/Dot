@@ -119,6 +119,26 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(after.chats["thr_1"]?.view?.queue.messages.count, 1)
     }
 
+    /// Item 3666: the list read asked before "Show more" and answered after it does not shrink the list again.
+    func testAnOlderSmallerListReadDoesNotTakeTheNewChatsAway() async throws {
+        _ = try await openLive()
+        for number: Int in 2...5 { _ = daemon.addChat("thr_\(number)", title: "Chat \(number)") }
+        let lists: Int = daemon.count("GET", "/api/threads/view")
+        daemon.parkRequests(endingIn: ["/api/threads/view"])
+        await rig.supervisor.showMoreChats(limit: 2)
+        for _ in 0..<500 where daemon.parkedCount != 1 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(daemon.parkedCount, 1, "the smaller read waits for its answer")
+        daemon.parkRequests(endingIn: [])
+        await rig.supervisor.showMoreChats(limit: 4)
+        _ = try await snapshot(of: rig.store, "the larger list shows") { $0.list.rows.count == 4 }
+        daemon.releaseParked()
+        try await daemonState(daemon, "the smaller read is answered") { $0.count("GET", "/api/threads/view") == lists + 2 }
+        try await Task.sleep(for: .milliseconds(200))
+        let after: EngineSnapshot = await rig.store.snapshot
+        XCTAssertEqual(after.list.rows.count, 4, "the older read changes nothing")
+        XCTAssertEqual(after.list.freshness, .live)
+    }
+
     /// Item 3709: a chat that changed between the list's read and the stream's start is told on no stream. The stream's
     /// first word names the newest revision, and a list read at an older one is read again on the same connection.
     func testAChangeBetweenTheListsReadAndItsStreamShowsWithoutAReconnect() async throws {

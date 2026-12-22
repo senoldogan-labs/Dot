@@ -104,6 +104,29 @@ async def test_a_schedule_fires_nothing_beside_its_resumed_run_and_gets_its_end(
         assert (await store.get_schedule(schedule.id)).last_status == "done"
 
 
+@pytest.mark.parametrize("one_time", [False, True])
+async def test_a_resumed_run_that_ends_before_its_schedule_is_due_writes_its_end(
+    login_env: dict[str, str], one_time: bool
+) -> None:
+    """Item 3846: the resumed run was looked for only as its schedule fired, which a one-time one never does again."""
+    async with _scheduling(login_env) as (runtime, manager, scheduler):
+        store = runtime.store
+        schedule, cut = await _cut_firing(runtime, SCHEDULE_SOURCE)
+        assert schedule.thread_id is not None
+        if one_time:
+            await store.record_schedule_fire(schedule.id, time.time(), None, schedule.thread_id, "interrupted")
+        else:
+            await store.set_schedule_status(schedule.id, "interrupted")
+        resumed: RunRecord = await manager.resume(cut.id)
+        await scheduler.tick(time.time())
+        async with asyncio.timeout(WAIT_S):
+            assert (await manager.wait(resumed.id)).status == "done"
+            await scheduler.drain()
+        ended: ScheduleRecord = await store.get_schedule(schedule.id)
+        assert ended.last_status == "done" and ended.enabled is not one_time
+        assert {run.id for run in await store.list_runs(10, None)} == {cut.id, resumed.id}
+
+
 async def test_a_resumed_run_under_a_newer_run_of_the_schedule_is_still_followed(login_env: dict[str, str]) -> None:
     async with _scheduling(login_env) as (runtime, manager, scheduler):
         store = runtime.store

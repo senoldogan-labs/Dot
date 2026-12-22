@@ -1147,8 +1147,13 @@ async def _let_session_go(run: RunRecord) -> None:
     """Forget the chat's session after a run of the chat failed in it (item 3752), as a run on the Claude plan does: it
     took the run's goal in, and what the agent did for it, and may be what broke. The next run starts a new session,
     told the chat once. A run another run handed its work to had a session of its own (:func:`_keep_session`)."""
-    if run.parent_run_id is None:
+    if run.parent_run_id is not None:
+        return
+    try:
         await asyncio.to_thread(forget_chat, run.thread_id)
+    except OSError as error:
+        # Called as a failure is on its way out, which this one may not replace.
+        log.warning("opencode_session_not_forgotten", run_id=run.id, thread_id=run.thread_id, error=str(error))
 
 
 async def _drop_door(server: OpenCodeServer, directory: Path, name: str) -> None:
@@ -1336,16 +1341,21 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
         # The chat keeps the answer of the agent's finish when it called one, as a run on the plan's does: a line it
         # wrote after it is often empty, and a later run would read nothing of the answer (the pre-push review).
         closing: str = finished[-1].answer if finished else answer
-        await runtime.store.append_messages(run.thread_id, [assistant_message(closing, None, ())])
-        await _keep_session(
-            run,
-            ChatSession(
-                session_id=chat.session_id,
-                seen=len(earlier) + 3 + follow.added,
-                stopped=False,
-                tainted=agent.gate.tainted,
-            ),
-        )
+        try:
+            await runtime.store.append_messages(run.thread_id, [assistant_message(closing, None, ())])
+            await _keep_session(
+                run,
+                ChatSession(
+                    session_id=chat.session_id,
+                    seen=len(earlier) + 3 + follow.added,
+                    stopped=False,
+                    tainted=agent.gate.tainted,
+                ),
+            )
+        except Exception:
+            # The run fails though its session holds the goal and the answer (item 3848).
+            await _let_session_go(run)
+            raise
     log.info("opencode_run_ended", run_id=run.id, session=chat.session_id, steps=follow.steps)
     follow.finished = finished[-1] if finished else None
     # A run that left the owner its questions waits on them, as on Dot's own loop and Claude Code (item 2130).

@@ -630,7 +630,8 @@ class Scheduler:
         own: one that fails is logged where it failed and keeps the others from nothing. The failures of the parts that
         fire schedules are raised together at the end, as an ``ExceptionGroup``, and a tick that raises counts towards
         the end of the loop (:meth:`_tick_forever`); a failure of the others (the daily jobs, Dot's own initiative of
-        item 715, the follow-up of the work orders of item 907, the embedding of notes that have no vector) is logged
+        item 715, the follow-up of the work orders of item 907, the firings resumed by hand of item 3846, the embedding
+        of notes that have no vector) is logged
         at each tick with the part's name and never raises (item 688)."""
         failures: list[Exception] = []
         for part in (self._fire_due, self._retry_due):
@@ -640,6 +641,7 @@ class Scheduler:
                 log.exception("scheduler_part_failed", part=part.__name__)
                 failures.append(exc)
         for part in (
+            self._follow_resumed,
             self._scout_if_due,
             self._maintain_store_if_due,
             self._team_review_if_due,
@@ -1355,6 +1357,16 @@ class Scheduler:
             return
         log.info("schedule_resumed_run_followed", schedule_id=record.id, run_id=resumed.id)
         await self._track(record.id, resumed, self._level(record))
+
+    async def _follow_resumed(self, now: float) -> None:
+        """Follow every firing's run that was resumed by hand, not only that of a schedule being fired (item 3846): one
+        that ended before its schedule was next due, and any of a one-time schedule, which is never due again, left the
+        schedule saying its task was cut though it was done."""
+        followed: set[str] = set(self._in_flight.values())
+        store: Store = self._runtime.store
+        if any(run.source == RESUME_SOURCE and run.id not in followed for run in await store.working_runs()):
+            for record in await store.list_schedules():
+                await self._adopt_resumed(record)
 
     async def _resumed_firing(self, record: ScheduleRecord) -> RunRecord | None:
         """The run at work that goes on from a firing of ``record``, however many times it was resumed and whatever ran

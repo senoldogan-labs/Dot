@@ -616,9 +616,10 @@ earlier runs.
 
 - Schedules fire only while the daemon runs and the Mac is awake; `dotx service install` keeps the daemon running.
 - A run of a schedule that the daemon's end cut off and you resumed (Resume on its page) counts as the schedule's run
-  at work when the schedule comes due beside it (item 553): a repeating schedule is skipped, as for any run still
-  going, and the end of that run is written to the schedule. One that ends before the schedule is due again writes
-  nothing to it.
+  at work (item 553): a repeating schedule that comes due beside it is skipped, as for any run still going, and the end
+  of that run is written to the schedule, also when it ends before the schedule is due again and for a one-time
+  schedule (item 3846). One that ends within seconds of being resumed, before the scheduler next looks
+  (`[scheduler] tick_s`), writes nothing to it.
 - A firing that is skipped moves the schedule on only while it is still due at the time it was read (item 1047): an
   edit of its times or a switch made while the firing was weighed is kept. A schedule says `running` only while its
   run works, so a run that ended at once shows how it ended, not `running`.

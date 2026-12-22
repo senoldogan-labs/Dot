@@ -277,7 +277,10 @@ Both modes share what follows.
   did not happen (item 792): after steps or an upload in the page's notes ("do not repeat it"), after a script in what
   it says happened ("then: …"), with any surprise of the tab. When the page cannot be read after steps or an upload
   that went through, the error names the steps that did and says not to repeat them (item 800); so does the error of
-  a page that landed on a forbidden address after them (item 2525). A step that went out and whose page cannot be
+  a page that landed on a forbidden address after them (item 2525). What `browser_act` looks at once the steps' results
+  are in (the second try of an unchanged click and the read after it, and the typed check of `expect`) cannot replace
+  them: a failure there is a warning above the results that says not to repeat the steps (item 3705); a forbidden
+  address is still refused, with the steps named. A step that went out and whose page cannot be
   looked at after it (waiting for what it was expected to show failed) keeps its line, done and sent, with an uncertain
   check that says what was not looked at, and the batch stops there (item 2525). A step that
   changed the page names what the page says new in an alert or a live region and the fields it newly marks invalid. A
@@ -620,6 +623,10 @@ Both modes share what follows.
   page's notes say which ref it was. Not when the page is at another address than that view's, when the view or the new
   snapshot was of a part of the page only, and not when the page now shows no such control or several: then the upload
   fails as before, saying to take a new snapshot.
+  The page is given copies Dot makes of the files (item 681), 200 MB a file and 400 MB a call at most; a larger file is
+  refused before any is copied. A copy or an upload that fails or is stopped leaves no copy behind, except once the page
+  was given the files, which it reads when it sends them; copies older than a day are removed at a later upload (item
+  3705).
 - With `idle_close_s` (seconds; 600 by default since item 1168, the time after which the chats' own tabs close; 0 keeps
   it open until the daemon stops; item 454), Dot's own Chrome (`own`) closes, the Playwright driver with it, once
   nothing used it for that long: no chat's step is under way in it, no run at work holds tabs in it, no page is being

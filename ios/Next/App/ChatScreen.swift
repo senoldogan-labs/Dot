@@ -1770,6 +1770,7 @@ struct ChatScreen: View {
                 initial: ChatSettingsDraft(choices: chatChoices, planFirst: planFirst, once: once), providers: model.models, defaults: model.chatDefaults,
                 standing: nil, problem: model.modelsProblem, retry: { Task { await model.loadModels() } },
                 confirm: { keep($0) }, cancel: { self.panel = nil })
+                .task { await model.refreshModels() }
         }
     }
 
