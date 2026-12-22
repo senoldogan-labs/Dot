@@ -296,3 +296,9 @@ async def test_a_step_dropped_shows_nothing_it_heard_after_it() -> None:
     mask.drop()
     await asyncio.sleep(0.6)
     assert screen.text() == "first "
+
+
+async def test_a_short_held_secret_is_masked_where_the_chat_streams() -> None:
+    short: str = "Q7m2Xp"
+    before, shown = await _streamed(f"The command printed {short} and went on.{PROSE * 3}", (3,), (short,))
+    assert shown == f"The command printed *** and went on.{PROSE * 3}" and short not in before

@@ -19,7 +19,7 @@ from pydantic import Field
 
 from dotagent.core.errors import InvalidValueError
 from dotagent.core.paths import dot_home
-from dotagent.core.text import KNOWN_SECRET_MIN_CHARS
+from dotagent.core.text import HELD_SECRET_MIN_CHARS
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.secrets import hold_filled
 
@@ -39,8 +39,8 @@ SecretKind = Literal["secret", "text", "file"]
 _PEM_EDGE: re.Pattern[str] = re.compile(r"-----(?:BEGIN|END) [A-Z0-9 ]{1,60}-----")
 # A line of a PEM key's body: base64 alone, `=` only as the padding at its end (a `NAME=value` line is no key's).
 _PEM_BODY_LINE: re.Pattern[str] = re.compile(r"[A-Za-z0-9+/]+={0,2}")
-# The shortest line of a key's text masked on its own: the floor of every held value, so a key's short last line is
-# masked too (the security review of item 2040).
+# The shortest line of a key's text masked on its own: so a key's short last line is masked too (the security review of
+# item 2040).
 _FILE_LINE_MIN_CHARS: int = 8
 _NAME: re.Pattern[str] = re.compile(r"[A-Z][A-Z0-9_]{1,63}")
 _THREAD: re.Pattern[str] = re.compile(r"[A-Za-z0-9_-]{1,80}")
@@ -315,23 +315,28 @@ def _checked_value(answer: SecretAnswer) -> str:
     """The value as it is held: without the spaces and line ends around it (a file keeps its inner lines), at least as
     long as the masks reach, at most :data:`MOST_VALUE_CHARS` (a file's text :data:`MOST_FILE_CHARS`); else refused."""
     value: str = answer.value.strip()
-    if len(value) < KNOWN_SECRET_MIN_CHARS:
+    if not value:
+        raise InvalidValueError("a secret cannot be empty", {"name": answer.name, "reason": "empty"})
+    if len(value) < HELD_SECRET_MIN_CHARS:
         raise InvalidValueError(
-            f"a secret shorter than {KNOWN_SECRET_MIN_CHARS} characters cannot be masked where a command prints it",
-            {"name": answer.name},
+            f"a secret must be at least {HELD_SECRET_MIN_CHARS} characters",
+            {"name": answer.name, "reason": "too_short"},
         )
     most: int = MOST_FILE_CHARS if answer.kind == "file" else MOST_VALUE_CHARS
     if len(value) > most:
-        raise InvalidValueError(f"a secret is at most {most} characters", {"name": answer.name})
+        raise InvalidValueError(f"a secret is at most {most} characters", {"name": answer.name, "reason": "too_long"})
     if "\x00" in value or (answer.kind != "file" and ("\n" in value or "\r" in value)):
         raise InvalidValueError(
-            "a secret is one line of text (a file's field takes a file's lines)", {"name": answer.name}
+            "a secret is one line of text (a file's field takes a file's lines)",
+            {"name": answer.name, "reason": "not_one_line"},
         )
     # A file's field takes a key in PEM alone: its body is base64 lines, each masked on its own. A JSON or an .env holds
     # its secret in a form a command decodes (an escaped key, a short value after `=`) that no mask of its lines reaches
     # (the security review of item 2040).
     if answer.kind == "file" and not is_pem_block(value):
-        raise InvalidValueError("a file's field takes a key in PEM (.p8, .pem, .key)", {"name": answer.name})
+        raise InvalidValueError(
+            "a file's field takes a key in PEM (.p8, .pem, .key)", {"name": answer.name, "reason": "not_pem"}
+        )
     return value
 
 
@@ -510,7 +515,7 @@ def mask_all_held(now: float | None = None) -> int:
                 for entry in live.values()
                 for part in masked_parts(str(entry["value"]), str(entry.get("kind", "secret")))
             )
-    kept: list[str] = [value for value in values if len(value) >= KNOWN_SECRET_MIN_CHARS]
+    kept: list[str] = [value for value in values if len(value) >= HELD_SECRET_MIN_CHARS]
     if kept:
         hold_filled(*kept)
     return len(kept)

@@ -18,8 +18,8 @@ import { allowAllGroup, SERVICES, serviceAction, serviceOfUrl } from "./services
 import { toastError } from "./ui.js";
 
 const STATUS_BADGE = { approved: "b-ok", denied: "b-bad", expired: "b-muted" };
-// The shortest secret a card takes: one shorter would stand bare where a command prints it (held_secrets.py, item 857).
-const SECRET_LEAST_CHARS = 8;
+// The shortest secret a card takes (held_secrets.py, item 857): a shorter one is refused with its reason on the card.
+const SECRET_LEAST_CHARS = 4;
 
 const STATUS_LABEL = { approved: t("approvals.approved"), denied: t("approvals.denied"), expired: t("approvals.expired"), pending: t("approvals.waitingForYou") };
 // The note the daemon gives a step nobody answered in time (agent/approvals.py): the settled line says it in its words.

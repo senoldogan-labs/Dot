@@ -83,6 +83,11 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(refused.refusedToAPhone)
         XCTAssertFalse(DaemonRequestError.status(path: "/x", code: 403, body: #"{"message":"no","context":{}}"#).refusedToAPhone)
         XCTAssertEqual(DaemonRequestError.status(path: "/x", code: 404, body: #"{"detail":"Not Found"}"#).detail, "Not Found")
+        let refusedSecret: DaemonRequestError = .status(
+            path: "/api/approvals/apr/secret", code: 422,
+            body: #"{"message":"a secret must be at least 4 characters","context":{"reason":"too_short"}}"#)
+        XCTAssertEqual(refusedSecret.contextReason, "too_short")
+        XCTAssertNil(DaemonRequestError.status(path: "/x", code: 404, body: #"{"detail":"Not Found"}"#).contextReason)
     }
 
     func testAScheduleEditWritesEveryKeyNullsIncluded() throws {

@@ -56,5 +56,16 @@ final class StringCatalogTests: XCTestCase {
         XCTAssertEqual(turkish.localizedString(forKey: "Deny", value: nil, table: nil), "Reddet")
         XCTAssertEqual(turkish.localizedString(forKey: "Always allow", value: nil, table: nil), "Her zaman izin ver")
         XCTAssertEqual(turkish.localizedString(forKey: "Stops the whole task", value: nil, table: nil), "Tüm görevi durdurur")
+        XCTAssertEqual(turkish.localizedString(forKey: "The secret cannot be empty.", value: nil, table: nil), "Gizli bilgi boş olamaz.")
+        XCTAssertEqual(turkish.localizedString(forKey: "The secret must be at least %lld characters.", value: nil, table: nil), "Gizli bilgi en az %lld karakter olmalı.")
+        XCTAssertEqual(turkish.localizedString(forKey: "The secret is too long for a card.", value: nil, table: nil), "Gizli bilgi kart için çok uzun.")
+        XCTAssertEqual(turkish.localizedString(forKey: "A key file must be a PEM key (.p8, .pem, .key).", value: nil, table: nil), "Anahtar dosyası bir PEM anahtarı olmalı (.p8, .pem, .key).")
+    }
+
+    func testASecretRefusalsReasonIsLegibleInLightAndDark() {
+        for variant in [PaletteVariant.light, .dark] {
+            let p = Palette.of(.obsidian, variant)
+            XCTAssertGreaterThanOrEqual(min(Contrast.ratio(p.failure, p.chatCard), Contrast.ratio(p.failure, p.glassFallback)), ContrastAudit.textMinimum)
+        }
     }
 }

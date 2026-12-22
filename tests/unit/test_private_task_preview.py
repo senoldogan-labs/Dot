@@ -3,7 +3,14 @@ import base64
 import pytest
 
 from dotagent.notify.apns import ALERT_BODY, localized_alert_payload
-from dotagent.notify.private_preview import Outcome, PreviewKeys, TaskPreview, private_alert, sealed_preview
+from dotagent.notify.private_preview import (
+    Outcome,
+    PreviewKeys,
+    ShownStep,
+    TaskPreview,
+    private_alert,
+    sealed_preview,
+)
 
 _PHONE = "000000000001"
 _ROUTE = "#/runs/run_demo"
@@ -31,6 +38,17 @@ def test_daemon_vectors_match_the_phone(outcome: Outcome, vector: str, monkeypat
         "mutable-content": 1,
     }
     assert payload["route"] == _ROUTE
+
+
+def test_an_approvals_step_is_sealed_as_the_phone_reads_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("dotagent.notify.private_preview.os.urandom", lambda count: bytes(range(count)))
+    step = ShownStep(approval="apr_mbx3k2q1_a1b2c3", summary="Run: date +%Y > stamp")
+    preview = TaskPreview(bot="Vesper", outcome="waiting", step=step)
+    # The same vector as ios/Next/Tests/PrivateTaskPreviewTests.swift opens.
+    assert sealed_preview(preview, _KEY, _PHONE, _ROUTE, _AT)["box"] == (
+        "AAECAwQFBgcICQoLdaRQp7aP0eT83GwNtndWLEALUu0gaoojaIcecuH6fWKK7ZXwWFf5dsq+vswM/iiripj+8WXmlwEUrgPAW0hKWS09nHSk"
+        "WMaxydmvPuCeNQs/pxJieYgmJPHl8jVjdRjtu4fopjHkHpYlchOztcGpieLNIas6MVtYjhjDDmsrzLQ="
+    )
 
 
 def test_registration_forgets_the_preview_on_opt_out_and_removal() -> None:
