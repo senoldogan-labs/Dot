@@ -187,6 +187,16 @@ class SavedMemory(FrozenModel):
     similar: tuple[MemoryHit, ...]
 
 
+class DraftedNote(FrozenModel):
+    """A note of Dot's before it is written: its words and tags as they are kept and, when no note has the words yet,
+    their vector and the notes that say nearly the same."""
+
+    text: str
+    tags: tuple[str, ...]
+    vector: Vector | None
+    similar: tuple[MemoryHit, ...]
+
+
 def normalize_text(text: str) -> str:
     """A note as one line: runs of whitespace (newlines included) become a single space."""
     return " ".join(text.split())
@@ -338,7 +348,7 @@ async def reindex(index: MemoryIndex) -> int:
     return await backfill(index)
 
 
-async def _similar_notes(index: MemoryIndex, vector: Vector, saved_id: str) -> tuple[MemoryHit, ...]:
+async def _similar_notes(index: MemoryIndex, vector: Vector, saved_id: str | None) -> tuple[MemoryHit, ...]:
     candidates = await index.store.memory_vectors_for_search()
     close: list[Similar] = await asyncio.to_thread(
         most_similar,
@@ -350,6 +360,46 @@ async def _similar_notes(index: MemoryIndex, vector: Vector, saved_id: str) -> t
     scores: dict[str, float] = {item.id: item.similarity for item in close}
     records: list[MemoryRecord] = await index.store.get_memories([item.id for item in close])
     return tuple(MemoryHit(record=record, similarity=scores[record.id]) for record in records)
+
+
+async def _vector_to_save(index: MemoryIndex, text: str) -> Vector | None:
+    """The vector of a note being saved; ``None`` with embeddings off, or when the embedding service fails, for
+    :func:`backfill` to embed it later."""
+    if index.embedder is None:
+        return None
+    try:
+        return (await _embed(index.store, index.embedder, [text]))[0]
+    except ProviderError as error:
+        _embedding_down("save", error)
+        return None
+
+
+async def _near_notes(
+    index: MemoryIndex, vector: Vector, saved_id: str | None, agent_id: str | None
+) -> tuple[MemoryHit, ...]:
+    """The notes the saver is handed that say nearly what ``vector`` says, but the note ``saved_id`` itself, after a
+    pass over notes that have no vector. A save does not hang on it: a failure is logged and none are named."""
+    try:
+        await _request_backfill(index)
+        return tuple(hit for hit in await _similar_notes(index, vector, saved_id) if visible_to(hit.record, agent_id))
+    except ProviderError as error:
+        _embedding_down("save", error)
+    except (StoreError, SQLiteError) as error:
+        log.warning("memory_save_enrichment_failed", error=type(error).__name__)
+    return ()
+
+
+async def draft_note(index: MemoryIndex, content: str, tags: Sequence[str]) -> DraftedNote:
+    """What a note of Dot's needs before it is written in one unit (item 3706). The embedding service is asked here,
+    outside that unit, and nothing of the note is written."""
+    text: str = checked_text(content, index.config.max_chars)
+    vector: Vector | None = None
+    similar: tuple[MemoryHit, ...] = ()
+    if await index.store.find_memory_by_content(text, None) is None:
+        vector = await _vector_to_save(index, text)
+        if vector is not None:
+            similar = await _near_notes(index, vector, None, None)
+    return DraftedNote(text=text, tags=normalize_tags(tags), vector=vector, similar=similar)
 
 
 async def save_memory(
@@ -376,28 +426,13 @@ async def save_memory(
     existing: MemoryRecord | None = await index.store.find_memory_by_content(text, agent_id)
     if existing is not None:
         return await _saved_again(index.store, text, agent_id, clean_tags, expires_at, tainted)
-    vector: Vector | None = None
-    similar: tuple[MemoryHit, ...] = ()
-    if index.embedder is not None:
-        try:
-            vector = (await _embed(index.store, index.embedder, [text]))[0]
-        except ProviderError as error:
-            _embedding_down("save", error)
+    vector: Vector | None = await _vector_to_save(index, text)
     record, created = await index.store.add_memory_once(text, clean_tags, run_id, agent_id, vector, expires_at, tainted)
     if not created:
         # Another save of the text, by another run or process, added it meanwhile.
         return await _saved_again(index.store, text, agent_id, clean_tags, expires_at, tainted)
-    if vector is not None:
-        try:
-            # A resave refused after the exact-match race must not backfill unrelated notes.
-            await _request_backfill(index)
-            similar = tuple(
-                hit for hit in await _similar_notes(index, vector, record.id) if visible_to(hit.record, agent_id)
-            )
-        except ProviderError as error:
-            _embedding_down("save", error)
-        except (StoreError, SQLiteError) as error:
-            log.warning("memory_save_enrichment_failed", error=type(error).__name__)
+    # After the add: a resave refused after the exact-match race must not backfill unrelated notes.
+    similar: tuple[MemoryHit, ...] = () if vector is None else await _near_notes(index, vector, record.id, agent_id)
     return SavedMemory(record=record, created=True, similar=similar)
 
 

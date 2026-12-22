@@ -130,7 +130,7 @@ async def _save_fact(index: MemoryIndex, fact: Fact, run_id: str) -> None:
     """The fact saved by the run ``run_id`` as ``memory`` action save saves a note, with the subject the run gave it:
     not when it is the words of a note recall handed the run (item 1866)."""
     if await handed_echo(index, run_id, fact.text) is None:
-        await save_replacing(index, fact.text, [], run_id, None, False, fact.subject)
+        await save_replacing(index, fact.text, [], run_id, None, False, fact.subject, None)
 
 
 async def play_case(case: MemoryCase, embedder: Embedder, config: MemoryConfig, folder: Path) -> CaseResult:

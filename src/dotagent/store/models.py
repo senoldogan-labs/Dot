@@ -1045,6 +1045,32 @@ class MemoryRewrite(FrozenModel):
     proposed: bool
 
 
+class NoteRetirement(FrozenModel):
+    """An older note a newer note of the fact puts aside: the ``tags`` it rests with, and why it is taken for the same
+    fact (``subject`` or ``wording``)."""
+
+    older: MemoryRecord
+    tags: tuple[str, ...]
+    why: str
+
+
+class Supersession(FrozenModel):
+    """What a newer note does to the older notes of its fact: the ones it puts aside and the ones that stay."""
+
+    replaced: tuple[NoteRetirement, ...]
+    kept: tuple[MemoryRecord, ...]
+
+
+class RunSave(FrozenModel):
+    """What a run's save wrote, in one unit (item 3706): the note as it stands, whether it is new, the notes it put
+    aside as they rest now, and what was decided about the notes of its fact."""
+
+    record: MemoryRecord
+    created: bool
+    resting: tuple[MemoryRecord, ...]
+    supersession: Supersession
+
+
 class ResultStep(FrozenModel):
     """What a step of a run said of itself when it ended (item 585): the tool, the kind of its action, what it acted on
     (a path, a command, an address, as the run's record shows it), the flags its action raised and, when the call's
