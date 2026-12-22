@@ -127,6 +127,9 @@ extension DaemonAPI {
         try await send("POST", "/api/reactions/settings", body: Self.json(ReactionSettingBody(key: key.rawValue, value: .string(value.rawValue))))
     }
 
+    /// Stops every task at work and lets none start until ``releaseFailsafe()``.
+    public func engageFailsafe() async throws(DaemonRequestError) -> FailsafeState { try await send("POST", "/api/failsafe", body: nil) }
+
     public func releaseFailsafe() async throws(DaemonRequestError) -> FailsafeState { try await send("DELETE", "/api/failsafe", body: nil) }
 
     // MARK: The connection's probes (no key sent before the proof)

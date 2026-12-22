@@ -11,8 +11,6 @@ struct SettingsSheet: View {
     @State private var path: [SettingsPage]
     @State private var query: String
     @State private var failsafe: Loadable<FailsafeState> = .loading
-    @State private var stopProblem: SettingsFailure?
-    @State private var releasing: Bool = false
     @State private var owner: String = ""
     /// Why the owner's name could not be read (the card then says "You").
     @State private var ownerProblem: SettingsFailure?
@@ -162,7 +160,7 @@ struct SettingsSheet: View {
                         .accessibilityIdentifier("settings.problems")
                 }
             }
-            stopBlock
+            EverythingStopped(failsafe: $failsafe)
             Text(String(localized: "More settings are on your Mac.", comment: "Settings: the quiet footnote at the end; what is set up at the computer is done on the Mac"))
                 .textRole(.footnote).foregroundStyle(Tone.tertiary)
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -174,31 +172,6 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.gallery")
                 }
             #endif
-        }
-    }
-
-    /// While the Mac's emergency stop holds, what holds and how to release it. The phone does not engage it (owner's
-    /// decision 2026-11-25): the Mac's own failsafe does.
-    @ViewBuilder private var stopBlock: some View {
-        if failsafe.value?.engaged == true {
-            VStack(alignment: .leading, spacing: Space.s) {
-                Notice(tone: .warn, message: String(localized: "Everything is stopped: no task starts, and schedules wait until you start tasks again.", comment: "Settings: the emergency stop holds"), dismiss: nil)
-                Button {
-                    Task {
-                        releasing = true
-                        switch await model.write({ api throws(DaemonRequestError) in try await api.releaseFailsafe() }) {
-                        case .success(let state): failsafe = .loaded(state)
-                        case .failure(let box): stopProblem = box.failure
-                        }
-                        releasing = false
-                    }
-                } label: { AppLabel(String(localized: "Release the stop", comment: "Settings: lets Dot work again after the emergency stop"), systemImage: "play.circle", textStyle: .body) }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(releasing)
-            }
-        }
-        if let stopProblem {
-            FailureBanner(failure: stopProblem, macPlace: String(localized: "Settings › System", comment: "Where on the Mac: the System page"), retry: nil)
         }
     }
 

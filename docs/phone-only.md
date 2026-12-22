@@ -28,12 +28,7 @@ Sizes: small is a row or a button on a route that exists, medium is a new screen
 6. **Set the times of the morning brief and the evening check-in.** Phone, small.
    - Web: `W/briefcard.js:206`, `W/checkincard.js:84`. Phone: on and off only, and it says to change times on the Mac
      (`N/Activity/ActivityHome.swift:258`). Once or twice; the feature is experimental.
-7. **Stop everything from the phone.** Phone, small. The phone left it out on purpose (2026-11-25); with no web
-   interface it comes, and asks once.
-   - Web: `W/views/system.js:746`, `W/failsafe.js:21`. Phone: release only (`N/Settings/SettingsRoot.swift:180`,
-     decided 2026-11-25). The engine would allow it (`S/phone_routes.py:335`); Dot Pair has it
-     (`P/PairPanel.swift:107`).
-   - There is no `dotx stop`. Rare and urgent: without the web button the owner must reach the Mac.
+7. **Stop everything from the phone.** On the phone since item 3905.
 8. **Set up, switch or remove the iMessage channel, with its two macOS grants.** Done in Dot Pair (item 3859).
    - Web: `W/views/channels.js:115`, `:205`, `:211`, `S/routes_channels.py:100`. Phone: read only, names Dot Pair
      (`N/Settings/ChannelsPage.swift:47`). Once.
