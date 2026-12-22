@@ -46,7 +46,9 @@ async def send_once(
 ) -> str:
     """Do ``send`` for the message of ``key`` once and return what it came to: the id of the run it started or steered,
     or of the queued message it became, which ``send`` returns. The same key again returns what the first sending came
-    to without doing it, and is refused (409) while that sending is under way. A claimed run is settled as it is stored.
+    to without doing it, and is refused (409) while that sending is under way. ``send`` keeps the bare id with what it
+    makes (the write that stores the run or the queued message, or one before a steer or a stop), so that a daemon that
+    dies, or a store that fails, after it never has the message done twice (item 3642); what it returns is kept then.
     The keys of each ``kind`` of sending are apart; a ``queue`` sending comes to a queued message's id, or to a run's
     when the message started at once in a chat of its own (item 915), which the ids' prefixes tell apart, or to the
     run a message sent with Steer went into, behind a prefix of its own (item 2441, ``routes_queue``), or to where the
@@ -64,12 +66,11 @@ async def send_once(
     claim = SentClaim(key=kept, sent_at=now)
     try:
         target: str = await send(claim)
+        if kind != "run":
+            await store.settle_sent(claim, target)
     except BaseException as error:
         admitted = await store.release_sent(claim)
         if admitted is not None and isinstance(error, Exception):
             raise accepted_send_error(kind, admitted, "admission", error) from None
         raise
-    # Runs record their receipt in create_run; other destinations include non-durable steers.
-    if kind != "run":
-        await store.settle_sent(claim, target)
     return target

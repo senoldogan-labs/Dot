@@ -621,9 +621,9 @@ async def _steer_run(ctx: ServerContext, run_id: str, request: SteerRequest) -> 
     sent_at: float = time.time()
     placed: bool = False
 
-    async def steer(_claim: SentClaim | None) -> str:
+    async def steer(claim: SentClaim | None) -> str:
         nonlocal placed
-        ctx.manager.steer(run_id, request.text, files)
+        await ctx.manager.steer_claimed(run_id, request.text, files, claim)
         placed = True
         return run_id
 

@@ -178,6 +178,7 @@ async def _place_queued(
             request.goal_mode,
             UI_SOURCE,
             mode_audit=mode_audit,
+            sent_claim=sent_claim,
         )
         if routed is not None:
             return _ROUTED + routed.model_dump_json(), None
@@ -203,7 +204,7 @@ async def _place_queued(
     # Steer (item 2441): what the router left here goes into the run at work, as a steer did before routing.
     # Not one the owner stopped since: it would take the message with it.
     if request.steer and not await ctx.manager.stopped_since_entry(thread_id):
-        into: str | None = ctx.manager.steer_at_work(thread_id, request.text, files)
+        into: str | None = await ctx.manager.steer_at_work(thread_id, request.text, files, sent_claim=sent_claim)
         if into is not None:
             return _STEERED + into, None
     # What starts here, where it was sent, waits for a free task of a chat with several (item 2012).
