@@ -368,6 +368,15 @@ class _Checked:
     superseded: bool = False
 
 
+def _raise_if_cancelled() -> None:
+    """Start nothing more in a step that was cancelled while a tool that took the cancel in as its own was ending (item
+    3659): a wait whose check the owner had just ended answers as ended, and the calls after it, the next try of a call
+    or the next call a tool makes would still run after the Stop."""
+    task: asyncio.Task[object] | None = asyncio.current_task()
+    if task is not None and task.cancelling():
+        raise asyncio.CancelledError
+
+
 class _Nesting:
     """The calls a ``code_run`` makes (item 1501), run by :func:`_execute_one` itself: the same validation and
     classification, the same check against the other runs, the same gate (the owner's rules, the preset, the taint, the
@@ -397,6 +406,7 @@ class _Nesting:
         }
 
     async def call(self, name: str, arguments: JsonObject) -> NestedResult:
+        _raise_if_cancelled()
         made: ToolCall = ToolCall(id=f"{self._parent}.{len(self.outcomes) + 1}", name=name, arguments=arguments)
         outcome: ToolOutcome = await _execute_one(
             made, self._registry, {}, self._ctx, self._gate, None, self._parent, self._via
@@ -664,6 +674,7 @@ async def _run_once(
     prepared: PreparedCall, run_ctx: ToolContext, limit_s: float, at_gate: _GateTime, in_tool: _ToolTime
 ) -> ToolResult:
     """Run one timed attempt of ``prepared`` with its clock paused during inner gate waits."""
+    _raise_if_cancelled()
     with in_tool.attempt(at_gate):
         async with asyncio.timeout(limit_s) as scope:
             paused: _PausedClock = _PausedClock(run_ctx.gate, scope, at_gate)
@@ -774,6 +785,7 @@ async def _maybe_failover(
 ) -> _CallState:
     """Follow a failed act (:func:`_falls_over`) with a read by its diagnostic reader (item 809), keeping the act's
     failure, action and decision as the call's own (item 3683)."""
+    _raise_if_cancelled()
     if not _falls_over(state.result) or ctx.superseded():
         return state
     reader: tuple[str, RegisteredTool] | None = _failover_reader(tool_name, ctx.runtime.registry.tools)
@@ -1140,6 +1152,7 @@ async def execute_calls(
 
     outcomes: list[ToolOutcome] = []
     for group in _group_calls(calls, registry):
+        _raise_if_cancelled()
         if len(group) == 1:
             outcomes.append(await one(group[0]))
         else:

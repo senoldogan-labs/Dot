@@ -489,7 +489,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   the wait for a model out of reach, at the default ceiling of 120 minutes or 10,000,000 tokens (or the limit you set),
   or when you stop it. A stop is honoured in the middle of a step (item 3784): during the model call, its tools, a
   proof check or the wait for your answer, and after a reply before its tools run, the run ends stopped and nothing
-  more of the step runs. In goal mode the goal
+  more of the step runs. A second stop while the run is still closing up (another Stop, the emergency stop, a restart)
+  cuts nothing short: the open card is closed and the results of the calls that had ended stay in the chat (item 3659).
+  In goal mode the goal
   check can also end it (see [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)).
   The check judges this run's request and your words to it, not an earlier unfinished request in the same chat. A
   continuation keeps the owner words it explicitly carries. The separate review of actions still keeps the chat's
