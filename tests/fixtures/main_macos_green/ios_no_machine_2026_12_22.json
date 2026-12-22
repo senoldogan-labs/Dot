@@ -1,0 +1,259 @@
+{
+  "source": "GitHub's REST API for senoldogan-labs/Dot on 2026-12-22, ios.yml push runs on main and their jobs, trimmed to the fields scripts/main_macos_green.py reads and a few that say which run each is",
+  "runs": [
+    {
+      "conclusion": "failure",
+      "created_at": "2026-12-22T12:55:27Z",
+      "event": "push",
+      "html_url": "https://github.com/senoldogan-labs/Dot/actions/runs/51062831825",
+      "id": 51062831825,
+      "path": ".github/workflows/ios.yml",
+      "run_attempt": 1,
+      "status": "completed"
+    },
+    {
+      "conclusion": "failure",
+      "created_at": "2026-12-22T14:02:12Z",
+      "event": "push",
+      "html_url": "https://github.com/senoldogan-labs/Dot/actions/runs/51076630529",
+      "id": 51076630529,
+      "path": ".github/workflows/ios.yml",
+      "run_attempt": 1,
+      "status": "completed"
+    },
+    {
+      "conclusion": "failure",
+      "created_at": "2026-12-22T14:31:01Z",
+      "event": "push",
+      "html_url": "https://github.com/senoldogan-labs/Dot/actions/runs/51082990485",
+      "id": 51082990485,
+      "path": ".github/workflows/ios.yml",
+      "run_attempt": 1,
+      "status": "completed"
+    }
+  ],
+  "jobs": {
+    "51062831825": [
+      {
+        "completed_at": "2026-12-22T12:55:37Z",
+        "conclusion": "success",
+        "name": "select",
+        "runner_id": 1000023391,
+        "started_at": "2026-12-22T12:55:34Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T13:10:30Z",
+        "conclusion": "cancelled",
+        "name": "engine",
+        "runner_id": 0,
+        "started_at": "2026-12-22T12:55:29Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T13:10:02Z",
+        "conclusion": "success",
+        "name": "build",
+        "runner_id": 1000023488,
+        "started_at": "2026-12-22T13:05:41Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T13:10:02Z",
+        "conclusion": "skipped",
+        "name": "batch (${{ matrix.part }})",
+        "runner_id": null,
+        "started_at": "2026-12-22T13:10:02Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T13:10:40Z",
+        "conclusion": "failure",
+        "name": "ios",
+        "runner_id": 1000023536,
+        "started_at": "2026-12-22T13:10:36Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T13:10:30Z",
+        "conclusion": "skipped",
+        "name": "tests (${{ matrix.part }})",
+        "runner_id": null,
+        "started_at": "2026-12-22T13:10:30Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T13:10:30Z",
+        "conclusion": "skipped",
+        "name": "tests (${{ matrix.part }})",
+        "runner_id": null,
+        "started_at": "2026-12-22T13:10:30Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T13:10:30Z",
+        "conclusion": "skipped",
+        "name": "e2e",
+        "runner_id": null,
+        "started_at": "2026-12-22T13:10:30Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T13:11:01Z",
+        "conclusion": "success",
+        "name": "main-health",
+        "runner_id": 1000023537,
+        "started_at": "2026-12-22T13:10:50Z",
+        "status": "completed"
+      }
+    ],
+    "51076630529": [
+      {
+        "completed_at": "2026-12-22T14:17:40Z",
+        "conclusion": "cancelled",
+        "name": "engine",
+        "runner_id": 0,
+        "started_at": "2026-12-22T14:02:39Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:02:48Z",
+        "conclusion": "success",
+        "name": "select",
+        "runner_id": 1000024040,
+        "started_at": "2026-12-22T14:02:45Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:07:21Z",
+        "conclusion": "success",
+        "name": "build",
+        "runner_id": 1000024042,
+        "started_at": "2026-12-22T14:02:51Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:07:21Z",
+        "conclusion": "skipped",
+        "name": "batch (${{ matrix.part }})",
+        "runner_id": null,
+        "started_at": "2026-12-22T14:07:22Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:17:40Z",
+        "conclusion": "skipped",
+        "name": "tests (${{ matrix.part }})",
+        "runner_id": null,
+        "started_at": "2026-12-22T14:17:41Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:17:50Z",
+        "conclusion": "failure",
+        "name": "ios",
+        "runner_id": 1000024177,
+        "started_at": "2026-12-22T14:17:48Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:17:40Z",
+        "conclusion": "skipped",
+        "name": "tests (${{ matrix.part }})",
+        "runner_id": null,
+        "started_at": "2026-12-22T14:17:41Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:17:41Z",
+        "conclusion": "skipped",
+        "name": "e2e",
+        "runner_id": null,
+        "started_at": "2026-12-22T14:17:41Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:18:10Z",
+        "conclusion": "success",
+        "name": "main-health",
+        "runner_id": 1000024178,
+        "started_at": "2026-12-22T14:17:57Z",
+        "status": "completed"
+      }
+    ],
+    "51082990485": [
+      {
+        "completed_at": "2026-12-22T14:46:28Z",
+        "conclusion": "cancelled",
+        "name": "engine",
+        "runner_id": 0,
+        "started_at": "2026-12-22T14:31:28Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:31:36Z",
+        "conclusion": "success",
+        "name": "select",
+        "runner_id": 1000024238,
+        "started_at": "2026-12-22T14:31:33Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:46:38Z",
+        "conclusion": "cancelled",
+        "name": "build",
+        "runner_id": 0,
+        "started_at": "2026-12-22T14:31:38Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:46:50Z",
+        "conclusion": "failure",
+        "name": "ios",
+        "runner_id": 1000024321,
+        "started_at": "2026-12-22T14:46:46Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:46:39Z",
+        "conclusion": "skipped",
+        "name": "tests (${{ matrix.part }})",
+        "runner_id": null,
+        "started_at": "2026-12-22T14:46:39Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:46:39Z",
+        "conclusion": "skipped",
+        "name": "batch (${{ matrix.part }})",
+        "runner_id": null,
+        "started_at": "2026-12-22T14:46:39Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:46:39Z",
+        "conclusion": "skipped",
+        "name": "tests (${{ matrix.part }})",
+        "runner_id": null,
+        "started_at": "2026-12-22T14:46:39Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:46:39Z",
+        "conclusion": "skipped",
+        "name": "e2e",
+        "runner_id": null,
+        "started_at": "2026-12-22T14:46:39Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-22T14:47:08Z",
+        "conclusion": "success",
+        "name": "main-health",
+        "runner_id": 1000024322,
+        "started_at": "2026-12-22T14:46:57Z",
+        "status": "completed"
+      }
+    ]
+  }
+}
