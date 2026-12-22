@@ -288,5 +288,10 @@ def mask_values(text: str, values: Iterable[str], mask: str, min_chars: int) -> 
     """``text`` with each of ``values`` of ``min_chars`` characters or more replaced by ``mask`` in each of the forms
     of :func:`forms_of`, however the text mixes them (:func:`mask_each`). A shorter value is left alone: masking it
     would cut ordinary words. The forms of a set of values are made once and kept, so a long text costs one search for
-    each."""
-    return mask_each(text, ((values, mask),), min_chars)
+    each. A mask can stand beside the text around a value so that a later value now stands there (``***`` and ``suffix``
+    make ``***suffix``), as it did when each value was masked after the one before: the pass is made again until it
+    changes nothing."""
+    masked: str = mask_each(text, ((values, mask),), min_chars)
+    while masked != text:
+        text, masked = masked, mask_each(masked, ((values, mask),), min_chars)
+    return masked
