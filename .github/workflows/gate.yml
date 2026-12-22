@@ -314,7 +314,7 @@ jobs:
           restore-keys: |
             mypy-${{ runner.os }}-${{ hashFiles('uv.lock') }}-
       - name: Types
-        run: uv run mypy src
+        run: uv run mypy
       - name: Keep the types cache
         if: >-
           ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch')

@@ -205,6 +205,12 @@
       "additionalProperties": false,
       "description": "One thing the static scan found in a file the plugin would bring (:mod:`dotagent.plugins.scout_scan`).",
       "properties": {
+        "count": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        },
         "detail": {
           "maxLength": 200,
           "title": "Detail",

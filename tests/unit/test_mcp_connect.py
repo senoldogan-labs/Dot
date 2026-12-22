@@ -1,6 +1,8 @@
 """Item 279's data: what Connect apps' add asks for, read into the server Dot tries (a service of the catalogue, a URL
 over streamable HTTP or SSE, a command line), with the names and lines it refuses; and the catalogue itself."""
 
+from pathlib import Path
+
 import pytest
 
 from dotagent.config import McpServerConfig
@@ -15,6 +17,7 @@ from dotagent.mcp.catalogue import (
     package_of,
     unversioned,
 )
+from dotagent.mcp.connected import keep_connected, read_connected
 from dotagent.mcp.launch import referenced_secrets
 from dotagent.mcp.signin import checked_link
 from dotagent.server.routes_mcp import (
@@ -253,3 +256,15 @@ def test_the_tools_chosen_for_a_server_become_its_allow_list_in_its_own_order() 
     # of its tools, those it adds later too.
     assert chosen_tools(offered[:79], offered) == list(offered[:79])
     assert chosen_tools(tuple(reversed(offered)), offered) == []
+
+
+def test_the_record_names_read_only_tools_only_when_there_are_some(tmp_path: Path) -> None:
+    # An older Dot refuses a key it does not know, and so the whole record with it.
+    path: Path = tmp_path / "connected-servers.json"
+    plain: McpServerConfig = McpServerConfig(name="plain", url="https://mcp.example.com/mcp")
+    keep_connected(path, plain)
+    assert "read_only" not in path.read_text()
+    named: McpServerConfig = McpServerConfig(name="named", command="srv", read_only=["search"])
+    keep_connected(path, named)
+    assert path.read_text().count('"read_only"') == 1
+    assert read_connected(path).servers == (plain, named)

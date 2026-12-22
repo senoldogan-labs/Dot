@@ -1,7 +1,7 @@
 """What a step's line says its page sent (item 1158): requests to the page's own site alone, each with the server's
 answer, and the one that has none yet."""
 
-from dotagent.browser.driver import NEVER_PRESSED, never_pressed
+from dotagent.browser.driver import MAY_HAVE_LANDED, NEVER_PRESSED, never_pressed, press_may_have_landed
 from dotagent.browser.session import Sent, _dispatch_of, form_sent_nothing, same_site, sent_words, unanswered
 from dotagent.core.errors import BrowserError, StepNotSent
 
@@ -55,6 +55,36 @@ def test_a_press_playwright_tried_and_never_made_was_not_sent() -> None:
     assert _dispatch_of(BrowserError("click failed", {NEVER_PRESSED: "true"})) == "not_sent"
     assert _dispatch_of(BrowserError("click failed", {"error": made})) == "unknown"
     assert _dispatch_of(StepNotSent("the ref is gone", {})) == "not_sent"
+
+
+def test_a_press_that_was_made_after_something_covered_it_may_have_landed() -> None:
+    """Item 3684: a covered try, then a press that was made, is not "not sent" — a payment's cap counts it."""
+    covered: str = (
+        '  - attempting click action\n    - <div id="modal">…</div> intercepts pointer events\n'
+        "  - retrying click action\n"
+    )
+    pressed: str = covered + "    - performing click action\n"
+    taken: str = pressed + '    - <div id="modal">…</div> intercepts pointer events\n'
+    assert press_may_have_landed(pressed) and press_may_have_landed(pressed + "    - click action done\n")
+    assert not press_may_have_landed(covered) and not press_may_have_landed(taken)
+    assert not press_may_have_landed("Locator.fill: Timeout 8000ms exceeded.")
+    context: dict[str, str] = {"covered_by": '<div id="modal">'}
+    assert _dispatch_of(BrowserError("click failed", context)) == "not_sent"
+    assert _dispatch_of(BrowserError("click failed", {**context, MAY_HAVE_LANDED: "true"})) == "unknown"
+
+
+def test_a_drag_that_pressed_may_have_landed_though_its_drop_was_covered() -> None:
+    """Item 3684: the button goes down on what is dragged, the drop's place stays covered, and the failed drag lets
+    the button go where the pointer stands. Only a drag covered before its press was not sent."""
+    covered: str = '    - <div id="modal">…</div> intercepts pointer events\n'
+    before: str = "  - attempting move and down action\n" + covered + "  - retrying move and down action\n"
+    pressed: str = (
+        "  - attempting move and down action\n    - performing move and down action\n"
+        "  - attempting move and up action\n" + covered
+    )
+    assert not press_may_have_landed(before)
+    assert press_may_have_landed(pressed)
+    assert press_may_have_landed("    - performing move and down action\n" + covered)
 
 
 def test_a_form_is_said_to_have_sent_nothing_only_when_nothing_says_otherwise() -> None:

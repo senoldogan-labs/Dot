@@ -10,6 +10,7 @@ from dotagent.core.text import truncate_middle
 from dotagent.core.types import FrozenModel
 from dotagent.policy.payment_allow import PaymentAllowance
 from dotagent.policy.types import Decision, DecisionSource, Preset, Verdict
+from dotagent.store.models import CountedStep
 
 # Who answered for a step that went ahead.
 type Answerer = Literal["policy", "user", "reviewer", "yolo"]
@@ -41,6 +42,9 @@ class Authorization(FrozenModel):
     decision: StepDecision
     # The owner's yes to this one payment click, for the tool to check right before it clicks (item 2965).
     allowance: PaymentAllowance | None = None
+    # What the gate counted for the step before it runs: its spend against the site's day and its pace (item 3684).
+    # Whoever knows that the step did not happen takes it back (``Store.uncount_step``); else it stays counted.
+    counted: CountedStep | None = None
 
 
 def step_decision(decision: Decision, answered_by: Answerer, preset: Preset, tainted: bool) -> StepDecision:

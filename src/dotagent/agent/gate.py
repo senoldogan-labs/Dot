@@ -2,6 +2,7 @@
 approval modes answers the policy's questions without the user."""
 
 import asyncio
+import math
 import re
 import secrets
 import time
@@ -89,7 +90,17 @@ from dotagent.secrets import known_secrets
 from dotagent.server import UI_SOURCE
 from dotagent.store.db import Store
 from dotagent.store.models import TAINT_EVENTS as STORED_TAINT_EVENTS
-from dotagent.store.models import ApprovalRecord, EventRecord, OwnerWord, RuleRecord, RunMode
+from dotagent.store.models import (
+    ApprovalRecord,
+    CountedStep,
+    EventRecord,
+    OwnerWord,
+    PaceAsk,
+    RuleRecord,
+    RunMode,
+    SpendAsk,
+    StepCount,
+)
 
 if TYPE_CHECKING:
     # For a type alone: attachments reads the runtime, which reads this module.
@@ -264,6 +275,22 @@ class SiteLocks:
 
     def spend(self, host: str) -> asyncio.Lock:
         return self._spend.setdefault(host, asyncio.Lock())
+
+
+def _spend_ask(yes: "_Yes", now: float) -> SpendAsk | None:
+    """The spend a yes to a payment step counts against its site's day, or ``None``. A yes the caps raised counts
+    only while the day still has room for it; the owner's typed yes (item 2965) is theirs to give past the caps and
+    counts all the same."""
+    state: SpendState | None = yes.state
+    if yes.allowance is None or state is None:
+        return None
+    return SpendAsk(
+        host=state.host,
+        amount=state.amount.value,
+        currency=state.amount.currency,
+        since=now - DAY_S,
+        day_limit=state.cap.per_day if yes.allowance.source == "spend" else math.inf,
+    )
 
 
 def _require_current(superseded: Callable[[], bool]) -> None:
@@ -613,7 +640,7 @@ class RunGate:
         weighed: ActionInfo | None,
         superseded: Callable[[], bool],
     ) -> Authorization:
-        """Decide a paced step, then record what its yes records only once it is past its site's pace wait, right
+        """Decide a paced step, then count what its yes counts only once it is past its site's pace wait, right
         before it runs (item 3791): a newer instruction that supersedes it while it spaces itself from the site's last
         public action, or a pace the other runs filled meanwhile, leaves none of it recorded for a step that will not
         run."""
@@ -629,14 +656,12 @@ class RunGate:
                     "not happen: ",
                 )
                 await self._space(paced)
-                await self._record_yes(info, yes, superseded)
-                _require_current(superseded)
-                await self._store.record_paced_action(paced.host, paced.pace, time.time(), self._run_id)
+                counted: CountedStep | None = await self._record_yes(info, yes, paced, superseded)
         except BaseException:
             # The step will not run: an allowance a yes made for it is not left held for a click that never comes.
             self._release_allowance(yes)
             raise
-        return yes.authorization
+        return yes.authorization.model_copy(update={"counted": counted})
 
     async def _keep_seal(self, info: ActionInfo) -> None:
         """Refuse a step of a run nobody started that reads or writes, in Dot's own process, what its sandbox seals
@@ -701,14 +726,14 @@ class RunGate:
     async def _decide_recorded(
         self, info: ActionInfo, site: str | None, weighed: ActionInfo | None, superseded: Callable[[], bool]
     ) -> Authorization:
-        """Decide a step that is not paced and record at once what its yes records."""
+        """Decide a step that is not paced and count at once what its yes counts."""
         yes: _Yes = await self._decide_spent(info, site, weighed, superseded)
         try:
-            await self._record_yes(info, yes, superseded)
+            counted: CountedStep | None = await self._record_yes(info, yes, None, superseded)
         except BaseException:
             self._release_allowance(yes)
             raise
-        return yes.authorization
+        return yes.authorization.model_copy(update={"counted": counted})
 
     def _release_allowance(self, yes: _Yes) -> None:
         """Take back the payment allowance a yes made for a step that will not run, so that it is not left held for
@@ -795,24 +820,58 @@ class RunGate:
         )
         return _Yes(authorization=authorization, state=state, allowance=allowance)
 
-    async def _record_yes(self, info: ActionInfo, yes: _Yes, superseded: Callable[[], bool]) -> None:
-        """Record what a yes to the step records before it runs: its correspondent and its spend, each checked
-        against the step guard just before it (items 3632 and 3791), so a step a newer instruction superseded
-        records neither. A paced step calls this only once it is past its pace wait."""
+    async def _record_yes(
+        self, info: ActionInfo, yes: _Yes, paced: PacedAction | None, superseded: Callable[[], bool]
+    ) -> CountedStep | None:
+        """Count what a yes to the step counts, right before it runs: its correspondents, its pace and its spend, in
+        one write of the store, so that none is left without the others, and checked against the step guard just
+        before it (items 3632 and 3791). The write reads the day's cap again, so a payment another process of Dot
+        counted while this one was asked refuses it (item 3684). ``None`` for a step that counts nothing. What is
+        returned is taken back by whoever knows that the step did not happen (:meth:`Store.uncount_step`); a step
+        nobody takes back stays counted."""
         _require_current(superseded)
-        if "message_send" in info.flags:
-            await self._note_correspondents(info, superseded)
-        if yes.allowance is not None and yes.state is not None:
-            # The payment goes ahead under its caps on the owner's yes (the guard asks first when the step also
-            # sends or posts, item 429): it counts against the site's day. A refusal or a hand-off raised; a
-            # payment over a cap is handed to the owner in every mode, yolo's too (item 2140), so Dot never
-            # makes it.
-            _require_current(superseded)
-            state: SpendState = yes.state
-            await self._store.record_spend(
-                state.host, state.amount.value, state.amount.currency, time.time(), self._run_id
-            )
-            log.info("spend_recorded", run_id=self._run_id, host=state.host, amount=state.amount.value)
+        addresses: tuple[str, ...] = await self._addresses(info)
+        now: float = time.time()
+        spend: SpendAsk | None = _spend_ask(yes, now)
+        if not addresses and paced is None and spend is None:
+            return None
+        _require_current(superseded)
+        pace: PaceAsk | None = None if paced is None else PaceAsk(host=paced.host, pace=paced.pace)
+        step: StepCount = StepCount(
+            run_id=self._run_id, ts=now, chat_id=self.chat_id, addresses=addresses, pace=pace, spend=spend
+        )
+        counted: CountedStep | None = await self._count(step)
+        if counted is None:
+            await self._refuse_taken_cap(info, step)
+        if addresses:
+            log.info("correspondents_noted", run_id=self._run_id, chat=self.chat_id, count=len(addresses))
+        if spend is not None:
+            log.info("spend_recorded", run_id=self._run_id, host=spend.host, amount=spend.amount)
+        return counted
+
+    async def _count(self, step: StepCount) -> CountedStep | None:
+        """:meth:`Store.count_step`, taken back when the wait for it is cancelled (a newer instruction, a stop): the
+        write may land all the same, and the step it counted will not run."""
+        writing: asyncio.Task[CountedStep | None] = asyncio.ensure_future(self._store.count_step(step))
+        try:
+            return await asyncio.shield(writing)
+        except asyncio.CancelledError:
+            counted: CountedStep | None = await writing
+            if counted is not None:
+                await self._store.uncount_step(counted)
+            raise
+
+    async def _refuse_taken_cap(self, info: ActionInfo, step: StepCount) -> NoReturn:
+        """Refuse a payment whose day's cap another payment took after this one was asked."""
+        host: str = "" if step.spend is None else step.spend.host
+        reason: str = (
+            f"another payment took what was left of the day's cap on {host} while this one was asked, so it was not "
+            "made"
+        )
+        decision: Decision = Decision(verdict="deny", source="spend", reason=reason, rule_id=None)
+        shown, said = await _shown(info, decision)
+        await self._emit_policy(shown, said, self.tainted)
+        raise PolicyDenied(reason, {"action": _describe(shown), "source": decision.source})
 
     def _typed_yes_question(self, info: ActionInfo) -> Decision | None:
         """The question a payment step asks in place of its hand-off when the owner wrote their yes to it after it was
@@ -828,25 +887,20 @@ class RunGate:
             rule_id=None,
         )
 
-    async def _note_correspondents(self, info: ActionInfo, superseded: Callable[[], bool]) -> None:
-        """Keep the addresses a message this run sends goes to, by its chat (item 926), so that a reply from one of them
+    async def _addresses(self, info: ActionInfo) -> tuple[str, ...]:
+        """The addresses a message this run sends goes to, kept by its chat (item 926), so that a reply from one of them
         that a schedule of the owner's finds is handed to that chat (:mod:`dotagent.tools.replies`). They are the mail
         addresses the step and the run's newest :data:`_CALLS_READ` calls named (the field "To", a command's
-        recipient, a script's), but for one a search names as a sender; a run of no chat keeps none. They are kept once
-        the step is let through, before it runs: a send that then fails noted the chat that tried to write, which a
-        reply goes to all the same."""
-        if self.chat_id is None:
-            return
+        recipient, a script's), but for one a search names as a sender; a run of no chat keeps none, nor does a step
+        that sends no message. They are kept once the step is let through, before it runs: a send that then fails noted
+        the chat that tried to write, which a reply goes to all the same."""
+        if "message_send" not in info.flags or self.chat_id is None:
+            return ()
         texts: list[str] = [info.summary, info.target, *await self._store.call_texts(self._run_id, _CALLS_READ)]
         found: list[str] = sorted(
             {address.lower() for text in texts for address in _MAIL_ADDRESS.findall(_SEARCHED_SENDER.sub(" ", text))}
         )
-        if found:
-            _require_current(superseded)
-            await self._store.note_correspondents(found[:_MOST_ADDRESSES], self.chat_id, self._run_id, time.time())
-            log.info(
-                "correspondents_noted", run_id=self._run_id, chat=self.chat_id, count=min(len(found), _MOST_ADDRESSES)
-            )
+        return tuple(found[:_MOST_ADDRESSES])
 
     def _capped_site(self, info: ActionInfo) -> str | None:
         """The site of a payment step with an amount on a site with pre-approved caps; ``None`` for any other action."""

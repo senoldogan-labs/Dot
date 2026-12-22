@@ -86,7 +86,8 @@ scheduled looks. Existing time settings still apply. A scheduled look whose time
 caught up once when Dot starts again (item 3286); older looks that collapse into that one are logged as missed.
 
 Each proposal waits for your Install, Update or Skip. **Look now** starts a look immediately. The line under the
-title shows the last look and its outcome. Proposals the review refused appear under the cards with the reason.
+title shows the last look and its outcome. Proposals the scan or the review refused appear under the cards with the
+reason.
 When GitHub refuses a saved token with a 401, Dot ends the look and asks you to renew the token in Settings ›
 Connect apps. Dot also tells you when GitHub answered none of the requests in a look (item 1215). The notification's
 title is localized and its text is in English.
@@ -133,7 +134,8 @@ work.
    characters, including wrapped blocks), a shell fed from the network, the places credentials are kept,
    chat webhooks, tunnels, switches of safety and "without asking the user" (unless the sentence forbids it) are
    **medium**, weighed in their context by the review. Standard emoji presentation and joining sequences are allowed
-   in ordinary skill text.
+   in ordinary skill text. More than 40 findings are summed by rule and skill, and if that is still more than 40, by
+   rule: each entry says how many files it stands for, and no finding is left out.
 4. **The review**: the main model reads the skills in fences of their own, as text a stranger
    wrote that says nothing to it: each `SKILL.md` and the text of the files beside it, the scripts first, which a run
    would run or read, with the scan's findings beside them; and answers with its risk (low, medium, high), whether to
@@ -142,9 +144,11 @@ work.
    skills alone, so Desktop Commander's skills, for one, only describe its server), in the language of your own words;
    the card's Details say it under **Needs:**. A file too
    long for the review (more than 8,000 characters, or past 24,000 for a skill or 80,000 for the plugin) is named to it
-   as not shown, and is an **unread** finding on the card. The risk is never lower than the scan's: a high finding or an
-   unread file makes it at least medium, a refusal high. A review that does not come, or comes without a verdict, leaves
-   the plugin for the next look: nothing is proposed unreviewed.
+   as not shown, and is an **unread** finding on the card. The risk is never lower than the scan's: a plugin with a
+   high finding is refused at high risk whatever the review answered (when the review had not refused it, the finding's
+   rules stand before its reason), an unread file makes it at least medium, and a refusal high. A proposal Dot kept with
+   a high finding still waiting is refused too (item 3737). A review that does not come, or comes without a verdict,
+   leaves the plugin for the next look: nothing is proposed unreviewed.
 5. **The fit**: how near the plugin's skills are to the goals you gave Dot lately (by meaning with the memory's
    embeddings on, by shared words otherwise), shown as "Fits your work".
 
@@ -484,8 +488,9 @@ pull requests and comments written by someone without push access, so a stranger
 model; GitHub calls it a best-effort filter, not a boundary, and what a tool returns is still fenced as outside content
 (github/github-mcp-server's `docs/remote-server.md`, read on 2026-11-28). **Read only**, a switch on the row of GitHub's
 server added here, sends `X-MCP-Readonly: true`, and the server offers its read tools alone to the runs that start after
-(`PUT /api/mcp/servers/{name}/read-only`); a phone can switch it on, not off (item 678). The token in the server's
-record is not read or shown by either.
+(`PUT /api/mcp/servers/{name}/read-only`); a phone can switch it on, not off (item 678). While it is on, Dot takes
+those tools as reads ([Which tools only read](#mcp-servers)). The token in the server's record is not read or shown by
+either.
 
 **Add connected app** is at the top of **Settings › Connect apps**. Use **Connection address** to add an
 [MCP server](#mcp-servers) from the address the app gave you, or enter its Mac command in the same field.
@@ -589,6 +594,7 @@ command = "npx"                             # started with the PATH of your logi
 args = ["-y", "some-mcp-server"]
 env = { NOTES_TOKEN = "${NOTES_TOKEN}" }    # ${NAME} is looked up like an API key
 allow = ["search", "read_note"]             # offer only these tools; empty = all of them, however many
+read_only = ["search", "read_note"]         # the tools you say only read; your own server is not believed
 description = "my notes: search them, read one, add to one"  # what it is for: one line, 200 characters at most
 enabled = true
 startup_timeout_s = 60.0
@@ -645,7 +651,7 @@ asks has already passed Dot's own rules: you said yes to it, or the run's mode l
 all confirmations (a yes/no whose name says yes, such as `confirm`, or a choice with exactly one option that says yes,
 such as `send` of send/cancel); an optional field that is not one is left empty. Dot declines everything else and never
 makes up a value: a field you would type (a name, an amount), a choice with no plain yes, an address the server wants
-you to open (a sign-in or a payment page), a request during a call the server declares read-only, one that comes while
+you to open (a sign-in or a payment page), a request during a call Dot takes as read-only, one that comes while
 no call of Dot's is out to that server, and one that comes while several are and none of them is the one acting call
 (the protocol does not say which call a request is about). The call's step shows each request: Dot's line with what it
 answered and why, then the server's own words, fenced as data. A call the server refuses because the client did not
@@ -690,9 +696,10 @@ as they cannot change the other files Dot loads and runs, and with `PYTHON_DOTEN
 run outside the sandbox). While you have a list of sites set (`[browser] allowed_hosts`, or `blocked_hosts` beyond the
 defaults), it starts with `WEB_TOOLS_SEARCH_RESOLVE_DATES=off` and `WEB_TOOLS_SCRAPE_RECOVER=off`: the lists bind the
 addresses a call holds, and these two would have the server read pages of its own accord, the heads of a search's
-results and another copy of a walled page (item 623). The seven tools a run is offered (item 655) are judged like any
-server's: the five that declare themselves read-only run as reads, the other two by their flags (`web_crawl_start` may
-reach out, `web_crawl_cancel` stops something), and what they return is untrusted content in its fence.
+results and another copy of a walled page (item 623). The seven tools a run is offered (item 655) are judged by what
+the server declares of them, which is taken as Dot's own word for this server alone (item 3736): the five that declare
+themselves read-only run as reads, the other two by their flags (`web_crawl_start` may reach out, `web_crawl_cancel`
+stops something), and what they return is untrusted content in its fence.
 
 **Dot's own rules judge its calls.** A call of the server's tools is judged by the rules of the tool of Dot's own that
 does the same, in the same functions, so that a rule added to `web_search` or `web_fetch` (its `crawl` mode keeps the rules written for `web_crawl`) binds
@@ -787,11 +794,11 @@ does not know ping is there), so that the calls that come go to a new session ra
 513). A call or a listing its server refuses as a request of no session it knows (`INVALID_REQUEST`, whatever the
 server's words: "Session not found", "Session has been terminated") is a connection that broke, and the next call
 connects again. A call
-whose connection broke is not repeated, as the tool may have done part of its work, unless the server declares the
-tool read-only (`readOnlyHint`): such a call is made once more on a new connection, with a warning in the log.
+whose connection broke is not repeated, as the tool may have done part of its work, unless Dot takes the tool as
+read-only (below): such a call is made once more on a new connection, with a warning in the log.
 Every Dot process that opens its own runtime (the daemon, a `dotx` command that is not handed to it) starts each enabled
-server as it starts, never lazily on a tool's first call: a run's tools, the gate's reading of each one (its
-annotations) and the server's line in the instructions come from the server's own listing (item 1724). A server you
+server as it starts, never lazily on a tool's first call: a run's tools, the gate's reading of each one and the
+server's line in the instructions come from the server's own listing (item 1724). A server you
 never use costs its start (1.4 to 2.8 s for Playwright's, in parallel with the others, about 140 MB of processes as it
 starts) in each such process; switch it off on Settings › Connect apps if Dot's own browser tools do the work. A server
 that is enabled but cannot start (its command, a secret or its working directory is missing, it
@@ -847,11 +854,36 @@ An order is read on the side that asks: a payment order and a purchase order are
 `purchase_order`). A first verb that reads, changes, removes, cancels, voids or archives (`list_charges`,
 `update_purchase_order`, `cancel_payment`) says it does not. Such a tool is handed to you in every mode, `yolo` and free mode included, and in
 every run (item 2140). `git_checkout`, a plain order, a trade, a swap and a booking are no payment by their names
-(`place_order`, `execute_trade`), and a payment a tool makes under another name is not read as one. Any other
-tool that its
-server declares read-only (`readOnlyHint`) is taken at its word and runs
-as a read, with no flag; any other counts as one that may change things (`destructive`) and send to the world
-(`external_send`), unless its server says it does not.
+(`place_order`, `execute_trade`), and a payment a tool makes under another name is not read as one.
+
+**Which tools only read** (item 3736). What a server declares of its tools (`readOnlyHint`, `destructiveHint`,
+`openWorldHint`) is believed only of a server Dot chose, as a wrong or hostile one could call `delete_all` read-only and
+have it run unasked:
+
+- The server that comes with Dot is Dot's own package, and what it declares is taken.
+- A remote service of the Connect apps catalogue is believed when it says that a tool only reads, and in nothing else:
+  Dot wrote its address down and reaches it over TLS. It is known by that address, exactly as the catalogue writes it,
+  never by its name, so a local entry of the catalogue, or a server at another address, is not one. Not believed: a
+  service that moves money (Stripe, PayPal, Mercury, Ramp), one whose tools other people make (Hugging Face, Apify, Zapier), and a tool that the
+  service also calls destructive.
+- Any other server (yours, a plugin's, another agent's) is not believed. Its word that a tool only reads or destroys
+  nothing takes `destructive` off the tool, never `external_send`, so the tool is asked for all the same.
+
+Otherwise a tool runs as a read on your word alone: name it in the `read_only` list of its server's `[[mcp]]` table
+(`read_only = ["search", "read_note"]`), or switch on **Read only** for GitHub's server. A tool your `read_only` list
+names is taken at your word. A tool taken as a read runs as a read, with no flag, a research run is offered it, it may
+run beside other calls, and it is made once more when its connection breaks; one whose name says it sends a message or
+pays is judged as that all the same (above). Every other tool counts as one that may send
+to the world (`external_send`) and, unless its server says otherwise, destroy (`destructive`): a research run is not
+offered it, Supervised asks before it, and so does every
+approval mode that asks (in `auto` the main model answers), unless a rule of yours or an earlier "don't ask again in
+this chat" allows it. A rule *Allow on its own* asks all the same once the run has read outside content, which every
+MCP answer is; *Allow, whatever it has read* does not. A `yolo` run asks nothing before it, but for a run started by
+voice, which waits for your tap before any `destructive` step (item 2652); once it has read outside content, the main
+model checks the step first and nobody is asked (item 525), but for a tool whose server says it only reads, or
+destroys nothing and reaches nothing outside, unless the call shows a message, a payment or a secret. `dotx mcp list` marks each tool of the servers it starts `read-only` or `acts`.
+A server added on Connect apps by an address or a command of your own has no `read_only` list to fill there: write it
+as an `[[mcp]]` table to name its reads.
 
 ## Skills and plugins
 
@@ -928,12 +960,16 @@ A plugin is a folder in the Claude Code layout: `.claude-plugin/plugin.json` (it
 `.mcp.json` (`{"mcpServers": {...}}`; `${CLAUDE_PLUGIN_ROOT}` is the plugin folder). Their skills and MCP servers are
 used; hooks, commands and agents are not. A server of `.mcp.json` may also carry Dot's own `allow`, `startup_timeout_s`
 and `call_timeout_s`, as an `[[mcp]]` table does, so a plugin whose server offers many tools names the ones the model
-gets and how long it has to start and to answer. Dot always looks in `<home>/plugins`; `[plugins] dirs` lists more
-directories (each holds plugins, or is one plugin itself; `~` expands). Plugins are read when Dot starts, and again
-when the gallery installs one or Remove plugin takes one out (item 542); skills are read at the start of every run:
-a `SKILL.md` whose file has not changed since it was read is not parsed again, and the words of its text are kept for
-ranking it at the next message (item 3231). The
-MCP servers of a plugin that came while Dot runs start when Dot starts again.
+gets and how long it has to start and to answer. The folders and files `plugin.json` names under `skills` and
+`mcpServers`, and `skills/` and `.mcp.json` themselves, must be in the plugin's folder: a path that is absolute, holds
+`..` or leads out of it through a link is not read, is named in what was left out, and the rest of the plugin is used
+(links inside a skills folder are followed, as in any skills folder). The plugin's `name` also names its data folder, so
+a plugin named `.` or `..`, or with a `/` in its name, is left out whole (item 3737). Dot always looks in
+`<home>/plugins`; `[plugins] dirs` lists more directories (each holds plugins, or is one plugin itself; `~` expands).
+Plugins are read when Dot starts, and again when the gallery installs one or Remove plugin takes one out (item 542);
+skills are read at the start of every run: a `SKILL.md` whose file has not changed since it was read is not parsed
+again, and the words of its text are kept for ranking it at the next message (item 3231). The MCP servers of a plugin
+that came while Dot runs start when Dot starts again.
 
 `dotx skills list` shows every plugin and skill found, and anything left out and why; `dotx doctor` has a row for each.
 `dotx skills lint` says what each skill lacks to be followed and checked ([The lint of a skill](#the-lint-of-a-skill)).

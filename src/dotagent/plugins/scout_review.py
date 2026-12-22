@@ -10,9 +10,9 @@ What does not fit the review's budget (a file of more than :data:`FILE_CHARS`, a
 the skills past :data:`TOTAL_CHARS`) is named to the reviewer as not shown, and is a finding of its own (``unread``,
 :func:`unread_finding`): the review did not read it, and the card says so.
 
-The verdict cannot be lower than what the scan found: a plugin with a ``high`` finding, or with files the review did not
-read, is never shown as low risk (:func:`settled_risk`). A model that does not call the tool, or gives no verdict, is an
-error: the candidate is dropped for the night, never proposed unreviewed.
+The verdict cannot be lower than what the scan found: a plugin with a ``high`` finding is refused at high risk, and one
+with files the review did not read is never shown as low risk (:func:`settled_risk`). A model that does not call the
+tool, or gives no verdict, is an error: the candidate is dropped for the night, never proposed unreviewed.
 
 The fit is how close the plugin's description and skills are to the goals the owner gave Dot lately: by meaning when the
 memory's embeddings are on, by shared words otherwise.
@@ -44,14 +44,13 @@ from dotagent.llm.types import (
     user_message,
 )
 from dotagent.memory.embedder import Embedder
-from dotagent.plugins.scout_types import Finding, Review, Risk
+from dotagent.plugins.scout_types import WHY_CHARS, Finding, Review, Risk, scan_refusal
 from dotagent.proactive.text import one_line
 
 log = get_logger(__name__)
 
 REVIEW_TOOL: str = "plugin_verdict"
 DOES_CHARS: int = 160
-WHY_CHARS: int = 280
 # The most characters of what a plugin needs that it does not bring (item 949).
 NEEDS_CHARS: int = 160
 SKILL_CHARS: int = 6000
@@ -190,7 +189,7 @@ def question(
     nonce: str = secrets.token_hex(_NONCE_BYTES)
     counts: dict[tuple[str, str], int] = {}
     for finding in findings:
-        counts[(finding.severity, finding.rule)] = counts.get((finding.severity, finding.rule), 0) + 1
+        counts[(finding.severity, finding.rule)] = counts.get((finding.severity, finding.rule), 0) + finding.count
     rules: str = "\n".join(f"- {severity}: {rule} ({count})" for (severity, rule), count in counts.items()) or "- none"
     about: list[str] = [f"name: {name}", f"publisher: {publisher}", f"source: {source}"]
     if changed:
@@ -229,14 +228,15 @@ def unread_finding(unread: Sequence[str]) -> Finding | None:
 
 
 def settled_risk(review: Review, findings: Sequence[Finding]) -> Review:
-    """``review`` no lower than the scan: a plugin with a ``high`` finding, or with files the review did not read, is at
-    least medium risk, and a refused one is high."""
-    risk: Risk = review.risk
-    if review.refuse:
+    """``review`` no lower than the scan: a plugin with a ``high`` finding is refused (:func:`scan_refusal`), a refused
+    one is high risk, and one with files the review did not read is at least medium."""
+    held: Review = scan_refusal(review, findings)
+    risk: Risk = held.risk
+    if held.refuse:
         risk = "high"
-    elif risk == "low" and any(finding.severity == "high" or finding.rule == UNREAD_RULE for finding in findings):
+    elif risk == "low" and any(finding.rule == UNREAD_RULE for finding in findings):
         risk = "medium"
-    return review.model_copy(update={"risk": risk})
+    return held.model_copy(update={"risk": risk})
 
 
 def verdict_of(arguments: JsonObject, model: str) -> Review:
