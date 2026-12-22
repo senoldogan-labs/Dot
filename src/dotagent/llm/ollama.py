@@ -35,6 +35,7 @@ from dotagent.llm.http import (
     transport_error_types,
     wrap_transport_error,
 )
+from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import WireError, classify_ollama, error_from_ollama_stream, wire_error_from_object
 from dotagent.llm.traits import effort_ladder, is_known_label, label_rank
 from dotagent.llm.types import (
@@ -468,7 +469,7 @@ class OllamaProvider:
         if api_key:
             self._headers["Authorization"] = f"Bearer {api_key}"
         self._details_cache: dict[str, OllamaModelDetails] = {}
-        self._slots: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
+        self._places: CallPlaces = CallPlaces(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=20.0)
         self._list_policy: RetryPolicy = (
             RetryPolicy(attempts=1, base_delay_s=0.0, max_delay_s=0.0)
@@ -592,8 +593,7 @@ class OllamaProvider:
         async def attempt() -> ModelReply:
             return await self._stream_once(url, payload, context, request.model, sink)
 
-        async with self._slots:
-            return await retry_with_reset(attempt, sink, self._policy, "ollama.chat")
+        return await retry_with_reset(self._places.each_try(request.rank, attempt), sink, self._policy, "ollama.chat")
 
     async def _stream_once(
         self, url: str, payload: JsonObject, context: JsonObject, model: str, sink: DeltaSink

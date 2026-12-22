@@ -30,6 +30,7 @@ from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.connector import StreamCodec, parse_event_object, post_json, retry_with_reset, stream_model_reply
 from dotagent.llm.http import SseEvent, build_client, request_context
+from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import WireError, classify_generic, error_from_stream, wire_error_from_object
 from dotagent.llm.traits import ModelTraits, choose_effort, info_from_traits
 from dotagent.llm.types import (
@@ -614,7 +615,7 @@ class AntigravityProvider:
         self._listing_lock: asyncio.Lock = asyncio.Lock()
         self._listings: int = 0
         self._entries: dict[str, JsonObject] = {}
-        self._slots: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
+        self._places: CallPlaces = CallPlaces(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
 
     @property
@@ -714,7 +715,7 @@ class AntigravityProvider:
             info_from_traits(model, traits_of(model, entry), True) for model, entry in sorted(self._entries.items())
         )
 
-    async def _stream(self, body: JsonObject, token: str, model: str, sink: DeltaSink) -> ModelReply:
+    async def _stream(self, body: JsonObject, token: str, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         url: str = self._url("/v1internal:streamGenerateContent?alt=sse")
         payload: str = dumps_compact(body)
         context: JsonObject = request_context(url, body)
@@ -728,13 +729,14 @@ class AntigravityProvider:
                 headers,
                 context,
                 classify_generic,
-                cloud_code_stream(model),
-                model,
+                cloud_code_stream(request.model),
+                request.model,
                 sink,
             )
 
-        async with self._slots:
-            return await retry_with_reset(attempt, sink, self._policy, "antigravity.chat")
+        return await retry_with_reset(
+            self._places.each_try(request.rank, attempt), sink, self._policy, "antigravity.chat"
+        )
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         if request.model not in self._entries:
@@ -749,7 +751,7 @@ class AntigravityProvider:
                 await sink(StreamDelta(kind="reset", text=""))
             sent.append(True)
             body: JsonObject = build_request_body(request, traits, project)
-            return await self._stream(body, token, request.model, sink)
+            return await self._stream(body, token, request, sink)
 
         return await self._signed_in(send)
 

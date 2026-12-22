@@ -8,6 +8,7 @@ from typing import Literal
 
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel, JsonObject
+from dotagent.llm.types import CallRank
 
 log = get_logger(__name__)
 
@@ -71,6 +72,15 @@ type CallPurpose = Literal[
     # The ready-made bots that fit a need the owner described, and a one-job bot for it (item 2684): one fast call.
     "template_match",
 ]
+
+# The calls no run waits for: words that dress a chat while its work goes on. A page asks for a recap, not a run.
+_ASIDE: frozenset[CallPurpose] = frozenset({"first_words", "chat_title", "work_words", "recap"})
+
+
+def rank_of(purpose: CallPurpose) -> CallRank:
+    """Where a call for ``purpose`` stands when its provider has no place free (item 3892)."""
+    return "aside" if purpose in _ASIDE else "work"
+
 
 CALL_EVENT: str = "model_call"
 # What a call that a stop or its caller's timeout cut off records as its error.
