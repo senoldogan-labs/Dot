@@ -21,6 +21,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from functools import partial
+from typing import Literal
 
 from pydantic import ValidationError
 
@@ -830,22 +831,54 @@ async def watch_apns(watch: ApnsWatch, feed: Subscription, stopping: asyncio.Eve
 _BACKGROUND: PushPriority = "5"
 
 
-async def wake_phones(store: Store, sender: ApnsSender) -> int:
-    """Send every paired phone's Dot Next a background push that wakes it to take Dot's asks (item 2335); how many
-    APNs took. One that fails keeps no other from its push, and is logged."""
+# One calendar ask needs one awake phone. Only wait if no first push was accepted.
+WAKE_AGAIN_S: float = 10.0
+
+
+async def _wake_one(device: ApnsDevice, sender: ApnsSender) -> Literal["accepted", "retry", "failed"]:
+    try:
+        reply = await sender.send(
+            device.environment, device.device_token, "background", _BACKGROUND, addressed(WAKE_PAYLOAD, device.phone_id)
+        )
+    except ApnsNotSent as error:
+        log.warning("apns_wake_failed", phone=device.phone_id, error=error.message)
+        return "retry"
+    except DotError as error:
+        log.warning("apns_wake_failed", phone=device.phone_id, error=error.message)
+        return "failed"
+    if reply.status in _NOT_TAKEN:
+        return "retry"
+    return "accepted" if reply.status == _APNS_OK else "failed"
+
+
+async def _wake_batch(devices: list[ApnsDevice], sender: ApnsSender) -> tuple[int, set[tuple[str, str, str]]]:
     sent: int = 0
-    for device in await store.list_apns_devices():
-        try:
-            reply: ApnsReply = await sender.send(
-                device.environment,
-                device.device_token,
-                "background",
-                _BACKGROUND,
-                addressed(WAKE_PAYLOAD, device.phone_id),
-            )
-        except DotError as error:
-            log.warning("apns_wake_failed", phone=device.phone_id, error=error.message)
-            continue
-        if reply.status == _APNS_OK:
+    retry: set[tuple[str, str, str]] = set()
+    for device in devices:
+        outcome = await _wake_one(device, sender)
+        if outcome == "accepted":
             sent += 1
-    return sent
+        elif outcome == "retry":
+            retry.add((device.phone_id, device.device_token, device.environment))
+    return sent, retry
+
+
+async def wake_phones(
+    store: Store, sender: ApnsSender, present_within: Callable[[float], Awaitable[str | None]]
+) -> int:
+    """Wake paired phones to take an ask. Count accepted pushes, not attempted or possibly delivered pushes."""
+    sent, retry = await _wake_batch(await store.list_apns_devices(), sender)
+    if sent or not retry:
+        return sent
+    if await present_within(WAKE_AGAIN_S) is not None:
+        return 0
+    still_paired = [
+        device
+        for device in await store.list_apns_devices()
+        if (device.phone_id, device.device_token, device.environment) in retry
+    ]
+    # A phone can also arrive while the registrations are being read.
+    if not still_paired or await present_within(0) is not None:
+        return 0
+    accepted, _ = await _wake_batch(still_paired, sender)
+    return accepted

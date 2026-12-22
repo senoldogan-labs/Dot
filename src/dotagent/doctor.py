@@ -433,7 +433,7 @@ async def _check_opencode_go_api(router: ModelRouter, required: bool) -> CheckRe
         usage: GoUsage = await provider.usage()
     except (ConfigError, ProviderError) as exc:
         return _result("opencode go api", False, required, exc.message)
-    windows: str = ", ".join(f"{window.name} {window.percent:g}% ({window.status})" for window in usage.windows)
+    windows: str = ", ".join(window.described() for window in usage.windows)
     return _result("opencode go api", True, required, windows or "subscription active")
 
 

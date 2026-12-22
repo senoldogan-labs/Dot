@@ -30,7 +30,7 @@ from dotagent.core.paths import failsafe_path, workspace_dir
 from dotagent.core.types import FrozenModel
 from dotagent.desktop.remote_hold import DesktopInputPaused
 from dotagent.events import SYSTEM_RUN_ID, Subscription
-from dotagent.health.night import last_report_at, nightly_report, report_due
+from dotagent.health.night import last_report_at, nightly_report
 from dotagent.llm.router import ModelRef, parse_model_ref
 from dotagent.llm.types import Effort, Speed
 from dotagent.memory.kinds import classify_untold
@@ -63,6 +63,7 @@ from dotagent.scheduler import (
     stop_limit,
     switches_off,
 )
+from dotagent.scheduler.daily_slots import DailySlots
 from dotagent.scheduler.failures import (
     FiringFailure,
     firing_failure,
@@ -440,8 +441,8 @@ class Scheduler:
         self._next_late_start: float = float("-inf")
         self._watchers: set[asyncio.Task[None]] = set()
         self._loop: asyncio.Task[None] | None = None
-        # The plugin scout (item 711) runs at its configured weekly or daily time: the last attempt of this process,
-        # as the health report's is; the anchor is its last run, or the process start with none.
+        self._daily = DailySlots(runtime.store, self._zone)
+        # Fast in-process check after a scout was claimed; the durable window survives a restart.
         self._scouted_from: float = 0.0
         self._scouting: asyncio.Task[None] | None = None
         self._store_maintained_from: float = time.time()
@@ -462,13 +463,11 @@ class Scheduler:
         # The pass that keeps each day's numbers (item 2304), looked for at most once an hour, one at a time.
         self._metrics_from: float = 0.0
         self._rolling: asyncio.Task[None] | None = None
-        # The nightly health report (item 2486): the last attempt of this process, and the one under way.
-        self._health_from: float = 0.0
+        # The nightly health report (item 2486): the one under way.
         self._reporting: asyncio.Task[None] | None = None
         # Dot's own initiative (item 715): its runs while the Mac is idle, started from the tick.
         self._initiative: Initiative = Initiative(runtime, manager)
         # The day's check and update of the programs Dot runs (item 2488), timed like the scout.
-        self._updates_from: float = 0.0
         self._updating: asyncio.Task[None] | None = None
         # What was logged of a state file of the updates that cannot be read, so that it is logged once.
         self._updates_unreadable: str = ""
@@ -743,16 +742,16 @@ class Scheduler:
 
     async def _health_if_due(self, now: float) -> None:
         """Start the nightly health report (item 2486, :func:`nightly_report`) in a task when ``[health] report_time``
-        has passed since the last report (or, with none, this process's start), one at a time, in the daemon only. It
-        reads the store and the log and calls no model, so the emergency stop leaves it."""
+        has passed since the last report (or, with none, its first observed start). In the daemon only, one at a time.
+        It reads the store and the log and calls no model, so the emergency stop leaves it."""
         running: asyncio.Task[None] | None = self._reporting
         if not self._daemon_jobs or (running is not None and not running.done()):
             return
-        last: float | None = await last_report_at(self._runtime)
-        anchor: float = max(self._health_from, PROCESS_STARTED_AT if last is None else last)
-        if not report_due(self._runtime.config.health.report_time, anchor, now, self._zone):
+        when = self._runtime.config.health.report_time
+        cron = None if when == DAILY_OFF else daily_cron(when)
+        last = None if cron is None else await last_report_at(self._runtime)
+        if await self._daily.claim("health_report", cron, PROCESS_STARTED_AT, last, now) is None:
             return
-        self._health_from = now
         self._reporting = asyncio.create_task(self._report_health(now), name="health-report")
 
     async def _report_health(self, now: float) -> None:
@@ -852,17 +851,21 @@ class Scheduler:
                 log.info("repair_look_stopped_by_emergency_stop")
             return
         config = self._runtime.config.repair
-        if not self._daemon_jobs or config.time == DAILY_OFF:
+        if not self._daemon_jobs:
+            return
+        if config.time == DAILY_OFF:
+            await self._daily.claim("repair_look", None, PROCESS_STARTED_AT, None, now)
             return
         if self._looking is not None and not self._looking.done():
             return
         if self._looked_from and not daily_due(config.time, self._looked_from, now, self._zone):
             return
         kept: Book = read_book(await self._runtime.store.kv_get(BOOK_KEY))
-        anchor: float = max(self._looked_from, PROCESS_STARTED_AT if kept.looked_at is None else kept.looked_at)
-        if not daily_due(config.time, anchor, now, self._zone):
+        cron = daily_cron(config.time)
+        anchor = await self._daily.claim("repair_look", cron, PROCESS_STARTED_AT, kept.looked_at, now)
+        if anchor is None:
             return
-        _log_daily_missed("repair_look", daily_cron(config.time), anchor, now, self._zone)
+        _log_daily_missed("repair_look", cron, anchor, now, self._zone)
         self._looked_from = now
         self.look_now()
 
@@ -925,13 +928,16 @@ class Scheduler:
         return not self._manager.active_run_ids() and not self._night_jobs()
 
     async def _update_programs_if_due(self, now: float) -> None:
-        """The daemon's scheduler alone: once ``[updates] time`` has passed since the last check (or, with none, this
-        process's start), check the programs Dot runs and install what is due
+        """The daemon's scheduler alone: once ``[updates] time`` has passed since the last check (or, with none, its
+        first observed start), check the programs Dot runs and install what is due
         (:func:`~dotagent.updates.daily.check_and_install`);
         between checks, install what the last one found due once Dot is idle. One at a time; none starts while the
         emergency stop is engaged, and one under way finishes its install, its check and its going back."""
         config: UpdatesConfig = self._runtime.config.updates
-        if not self._daemon_jobs or config.time == DAILY_OFF or self.updating():
+        if not self._daemon_jobs or self.updating():
+            return
+        if config.time == DAILY_OFF:
+            await self._daily.claim("program_update", None, PROCESS_STARTED_AT, None, now)
             return
         if await _emergency_stop_engaged():
             return
@@ -944,10 +950,11 @@ class Scheduler:
                 log.error("updates_state_unreadable", error=error.message, context=error.context)
             return
         self._updates_unreadable = ""
-        anchor: float = max(self._updates_from, PROCESS_STARTED_AT if before is None else before.checked_at)
-        if daily_due(config.time, anchor, now, self._zone):
-            _log_daily_missed("program_update", daily_cron(config.time), anchor, now, self._zone)
-            self._updates_from = now
+        cron = daily_cron(config.time)
+        last = None if before is None else before.checked_at
+        anchor = await self._daily.claim("program_update", cron, PROCESS_STARTED_AT, last, now)
+        if anchor is not None:
+            _log_daily_missed("program_update", cron, anchor, now, self._zone)
             self._updating = asyncio.create_task(self._check_programs(before, now), name="program-updates")
         elif config.auto and before is not None and due(before) and await self._idle_for_updates():
             self._updating = asyncio.create_task(self._install_programs(before), name="program-updates")
@@ -995,15 +1002,15 @@ class Scheduler:
             return
         cron: str | None = self._runtime.config.scout.cron
         if cron is None:
+            await self._daily.claim("plugin_scout", None, PROCESS_STARTED_AT, None, now)
             return
         if self._scouted_from:
             attempted: float | None = next_firing(cron, self._scouted_from, self._zone)
             if attempted is None or attempted > now:
                 return
         last: ScoutState = await scout_service.load(self._runtime.store)
-        anchor: float = max(self._scouted_from, PROCESS_STARTED_AT if last.last_run is None else last.last_run)
-        firing: float | None = next_firing(cron, anchor, self._zone)
-        if firing is None or firing > now:
+        anchor = await self._daily.claim("plugin_scout", cron, PROCESS_STARTED_AT, last.last_run, now)
+        if anchor is None:
             return
         _log_daily_missed("plugin_scout", cron, anchor, now, self._zone)
         self._scouted_from = now
@@ -1390,16 +1397,24 @@ class Scheduler:
         scheduler did not start it. Left alone, the schedule fires beside it and its end never reaches the schedule. The
         run keeps that the schedule tells its end (:data:`SCHEDULE_FOLLOWS_EVENT`) before it is watched. One that ended
         before that was kept is told as any run's end (:func:`~dotagent.notify.push.followed_end`), and the schedule
-        only writes it down."""
+        only writes it down; a switch-off that its failure brings is told all the same, as news of its own. The tick and
+        a firing by hand may come here at once: the first to find the run takes it, before anything else is awaited, so
+        that one end is told once."""
         if record.id in self._in_flight:
             return
         resumed: RunRecord | None = await self._resumed_firing(record)
-        if resumed is None:
+        if resumed is None or record.id in self._in_flight:
             return
-        taken: EventRecord = await self._runtime.bus.emit(
-            resumed.id, SCHEDULE_FOLLOWS_EVENT, {"schedule_id": record.id}, True
-        )
-        ended: EventRecord | None = await self._runtime.store.last_event(resumed.id, "run_finished")
+        self._in_flight[record.id] = resumed.id
+        try:
+            taken: EventRecord = await self._runtime.bus.emit(
+                resumed.id, SCHEDULE_FOLLOWS_EVENT, {"schedule_id": record.id}, True
+            )
+            ended: EventRecord | None = await self._runtime.store.last_event(resumed.id, "run_finished")
+        except BaseException:
+            # Nothing watches the run yet, so nothing else would free the schedule: the next tick takes it again.
+            del self._in_flight[record.id]
+            raise
         told_already: bool = ended is not None and ended.id < taken.id
         log.info("schedule_resumed_run_followed", schedule_id=record.id, run_id=resumed.id, ended_before=told_already)
         await self._track(record.id, resumed, "never" if told_already else self._level(record))

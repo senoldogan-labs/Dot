@@ -341,6 +341,7 @@ struct ConnectAppsSheet: View {
             }
             .padding(.horizontal, Space.gutter)
         }
+        .accessibilityIdentifier("connect.chips")
         .haptic(.selection, trigger: section)
     }
 

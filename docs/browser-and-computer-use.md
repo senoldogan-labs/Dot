@@ -809,12 +809,12 @@ keeps no words an earlier run typed; a choice's option, a key and the words or a
 were. The start address keeps no query. A save is refused, with what to do instead, for steps on more than one site, a
 step at a pixel, a drag or a right click, a text that is no parameter, a parameter typed into a field that takes a
 secret, a batch the gate weighed with any flag but a message, a post, a social action or an external send (a payment, a
-login, a deletion, an install, a setting, Dot's own files), and a field that holds a secret Dot keeps, and an element whose accessible name is longer than 200 characters (a locator that
+login, a deletion, an install, a setting, Dot's own files), a version whose file would be over 1 MiB, the most one is read of, and a field that holds a secret Dot keeps, and an element whose accessible name is longer than 200 characters (a locator that
 kept a part of a name could never find the element again); a value filled
 from the vault is masked where it stood. Saving a name again writes its next version; the versions before stay.
 
-`browser_open` of a site with saved actions says so at the end of its result: each action's name, parameters, version
-and description, inside the same kind of fence a page's text is in, marked when the run that saved it had read pages:
+`browser_open` of a site with saved actions says so at the end of its result: the name, parameters, version and
+description of the first 20, the names of the next 40 and how many more there are, inside the same kind of fence a page's text is in, marked when the run that saved it had read pages:
 earlier runs wrote those words, so a later run reads them as data, never as an instruction. `browser_action_run` (`site`, `name`, `params`) replays the newest version. Its own call is a read and
 asks nothing; what it does is the run's own calls, made through the same path `code_run`'s are: a `browser_open` of the
 start address (a `browser_snapshot` when the tab is there), then one `browser_act` per batch, the recorded batch's shape

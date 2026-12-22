@@ -1,9 +1,10 @@
 """When schedules fire: cron expressions and one-time moments read in one time zone, as pure functions."""
 
 import itertools
+import math
 import os
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from croniter import CroniterBadDateError, CroniterError, croniter
@@ -149,8 +150,8 @@ def daily_due(time_of_day: str, anchor: float, now: float, zone: ZoneInfo) -> bo
     return firing is not None and firing <= now
 
 
-# How many firings :func:`newest_missed` reads at a time.
-_MISSED_BATCH: int = 256
+# Only steps that divide an hour repeat at a fixed interval: */7 restarts at minute zero, four minutes after :56.
+_EVEN_MINUTES: dict[str, int] = {"*": 60, **{f"*/{n}": n * 60 for n in range(1, 60) if 60 % n == 0}}
 
 
 class MissedFirings(FrozenModel):
@@ -161,19 +162,38 @@ class MissedFirings(FrozenModel):
     older: int
 
 
+def _fixed_minutes(cron: str, due: float, now: float, zone: ZoneInfo) -> MissedFirings | None:
+    fields = cron.split()
+    if len(fields) != _CRON_FIELDS or fields[1:] != ["*", "*", "*", "*"]:
+        return None
+    step = _EVEN_MINUTES.get(fields[0])
+    offset: timedelta | None = zone.utcoffset(None)
+    if step is None or offset is None:
+        return None
+    # A zone with an offset independent of the date has no clock changes. Use local seconds to keep the phase.
+    shift = int(offset.total_seconds())
+    # croniter's start is a datetime; it rounds the supplied due time to the nearest microsecond.
+    start = datetime.fromtimestamp(due, tz=zone).timestamp()
+    first = (math.floor(start) + shift) // step
+    last = (math.floor(now) + shift) // step
+    if last <= first:
+        return MissedFirings(newest=due, older=0)
+    return MissedFirings(newest=float(last * step - shift), older=last - first)
+
+
 def newest_missed(cron: str, due: float, now: float, zone: ZoneInfo) -> MissedFirings:
     """The firings of ``cron`` from ``due`` (the schedule's next time, itself one, at or before ``now``) up to ``now``:
     the newest, and how many came before it. The firings strictly after ``due`` are those of :func:`firings`."""
-    newest: float = due
-    older: int = 0
-    while True:
-        batch: list[float] = firings(cron, newest, zone, _MISSED_BATCH)
-        passed: list[float] = [moment for moment in batch if moment <= now]
-        if passed:
-            older += len(passed)
-            newest = passed[-1]
-        if len(passed) < _MISSED_BATCH:
-            return MissedFirings(newest=newest, older=older)
+    if fixed := _fixed_minutes(cron, due, now, zone):
+        return fixed
+    newest = due
+    older = 0
+    for moment in _stream(cron, due, zone):
+        if moment > now:
+            break
+        newest = moment
+        older += 1
+    return MissedFirings(newest=newest, older=older)
 
 
 def plan_cron(cron: str, zone: ZoneInfo, min_interval_s: int, now: float) -> Timing:

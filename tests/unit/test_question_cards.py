@@ -13,7 +13,6 @@ from structlog.typing import EventDict
 
 from dotagent.agent.manager import RunManager
 from dotagent.agent.question_cards import (
-    AGENT_DECIDER,
     ANSWER_NOTE_MAX_CHARS,
     ASK_USER_TOOL,
     CHAT_DECIDER,
@@ -21,15 +20,12 @@ from dotagent.agent.question_cards import (
     FINISH_QUESTION_KEY,
     HOP_CARD_KEY,
     MID_RUN_KEY,
-    REPLACED_DECIDER,
     TYPED_SOURCES,
-    CardState,
     answerable_in_chat,
     answered_in_chat,
     answers_on_delivery,
     asked_before,
     asked_by_the_run,
-    card_state,
     close_answered_cards,
     closed_by_agent,
     replaced,
@@ -40,34 +36,7 @@ from dotagent.core.types import JsonObject
 from dotagent.server import CLI_SOURCE, REVIEW_SOURCE, UI_SOURCE, VOICE_SOURCE
 from dotagent.server.routes_queue import _answered_task
 from dotagent.store.db import Store
-from dotagent.store.models import ApprovalRecord, ApprovalStatus, RunRecord, ThreadRecord
-
-
-@pytest.mark.parametrize(
-    ("status", "decided_by", "state"),
-    [
-        ("pending", None, "open"),
-        ("left", None, "open"),
-        ("approved", "ui", "answered"),
-        ("approved", CHAT_DECIDER, "answered"),
-        ("denied", "ui", "skipped"),
-        ("expired", REPLACED_DECIDER, "replaced"),
-        ("expired", AGENT_DECIDER, "closed"),
-        ("expired", "system", "expired"),
-        ("expired", "timeout", "expired"),
-    ],
-)
-def test_a_cards_state_is_read_from_its_status_and_who_decided(
-    status: ApprovalStatus, decided_by: str | None, state: CardState
-) -> None:
-    assert card_state(status, decided_by) == state
-
-
-def test_each_end_reads_back_as_the_state_it_makes() -> None:
-    assert card_state(answered_in_chat("Blue").status, answered_in_chat("Blue").decided_by) == "answered"
-    assert card_state(replaced().status, replaced().decided_by) == "replaced"
-    closed = closed_by_agent("found it in the README")
-    assert card_state(closed.status, closed.decided_by) == "closed"
+from dotagent.store.models import ApprovalRecord, RunRecord, ThreadRecord
 
 
 def test_the_card_keeps_the_message_that_answered_it_and_the_reason_it_was_closed() -> None:

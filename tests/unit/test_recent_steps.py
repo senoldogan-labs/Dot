@@ -2,7 +2,7 @@
 
 from dotagent.agent.compact import render_recent_steps, render_transcript
 from dotagent.agent.review import goal_digest
-from dotagent.llm.types import Message, ToolCall
+from dotagent.llm.types import ImageData, Message, ToolCall
 
 _GOAL: str = "Protect main in every public repository"
 _APPLIED: str = "zsh /tmp/apply_protection.sh"
@@ -65,3 +65,19 @@ def test_a_secret_is_masked_before_its_line_is_shortened() -> None:
     token: str = "ghp_" + "a1B2c3D4e5" * 4
     messages: list[Message] = _step(0, f"GH_TOKEN={token} gh api user " + "x" * 600, "ok")
     assert token[:12] not in render_recent_steps(messages, 8_000)
+
+
+def test_the_transcript_says_where_images_were() -> None:
+    """The summariser reads text alone: without the line it did not know that a screenshot had been taken."""
+    image: ImageData = ImageData(media_type="image/png", data_b64="AAAA")
+    taken: list[Message] = _step(1, "screencapture page.png", "page " * 1_000)
+    shown: list[Message] = [
+        _message("user", _GOAL, (), None).model_copy(update={"images": (image, image)}),
+        taken[0],
+        taken[1].model_copy(update={"images": (image,)}),
+    ]
+    lines: list[str] = render_transcript(shown).split("\n")
+    assert lines[1] == "[2 images came with the message above, not shown in this text]"
+    assert lines[-1] == "[1 image came with the message above, not shown in this text]"
+    plain: list[Message] = [message.model_copy(update={"images": ()}) for message in shown]
+    assert render_transcript(plain).split("\n") == [line for line in lines if "came with the message" not in line]

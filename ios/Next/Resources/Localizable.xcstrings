@@ -576,6 +576,23 @@
         }
       }
     },
+    "%@ s · 95%% %@ s": {
+      "comment": "Maintenance › Performance: the median and the 95th percentile, in seconds",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ s · 95%% %2$@ s"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sn · %%95'i %@ sn"
+          }
+        }
+      }
+    },
     "%@ took the key": {
       "comment": "AI services: the check passed; the argument is the provider",
       "localizations": {
@@ -1654,6 +1671,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld çalışıyor"
+          }
+        }
+      }
+    },
+    "%lld · %lld not timed": {
+      "comment": "Maintenance › Performance: messages timed, then those whose answer was not on screen",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld · %2$lld not timed"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld · %lld ölçülmedi"
           }
         }
       }
@@ -6412,6 +6446,17 @@
         }
       }
     },
+    "Delete line": {
+      "comment": "Memory: confirms removal of one owner line",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satırı sil"
+          }
+        }
+      }
+    },
     "Delete login": {
       "comment": "Vault form: removes the login",
       "localizations": {
@@ -6463,6 +6508,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu kişi silinsin mi?"
+          }
+        }
+      }
+    },
+    "Delete this line about you?": {
+      "comment": "Memory: confirms removing an owner line",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hakkındaki bu satır silinsin mi?"
           }
         }
       }
@@ -8384,6 +8440,17 @@
         }
       }
     },
+    "Drop this work order?": {
+      "comment": "Agents: confirms dropping an order",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu iş emri bırakılsın mı?"
+          }
+        }
+      }
+    },
     "Drop to-do": {
       "comment": "Tool row of Dot's own tool: a to-do dropped",
       "localizations": {
@@ -8391,6 +8458,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yapılacağı bırak"
+          }
+        }
+      }
+    },
+    "Drop work order": {
+      "comment": "Agents: confirms dropping the selected order",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İş emrini bırak"
           }
         }
       }
@@ -13070,6 +13148,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot meşgulken gönderilen mesajlar burada bekler."
+          }
+        }
+      }
+    },
+    "Messages timed": {
+      "comment": "Maintenance › Performance: how many messages' time to the answer was measured",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ölçülen mesaj"
           }
         }
       }
@@ -19265,6 +19354,17 @@
         }
       }
     },
+    "Retry: %@": {
+      "comment": "Activity: names the section this button retries",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden dene: %@"
+          }
+        }
+      }
+    },
     "Return": {
       "comment": "General › Messages: Return sends (item 3542)",
       "localizations": {
@@ -24268,6 +24368,17 @@
         }
       }
     },
+    "The line “%@” will be removed. It will not go to Trash.": {
+      "comment": "Memory: names the removed owner line and its consequence",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” satırı silinecek. Çöp'e taşınmayacak."
+          }
+        }
+      }
+    },
     "The link or notification you tapped was not opened, because this iPhone is not paired.": {
       "comment": "Pairing screen: a tap made while not paired is not kept",
       "localizations": {
@@ -25601,6 +25712,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alıcı: %@"
+          }
+        }
+      }
+    },
+    "To Dot's answer": {
+      "comment": "Maintenance › Performance: from Send to the answer's first words",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un cevabına kadar"
+          }
+        }
+      }
+    },
+    "To Dot's first line": {
+      "comment": "Maintenance › Performance: from Send to the line Dot says before its answer",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un ilk satırına kadar"
           }
         }
       }
@@ -28176,7 +28309,7 @@
       }
     },
     "You": {
-      "comment": "Mini player: the owner holds the run's page\nSettings: the owner's card before their name is read",
+      "comment": "Chat: over a quoted message the owner wrote\nMini player: the owner holds the run's page\nSettings: the owner's card before their name is read",
       "localizations": {
         "tr": {
           "stringUnit": {

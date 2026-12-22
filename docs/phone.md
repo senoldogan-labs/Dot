@@ -545,6 +545,12 @@ the bot's header.
    task to stop or ask aside, `/` offers `/plan` and the skills and starters already available there. The lists are read
    when a composer opens, not on each letter (item 2999).
 
+   When a file preview shows a photo, the phone limits the bytes as they arrive, even if the file changed on the Mac.
+   The full-screen attachment shows up to 4096 pixels on its long side; sharing the original file preserves its detail.
+   A byte-verified picture can still be shared or saved when it is too large to draw. A PDF copy uses every page
+   at the resolution sent by the Mac; the phone never offers a lower-resolution or partial PDF as the file.
+   Site icons are read up to 512 KiB and drawn at up to 96 pixels (item 3664).
+
    With a hardware keyboard, Settings › General › Messages chooses what sends: **Return** sends and Shift+Return adds a
    line, or **⌘Return** sends and Return adds a line (the default). An open command list takes a plain Return first;
    Shift+Return always adds a line, and ⌘Return keeps sending in both choices. On a touch screen Return always adds a
@@ -859,9 +865,9 @@ header itself has no background colour of its own, scrolled or unscrolled, in li
 and dark alike; only the back button, the ⋯ menu and the name's capsule sit in their own glass over the chat,
 and the mascot stands on the chat itself. Dot's own chat draws no scroll-edge band over it either — no lighter bar and no hairline
 (item 3605) — so scrolled text passes under the mascot and its name; the room the transcript keeps under the
-header keeps the row of chat chips clear of the head. A chat without that head, as a task's
-opened from another chat or a helper's, has its title as plain text and keeps the band (item 3867), as the pages of
-Settings do: the system's hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band
+header keeps the row of chat chips clear of the head. A chat without that head keeps the band: a task's chat opened
+from another chat and a helper's, whose title is plain text (item 3867), the chats of other bots and of groups, and
+Dot's own with **Show Dot in chats** off. So do the pages of Settings. It is the system's hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band
 under the title instead of mixing with it, the band covering the whole header and the chips under it. In a truly empty chat with Dot —
 nothing sent, nothing pending, no run starting — the mascot appears above the composer instead, with no
 "Syncing…" over it once the chat has loaded (item 3645; the spinner stands only while it loads); in every other
@@ -1568,19 +1574,33 @@ no path, no stack. The reports wait on the phone and go when the app is open; no
 nothing goes anywhere but the paired Mac. Launch can draw while the key, saved chats and waiting messages are read
 away from the screen's work (item 2991). The performance report file is also read and saved separately.
 
+**How long a message waited** (item 3890). Dot Next measures, from the tap on Send, when the first words of Dot's
+answer are drawn in the chat (written word by word or whole, as **Response streaming** shows it), and apart from that
+when Dot's line before the answer is drawn. A message is timed when the link is up and it goes into a new chat, or into
+a chat that is current with nothing at work, queued or still to be sent. It is counted but not timed when it is sent
+with no link, into or behind a run at work, or when its answer was not in front of the owner: the chat left, the app
+gone to the background, the link lost, the owner scrolled away from the end before it came or already at the tap, a
+sheet or a call over the chat, the run ending or asking without words, a refused message, or one the chat's router sent
+elsewhere. A message sent from the share sheet, Siri, a notification or by voice is neither. These numbers go in a
+report of their own with the app's, when the app leaves the screen, and reach the Mac the next time it opens; a Mac
+from before item 3890 refuses that report alone, which is then dropped.
+
 `POST` takes `{"reports": [...]}`, 1 to 50 reports, each with `source` (`metrickit` or `app`), `begins_at` and `ends_at`
 (Unix seconds), `app_version` and `os_version` (at most 40 characters each) and the measures it has, each optional and
 not below zero: `foreground_s`, `background_s`, `cpu_s`, `gpu_s`, `hang_s`, `launch_ms`, `peak_memory_mb`,
 `disk_writes_mb`, `cellular_mb`, `wifi_mb`, `scroll_hitch_ms_per_s`, `crashes`, `hang_reports`, `cpu_exceptions`,
-`disk_write_exceptions`, `open_s`, `bytes_in`, `bytes_out`, `requests`, `stream_opens`, `stream_breaks`, `redraws`. The
-daemon keeps the newest 300 reports of the last 30 days for the phone whose key sent them and answers 204. Any other key,
+`disk_write_exceptions`, `open_s`, `bytes_in`, `bytes_out`, `requests`, `stream_opens`, `stream_breaks`, `redraws`,
+`answer_ms` and `early_line_ms` (at most 100 whole milliseconds each, one for each message) and `untimed_messages`. The
+daemon keeps the newest 600 reports of the last 30 days for the phone whose key sent them and answers 204. Any other key,
 a value of another type or a report too many is a 422 and nothing of the request is kept.
 
 `GET` answers the last seven days summed: `days`, `reports`, `last_at`, `app_version` (the newest report's), from
 MetricKit's `foreground_min`, `cpu_s`, `hang_s`, `launch_ms` (the newest), `peak_memory_mb` (the highest),
 `disk_writes_mb`, `cellular_mb`, `wifi_mb`, `crashes`, `hang_reports`, `cpu_exceptions`, `disk_write_exceptions`, and from
 the app's own `open_min`, `dot_in_mb`, `dot_out_mb`, `requests`, `reconnects` (the streams that broke) and
-`redraws_per_min`. Before the first report `reports` is 0.
+`redraws_per_min`, and `messages_timed`, `messages_untimed`, `answer_p50_ms`, `answer_p95_ms`, `early_line_p50_ms`
+and `early_line_p95_ms` (the median and the 95th percentile by nearest rank, over every time of the seven days; `null`
+with none). Before the first report `reports` is 0.
 
 Errors: 403 for the Mac's token (a record is a phone's own; one phone never reads another's); 404 for a phone removed
 while its `POST` was on its way. Removing a phone drops its record.
@@ -1611,7 +1631,8 @@ APNs pushes (item 2335), the calendars are offered with Dot Next closed too: an 
 waiting sends every paired phone a background push (`apns-push-type: background`, priority 5, `{"aps":
 {"content-available": 1}, "dot": "asks", "phone": "<the phone's id>"}`, nothing of the ask), iOS wakes Dot Next for about 30 seconds, and it takes
 and answers the asks that wait (`PhoneAskLoop.answerWaiting`), the phone locked or not: its key and EventKit's store are
-readable after the first unlock. The ask waits 25 s for the woken phone, then says it cannot be reached; iOS sends a few
+readable after the first unlock. When no push was taken and a refusal was only for the moment, the phones it surely did
+not reach get one more within ten seconds (item 3663). The ask waits 25 s for the woken phone, then says it cannot be reached; iOS sends a few
 such pushes an hour, later in Low Power Mode, and none to an app swiped away. The location is never asked of a woken
 phone: served unseen it would be the owner's live location given silently (roadmap item 2333, O5), so it stays an ask
 of Dot Next on the screen. Nor are the contacts (item 2621): Dot Next answers a contacts search only while it is in
@@ -1765,12 +1786,15 @@ switched off). A token APNs calls gone, and a removed phone, are forgotten too. 
 a token that is not lowercase hex of 64 to 512 characters or a body with another key; 404 for a phone removed while the
 call was on its way (nothing is kept).
 
-Dot Next sends the token it holds at startup and again when ActivityKit changes it. The
-device's registration still carries `start_token: null`. The app sends the `DELETE` when the phone's key is forgotten
-(Settings › Devices › Disconnect this iPhone, or a changed address), with the key it held, and when Live Activities are switched off
-for Dot in the iPhone's settings (switched on again, the token goes again); a `DELETE` that does not get through (no link)
-leaves the token with the daemon until the phone is removed there, which forgets it too. The activity's own token, which
-ActivityKit gives once the activity started, goes as it did (`POST /api/phone/apns/activity`).
+Dot Next sends the token it holds at startup and again when ActivityKit changes it. The device's registration still
+carries `start_token: null`. Switching Live Activities off sends `DELETE`; switching them on sends the current token.
+A card's own token is posted to `/api/phone/apns/activity`. For both tokens, while the app can run and is still paired,
+a temporary failure retries after 1, 2, 4 and more seconds, up to 60 seconds between tries. A return to the network
+or to the front wakes an unanswered post at once. A refusal that would repeat waits for such a return or a new value.
+When a card ends, the phone waits for its current post, then asks the Mac to forget the values that might be registered
+for that card. Each removal matches the token: it cannot remove another card's different token. A replacement card
+waits for retirement before registering its own token. Leaving the Mac stops registration retries. Cleanup uses the key
+the phone held; if the phone is offline, removing its pairing on the Mac forgets its tokens there.
 
 What the daemon does with it: when a row of the Live Activity is at work (a command that ended in the background at once,
 any other row after 30 seconds of work: a run of the owner's, or the run that goes on in their chat when an agent's order
@@ -1861,8 +1885,9 @@ limited to that agent (`ActivityScreen(agent:)`, item 2022): it then lists that 
 row's `actor_id` and the run's `agent_id`), leaves out what belongs to Dot as a whole and Mark as read, never marks the
 moment, and counts that agent's runs among the fifty newest the daemon lists, so in a busy week the counts can be lower
 than what it did. Each part is
-read from its own route, so one that fails leaves the others on screen with one notice over the page; the screen reads
-again every 30 seconds while it is on screen and when it is pulled down.
+read from its own route. A section that could not be read is a row with its name, the reason and a Retry for it alone;
+the others stay usable. A Mac that cannot be reached, or that refuses this phone's key, is said once over the page.
+Pull down to refresh all sections. Activity also refreshes on lifecycle events and when the connection returns.
 
 - **While you were away**: the card of `GET /api/away` against the moment of `GET /api/away/read` (the first visit from
   any device marks it and shows nothing), its two newest runs and the two runs with the most decisions until Show more,
