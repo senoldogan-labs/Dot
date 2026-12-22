@@ -647,8 +647,9 @@ func modelSwitchReason(_ reason: String) -> String {
     }
 }
 
-/// The line a run's `scope_add` leaves in the chat (item 2215): the program and the hosts it added, and Remove, which
-/// takes them back out of the program's scope; the line then says Removed (or Already removed, when nothing was left).
+/// The notice a run's `scope_add` leaves in the chat (items 2215 and 3807): the program, the hosts it added under it, and
+/// Remove, which takes them back out of the program's scope; Removed (or Already removed, when nothing was left) then
+/// stands in the button's place. It has the chat's one shape for a notice (`ChatNotice`).
 struct ScopeAddedRow: View {
     let scope: AddedScope
     @Environment(AppModel.self) private var model: AppModel
@@ -662,29 +663,19 @@ struct ScopeAddedRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-            Image(systemName: "checkmark.shield").foregroundStyle(Tone.secondary).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(String(localized: "Scope added: \(scope.program)", comment: "Chat: a task added hosts to a bug bounty program's scope; the argument is the program"))
-                    .textRole(.footnote).foregroundStyle(Tone.text)
-                Text(scope.hosts.joined(separator: ", ")).textRole(.footnote).foregroundStyle(Tone.secondary).textSelection(.enabled)
-                if case .failed(let words) = state { Text(words).textRole(.footnote).foregroundStyle(Tone.failure) }
-            }
-            Spacer(minLength: Space.xs)
-            switch state {
-            case .removed(let any):
-                Text(any
-                    ? String(localized: "Removed", comment: "Chat: the scope line after Remove took its hosts out")
-                    : String(localized: "Already removed", comment: "Chat: the scope line after Remove found nothing left to take out"))
-                    .textRole(.footnote).foregroundStyle(Tone.secondary)
-            default:
-                Button(String(localized: "Remove", comment: "Chat: takes the hosts a task added back out of the program's scope")) { Task { await remove() } }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .disabled(state == .removing)
-                    .accessibilityHint(String(localized: "Takes these hosts out of the program's scope", comment: "VoiceOver: what Remove on a scope line does"))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        ChatNotice(
+            title: String(localized: "Scope added: \(scope.program)", comment: "Chat: a task added hosts to a bug bounty program's scope; the argument is the program"),
+            lines: scopeNoticeLines(hosts: scope.hosts, state: state), titleIdentifier: "chat.scopeAdded", titleTraits: [],
+            actions: {
+                switch state {
+                case .removed: EmptyView()
+                case .idle, .removing, .failed:
+                    Button(String(localized: "Remove", comment: "Chat: takes the hosts a task added back out of the program's scope")) { Task { await remove() } }
+                        .buttonStyle(NoticeButtonStyle())
+                        .disabled(state == .removing)
+                        .accessibilityHint(String(localized: "Takes these hosts out of the program's scope", comment: "VoiceOver: what Remove on a scope line does"))
+                }
+            })
     }
 
     private func remove() async {
@@ -693,6 +684,19 @@ struct ScopeAddedRow: View {
         case .success(let done): state = .removed(any: !done.removed.isEmpty)
         case .failure(let box): state = .failed(failureWords(box.failure, macPlace: String(localized: "Terminal: dotx scope list", comment: "Where on the Mac: the scopes")))
         }
+    }
+}
+
+/// What the scope notice says under its title (pure): the hosts, and once Remove was tapped, what came of it.
+func scopeNoticeLines(hosts: [String], state: ScopeAddedRow.RemoveState) -> [NoticeLine] {
+    let added: NoticeLine = NoticeLine(text: hosts.joined(separator: ", "), identifier: nil)
+    switch state {
+    case .idle, .removing: return [added]
+    case .removed(any: true):
+        return [added, NoticeLine(text: String(localized: "Removed", comment: "Chat: the scope line after Remove took its hosts out"), identifier: nil)]
+    case .removed(any: false):
+        return [added, NoticeLine(text: String(localized: "Already removed", comment: "Chat: the scope line after Remove found nothing left to take out"), identifier: nil)]
+    case .failed(let words): return [added, NoticeLine(text: words, identifier: nil)]
     }
 }
 
