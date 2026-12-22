@@ -859,9 +859,9 @@ header itself has no background colour of its own, scrolled or unscrolled, in li
 and dark alike; only the back button, the ⋯ menu and the name's capsule sit in their own glass over the chat,
 and the mascot stands on the chat itself. Dot's own chat draws no scroll-edge band over it either — no lighter bar and no hairline
 (item 3605) — so scrolled text passes under the mascot and its name; the room the transcript keeps under the
-header keeps the row of chat chips clear of the head. A chat without that head, as a task's
-opened from another chat or a helper's, has its title as plain text and keeps the band (item 3867), as the pages of
-Settings do: the system's hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band
+header keeps the row of chat chips clear of the head. A chat without that head keeps the band: a task's chat opened
+from another chat and a helper's, whose title is plain text (item 3867), the chats of other bots and of groups, and
+Dot's own with **Show Dot in chats** off. So do the pages of Settings. It is the system's hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band
 under the title instead of mixing with it, the band covering the whole header and the chips under it. In a truly empty chat with Dot —
 nothing sent, nothing pending, no run starting — the mascot appears above the composer instead, with no
 "Syncing…" over it once the chat has loaded (item 3645; the spinner stands only while it loads); in every other
@@ -1404,6 +1404,8 @@ stays quiet.
 An alert that surely did not go (no connection to APNs was made, or it answered 429, 500 or 503) is tried three more
 times, the first 10 seconds later, then within 40 seconds of the one before, each phone on its own (item 3880). One that
 may have reached APNs is not sent again, so that it does not come twice. A restart drops the tries left.
+Any push APNs refuses because Dot's sending token has expired, of a Live Activity too, is sent once more at once with a
+new token (item 3663).
 
 The web also carries routine warnings and ends, drafts, the morning brief and watcher notices.
 Dot Next's notification switches cover questions and approvals and the three task outcomes above.
@@ -1607,7 +1609,8 @@ APNs pushes (item 2335), the calendars are offered with Dot Next closed too: an 
 waiting sends every paired phone a background push (`apns-push-type: background`, priority 5, `{"aps":
 {"content-available": 1}, "dot": "asks", "phone": "<the phone's id>"}`, nothing of the ask), iOS wakes Dot Next for about 30 seconds, and it takes
 and answers the asks that wait (`PhoneAskLoop.answerWaiting`), the phone locked or not: its key and EventKit's store are
-readable after the first unlock. The ask waits 25 s for the woken phone, then says it cannot be reached; iOS sends a few
+readable after the first unlock. When no push was taken and a refusal was only for the moment, the phones it surely did
+not reach get one more within ten seconds (item 3663). The ask waits 25 s for the woken phone, then says it cannot be reached; iOS sends a few
 such pushes an hour, later in Low Power Mode, and none to an app swiped away. The location is never asked of a woken
 phone: served unseen it would be the owner's live location given silently (roadmap item 2333, O5), so it stays an ask
 of Dot Next on the screen. Nor are the contacts (item 2621): Dot Next answers a contacts search only while it is in
@@ -1761,12 +1764,15 @@ switched off). A token APNs calls gone, and a removed phone, are forgotten too. 
 a token that is not lowercase hex of 64 to 512 characters or a body with another key; 404 for a phone removed while the
 call was on its way (nothing is kept).
 
-Dot Next sends the token it holds at startup and again when ActivityKit changes it. The
-device's registration still carries `start_token: null`. The app sends the `DELETE` when the phone's key is forgotten
-(Settings › Devices › Disconnect this iPhone, or a changed address), with the key it held, and when Live Activities are switched off
-for Dot in the iPhone's settings (switched on again, the token goes again); a `DELETE` that does not get through (no link)
-leaves the token with the daemon until the phone is removed there, which forgets it too. The activity's own token, which
-ActivityKit gives once the activity started, goes as it did (`POST /api/phone/apns/activity`).
+Dot Next sends the token it holds at startup and again when ActivityKit changes it. The device's registration still
+carries `start_token: null`. Switching Live Activities off sends `DELETE`; switching them on sends the current token.
+A card's own token is posted to `/api/phone/apns/activity`. For both tokens, while the app can run and is still paired,
+a temporary failure retries after 1, 2, 4 and more seconds, up to 60 seconds between tries. A return to the network
+or to the front wakes an unanswered post at once. A refusal that would repeat waits for such a return or a new value.
+When a card ends, the phone waits for its current post, then asks the Mac to forget the values that might be registered
+for that card. Each removal matches the token: it cannot remove another card's different token. A replacement card
+waits for retirement before registering its own token. Leaving the Mac stops registration retries. Cleanup uses the key
+the phone held; if the phone is offline, removing its pairing on the Mac forgets its tokens there.
 
 What the daemon does with it: when a row of the Live Activity is at work (a command that ended in the background at once,
 any other row after 30 seconds of work: a run of the owner's, or the run that goes on in their chat when an agent's order
@@ -1857,8 +1863,9 @@ limited to that agent (`ActivityScreen(agent:)`, item 2022): it then lists that 
 row's `actor_id` and the run's `agent_id`), leaves out what belongs to Dot as a whole and Mark as read, never marks the
 moment, and counts that agent's runs among the fifty newest the daemon lists, so in a busy week the counts can be lower
 than what it did. Each part is
-read from its own route, so one that fails leaves the others on screen with one notice over the page; the screen reads
-again every 30 seconds while it is on screen and when it is pulled down.
+read from its own route. A section that could not be read is a row with its name, the reason and a Retry for it alone;
+the others stay usable. A Mac that cannot be reached, or that refuses this phone's key, is said once over the page.
+Pull down to refresh all sections. Activity also refreshes on lifecycle events and when the connection returns.
 
 - **While you were away**: the card of `GET /api/away` against the moment of `GET /api/away/read` (the first visit from
   any device marks it and shows nothing), its two newest runs and the two runs with the most decisions until Show more,
@@ -1926,7 +1933,9 @@ open is this one call, made beside the stream's.
 **`GET /api/threads/view`** answers the chats as the list shows them (`ThreadsView`): `revision`, the shared counter every
 chat's revision is taken from (it moves on a deleted chat too, so it may be above every chat's), and for each chat its `summary`, `revision` and `asks` (how many wait in it, those a run left among them, a helper's counted in its
 parent's chat), plus `ask` when one waits (item 3590): `kind` `question` or `approval`, and for a question its short `topic` from the newest ask's header, empty when it has none. The list reads it in one query beside the counts. The page reads helper counts and switched-on loops together, without loading each
-helper's latest event or each chat's schedule panel. Opening an individual chat still shows the full details.
+helper's latest event or each chat's schedule panel. To show the latest run and exact turn count, it looks up the
+newest visible top-level run for each eligible chat and reads its stored count, instead of ranking the entire run
+history on every read. Opening an individual chat still shows the full details.
 
 **`GET /api/threads/{id}/stream?cursors=<run id>:<event id>,...`** is the chat's event stream. `cursors` names, for
 each run the client shows, the newest event id it holds of that run (take it from `newest_events` for the newest run);

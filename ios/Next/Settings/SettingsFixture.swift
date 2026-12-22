@@ -32,6 +32,7 @@
         case rules = "settings-rules"
         /// Saved rules of each kind a phone may change one way, the other, or not at all (item 3856).
         case rulesSaved = "settings-rules-saved"
+        case activityPartial = "activity-partial"
         case memory = "settings-memory"
         /// Memory with notes that scheduled tasks and watchers held back (item 3856).
         case memoryWaiting = "settings-memory-waiting"
@@ -91,6 +92,7 @@
             case .stopped: .stopped
             case .loading: .silent
             case .plugins, .pluginsInstalled, .pluginsPage: .pluginGallery
+            case .activityPartial: .activityPartial
             case .connectionDoctor: .doctorFailures
             case .scheduleDefaultsReadFailure: .scheduleDefaultsReadFailure
             case .agentsOrdersReadFailure: .ordersReadFailure
@@ -102,7 +104,7 @@
         /// The page the scene opens in Settings' stack.
         var page: SettingsPage? {
             switch self {
-            case .root, .search, .stopped: nil
+            case .root, .search, .stopped, .activityPartial: nil
             case .access, .vaultMany: .access
             case .connection, .connectionDoctor, .diagnosis, .offline, .keyRefused, .keyRefusedLate: .mac
             case .notifications: .notifications
@@ -158,6 +160,8 @@
             configuration.protocolClasses = [FixtureDaemonProtocol.self]
             FixtureDaemonProtocol.behaviour = behaviour
             if self == .plugins || self == .pluginsInstalled || self == .pluginsPage { FixtureDaemonProtocol.galleryNotesInstalled.withLock { $0 = false } }
+            if self == .activityPartial { FixtureDaemonProtocol.readActivityParts.withLock { $0.removeAll() } }
+            FixtureDaemonProtocol.ownerLines.withLock { $0 = (["I answer mail in the morning."], 0) }
             FixtureDaemonProtocol.firstDoctorRead.withLock { $0 = true }
             FixtureDaemonProtocol.webResearchOn = true
             FixtureDaemonProtocol.pluginServerWaits = self == .connectAppsWaiting
@@ -188,6 +192,7 @@
         case stopped
         case doctorFailures
         case scheduleDefaultsReadFailure
+        case activityPartial
         case ordersReadFailure
         case ordersWriteFailure
         /// A read of a page never ends: its answer trickles a space every two seconds, so it never times out either (the
@@ -200,8 +205,11 @@
     /// and read whole by `startLoading`, which is what `@unchecked` covers here.
     final class FixtureDaemonProtocol: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) static var behaviour: FixtureBehaviour = .normal
+        static let ownerLines = Mutex((lines: ["I answer mail in the morning."], writes: 0))
         static let firstDoctorRead = Mutex(true)
+        static let readActivityParts = Mutex<Set<String>>([])
         static let galleryNotesInstalled = Mutex(false)
+        static let beforeNextGalleryReply = Mutex<(@Sendable () -> Void)?>(nil)
         private static let deferredRestart = OSAllocatedUnfairLock(initialState: false)
         /// Whether the note about the owner saved from a page was said to be right (item 2297).
         nonisolated(unsafe) static var aboutChecked: Bool = false
@@ -327,12 +335,29 @@
              {"id":"reports","name":"Reports","does":"Writes reports","publisher":"Dot","official":true,"category":"product","skills":["write-reports","weekly-summary"],"licence":"MIT","featured":true,"stars":1280,"added":"2026-11-20","logo":null,"homepage":"https://github.com/dot/reports/tree/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","repository":"dot/reports","commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","installed_commit":"dddddddddddddddddddddddddddddddddddddddd","state":"outdated","revertible":true},
              {"id":"notes","name":"Notes","does":"Organizes notes","publisher":"Team Notes","category":"writing","featured":true,"stars":640,"added":"2026-12-01","repository":"team/notes","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
               "state":"\#(notesInstalled ? "installed" : "available")","revertible":false},
+             {"id":"internal-comms","name":"Team updates","does":"Drafts a newsletter","category":"writing","state":"available","revertible":false},
+             {"id":"superpowers","name":"Project tools","does":"Plans work","category":"development","state":"available","revertible":false},
              {"id":"calendar","name":"Calendar","does":"Reads your week","publisher":"Dot","category":"data","featured":false,"stars":210,"added":"2026-12-10","repository":"dot/calendar","commit":"cccccccccccccccccccccccccccccccccccccccc","state":"available","revertible":false}
             ],"others":[
              {"name":"Local tools","description":"Your own scripts","servers":1,"own":true},
              {"name":"Design kit","description":"From your Mac's config","servers":0,"own":false}
             ]}
             """#
+        }
+
+        private struct LineUpdate: Decodable { let lines: [String] }
+
+        private func ownerLineReply(method: String, now: Double) -> (Int, String) {
+            if method == "PUT" {
+                Self.ownerLines.withLock { $0.writes += 1 }
+                guard let body = sentBody(), let update = try? JSONDecoder().decode(LineUpdate.self, from: body) else {
+                    return (422, #"{"message":"The request must include lines.","context":{}}"#)
+                }
+                Self.ownerLines.withLock { $0.lines = update.lines }
+            }
+            let section = OwnerSection(ownerLines: Self.ownerLines.withLock { $0.lines }, updatedAt: now)
+            guard let body = try? JSONEncoder().encode(section) else { return (500, "{}") }
+            return (200, String(decoding: body, as: UTF8.self))
         }
 
         private func answer(method: String, path: String, behaviour: FixtureBehaviour) -> (Int, String) {
@@ -343,6 +368,20 @@
             }
             if behaviour == .keyRefused { return (401, #"{"message":"a valid bearer token is required","context":{}}"#) }
             let now: Double = Date().timeIntervalSince1970
+            if behaviour == .activityPartial, method == "GET" {
+                switch path {
+                case "/api/activity": return (200, #"{"waiting":[],"working":[],"ended_delegated":[],"recent":[],"due":[],"generated_at":1}"#)
+                case "/api/brief":
+                    return (200, #"{"enabled":false,"time":"08:00","days":"every","custom":false,"lines":[],"zone":"UTC","last_status":"","accounts":0}"#)
+                case "/api/plugin-scout": return (200, #"{"proposals":[]}"#)
+                case "/api/drafts", "/api/watchers":
+                    if Self.readActivityParts.withLock({ $0.insert(path).inserted }) {
+                        return (503, #"{"message":"Section unavailable","context":{}}"#)
+                    }
+                    return (200, "[]")
+                default: break
+                }
+            }
             if let decided: (Int, String) = DecisionsFixture.answer(method: method, path: path, body: sentBody) { return decided }
             switch (method, path) {
             case ("GET", "/api/status"):
@@ -392,10 +431,8 @@
             case ("POST", "/api/web/search/keys/brave_api"), ("DELETE", "/api/web/search/keys/brave_api"): return (200, webSearch(["web_research", "brave_api"]))
             case ("POST", let route) where route.hasPrefix("/api/web/search/try/"):
                 return (200, #"{"engine":"web_research","ok":true,"seconds":1.4,"titles":["Dot — an agent for your Mac","Dot on GitHub"],"error":null}"#)
-            case ("GET", "/api/memories/owner"):
-                return (200, #"{"owner_lines":["I answer mail in the morning."],"updated_at":\#(now - 3600)}"#)
-            case ("PUT", "/api/memories/owner"):
-                return (200, #"{"owner_lines":["I answer mail in the morning.","I work from Oulu."],"updated_at":\#(now)}"#)
+            case ("GET", "/api/memories/owner"), ("PUT", "/api/memories/owner"):
+                return ownerLineReply(method: method, now: now)
             case ("GET", "/api/memories/embeddings"), ("PUT", "/api/memories/embeddings"):
                 if method == "PUT", let body = sentBody(),
                     let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
@@ -432,6 +469,11 @@
                 if wasInstalled { return (409, #"{"message":"Dot already has a plugin named notes","context":{}}"#) }
                 return (200, Self.gallery(notesInstalled: true))
             case ("GET", "/api/plugin-gallery") where behaviour == .pluginGallery:
+                let beforeReply = Self.beforeNextGalleryReply.withLock { callback in
+                    defer { callback = nil }
+                    return callback
+                }
+                beforeReply?()
                 return (200, Self.gallery(notesInstalled: Self.galleryNotesInstalled.withLock { $0 }))
             case ("GET", "/api/plugin-gallery"):
                 return (200, #"{"plugins":[{"id":"reports","name":"Reports","does":"Writes reports","state":"updated","revertible":true}],"others":[]}"#)

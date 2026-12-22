@@ -84,26 +84,10 @@ struct ActivityPicture: Sendable {
         activity: .loading, away: .loading, drafts: .loading, brief: .loading, checkin: .loading, initiative: .loading,
         watchers: .loading)
 
-    /// The first part that failed, for the one notice over the page.
-    var failure: SettingsFailure? {
-        for part in [activity.failure, away.failure, drafts.failure, brief.failure, checkin.failure, initiative.failure, watchers.failure] {
-            if let part { return part }
-        }
-        return nil
-    }
-
     /// Whether the parts every view of the screen reads are still on their way.
     var cold: Bool {
         if case .loading = activity, case .loading = away { return true }
         return false
-    }
-
-    /// `fresh` where it read, the parts of `self` kept where a read again failed (the screen keeps what it showed).
-    func merged(with fresh: ActivityPicture) -> ActivityPicture {
-        ActivityPicture(
-            activity: activity.keeping(fresh.activity), away: away.keeping(fresh.away), drafts: drafts.keeping(fresh.drafts),
-            brief: brief.keeping(fresh.brief), checkin: checkin.keeping(fresh.checkin), initiative: initiative.keeping(fresh.initiative),
-            watchers: watchers.keeping(fresh.watchers))
     }
 }
 
@@ -122,7 +106,6 @@ extension Loadable {
 
 /// How many drafts the tab reads at most.
 private let draftsRead: Int = 50
-/// How often the tab reads again while it is on screen, as the web's panels do.
 /// How long Activity waits after a lifecycle event for the next before it reads, in milliseconds.
 private let wakeSettle: Int = 400
 
@@ -138,12 +121,16 @@ struct ActivityHome: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
     @State private var picture: ActivityPicture = .loading
-    /// The failure of the last read or write, over the page.
-    @State private var problem: SettingsFailure?
+    @State private var failures: [ActivityPart: SettingsFailure] = [:]
+    @State private var latest: [ActivityPart: UUID] = [:]
+    /// Write failures stay separate from read failures so a section refresh cannot hide one.
+    @State private var writeIssue: (part: ActivityPart, failure: SettingsFailure)?
     @State private var showsAllAway: Bool = false
     @State private var draft: DraftView?
     @State private var briefActions: Bool = false
     @State private var checkinActions: Bool = false
+    /// Counts the pulls and the page's own Retry, for the plugins section, which reads for itself.
+    @State private var timesReadAgain: Int = 0
 
     var body: some View {
         ScrollView {
@@ -151,7 +138,17 @@ struct ActivityHome: View {
                 if picture.cold {
                     LoadingState(message: String(localized: "Reading your Mac…", comment: "Settings: a page waits for its first read")).fillsScrollPage()
                 } else {
-                    if let problem { FailureBanner(failure: problem, macPlace: activityMacPlace, retry: { Task { await load() } }) }
+                    if let issue = writeIssue {
+                        FailureBanner(failure: issue.failure, macPlace: activityMacPlace, retry: nil)
+                        Button(String(localized: "Dismiss", comment: "Activity: dismiss a failed action without repeating it")) {
+                            dismissWriteIssue(issue.part)
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("activity.dismissWriteIssue")
+                    }
+                    if let connectionFailure {
+                        FailureBanner(failure: connectionFailure, macPlace: activityMacPlace, retry: { Task { await readAgain() } })
+                    }
                     content
                 }
             }
@@ -162,7 +159,7 @@ struct ActivityHome: View {
         .background(Tone.ground)
         .navigationTitle(String(localized: "Activity", comment: "Title of the Activity screen"))
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await load() }
+        .refreshable { await readAgain() }
         // Read when the screen opens, again when the list's stream tells a run, an ask, a draft or a queue moved (no
         // timer: the stream pushes them), and when the stream is up again after a break.
         .task(id: ActivityWake(heard: model.heard, live: model.transport == .up)) { await readOnWake() }
@@ -174,6 +171,7 @@ struct ActivityHome: View {
     }
 
     @ViewBuilder private var content: some View {
+        readIssueCard(.away)
         if case .loaded(let whole?) = picture.away {
             let away: AwayView = scope.scoped(whole)
             if !awayLine(away).isEmpty {
@@ -181,12 +179,20 @@ struct ActivityHome: View {
             }
         }
         if scope == .all {
+            readIssueCard(.drafts)
             if let drafts = picture.drafts.value, !drafts.isEmpty { readySection(drafts) }
-            PluginProposalsSection(wake: model.heard, say: actions.say)
+            PluginProposalsSection(
+                wake: PluginProposalsWake(heard: model.heard, live: model.transport == .up, readAgain: timesReadAgain),
+                saidByThePage: connectionFailure, say: actions.say
+            )
         }
+        readIssueCard(.activity)
         if let whole = picture.activity.value { activitySections(scope.scoped(whole)) }
         if scope == .all {
-            comesToYouSection
+            if picture.brief.value != nil || picture.checkin.value != nil || picture.initiative.value != nil || picture.watchers.value != nil
+                || [ActivityPart.brief, .checkin, .initiative, .watchers].contains(where: { ownFailure($0) != nil }) {
+                comesToYouSection
+            }
             watchSection
         }
     }
@@ -257,6 +263,7 @@ struct ActivityHome: View {
             header: String(localized: "Dot comes to you", comment: "Activity: the brief, the check-in, its own initiative and the watchers"),
             footer: String(localized: "Change brief and check-in times in Settings › Scheduled tasks on your Mac.", comment: "Activity: where the brief and check-in times are set")
         ) {
+            readIssue(.brief)
             if let brief = picture.brief.value {
                 SwitchItem(
                     symbol: "sun.max", title: String(localized: "Morning brief", comment: "Activity: the brief Dot writes each morning"),
@@ -274,6 +281,7 @@ struct ActivityHome: View {
                     }
                 }
             }
+            readIssue(.checkin)
             if let checkin = picture.checkin.value {
                 SwitchItem(
                     symbol: "moon", title: String(localized: "Evening check-in", comment: "Activity: what Dot writes at the end of the day"), line: checkinLine(checkin),
@@ -286,6 +294,7 @@ struct ActivityHome: View {
                     }
                 }
             }
+            readIssue(.initiative)
             if let initiative = picture.initiative.value {
                 NavigationLink {
                     InitiativePage(actions: actions)
@@ -296,6 +305,7 @@ struct ActivityHome: View {
                 }
                 .buttonStyle(RowPressStyle())
             }
+            readIssue(.watchers)
             if let watchers = picture.watchers.value {
                 NavigationLink {
                     WatchersPage(actions: actions)
@@ -337,32 +347,79 @@ struct ActivityHome: View {
         await load()
     }
 
-    private func load() async {
-        if scope != .all {
-            async let activity = model.read { api throws(DaemonRequestError) in try await api.activity() }
-            async let away = readAwayUnmarked()
-            var fresh: ActivityPicture = picture
-            fresh.activity = await activity
-            fresh.away = await away
-            // A newer wake cancelled this read: its reads failed as "unreachable", which is no news.
-            guard !Task.isCancelled else { return }
-            picture = picture.merged(with: fresh)
-            problem = fresh.failure
-            return
+    private var connectionFailure: SettingsFailure? { activityConnectionFailure(failures) }
+
+    /// Why this part alone could not be read: nothing while the page says the same over all of them.
+    private func ownFailure(_ part: ActivityPart) -> SettingsFailure? {
+        failures[part].flatMap { $0 == connectionFailure ? nil : $0 }
+    }
+
+    @ViewBuilder private func readIssue(_ part: ActivityPart) -> some View {
+        if let failure = ownFailure(part) {
+            ActivityReadIssue(part: part, failure: failure) { Task { await reload(part) } }
         }
-        async let activity = model.read { api throws(DaemonRequestError) in try await api.activity() }
-        async let away = model.awayCard()
-        async let drafts = model.read { api throws(DaemonRequestError) in try await api.waitingDrafts(limit: draftsRead) }
-        async let brief = model.read { api throws(DaemonRequestError) in try await api.brief() }
-        async let checkin = model.read { api throws(DaemonRequestError) in try await api.checkin() }
-        async let initiative = model.read { api throws(DaemonRequestError) in try await api.initiative() }
-        async let watchers = model.read { api throws(DaemonRequestError) in try await api.watchers() }
-        let fresh: ActivityPicture = ActivityPicture(
-            activity: await activity, away: await away, drafts: await drafts, brief: await brief, checkin: await checkin, initiative: await initiative,
-            watchers: await watchers)
-        guard !Task.isCancelled else { return }
-        picture = picture.merged(with: fresh)
-        problem = fresh.failure
+    }
+
+    @ViewBuilder private func readIssueCard(_ part: ActivityPart) -> some View {
+        if let failure = ownFailure(part) {
+            ActivityReadIssueCard(part: part, failure: failure) { Task { await reload(part) } }
+        }
+    }
+
+    private func readAgain() async {
+        timesReadAgain += 1
+        await load()
+    }
+
+    private func load() async {
+        async let activity: Void = reload(.activity)
+        async let away: Void = reload(.away)
+        if scope == .all {
+            async let drafts: Void = reload(.drafts)
+            async let brief: Void = reload(.brief)
+            async let checkin: Void = reload(.checkin)
+            async let initiative: Void = reload(.initiative)
+            async let watchers: Void = reload(.watchers)
+            _ = await (drafts, brief, checkin, initiative, watchers)
+        }
+        _ = await (activity, away)
+    }
+
+    private func reload(_ part: ActivityPart) async {
+        let request = UUID()
+        latest[part] = request
+        switch part {
+        case .activity:
+            let fresh = await model.read { api throws(DaemonRequestError) in try await api.activity() }
+            finish(part, request, \.activity, fresh)
+        case .away:
+            let fresh = scope == .all ? await model.awayCard() : await readAwayUnmarked()
+            finish(part, request, \.away, fresh)
+        case .drafts:
+            let fresh = await model.read { api throws(DaemonRequestError) in try await api.waitingDrafts(limit: draftsRead) }
+            finish(part, request, \.drafts, fresh)
+        case .brief:
+            let fresh = await model.read { api throws(DaemonRequestError) in try await api.brief() }
+            finish(part, request, \.brief, fresh)
+        case .checkin:
+            let fresh = await model.read { api throws(DaemonRequestError) in try await api.checkin() }
+            finish(part, request, \.checkin, fresh)
+        case .initiative:
+            let fresh = await model.read { api throws(DaemonRequestError) in try await api.initiative() }
+            finish(part, request, \.initiative, fresh)
+        case .watchers:
+            let fresh = await model.read { api throws(DaemonRequestError) in try await api.watchers() }
+            finish(part, request, \.watchers, fresh)
+        case .proposals, .servers: break // These two reads belong to PluginProposalsSection.
+        }
+    }
+
+    private func finish<Value: Sendable>(
+        _ part: ActivityPart, _ request: UUID, _ key: WritableKeyPath<ActivityPicture, Loadable<Value>>, _ fresh: Loadable<Value>
+    ) {
+        guard !Task.isCancelled, latest[part] == request else { return }
+        failures[part] = fresh.failure
+        picture[keyPath: key] = picture[keyPath: key].keeping(fresh)
     }
 
     /// "While you were away" from the moment a device marked, or nothing before any did: it never marks the moment.
@@ -380,12 +437,17 @@ struct ActivityHome: View {
         }
     }
 
+    private func dismissWriteIssue(_ part: ActivityPart) {
+        if writeIssue?.part == part { writeIssue = nil }
+    }
+
     private func markRead(_ away: AwayView) async {
         switch await model.write({ api throws(DaemonRequestError) in try await api.markAwayRead(until: away.until) }) {
         case .success:
+            dismissWriteIssue(.away)
             picture.away = .loaded(nil)
             showsAllAway = false
-        case .failure(let box): problem = box.failure
+        case .failure(let box): writeIssue = (.away, box.failure)
         }
     }
 
@@ -394,6 +456,7 @@ struct ActivityHome: View {
         let change: BriefChange = BriefChange(enabled: on, time: brief.time, days: brief.days, lines: brief.lines)
         switch await model.write({ api throws(DaemonRequestError) in try await api.changeBrief(change) }) {
         case .success(let saved):
+            dismissWriteIssue(.brief)
             picture.brief = .loaded(saved)
             actions.say(
                 saved.enabled
@@ -401,16 +464,17 @@ struct ActivityHome: View {
                     : String(localized: "Morning brief switched off.", comment: "Brief: switched off"), "sun.max")
         case .failure(let box):
             picture.brief = .loaded(brief)
-            problem = box.failure
+            writeIssue = (.brief, box.failure)
         }
     }
 
     private func writeBriefNow(_ schedule: String) async {
         switch await model.write({ api throws(DaemonRequestError) in try await api.runScheduleNow(schedule) }) {
         case .success(let run):
+            dismissWriteIssue(.brief)
             actions.say(String(localized: "Writing a brief now.", comment: "Brief: a brief is being written at once"), "sun.max")
             actions.openChat(run.threadId)
-        case .failure(let box): problem = box.failure
+        case .failure(let box): writeIssue = (.brief, box.failure)
         }
     }
 
@@ -419,6 +483,7 @@ struct ActivityHome: View {
         let change: CheckinChange = CheckinChange(enabled: on, time: checkin.time, days: checkin.days)
         switch await model.write({ api throws(DaemonRequestError) in try await api.changeCheckin(change) }) {
         case .success(let saved):
+            dismissWriteIssue(.checkin)
             picture.checkin = .loaded(saved)
             actions.say(
                 saved.enabled
@@ -426,7 +491,7 @@ struct ActivityHome: View {
                     : String(localized: "Evening check-in switched off.", comment: "Check-in: switched off"), "moon")
         case .failure(let box):
             picture.checkin = .loaded(checkin)
-            problem = box.failure
+            writeIssue = (.checkin, box.failure)
         }
     }
 }

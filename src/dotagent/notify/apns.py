@@ -3,7 +3,7 @@ Live Activity of the owner's runs on the lock screen and in the Dynamic Island, 
 updates.
 
 The daemon signs with the APNs key of ``[apns]`` (a .p8 file kept outside Dot's home, which no run reads), whose
-token it makes anew every 50 minutes (APNs refuses one older than an hour and one made too often). The key is read
+token it makes anew every 50 minutes or when APNs reports it expired. The key is read
 when the sender is made and lives in this process alone: it is never logged, returned or written anywhere.
 
 Apple reads what APNs carries, where Web Push is encrypted end to end: an alert carries its title alone (``Open Dot to
@@ -17,6 +17,7 @@ import base64
 import json
 import time
 from collections.abc import Mapping
+from http import HTTPStatus
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -312,18 +313,23 @@ class ApnsSender:
         self._transport: ApnsTransport = transport
         self._token: str = ""
         self._token_at: float = 0.0
+        self._unconfirmed: str | None = None
         self._lock: asyncio.Lock = asyncio.Lock()
 
     @property
     def topic(self) -> str:
         return self._config.topic
 
-    async def _bearer(self) -> str:
+    async def _bearer(self, rejected: str | None) -> str:
         async with self._lock:
             now: float = time.time()
-            if self._token == "" or now - self._token_at >= TOKEN_EVERY_S:
+            # A late refusal of the old token must not replace the new one another send already obtained.
+            replace = self._token == rejected and self._token != self._unconfirmed
+            if self._token == "" or replace or now - self._token_at >= TOKEN_EVERY_S:
                 self._token = provider_token(self._key, self._config.key_id, self._config.team_id, int(now))
                 self._token_at = now
+                # A refused replacement must not double every later attempt of the same Live Activity.
+                self._unconfirmed = self._token if replace else None
             return self._token
 
     async def send(
@@ -338,15 +344,25 @@ class ApnsSender:
         topic: str = (
             f"{self._config.topic}.push-type.liveactivity" if push_type == "liveactivity" else self._config.topic
         )
+        bearer: str = await self._bearer(None)
         headers: dict[str, str] = {
-            "authorization": f"bearer {await self._bearer()}",
+            "authorization": f"bearer {bearer}",
             "apns-topic": topic,
             "apns-push-type": push_type,
             "apns-priority": priority,
         }
-        reply: ApnsReply = await self._transport.post(
-            f"{HOSTS[environment]}/3/device/{device_token}", headers, json.dumps(payload).encode("utf-8")
-        )
+        url: str = f"{HOSTS[environment]}/3/device/{device_token}"
+        body: bytes = json.dumps(payload).encode("utf-8")
+        reply: ApnsReply = await self._transport.post(url, headers, body)
+        if reply.status == HTTPStatus.FORBIDDEN and reply.reason == "ExpiredProviderToken":
+            # Before its time only when this Mac's clock is wrong, so it is told even when the second try goes through.
+            log.warning("apns_token_expired", push_type=push_type)
+            renewed: str = await self._bearer(bearer)
+            if renewed != bearer:
+                bearer = renewed
+                reply = await self._transport.post(url, {**headers, "authorization": f"bearer {bearer}"}, body)
+        if reply.status == HTTPStatus.OK and self._unconfirmed == bearer:
+            self._unconfirmed = None
         if reply.status != 200 and not gone(reply):
             log.warning("apns_refused", status=reply.status, reason=reply.reason, push_type=push_type)
         return reply

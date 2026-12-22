@@ -291,16 +291,25 @@ class PhoneLink:
         sent: int = await self._waker()
         log.info("phone_woken", kind=kind, pushes=sent)
         if sent == 0:
-            return None
-        try:
-            async with asyncio.timeout(WAKE_S):
-                while self.present() is None:
-                    await self._heard.wait()
-                    self._heard.clear()
-        except TimeoutError:
+            # A paired phone may already be listening even though no push was accepted.
+            return self.present()
+        phone = await self.present_within(WAKE_S)
+        if phone is None:
             log.info("phone_wake_unanswered", kind=kind)
-            return None
-        return self.present()
+        return phone
+
+    async def present_within(self, wait_s: float) -> str | None:
+        """Wait up to this long for a phone that is present, not merely a notification that one was seen."""
+        if wait_s <= 0:
+            return self.present()
+        try:
+            async with asyncio.timeout(wait_s):
+                while (phone := self.present()) is None:
+                    self._heard.clear()
+                    await self._heard.wait()
+                return phone
+        except TimeoutError:
+            return self.present()
 
     def present(self) -> str | None:
         """The phone an ask goes to: of those waiting now or gone less than :data:`PRESENT_S` ago, the one heard last;

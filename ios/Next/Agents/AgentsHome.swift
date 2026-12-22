@@ -19,6 +19,7 @@ struct AgentsHome: View {
     @State private var madeBot: String?
     /// Work orders that wait for the owner (item 3047), with the answer being written for each.
     @State private var waiting: [WorkOrderView] = []
+    @State private var dropping: WorkOrderView?
     @State private var answers: [String: String] = [:]
     @State private var sendingAnswers: Set<String> = []
     /// Why the work orders could not be read or an answer could not be sent; the typed answer stays.
@@ -81,18 +82,23 @@ struct AgentsHome: View {
                                     text: Binding(
                                         get: { answers[view.id] ?? "" },
                                         set: { answers[view.id] = $0 }
-                                    )
+                                    ), axis: .vertical
                                 )
                                 .textRole(.body)
+                                .lineLimit(1...5)
                                 .accessibilityIdentifier("agents.workOrder.answer.\(view.id)")
                                 HStack(spacing: Space.s) {
                                     Button(String(localized: "Answer", comment: "Agents: answer a work order")) {
                                         Task { await answer(view, drop: false) }
                                     }
+                                    .buttonStyle(PrimaryButtonStyle())
+                                    .disabled(!canAnswer(answers[view.id] ?? ""))
                                     .accessibilityIdentifier("agents.workOrder.send.\(view.id)")
                                     Button(String(localized: "Drop", comment: "Agents: drop a work order"), role: .destructive) {
-                                        Task { await answer(view, drop: true) }
+                                        dropping = view
                                     }
+                                    .buttonStyle(DestructiveButtonStyle())
+                                    .accessibilityIdentifier("agents.workOrder.drop.\(view.id)")
                                 }
                                 .disabled(sendingAnswers.contains(view.id))
                             }
@@ -117,6 +123,18 @@ struct AgentsHome: View {
         }
         .navigationDestination(item: $chat) { route in PushedBotChat(route: route) { chat = nil } }
         .navigationDestination(item: $madeBot) { id in PushedBotProfile(botId: id, clearPushes: clearPushes) }
+        .confirmationDialog(
+            String(localized: "Drop this work order?", comment: "Agents: confirms dropping an order"),
+            isPresented: Binding(get: { dropping != nil }, set: { if !$0 { dropping = nil } }),
+            titleVisibility: .visible, presenting: dropping
+        ) { order in
+            Button(String(localized: "Drop work order", comment: "Agents: confirms dropping the selected order"), role: .destructive) {
+                Task { await answer(order, drop: true) }
+            }
+            Button(String(localized: "Cancel", comment: "Agents: keep the order"), role: .cancel) {}
+        } message: { order in
+            Text(verbatim: order.order.title)
+        }
         .task { await load() }
         .refreshable { await load() }
     }
@@ -134,14 +152,19 @@ struct AgentsHome: View {
         }
     }
 
+    private func canAnswer(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// The owner's answer to an order that waits for them (item 3047), or dropping it; the list is read again after.
     private func answer(_ view: WorkOrderView, drop: Bool) async {
         let id: String = view.id
-        guard sendingAnswers.insert(id).inserted else { return }
-        defer { sendingAnswers.remove(id) }
         let said: String = answers[id] ?? ""
+        guard drop || canAnswer(said) else { return }
+        guard waiting.contains(where: { $0.id == id }), sendingAnswers.insert(id).inserted else { return }
+        defer { sendingAnswers.remove(id) }
         switch await model.write({ api throws(DaemonRequestError) in
-            try await api.answerWorkOrder(id, answer: WorkOrderAnswer(answer: said, drop: drop))
+            try await api.answerWorkOrder(id, answer: WorkOrderAnswer(answer: drop ? "" : said, drop: drop))
         }) {
         case .success:
             if answers[id] == said { answers[id] = nil }
