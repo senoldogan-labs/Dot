@@ -3,6 +3,7 @@ one cannot; and a call whose connection broke to a server that cannot be connect
 being retried in silence."""
 
 import asyncio
+import gc
 import socket
 from collections.abc import AsyncIterator
 
@@ -44,8 +45,7 @@ async def listening() -> AsyncIterator[str]:
 
 @pytest.fixture
 def no_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(reach, "getproxies", dict)
 
 
 @pytest.mark.asyncio
@@ -56,10 +56,46 @@ async def test_a_server_that_listens_is_reached_and_a_closed_port_is_not(listeni
 
 
 @pytest.mark.asyncio
-async def test_an_address_without_a_host_or_behind_a_proxy_counts_as_reached(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_an_address_without_a_host_counts_as_reached() -> None:
     assert await reaches("not an address") is True
-    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{_closed_port()}")
-    assert await reaches(f"http://127.0.0.1:{_closed_port()}/v1") is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scheme", "proxies", "asked_through_it"),
+    [
+        ("https", {"https": "http://proxy:1"}, True),
+        ("http", {"all": "http://proxy:1"}, True),
+        # Not this address's scheme, and a host that NO_PROXY names: the connectors go there directly.
+        ("http", {"https": "http://proxy:1"}, False),
+        ("https", {"https": "http://proxy:1", "no": "example.com, 127.0.0.1"}, False),
+        ("https", {"all": "http://proxy:1", "no": "*"}, False),
+    ],
+)
+async def test_only_an_address_asked_through_a_proxy_counts_as_reached_unseen(
+    monkeypatch: pytest.MonkeyPatch, scheme: str, proxies: dict[str, str], asked_through_it: bool
+) -> None:
+    monkeypatch.setattr(reach, "getproxies", lambda: proxies)
+    assert await reaches(f"{scheme}://127.0.0.1:{_closed_port()}/v1") is asked_through_it
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("no_proxy")
+async def test_a_lookup_that_fails_after_its_check_is_let_go_without_a_word(monkeypatch: pytest.MonkeyPatch) -> None:
+    failed: asyncio.Event = asyncio.Event()
+
+    async def late(host: str, port: int) -> list[object]:
+        await failed.wait()
+        raise OSError("no such name")
+
+    said: list[dict[str, object]] = []
+    asyncio.get_running_loop().set_exception_handler(lambda _loop, context: said.append(context))
+    monkeypatch.setattr(reach, "_resolve", late)
+    assert await reaches("https://nowhere.invalid/v1", 0.05) is False
+    failed.set()
+    await asyncio.sleep(0.01)
+    gc.collect()
+    assert (said, reach._LOOKING_UP) == ([], {})
 
 
 def test_the_host_is_named_with_its_port_when_the_address_has_one() -> None:

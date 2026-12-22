@@ -221,8 +221,9 @@ which each try rewrites with the error, the number of tries, the clock time of t
 and one more when the model answers again.
 
 **A network that is down** (item 769). A call whose connection broke tells only that it broke, so Dot checks whether it
-can still connect to the model's server (its name resolves and its port takes a connection; nothing is sent; behind an
-`HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY` the check always says yes). A connector whose call broke and whose server
+can still connect to the model's server (its name resolves and its port takes a connection; nothing is sent; for an
+address that Dot asks through a proxy, from `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` or the Mac's settings and not named
+in `NO_PROXY`, the check always says yes). A connector whose call broke and whose server
 cannot be connected to raises at once instead of retrying for a minute in silence. A step's call that has sent nothing
 for `connection_check_s` in `[agent]` (45 s by default; 0 checks nothing; a ping, a keep-alive or a piece of a tool
 call's arguments in its stream is something sent, shown or not) has the connection checked then and every

@@ -81,11 +81,13 @@ def hearing_stream(heard: Callable[[], None]) -> Iterator[None]:
 
 
 def build_client(connect_timeout_s: float, read_timeout_s: float) -> httpx.AsyncClient:
+    """A provider's client. It opens as many connections as it has calls: how many there are at once is the provider's
+    ``max_concurrent`` alone. A limit here below that failed the calls over it as broken connections (item 3760)."""
     timeout: httpx.Timeout = httpx.Timeout(
         connect=connect_timeout_s, read=read_timeout_s, write=60.0, pool=connect_timeout_s
     )
     limits: httpx.Limits = httpx.Limits(
-        max_connections=32, max_keepalive_connections=16, keepalive_expiry=KEEPALIVE_EXPIRY_S
+        max_connections=None, max_keepalive_connections=16, keepalive_expiry=KEEPALIVE_EXPIRY_S
     )
     return httpx.AsyncClient(timeout=timeout, limits=limits, http2=False, follow_redirects=False)
 
