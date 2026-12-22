@@ -2,7 +2,6 @@
 
 import asyncio
 import threading
-import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -22,7 +21,7 @@ from dotagent.tools import apple
 
 def _start(hold: RemoteHold) -> Lease:
     _enabled(hold)
-    return _started(hold, now=time.time())
+    return _started(hold, now=hold.now())
 
 
 async def test_script_pauses_and_requires_a_fresh_call(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -40,7 +39,7 @@ async def test_script_pauses_and_requires_a_fresh_call(monkeypatch: pytest.Monke
     with pytest.raises(ToolSteer, match="paused"):
         await (await tool.prepare(args, ctx)).run(ctx)
     post.assert_not_awaited()
-    hold.end("phone-a", lease.hold_id, time.time(), "drop")
+    hold.end("phone-a", lease.hold_id, hold.now(), "drop")
     with pytest.raises(ToolSteer, match="paused"):
         await pending.run(ctx)
     post.assert_not_awaited()
@@ -48,7 +47,7 @@ async def test_script_pauses_and_requires_a_fresh_call(monkeypatch: pytest.Monke
     assert not result.is_error
     post.assert_awaited_once()
     expired = _start(hold)
-    monkeypatch.setattr(time, "time", lambda: expired.expires_at)
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: expired.expires_at)
     assert hold.send(hold.ticket(), lambda: "fresh") == "fresh" and expired.ended == "expiry"
 
 
@@ -56,7 +55,7 @@ async def test_script_pauses_and_requires_a_fresh_call(monkeypatch: pytest.Monke
 def test_signed_pending_handover_stops_new_writers_until_retry_or_release(
     end: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(time, "time", lambda: NOW)
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: NOW)
     hold = _hold()
     _enabled(hold)
     challenge = hold.challenge("phone-a", SCOPE, NOW)
@@ -79,7 +78,7 @@ def test_signed_pending_handover_stops_new_writers_until_retry_or_release(
         if end == "drop":
             hold.end("phone-a", challenge.hold_id, NOW, "drop")
         elif end == "expiry":
-            monkeypatch.setattr(time, "time", lambda: NOW + 120)
+            monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: NOW + 120)
             assert hold.agent_may_send_input  # Expiry must be visible without a ticket or an HTTP operation.
         elif end in ("unpair", "disable"):
             getattr(hold, end)("phone-a")
@@ -88,14 +87,14 @@ def test_signed_pending_handover_stops_new_writers_until_retry_or_release(
             getattr(hold, end)()
         assert hold.ticket() != epoch
         with pytest.raises(HoldRefused, match="spent"):
-            hold.start(*args, time.time())
+            hold.start(*args, hold.now())
 
 
 async def test_worker_outlives_cancellation_without_releasing_its_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("dotagent.desktop.remote_hold._worker_now", lambda: 0.0)
     hold = _hold()
     _enabled(hold)
-    now = time.time()
+    now = hold.now()
     issued = hold.challenge("phone-a", SCOPE, now)
     proof = f"sig:phone-a:{issued.message('phone-a').decode()}"
     request = ("phone-a", issued.hold_id, SCOPE, proof, READY, now)
@@ -124,7 +123,7 @@ async def test_worker_outlives_cancellation_without_releasing_its_reservation(mo
 
 async def test_verified_owner_can_take_after_worker_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     now, monotonic = NOW, 0.0
-    monkeypatch.setattr(time, "time", lambda: now)
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: now)
     monkeypatch.setattr("dotagent.desktop.remote_hold._worker_now", lambda: monotonic, raising=False)
     hold = _hold()
     _enabled(hold)
@@ -179,7 +178,7 @@ async def test_cancelled_script_holds_admission_until_child_exit(
     wait_status: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = NOW
-    monkeypatch.setattr(time, "time", lambda: now)
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: now)
     hold = _hold()
     _enabled(hold)
     original_epoch = hold.ticket()

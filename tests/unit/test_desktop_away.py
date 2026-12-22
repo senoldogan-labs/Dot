@@ -452,7 +452,7 @@ async def test_held_mac_sends_no_click_or_text(step: Step, tmp_path: Path, monke
         with pytest.raises(ToolSteer, match="paused"):
             await _act(desktop, [step], 1)
         assert sent == []
-        hold.end("phone-a", lease.hold_id, time.time(), "drop")
+        hold.end("phone-a", lease.hold_id, hold.now(), "drop")
         outcome = await _act(desktop, [step], 1)
         assert sent == [step] and outcome.steps[0].dispatched == "sent"
     finally:

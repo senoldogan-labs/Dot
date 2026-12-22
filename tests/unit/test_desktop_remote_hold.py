@@ -27,7 +27,8 @@ def _started(hold: RemoteHold, phone: str = "phone-a", now: float = NOW):
     return hold.start(phone, challenge.hold_id, SCOPE, f"sig:{phone}:{challenge.message(phone).decode()}", READY, now)
 
 
-def test_enable_and_challenge_message_and_scope_hash_are_exact() -> None:
+def test_enable_and_challenge_message_and_scope_hash_are_exact(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(time, "time", lambda: NOW)
     hold = _hold()
     nonce, expires, message = hold.enable_challenge("phone-a", NOW)
     with pytest.raises(HoldRefused) as refused:
@@ -59,7 +60,7 @@ def test_enable_and_challenge_share_the_hold_mutex(monkeypatch: pytest.MonkeyPat
 
 
 def test_start_refuses_replay_scope_mismatch_and_a_second_hold(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(time, "time", lambda: NOW)
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: NOW)
     hold = _hold()
     _enabled(hold)
     _enabled(hold, "phone-b")

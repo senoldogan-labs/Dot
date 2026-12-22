@@ -16,7 +16,16 @@ from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path, payment_keys_path
 from dotagent.core.types import FrozenModel
 from dotagent.desktop.hand import watch_the_mac
-from dotagent.desktop.remote_hold import Challenge, HoldRefused, InputClass, Lease, RemoteHold, Scope, TargetFacts
+from dotagent.desktop.remote_hold import (
+    Challenge,
+    HoldRefused,
+    InputClass,
+    Lease,
+    RemoteHold,
+    Scope,
+    TargetFacts,
+    told_at,
+)
 from dotagent.desktop.safety import system_prompt_shown
 from dotagent.desktop.types import AppInfo, WindowInfo
 from dotagent.payments.keys import KeysFile, PaymentKeys, phone_signed
@@ -141,6 +150,7 @@ class _HoldDeps:  # the hold, its lock and the registered keys as last read; a p
 
     def refuse_failsafe(self) -> None:
         if failsafe_path().exists():
+            log.info("desktop_hold_refused", reason="the failsafe is engaged")
             raise RunConflict("the failsafe is engaged, so no hold starts or takes input", {})
 
 
@@ -153,10 +163,10 @@ def _enable_routes(router: APIRouter, deps: _HoldDeps) -> None:
                 deps.hold.disable(phone)
                 return HoldView(enabled=False, nonce=None, expires_at=None)
             if not body.signature:
-                nonce, expires_at, _message = deps.hold.enable_challenge(phone, time.time())
+                nonce, expires_at, _message = deps.hold.enable_challenge(phone, deps.hold.now())
                 return HoldView(enabled=False, nonce=nonce, expires_at=expires_at)
             await deps.refresh()
-            deps.hold.enable(phone, body.nonce, body.expires_at, body.signature, time.time())
+            deps.hold.enable(phone, body.nonce, body.expires_at, body.signature, deps.hold.now())
             return HoldView(enabled=True, nonce=None, expires_at=None)
 
 
@@ -170,7 +180,7 @@ def _hold_routes(router: APIRouter, deps: _HoldDeps) -> None:
     async def challenge(body: ScopeBody, http: Request) -> HoldView:
         phone: str = asking_phone(http)
         async with deps.lock, _mapped():
-            issued: Challenge = deps.hold.challenge(phone, _scope(body), time.time())
+            issued: Challenge = deps.hold.challenge(phone, _scope(body), deps.hold.now())
             return HoldView(hold_id=issued.hold_id, nonce=issued.nonce, expires_at=issued.expires_at,
                             scope_hash=issued.scope_hash)  # fmt: skip
 
@@ -184,9 +194,9 @@ def _hold_routes(router: APIRouter, deps: _HoldDeps) -> None:
             facts = await deps.facts()
             deps.refuse_failsafe()
             with deps.hold.mutex:  # what the watch sees waits for this lock, so it ends the lease just given
-                lease: Lease = deps.hold.start(phone, body.hold_id, scope, body.signature, facts, time.time())
+                lease: Lease = deps.hold.start(phone, body.hold_id, scope, body.signature, facts, deps.hold.now())
                 deps.watch_hand(lease)
-            return HoldView(hold_id=lease.hold_id, expires_at=int(lease.expires_at),
+            return HoldView(hold_id=lease.hold_id, expires_at=told_at(lease.expires_at, deps.hold.now(), time.time()),
                             warning=deps.hold.shell_restart_warning)  # fmt: skip
 
     @router.post("/desktop/hold/{hold_id}/input")
@@ -200,14 +210,15 @@ def _hold_routes(router: APIRouter, deps: _HoldDeps) -> None:
             deps.refuse_failsafe()
             with deps.hold.mutex:  # an agent worker may lazily expire the lease at its cap
                 deps.hold.record_input(phone, hold_id, kind, body.count, body.frame_generation, tuple(body.pressed),
-                                       facts, time.time())  # fmt: skip
-                return HoldView(accepted=body.count, expires_at=int(cast(Lease, deps.hold.lease).expires_at))
+                                       facts, deps.hold.now())  # fmt: skip
+                expires_at: float = cast(Lease, deps.hold.lease).expires_at
+                return HoldView(accepted=body.count, expires_at=told_at(expires_at, deps.hold.now(), time.time()))
 
     @router.delete("/desktop/hold/{hold_id}")
     async def drop(hold_id: str, http: Request) -> Response:
         phone: str = asking_phone(http)
         async with deps.lock, _mapped():
-            deps.hold.end(phone, hold_id, time.time(), "drop")
+            deps.hold.end(phone, hold_id, deps.hold.now(), "drop")
             return Response(status_code=204)
 
 

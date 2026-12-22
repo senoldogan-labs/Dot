@@ -16,18 +16,22 @@ from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Literal
+from unittest.mock import Mock
 
 import httpx
 import pytest
 import pytest_asyncio
 from playwright.async_api import Browser, Locator, Page, Route, async_playwright, expect
+from tests.unit.test_desktop_remote_hold import _enabled, _hold, _started
 
 from dotagent.agent.gate import HANDBACK_EVENT, TAKEOVER_EVENT
 from dotagent.agent.manager import RunManager
+from dotagent.browser.pages import Tab, ThreadTabs
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.browser.types import Frame
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError
+from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
@@ -341,6 +345,36 @@ async def test_a_takeover_brings_up_the_tab_in_the_browser_the_run_works_in_and_
         await manager.take_over(run.id, "test")
     assert asked == ["own"]
     assert not manager.held(run.id)
+    manager.cancel(run.id)
+    async with asyncio.timeout(_RUN_WAIT_S):
+        await manager.wait(run.id)
+
+
+async def test_a_takeover_under_a_hold_of_the_mac_leaves_the_page_as_the_run_had_it(
+    runtime: Runtime, manager: RunManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3544: a page a script ran in is opened again for the owner, which loses what was typed in it. While the
+    owner holds the Mac from the phone the takeover is refused before that, and the run goes on."""
+    page = Mock(url="https://shop.test/form")
+    page.is_closed.return_value = False
+    left = ThreadTabs(tabs=[Tab(page=page)], scripted=True)
+    hold: RemoteHold = _hold()
+    _enabled(hold)
+    MODEL.script = ScriptedProvider(_PROVIDER, [_shell("sleep 5"), _FINISH])
+    run: RunRecord = await manager.start(
+        "Echo once", "task", SCRIPTED_MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
+    )
+    with monkeypatch.context() as patched:
+        patched.setitem(runtime.browser._threads, run.thread_id, left)
+        patched.setattr(runtime.browser, "_owner_hold", hold)
+        _started(hold, now=time.clock_gettime(time.CLOCK_MONOTONIC_RAW))
+        with pytest.raises(DesktopInputPaused, match="owner control"):
+            await manager.take_over(run.id, "test")
+        with pytest.raises(DesktopInputPaused, match="owner control"):
+            await manager.take_over_on_screen(run.id, "test", False)
+        assert left.scripted, "the page was not opened again"
+        assert not page.goto.called
+        assert not manager.held(run.id)
     manager.cancel(run.id)
     async with asyncio.timeout(_RUN_WAIT_S):
         await manager.wait(run.id)
