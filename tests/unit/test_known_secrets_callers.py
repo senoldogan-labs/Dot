@@ -86,6 +86,7 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "server/routes_runs.py:_run_changes_view": (True,),
     # The prompt preview (item 3192): every section is shown with the values Dot holds masked, and the token with them.
     "server/routes_prompt.py:_preview": (True,),
+    "server/routes_mcp.py:_expand_prompt": (True,),
     # What goes to the owner's phone.
     # Private alerts (item 2984, 3726): redact the bot label and the step's summary before encryption; it never gates
     # whether an alert is sent.

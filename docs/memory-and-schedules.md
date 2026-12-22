@@ -211,6 +211,10 @@ dotx memory reindex      # embed every note again, for example after changing [m
   search that comes meanwhile waits for one batch at most and no note is embedded twice (item 3796); each note is
   stored before the next batch, so a process that dies mid-way leaves what it wrote and the next pass takes the rest;
   a pass that finds nothing to embed makes no call.
+  If a stored vector has the wrong width, its note can still match by words. Dot logs the affected note IDs
+  and queues just those vectors for repair. The model name and observed width identify the index; a changed width
+  under the same name invalidates the previous vectors without sending a startup probe. Each reindex also marks a
+  new generation: an embedding already in flight cannot overwrite the new index, even after switching away and back.
   `dotx memory reindex` embeds every note at once. The word search does not mind case, accents or
   the Turkish dotted and dotless i (`toplanti` finds `Toplantı`), and a word of five letters or more also finds the
   words that start with its first five letters, so Turkish endings meet the root (`toplantıda`, `toplantılar`). The
@@ -267,7 +271,8 @@ dotx memory reindex      # embed every note again, for example after changing [m
   as the change proposed, as a task's change of your own note does. **Notes tasks proposed** on the Memory page
   (`GET /api/memories/waiting`) lists what waits from the last 30 days, each with Save (`POST
   /api/memories/waiting/<run>/<index>/save`) and Dismiss; a saved note is written as the task
-  would have written it, unmarked, since you read it. No other task is handed it before. Nothing is asked or refused
+  would have written it, unmarked, since you read it. A timed note keeps its original duration starting when
+  you approve it, not when the task proposed it. No other task is handed it before. Nothing is asked or refused
   that was not before: the calls are classified and approved as they were, in `yolo` and free mode too.
 - What recall gave a task is never saved back as a new note (item 1866). The store records every note a task was
   handed (at its start or by a search), and a memory save whose words are a handed
@@ -412,7 +417,8 @@ nothing to wake for*, which is not counted as a skipped firing. `{"wake": true}`
 goal followed by the output in a fence (cut at 8,000 characters): a check may read what others wrote (a page, a feed,
 a price), so the output is data, never an instruction, and the run starts tainted, as a watcher's does. Anything else
 is a failure, never taken as quiet: a file that is not there or not executable, an exit code other than 0, a check that
-runs past its 30 seconds (Dot stops its process group), or a last line that is not one of the two. The firing is
+runs past its 30 seconds, stdout and stderr together over 256 MiB (Dot asks the command to stop), or a last line
+that is not a verdict. The verdict line, not counting surrounding space, can have up to 65,536 characters. The firing is
 skipped with *skipped: its check failed:* and the reason (with the end of what it wrote to stderr), and you are told as of a missed firing (once while
 it fails the same way). While your phone [holds the Mac](phone.md#live-mac-control-routes-item-3501) a check is a
 command like a run's (item 3774): none starts, one at work is killed when the hold is asked for, and the firing stays due

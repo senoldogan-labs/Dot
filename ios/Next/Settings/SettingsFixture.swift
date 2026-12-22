@@ -202,6 +202,7 @@
         nonisolated(unsafe) static var behaviour: FixtureBehaviour = .normal
         static let firstDoctorRead = Mutex(true)
         static let galleryNotesInstalled = Mutex(false)
+        static let beforeNextGalleryReply = Mutex<(@Sendable () -> Void)?>(nil)
         private static let deferredRestart = OSAllocatedUnfairLock(initialState: false)
         /// Whether the note about the owner saved from a page was said to be right (item 2297).
         nonisolated(unsafe) static var aboutChecked: Bool = false
@@ -327,6 +328,8 @@
              {"id":"reports","name":"Reports","does":"Writes reports","publisher":"Dot","official":true,"category":"product","skills":["write-reports","weekly-summary"],"licence":"MIT","featured":true,"stars":1280,"added":"2026-11-20","logo":null,"homepage":"https://github.com/dot/reports/tree/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","repository":"dot/reports","commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","installed_commit":"dddddddddddddddddddddddddddddddddddddddd","state":"outdated","revertible":true},
              {"id":"notes","name":"Notes","does":"Organizes notes","publisher":"Team Notes","category":"writing","featured":true,"stars":640,"added":"2026-12-01","repository":"team/notes","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
               "state":"\#(notesInstalled ? "installed" : "available")","revertible":false},
+             {"id":"internal-comms","name":"Team updates","does":"Drafts a newsletter","category":"writing","state":"available","revertible":false},
+             {"id":"superpowers","name":"Project tools","does":"Plans work","category":"development","state":"available","revertible":false},
              {"id":"calendar","name":"Calendar","does":"Reads your week","publisher":"Dot","category":"data","featured":false,"stars":210,"added":"2026-12-10","repository":"dot/calendar","commit":"cccccccccccccccccccccccccccccccccccccccc","state":"available","revertible":false}
             ],"others":[
              {"name":"Local tools","description":"Your own scripts","servers":1,"own":true},
@@ -432,6 +435,11 @@
                 if wasInstalled { return (409, #"{"message":"Dot already has a plugin named notes","context":{}}"#) }
                 return (200, Self.gallery(notesInstalled: true))
             case ("GET", "/api/plugin-gallery") where behaviour == .pluginGallery:
+                let beforeReply = Self.beforeNextGalleryReply.withLock { callback in
+                    defer { callback = nil }
+                    return callback
+                }
+                beforeReply?()
                 return (200, Self.gallery(notesInstalled: Self.galleryNotesInstalled.withLock { $0 }))
             case ("GET", "/api/plugin-gallery"):
                 return (200, #"{"plugins":[{"id":"reports","name":"Reports","does":"Writes reports","state":"updated","revertible":true}],"others":[]}"#)
