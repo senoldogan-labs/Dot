@@ -20,6 +20,7 @@ from dotagent.connectors.types import CalendarEvent, EventList, MailList, MailSu
 from dotagent.core.errors import ConfigError
 from dotagent.core.paths import workspace_dir
 from dotagent.core.types import FrozenModel
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.oauth.accounts import Accounts
 from dotagent.oauth.tokens import Account
 from dotagent.proactive.github import GITHUB_TOKEN_NAME, Notification, Notifications, read_notifications
@@ -250,12 +251,14 @@ def _github_item(notification: Notification, key: str) -> Item:
     )
 
 
-async def look_check(sandbox: Sequence[str], env: Mapping[str, str], watcher: WatcherRecord, now: float) -> Gathered:
+async def look_check(
+    sandbox: Sequence[str], env: Mapping[str, str], watcher: WatcherRecord, now: float, hold: RemoteHold
+) -> Gathered:
     """A look of a check watcher (item 1855): its check, run without a model under the ``sandbox`` words with ``env``
     (:func:`dotagent.scheduler.precheck.run_check`). When it says to wake, what it printed is the one item; when it
     says there is nothing, none. A check that fails raises its :class:`PrecheckError`, which the watcher's row says:
     a failure is never a quiet look."""
-    verdict: CheckVerdict = await run_check(watcher.check, sandbox, workspace_dir(), env, CHECK_TIMEOUT_S)
+    verdict: CheckVerdict = await run_check(watcher.check, sandbox, workspace_dir(), env, CHECK_TIMEOUT_S, hold)
     if not verdict.wake:
         return Gathered(items=(), listed=(), look_again_s=watcher.minutes * 60.0)
     key: str = f"check@{now:.0f}"

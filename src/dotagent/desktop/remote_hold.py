@@ -24,7 +24,7 @@ from dotagent.desktop.safety import app_role, is_secrets_app
 log = get_logger(__name__)
 
 InputClass = Literal["pointer", "keyboard"]
-EndReason = Literal["drop", "expiry", "revoke", "setting_off", "unpair", "locked", "physical"]
+EndReason = Literal["drop", "expiry", "revoke", "setting_off", "unpair", "locked", "physical", "unwatched"]
 
 TTL_S = CHALLENGE_WINDOW_S = 60.0
 _DRAIN_WINDOW_S = 120.0  # one request; covers the 110 s script cap plus cleanup
@@ -190,6 +190,7 @@ class RemoteHold:
         self._challenges: dict[str, Challenge] = {}
         self.lease: Lease | None = None
         self.facts: Callable[[], TargetFacts] | None = None  # a caller's own reader (tests); None reads the Mac
+        self.watch: Callable[[Lease], None] | None = None  # a caller's own watch (tests); None watches the Mac's hand
 
     @_serialized
     def ticket(self) -> int:
@@ -483,8 +484,24 @@ class RemoteHold:
     def revoke(self) -> None:
         self._end("revoke")
 
-    def physical_input(self) -> None:
-        self._end("physical")
+    @_serialized
+    def physical_input(self, lease: Lease) -> None:
+        """The owner's own mouse or keyboard at the Mac (:mod:`dotagent.desktop.hand`) ends ``lease``, if it is still
+        live: a watch that outlives its lease for a moment ends no later one."""
+        if self.lease is lease:
+            self._end("physical")
+
+    @_serialized
+    def holds(self, lease: Lease) -> bool:
+        """Whether ``lease`` is still the live one; a lease past its time ends here."""
+        self._expire(time.time())
+        return self.lease is lease
+
+    @_serialized
+    def unwatched(self, lease: Lease) -> None:
+        """End ``lease``, if it is still live: the owner's own input can no longer be seen, so it may not go on."""
+        if self.lease is lease:
+            self._end("unwatched")
 
     @_serialized
     def held_by_another(self, phone_id: str) -> bool:
@@ -559,7 +576,7 @@ class RemoteHold:
         lease: Lease | None = self.lease
         if lease is None or lease.ended is not None:
             return
-        lease.ended = reason
+        lease.ended, self.lease = reason, None
         # The audit line: who held, how much of each class, how long, why it ended; never what was pressed.
         log.info("desktop_hold_ended", phone=lease.phone_id, reason=reason, duration_s=time.time() - lease.started_at,
                  pointer=sum(r.count for r in lease.receipts if r.action_class == "pointer"),
@@ -568,4 +585,3 @@ class RemoteHold:
         for pressed in reversed(lease.pressed):
             lease.receipts.append(Receipt("release", 1, None, pressed))
         lease.pressed.clear()
-        self.lease = None

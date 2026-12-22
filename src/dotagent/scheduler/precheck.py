@@ -14,20 +14,23 @@ that is not the contract's. A failure is never taken as a quiet check.
 """
 
 import asyncio
+import contextlib
 import json
 import os
 import re
 import secrets
+import tempfile
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
-from dotagent.core.errors import InvalidValueError, PrecheckError
+from dotagent.core.errors import InvalidValueError, PrecheckError, ToolExecutionError
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import checks_dir
 from dotagent.core.text import unclosing
 from dotagent.core.types import FrozenModel
-from dotagent.tools.shell import kill_group
+from dotagent.desktop.remote_hold import RemoteHold
+from dotagent.tools.owned_shell import Ending, managed_command
 
 log = get_logger(__name__)
 
@@ -37,6 +40,10 @@ CHECK_TIMEOUT_S: float = 30.0
 OUTPUT_CHARS: int = 8000
 # What of a failed check's output its reason quotes: the last characters, where the error usually is.
 SHOWN_CHARS: int = 400
+# What is kept of a check's stderr, more than those characters take, and how often what its pipe still holds at the
+# check's end is read.
+_TAIL_BYTES: int = 65_536
+_LAST_READS: int = 16
 NAME_CHARS: int = 80
 # A plain file name: letters, digits, dot, dash and underscore, not starting with a dot.
 _NAME: re.Pattern[str] = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
@@ -141,46 +148,67 @@ def _shown(text: str) -> str:
     return text.strip()[-SHOWN_CHARS:]
 
 
+@contextlib.contextmanager
+def _tail_of_pipe(path: Path) -> Iterator[bytearray]:
+    """Make a named pipe at ``path`` and read it on the running loop while the block runs: the last bytes written to
+    it, at most :data:`_TAIL_BYTES`, complete once the block is left."""
+    os.mkfifo(path, 0o600)
+    # Open for writing too, so that it stands before its writer comes and has no end while the block runs.
+    pipe: int = os.open(path, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
+    tail: bytearray = bytearray()
+
+    def read() -> bool:
+        try:
+            tail.extend(os.read(pipe, _TAIL_BYTES))
+        except BlockingIOError:
+            return False
+        del tail[:-_TAIL_BYTES]
+        return True
+
+    loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
+    loop.add_reader(pipe, read)
+    try:
+        yield tail
+        # What a pipe holds is small, and a writer that is still there is not read for ever.
+        for _ in range(_LAST_READS):
+            if not read():
+                break
+    finally:
+        loop.remove_reader(pipe)
+        os.close(pipe)
+
+
 async def run_check(
-    name: str, sandbox: Sequence[str], workspace: Path, env: Mapping[str, str], timeout_s: float
+    name: str, sandbox: Sequence[str], workspace: Path, env: Mapping[str, str], timeout_s: float, hold: RemoteHold
 ) -> CheckVerdict:
     """Run the check ``name`` once, under the ``sandbox`` words (none when the sandbox is off), from ``workspace`` with
-    ``env``, for at most ``timeout_s``: its verdict, or a :class:`PrecheckError` that says why it could not give one."""
+    ``env``, for at most ``timeout_s``: its verdict, or a :class:`PrecheckError` that says why it could not give one.
+    As a run's command (item 3774): a ``hold`` of the Mac refuses it and stops the one at work, which raises
+    :class:`~dotagent.desktop.remote_hold.DesktopInputPaused`, no failure of the check."""
     path: Path = await asyncio.to_thread(ready_check, name)
     began: float = time.monotonic()
-    try:
-        process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
-            *sandbox,
-            str(path),
-            cwd=workspace,
-            env=dict(env),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
-        )
-    except OSError as error:
-        raise PrecheckError("the check could not be started", {"check": name, "error": str(error)}) from error
-    try:
-        async with asyncio.timeout(timeout_s):
-            out, err = await process.communicate()
-    except TimeoutError as error:
-        kill_group(process.pid)
-        await process.wait()
-        raise PrecheckError(
-            f"the check did not end within {timeout_s:g} s", {"check": name, "timeout_s": timeout_s}
-        ) from error
-    except asyncio.CancelledError:
-        kill_group(process.pid)
-        await process.wait()
-        raise
+    out: bytearray = bytearray()
+    with tempfile.TemporaryDirectory() as folder:
+        # A managed command reads one stream, and what a check writes to stderr may not stand after its verdict.
+        # It goes through a pipe with a name, of which the end alone is kept: a check may write there without end.
+        aside: Path = Path(folder) / "stderr"
+        argv: tuple[str, ...] = ("/bin/sh", "-c", 'exec 2>"$0"; exec "$@"', str(aside), *sandbox, str(path))
+        try:
+            with _tail_of_pipe(aside) as tail:
+                code, ending = await managed_command(
+                    argv, workspace, dict(env), f"check:{name}", timeout_s, out.extend, hold
+                )
+        except (OSError, ToolExecutionError) as error:
+            raise PrecheckError("the check could not be started", {"check": name, "error": str(error)}) from error
+        errors: str = tail.decode("utf-8", errors="replace")
+    if ending is not Ending.EXITED:
+        raise PrecheckError(f"the check did not end within {timeout_s:g} s", {"check": name, "timeout_s": timeout_s})
     took: float = time.monotonic() - began
     printed: str = out.decode("utf-8", errors="replace")
-    errors: str = err.decode("utf-8", errors="replace")
-    if process.returncode != 0:
+    if code != 0:
         raise PrecheckError(
-            f"the check ended with exit code {process.returncode}",
-            {"check": name, "exit_code": process.returncode, "stderr": _shown(errors), "stdout": _shown(printed)},
+            f"the check ended with exit code {code}",
+            {"check": name, "exit_code": code, "stderr": _shown(errors), "stdout": _shown(printed)},
         )
     parsed: tuple[bool, str] | None = parse_verdict(printed)
     if parsed is None:

@@ -1987,6 +1987,15 @@ whether to open a downloaded program on the screen, while an application takes k
 password field does), and when Dot cannot read either (item 3771); all but the first also end a hold that is live. The stop stays reachable while a run
 holds the phone; a lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason,
 never the input.
+
+**Your own hand ends a hold (item 3774).** While a hold is live, Dot listens to the Mac's input: a key, a button, a
+pointer move or a scroll of the Mac's own keyboard, mouse or trackpad ends it at once, and the phone's next call of it is
+404. Dot reads of an event only which process posted it (the Mac's own devices are no process), never which key or
+where, and keeps nothing. So nothing Dot posts, itself or through a program it runs, ends a hold, and nor does anything
+another program posts, a screen-sharing viewer's input among it. Not seen: the media and brightness keys, and keys while a
+password field has secure input on (the pointer still is). Watching needs **Input Monitoring** for the app that runs Dot;
+without it, or if macOS makes no event tap, a start is 409 and says so, and a watch that
+macOS switches off ends the hold.
 A sandboxed run cannot reach the daemon's own port (`[server] port`), in free mode too, so a command holding a phone
 key cannot call these routes (item 3514).
 

@@ -4,10 +4,12 @@ says to wake starts the run with what it printed, fenced, the run tainted; a che
 when its file is not an executable one in the checks folder. A watcher of kind ``check`` takes the same verdicts."""
 
 import asyncio
+import contextlib
 import os
 import shlex
+import sys
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -18,11 +20,13 @@ from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
 from dotagent.core.errors import DotError, InvalidValueError, PrecheckError
 from dotagent.core.paths import checks_dir, workspace_dir
+from dotagent.desktop.remote_hold import DesktopInputPaused, HoldRefused, RemoteHold, Scope, TargetFacts
 from dotagent.events import SYSTEM_RUN_ID, EventRecord
 from dotagent.llm.types import Effort, Speed
 from dotagent.policy.types import ApprovalMode
 from dotagent.proactive.looks import Gathered, look_check
 from dotagent.proactive.watchers import WatcherRecord, WatcherRequest, add_watcher
+from dotagent.proactive.watching import look_at
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.scheduler import SCHEDULE_MISSED_EVENT
 from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule
@@ -202,18 +206,29 @@ async def test_a_check_is_refused_on_a_one_time_schedule_and_when_it_cannot_run(
 
 
 async def test_a_check_that_runs_past_its_time_fails() -> None:
-    name: str = _check("slow.sh", "sleep 5\necho '{\"wake\": false}'")
+    name: str = _check("slow.sh", "sleep 30\necho '{\"wake\": false}'")
     began: float = time.monotonic()
     with pytest.raises(PrecheckError, match="did not end within"):
-        await run_check(name, (), workspace_dir(), {"PATH": "/usr/bin:/bin"}, 0.5)
-    assert time.monotonic() - began < 3
+        await run_check(name, (), workspace_dir(), {"PATH": "/usr/bin:/bin"}, 0.5, RemoteHold(lambda *_: False))
+    assert time.monotonic() - began < 15  # off macOS its stop is never confirmed, so its grace passes
 
 
-async def test_a_check_times_out_and_stops_the_child_holding_its_output(tmp_path: Path) -> None:
+async def test_what_a_check_writes_to_stderr_is_quoted_from_its_end() -> None:
+    """More than a pipe holds, so the check goes on only as it is read; no file of it is kept (item 3774)."""
+    flood: str = 'i=0; while [ $i -lt 200 ]; do printf "%01000d" 0 >&2; i=$((i + 1)); done'
+    name: str = _check("loud.sh", f"{flood}\necho 'the real reason' >&2\nexit 3")
+    with pytest.raises(PrecheckError) as failed:
+        await run_check(name, (), workspace_dir(), {"PATH": "/usr/bin:/bin"}, 20.0, RemoteHold(lambda *_: False))
+    said: object = failed.value.context["stderr"]
+    assert isinstance(said, str) and said.endswith("0the real reason") and len(said) == 400
+
+
+async def test_a_checks_child_that_holds_its_output_is_stopped(tmp_path: Path) -> None:
     child_pid: Path = tmp_path / "child.pid"
     name: str = _check("background.sh", f"sleep 5 &\nprintf '%s' \"$!\" > {shlex.quote(str(child_pid))}\nexit 0")
-    with pytest.raises(PrecheckError, match="did not end within"):
-        await run_check(name, (), workspace_dir(), {"PATH": "/usr/bin:/bin"}, 0.5)
+    # As a shell call's (item 3774): the check's own exit answers, here with no verdict, and what it left is stopped.
+    with pytest.raises(PrecheckError, match="last line is not"):
+        await run_check(name, (), workspace_dir(), {"PATH": "/usr/bin:/bin"}, 5.0, RemoteHold(lambda *_: False))
     pid: int = int(await asyncio.to_thread(child_pid.read_text, encoding="utf-8"))
     async with asyncio.timeout(3):
         while True:
@@ -229,16 +244,77 @@ async def test_a_check_watcher_looks_by_its_check(runtime: Runtime) -> None:
         name="Price", kind="check", minutes=15, check=_check("price.sh", "echo 'fell'\necho '{\"wake\": true}'")
     )
     watcher: WatcherRecord = await add_watcher(runtime.store, request, time.time())
+    hold: RemoteHold = runtime.desktop.remote_hold
     # Its first look is a real one: nothing is taken as already handled.
     assert watcher.state.primed
-    gathered: Gathered = await look_check((), runtime.shell_env, watcher, 100.0)
+    gathered: Gathered = await look_check((), runtime.shell_env, watcher, 100.0, hold)
     assert [item.body for item in gathered.items] == ["fell"]
     quiet: WatcherRecord = watcher.model_copy(update={"check": _check("calm.sh", "echo '{\"wake\": false}'")})
-    assert (await look_check((), runtime.shell_env, quiet, 100.0)).items == ()
+    assert (await look_check((), runtime.shell_env, quiet, 100.0, hold)).items == ()
     broken: WatcherRecord = watcher.model_copy(update={"check": _check("bad.sh", "exit 1")})
     with pytest.raises(PrecheckError):
-        await look_check((), runtime.shell_env, broken, 100.0)
+        await look_check((), runtime.shell_env, broken, 100.0, hold)
     with pytest.raises(InvalidValueError, match="only a check watcher"):
         await add_watcher(
             runtime.store, WatcherRequest(name="Mail", kind="github", minutes=5, check="price.sh"), time.time()
         )
+
+
+def _taking(hold: RemoteHold) -> Callable[[], str]:
+    """A phone's one signed request to hold ``hold``: each call sends it again and answers the hold's id."""
+    hold.set_verify(lambda *_: True)
+    nonce, expires, _message = hold.enable_challenge("phone", time.time())
+    hold.enable("phone", nonce, expires, "signed", time.time())
+    scope = Scope("main", frozenset({"pointer"}), 60)
+    challenge = hold.challenge("phone", scope, time.time())
+    ready = TargetFacts("ready", "Finder", None, False, False)
+    return lambda: hold.start("phone", challenge.hold_id, scope, "signed", ready, time.time()).hold_id
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="a command's group is seen gone only on macOS, and a hold waits for it"
+)
+async def test_a_hold_leaves_a_firing_and_a_look_waiting_and_runs_no_check(runtime: Runtime) -> None:
+    ran: Path = workspace_dir() / "held-check-ran"  # where its sandbox lets a check write
+    name: str = _check("held.sh", f"touch {shlex.quote(str(ran))}\necho '{{\"wake\": false}}'")
+    manager: _Started = _Started(runtime)
+    record: ScheduleRecord = await _schedule(runtime, _with("Held", name))
+    watcher: WatcherRecord = await add_watcher(
+        runtime.store, WatcherRequest(name="Held look", kind="check", minutes=15, check=name), time.time()
+    )
+    await asyncio.to_thread(ran.unlink, missing_ok=True)
+    hold: RemoteHold = runtime.desktop.remote_hold
+    take: Callable[[], str] = _taking(hold)
+    async with asyncio.timeout(5):  # the look's command group may still be being reaped, so ask as the phone does
+        while True:
+            with contextlib.suppress(HoldRefused):
+                hold_id: str = take()
+                break
+            await asyncio.sleep(0.05)
+    try:
+        after, told = await _tick(runtime, manager, record)
+        assert (after.next_run_at, after.last_status, told) == (record.next_run_at, record.last_status, [])
+        assert (await look_at(runtime, manager, watcher.id, time.time())).error is None
+        assert not await asyncio.to_thread(ran.exists)
+    finally:
+        hold.end("phone", hold_id, time.time(), "drop")
+    after, told = await _tick(runtime, manager, record)
+    assert await asyncio.to_thread(ran.exists) and after.last_status == QUIET_STATUS
+
+
+async def test_a_hold_stops_the_check_at_work(tmp_path: Path) -> None:
+    began, finished = tmp_path / "began", tmp_path / "finished"
+    name: str = _check("long.sh", f"touch {shlex.quote(str(began))}\nsleep 20\ntouch {shlex.quote(str(finished))}")
+    hold = RemoteHold(lambda *_: False)
+    take: Callable[[], str] = _taking(hold)
+    check = asyncio.create_task(run_check(name, (), workspace_dir(), {"PATH": "/usr/bin:/bin"}, 30.0, hold))
+    for _ in range(250):  # until the check is at work
+        if await asyncio.to_thread(began.exists):
+            break
+        await asyncio.sleep(0.02)
+    with pytest.raises(HoldRefused, match="finishing"):
+        take()
+    async with asyncio.timeout(10):
+        with pytest.raises(DesktopInputPaused):
+            await check
+    assert not await asyncio.to_thread(finished.exists)

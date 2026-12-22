@@ -1,6 +1,7 @@
 """Item 3499 slice 1: the inert guard layer for live Mac control from the phone."""
 
 import time
+from dataclasses import replace
 from unittest.mock import MagicMock
 
 import pytest
@@ -182,7 +183,9 @@ def test_disable_unpair_and_physical_input_end_the_hold() -> None:
         lease = _started(hold)
         hold.record_input("phone-a", lease.hold_id, "keyboard", 1, None, ("cmd",), READY, NOW)
         if end == "physical":
-            hold.physical_input()
+            hold.physical_input(replace(lease))  # a watch of an earlier lease ends nothing
+            assert hold.lease is lease
+            hold.physical_input(lease)
         else:
             getattr(hold, end)("phone-a")
         assert hold.lease is None

@@ -52,7 +52,7 @@ async def test_script_pauses_and_requires_a_fresh_call(monkeypatch: pytest.Monke
     assert hold.send(hold.ticket(), lambda: "fresh") == "fresh" and expired.ended == "expiry"
 
 
-@pytest.mark.parametrize("end", ["retry", "drop", "unpair", "disable", "revoke", "physical_input", "expiry"])
+@pytest.mark.parametrize("end", ["retry", "drop", "unpair", "disable", "revoke", "expiry"])
 def test_signed_pending_handover_stops_new_writers_until_retry_or_release(
     end: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
