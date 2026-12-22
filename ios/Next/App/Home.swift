@@ -56,7 +56,7 @@ struct HomeShell: View {
     @AppStorage(PrefKey.welcomeStreamed) private var welcomeStreamed: Bool = false
     /// The cold launch's one restore (item 3444) has been settled: opened, refused, or overtaken by the owner's own
     /// tap or a push. Until then the empty selection is the launch's, not the owner leaving to Home.
-    @State private var lastChatSettled: Bool = false
+    @State private var lastChatGate = LastChatGate()
     /// The start screen choice (item 3619): with nothing to restore it picks the root this launch stands on
     /// (item 3615's tab), or pushes Dot's chat.
     @AppStorage(PrefKey.startScreen) private var startScreenRaw: String = StartScreenChoice.chats.rawValue
@@ -125,6 +125,10 @@ struct HomeShell: View {
         }
         .task { await model.loadAgents() }
         .task { await model.loadTeams() }
+        // Once for each time the Mac comes back: a read that fails again leaves the value as it is.
+        .onChange(of: model.missesBotsItCanRead) { _, missed in
+            if missed { Task { await model.readMissedBots() } }
+        }
         .task(id: model.requestedRun) { [request = model.requestedRun] in
             guard let request, !Task.isCancelled, model.requestedRun == request, model.settingsAPI != nil else { return }
             let run: String = request.run
@@ -190,15 +194,11 @@ struct HomeShell: View {
         }
         // The chat last open, once the list as first read (the cache, or the Mac's answer) can say whether it is
         // still there (item 3444). A push or a link that opened the app is already asking by then, and wins.
-        .onChange(of: model.list.revision, initial: true) { _, _ in restoreLastChat() }
-        .onChange(of: model.agents.isEmpty, initial: true) { _, _ in restoreLastChat() }
-        .onChange(of: model.requestedRun) { _, run in
-            if run != nil { lastChatSettled = true }
+        .onChange(of: launchSignal, initial: true) { _, signal in
+            if restoresLastChat, lastChatGate.take(signal) { restoreLastChat() }
         }
         .onChange(of: selection) { _, route in
-            if route != nil {
-                lastChatSettled = true
-            } else if restoresLastChat, lastChatSettled {
+            if route == nil, restoresLastChat, lastChatGate.settled {
                 // Back on Home: the owner left the chat, so the next launch lands here too.
                 LastChatStore.clear()
             }
@@ -227,7 +227,7 @@ struct HomeShell: View {
     private var chatsAndTasks: some View {
         AdaptiveSplit(selection: $selection) {
             HomeList(
-                selection: $selection, tab: $tab, searchFocusRequest: searchFocusRequest,
+                selection: $selection, tab: $tab, searchFocusRequest: searchFocusRequest, ownerNavigated: { lastChatGate.ownerNavigated() },
                 slashFocusesSearch: selection == nil && !showsNewBot && !showsNewTeam && !showsWritePicker,
                 openSettings: openSettings, settingsReturns: settingsReturns,
                 startsSearch: startsSearch)
@@ -280,16 +280,20 @@ struct HomeShell: View {
         tab = .settings
     }
 
+    private var launchSignal: LastChatStartSignal {
+        lastChatStartSignal(
+            tab: tab, sheetOpen: sheetOpen,
+            otherDestination: selection != nil || model.requestedRun != nil || model.pairingStartWaiting != nil || model.anotherMacLink != nil,
+            listRead: model.list.revision != nil, choice: StartScreenChoice.chosen(startScreenRaw),
+            botsRead: model.botsReadyForStart)
+    }
+
     /// Opens the chat last open on a cold launch (item 3444), or settles the start screen (item 3619): a push or
     /// link wins, and with nothing to restore the owner's choice decides — with the tab owning the Tasks/Chats
     /// side (item 3615), a Tasks start stands on the Tasks root and a Chats start on Chats.
     private func restoreLastChat() {
-        guard restoresLastChat, !lastChatSettled, selection == nil else { return }
-        let pending: Bool = model.requestedRun != nil || model.pairingStartWaiting != nil
         let choice: StartScreenChoice = StartScreenChoice.chosen(startScreenRaw)
-        guard pending || (model.list.revision != nil && (choice != .dotChat || !model.agents.isEmpty || model.agentsProblem != nil)) else { return }
-        lastChatSettled = true
-        let saved: LastChat? = pending ? nil : LastChatStore.load()
+        let saved: LastChat? = LastChatStore.load()
         let row: ThreadRow? = saved.flatMap { last in model.list.rows.first { $0.summary.id == last.thread } }
         let seen: LastChatSeen = lastChatSeen(
             inList: row != nil, hidden: row?.summary.hiddenAt != nil,
@@ -298,17 +302,15 @@ struct HomeShell: View {
         guard restores, let saved else {
             if saved != nil { LastChatStore.clear() }
             let dotChat: String? = model.agentsProblem != nil && model.agents.isEmpty ? nil : model.bots.first { $0.id == dotAgentId }?.opens?.summary.id
-            switch startScreen(choice: choice, pendingLink: pending, restoringLastChat: false, dotChatExists: dotChat != nil) {
-            case .chats: if !pending { tab = .chats }
+            switch startScreen(choice: choice, pendingLink: false, restoringLastChat: false, dotChatExists: dotChat != nil) {
+            case .chats: tab = .chats
             case .dotChat: if let dotChat { tab = .chats; selection = BotRoute(bot: dotAgentId, thread: dotChat, find: nil) }
             case .tasks: tab = .tasks
             }
             return
         }
-        // Under the bot or group chat that holds it now: a deleted bot's chats are Dot's, and open as Dot's.
-        let owner: String = model.bot(of: saved.thread)?.id ?? model.group(of: saved.thread)?.id ?? saved.bot
         tab = .chats
-        selection = BotRoute(bot: owner, thread: saved.thread, find: nil)
+        selection = BotRoute(restoring: saved, confirmedOwner: model.lastChatOwner(savedBot: saved.bot, thread: saved.thread))
     }
 
     // MARK: The hardware keyboard (item 3556)
@@ -332,6 +334,7 @@ struct HomeShell: View {
 
     /// ⌘K: Chats (the iPad's sidebar stays beside its chat), its sheets closed, the search field focused.
     @MainActor private func keySearch() {
+        lastChatGate.ownerNavigated()
         let going: Bool = sheetOpen || tab == .settings || (sizeClass != .regular && selection != nil)
         closeSheets()
         tab = .chats
@@ -685,6 +688,10 @@ struct HomeList: View {
     @Binding var tab: HomeTab
     /// ⌘K asked for the search field, counted (item 3556).
     let searchFocusRequest: Int
+    let ownerNavigated: () -> Void
+    @State private var searching = false
+    @State private var profileOf: String?
+    @State private var showsHidden = false
     /// "/" searches here (item 3556): Home alone on screen, no chat or sheet over it.
     let slashFocusesSearch: Bool
     /// Opens the Settings root at a start (items 3595 and 3615: a first step names its page).
@@ -697,7 +704,6 @@ struct HomeList: View {
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @Environment(\.listDensity) private var density: ListDensity
     @State private var query: String = ""
-    @State private var searching: Bool = false
     @State private var hits: Loadable<[ChatHit]> = .loaded([])
     @State private var files: Loadable<[FileHit]> = .loaded([])
     /// The chip the search shows (All, Messages, Bots, Files); All again each time the search opens.
@@ -705,14 +711,10 @@ struct HomeList: View {
     @State private var deleting: Bot?
     /// The group chat whose Remove… asks first (item 2326).
     @State private var deletingGroup: GroupChat?
-    /// The team whose profile Group settings pushed (item 2326).
-    @State private var profileOf: String?
     @State private var problem: SettingsFailure?
     /// A bot just hidden, said with its Undo (item 2465), and the bot each toast brings back.
     @State private var toast: ToastMessage?
     @State private var undoHides: [UUID: String] = [:]
-    /// The Hidden list, opened from its row at the list's foot (item 2465).
-    @State private var showsHidden: Bool = false
     /// When a bot's row last moved under a swipe (`swipedJustNow`).
     @State private var swipedAt: Date?
     @FocusState private var searchFocused: Bool
@@ -1062,7 +1064,7 @@ struct HomeList: View {
         let hidden: Int = bots.filter(standsHidden).count + model.groups.filter(standsHidden).count
         if hidden > 0 {
             // A swipe that hid the row above moves this one under the finger: its release opens nothing.
-            Button { if !swipedJustNow(swipedAt, now: .now) { showsHidden = true } } label: { HiddenRowLabel(count: hidden).padding(.horizontal, Space.gutter) }
+            Button { if !swipedJustNow(swipedAt, now: .now) { ownerNavigated(); showsHidden = true } } label: { HiddenRowLabel(count: hidden).padding(.horizontal, Space.gutter) }
                 .buttonStyle(RowPressStyle())
                 .accessibilityIdentifier("home.hidden")
         }
@@ -1203,7 +1205,7 @@ struct HomeList: View {
                 Task { problem = await model.markRead(group) }
             } label: { AppMenuLabel(String(localized: "Mark as read", comment: "Home: marks every chat of a bot read"), systemImage: "checkmark.message") }
         }
-        Button { profileOf = group.id } label: { AppMenuLabel(String(localized: "Group settings", comment: "Home: a group chat's menu, opens its profile"), systemImage: "gearshape") }
+        Button { ownerNavigated(); profileOf = group.id } label: { AppMenuLabel(String(localized: "Group settings", comment: "Home: a group chat's menu, opens its profile"), systemImage: "gearshape") }
         if group.team.record.hiddenAt == nil {
             Button { hide(group) } label: { AppMenuLabel(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") }
         } else {
@@ -1296,6 +1298,7 @@ struct HomeList: View {
 
     /// ⌘K or "/" (item 3556): the search of everything, its field focused.
     private func focusSearch() {
+        ownerNavigated()
         scope = .all
         searching = true
         searchFocused = true

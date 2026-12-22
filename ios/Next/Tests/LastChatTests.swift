@@ -1,3 +1,4 @@
+import DotEngine
 import XCTest
 
 @testable import DotNext
@@ -40,6 +41,118 @@ final class LastChatTests: XCTestCase {
 
     func testNothingSavedOpensNothing() {
         XCTAssertFalse(lastChatOpens(saved: nil, mac: "mac.tailnet.ts.net", launch: .ordinary, seen: .listed))
+    }
+
+    @MainActor
+    func testFailedOrEmptyBotReadOpensTheSavedChatOnlyOnce() {
+        for firstRead: Loadable<[AgentSummary]> in [.failed(.unreachable), .loaded([])] {
+            let model = AppModel()
+            var gate = LastChatGate()
+            var opened: [String] = []
+            func readStart() {
+                let signal = lastChatStartSignal(
+                    tab: .chats, sheetOpen: false, otherDestination: false,
+                    listRead: true, choice: .dotChat, botsRead: model.botsReadyForStart)
+                if gate.take(signal), lastChatOpens(saved: saved, mac: saved.mac, launch: .ordinary, seen: .listed) {
+                    opened.append(saved.thread)
+                }
+            }
+
+            readStart()
+            XCTAssertTrue(opened.isEmpty, "The bot read has not finished")
+            model.keepAgentsRead(firstRead)
+            readStart()
+            XCTAssertEqual(opened, [saved.thread], "A failed or empty answer is still an answer")
+            model.keepAgentsRead(.loaded([]))
+            readStart()
+            XCTAssertEqual(opened, [saved.thread], "A refresh must not navigate again")
+        }
+    }
+
+    func testOwnerNavigationBeforeTheListPreventsALateRestore() {
+        for (tab, sheetOpen) in [(HomeTab.tasks, false), (.settings, false), (.chats, true)] {
+            var gate = LastChatGate()
+            func update(_ root: HomeTab, _ sheet: Bool, listRead: Bool) -> Bool {
+                gate.take(lastChatStartSignal(
+                    tab: root, sheetOpen: sheet, otherDestination: false,
+                    listRead: listRead, choice: .dotChat, botsRead: true))
+            }
+            XCTAssertFalse(update(.chats, false, listRead: false))
+            XCTAssertFalse(update(tab, sheetOpen, listRead: false))
+            XCTAssertFalse(update(tab, sheetOpen, listRead: true), "Keep the owner's destination")
+            XCTAssertFalse(update(.chats, false, listRead: true), "Returning to Chats must not reopen an old chat")
+        }
+    }
+
+    @MainActor
+    func testAnOfflineSavedActorIsNotTheSyntheticDotOwner() {
+        let saved = LastChat(mac: "mac", bot: "scout", thread: "thr_cached")
+        let model = AppModel()
+        let dot = AgentSummary(record: AppModel.fallbackDot, home: nil, load: nil)
+        model.keepAgentsRead(.failed(.unreachable))
+        model.keepTeamsRead(.loaded([]))
+        func route() -> BotRoute {
+            let owner = confirmedLastChatOwner(savedBot: saved.bot, botOwner: dotAgentId, groupOwner: nil,
+                                               savedOwnerKnown: false, catalogsComplete: model.canConfirmLastChatOwner)
+            return BotRoute(restoring: saved, confirmedOwner: owner)
+        }
+        let cached = route()
+        XCTAssertEqual(cached.bot, "scout")
+        XCTAssertEqual(cached.cachedRestoreThread, "thr_cached", "Open the saved thread without substituting Dot")
+        model.keepAgentsRead(.loaded([]))
+        XCTAssertEqual(route(), cached, "A catalog without Dot cannot prove that Scout was deleted")
+        model.keepTeamsRead(.failed(.unreachable))
+        model.keepAgentsRead(.loaded([dot]))
+        XCTAssertEqual(route(), cached, "The saved actor could be a team whose catalog is unavailable")
+        model.keepTeamsRead(.loaded([]))
+        XCTAssertEqual(route().bot, dotAgentId, "Only complete catalogs establish that the saved actor is gone")
+        XCTAssertNil(route().cachedRestoreThread)
+        XCTAssertEqual(cached.bot, saved.bot, "A later refresh cannot change the route already open")
+    }
+
+    func testAFailedReadIsMadeAgainWhenTheMacAnswersWhicheverCameFirst() {
+        XCTAssertFalse(missesBots(.empty, agents: .failed, teams: .failed), "no Mac to ask yet")
+        XCTAssertFalse(missesBots(.live, agents: .waiting, teams: .waiting), "the first reads are on their way")
+        XCTAssertTrue(missesBots(.live, agents: .failed, teams: .loaded))
+        XCTAssertTrue(missesBots(.live, agents: .loaded, teams: .failed))
+        XCTAssertFalse(missesBots(.live, agents: .loaded, teams: .loaded), "the owner is confirmed from here on")
+    }
+
+    func testHomeChoicePermanentlyCancelsPendingNavigation() {
+        var gate = LastChatGate()
+        XCTAssertFalse(gate.take(.waiting))
+        gate.ownerNavigated()
+        XCTAssertFalse(gate.take(.ready), "Leaving search or a group profile cannot revive a late restore")
+    }
+
+    func testARefreshConfirmsTheOwnerWithoutChangingTheSelectedRouteOrThread() {
+        let saved = LastChat(mac: "mac", bot: "scout", thread: "thr_cached")
+        let selection = BotRoute(restoring: saved, confirmedOwner: nil)
+        for confirmed in ["scout", "crew", dotAgentId] {
+            var presentation = LastChatPresentation()
+            XCTAssertEqual(presentation.route(for: selection), selection)
+            presentation.confirm(nil)
+            XCTAssertEqual(presentation.route(for: selection).cachedRestoreThread, saved.thread)
+            presentation.confirm(confirmed)
+            let shown = presentation.route(for: selection)
+            XCTAssertEqual(shown.bot, confirmed)
+            XCTAssertEqual(shown.thread, selection.thread, "Keep the visible thread, not the bot's current main chat")
+            XCTAssertNil(shown.cachedRestoreThread, "Use the confirmed header and chat switch")
+            presentation.confirm(nil)
+            XCTAssertEqual(presentation.route(for: selection), shown, "A later failed read cannot undo confirmation")
+            XCTAssertEqual(selection.bot, "scout", "The navigation selection has not changed")
+        }
+    }
+
+    func testAChosenTasksStartDoesNotWaitForBotsAndAPendingLinkWins() {
+        var gate = LastChatGate()
+        XCTAssertTrue(gate.take(lastChatStartSignal(
+            tab: .chats, sheetOpen: false, otherDestination: false, listRead: true, choice: .tasks, botsRead: false)))
+        XCTAssertEqual(startScreen(choice: .tasks, pendingLink: false, restoringLastChat: false, dotChatExists: false), .tasks)
+        var link = LastChatGate()
+        XCTAssertFalse(link.take(lastChatStartSignal(
+            tab: .chats, sheetOpen: false, otherDestination: true, listRead: true, choice: .tasks, botsRead: false)))
+        XCTAssertFalse(link.take(.ready))
     }
 
     func testTheMemoryRoundTripsAndForgetsOneChat() throws {

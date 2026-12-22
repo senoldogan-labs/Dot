@@ -1,3 +1,4 @@
+import DotEngine
 import Foundation
 
 // The chat the owner last had open (item 3444): kept on the phone as metadata alone, so a cold launch opens where
@@ -47,6 +48,63 @@ func lastChatOpens(saved: LastChat?, mac: String?, launch: LastChatLaunch, seen:
     return seen != .gone
 }
 
+/// A failed read is enough to open the saved thread, but cannot prove who still exists.
+enum LastChatCatalogRead { case waiting, failed, loaded }
+
+/// A missing owner may only be reassigned to Dot once the Mac has reliably listed both agents and teams.
+func confirmedLastChatOwner(
+    savedBot: String, botOwner: String?, groupOwner: String?, savedOwnerKnown: Bool, catalogsComplete: Bool
+) -> String? {
+    if let groupOwner { return groupOwner }
+    if let botOwner, botOwner != dotAgentId || catalogsComplete { return botOwner }
+    if savedOwnerKnown || savedBot == dotAgentId { return savedBot }
+    return catalogsComplete ? dotAgentId : nil
+}
+
+/// The selection stays in the navigation stack. A later catalog supplies its owner without pushing another chat.
+struct LastChatPresentation {
+    private(set) var owner: String?
+
+    mutating func confirm(_ candidate: String?) {
+        if owner == nil, let candidate { owner = candidate }
+    }
+
+    func route(for selection: BotRoute) -> BotRoute {
+        guard let owner, let thread = selection.cachedRestoreThread else { return selection }
+        return BotRoute(bot: owner, thread: thread, find: selection.find)
+    }
+}
+
+/// A slow read can complete after the owner has already moved elsewhere.
+enum LastChatStartSignal: Equatable {
+    case waiting, ready, leaveAlone
+}
+
+func lastChatStartSignal(
+    tab: HomeTab, sheetOpen: Bool, otherDestination: Bool,
+    listRead: Bool, choice: StartScreenChoice, botsRead: Bool
+) -> LastChatStartSignal {
+    guard tab == .chats, !sheetOpen, !otherDestination else { return .leaveAlone }
+    return listRead && (choice != .dotChat || botsRead) ? .ready : .waiting
+}
+
+/// Whether a read of the bots or the groups that failed is worth making again: the Mac answers now.
+func missesBots(_ list: Freshness, agents: LastChatCatalogRead, teams: LastChatCatalogRead) -> Bool {
+    list == .live && (agents == .failed || teams == .failed)
+}
+
+struct LastChatGate {
+    private(set) var settled = false
+
+    mutating func ownerNavigated() { settled = true }
+
+    mutating func take(_ signal: LastChatStartSignal) -> Bool {
+        guard !settled, signal != .waiting else { return false }
+        settled = true
+        return signal == .ready
+    }
+}
+
 /// The saved last chat in the app's preferences (`PrefKey.lastChat`, as JSON).
 enum LastChatStore {
     static func load(_ defaults: UserDefaults = .standard) -> LastChat? {
@@ -70,6 +128,13 @@ enum LastChatStore {
 }
 
 extension AppModel {
+    func lastChatOwner(savedBot: String, thread: String) -> String? {
+        confirmedLastChatOwner(
+            savedBot: savedBot, botOwner: bot(of: thread)?.id, groupOwner: group(of: thread)?.id,
+            savedOwnerKnown: agents.contains { $0.record.id == savedBot } || teams.contains { $0.record.id == savedBot },
+            catalogsComplete: canConfirmLastChatOwner)
+    }
+
     /// A chat is on screen under `bot`: it is the one a cold launch comes back to. A model with no paired Mac (a
     /// fixture, the warm-up) keeps nothing.
     func noteLastChat(bot: String, thread: String) {
