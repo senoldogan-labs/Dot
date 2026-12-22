@@ -49,6 +49,36 @@ struct DestructiveButtonStyle: ButtonStyle {
     }
 }
 
+/// What a small control answers to, and what VoiceOver outlines: its bounds grown evenly to 44 by 44 pt (item 3895).
+/// Given to `contentShape`, it moves nothing that is drawn.
+struct HitArea: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: min(0, (rect.width - Metric.hit) / 2), dy: min(0, (rect.height - Metric.hit) / 2)))
+    }
+}
+
+/// A word that acts, under a message: `control` is the button, made with the label it is handed. It takes only the
+/// words' own room in the layout and answers 44 by 44 pt around them (item 3895). A bare `Text` button ignores
+/// `contentShape`, so the label is grown and laid over the room of the words.
+struct WordTarget<Control: View>: View {
+    let title: String
+    @ViewBuilder let control: (WordTargetLabel) -> Control
+
+    var body: some View {
+        Text(title).textRole(.label).hidden()
+            .overlay { control(WordTargetLabel(title: title)) }
+    }
+}
+
+/// The label `WordTarget` hands to its button: the words inside their 44 pt target.
+struct WordTargetLabel: View {
+    let title: String
+
+    var body: some View {
+        Text(title).textRole(.label).frame(minWidth: Metric.hit, minHeight: Metric.hit).contentShape(Rectangle())
+    }
+}
+
 /// A chip (a filter, a model): a capsule at least 28 pt tall drawn inside a 44 pt target; chosen = ink fill. A
 /// count, when there is one, stands inside the capsule after the title (item 3616).
 struct Chip: View {
@@ -73,7 +103,7 @@ struct Chip: View {
             .frame(minHeight: 28)
             .background(isSelected ? Tone.action : Tone.nested, in: Capsule())
             .frame(minHeight: Metric.hit)
-            .contentShape(Rectangle())
+            .contentShape(HitArea())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])

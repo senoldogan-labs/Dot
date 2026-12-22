@@ -198,11 +198,12 @@ private struct SwitcherChipView: View {
             .padding(.trailing, Space.m)
             .frame(minHeight: 34)
             .background(chip.current ? Tone.action : Tone.nested, in: Capsule())
-            .contentShape(Capsule())
+            .contentShape(HitArea())
         }
         .buttonStyle(.plain)
         .frame(minHeight: Metric.hit)
-        .accessibilityLabel(chip.mark.map { "\(chip.title), \(switchMarkWord($0))" } ?? chip.title)
+        .accessibilityLabel(chip.title)
+        .accessibilityValue(chip.mark.map(switchMarkWord) ?? "")
         .accessibilityAddTraits(chip.current ? [.isSelected] : [])
         .accessibilityIdentifier("switcher.chip")
     }
@@ -210,27 +211,29 @@ private struct SwitcherChipView: View {
     @ViewBuilder private var lead: some View {
         if let agentId = chip.agentId {
             BotFace(id: agentId, look: chip.look, size: 20)
-                .overlay(alignment: .bottomTrailing) { if let mark = chip.mark, mark != .done { dot(mark).offset(x: 2, y: 2) } }
+                .overlay(alignment: .bottomTrailing) { if let mark = chip.mark, mark != .done { badge(mark).offset(x: 4, y: 3) } }
                 .accessibilityHidden(true)
         } else if let mark = chip.mark {
-            dot(mark).frame(width: 20).accessibilityHidden(true)
+            badge(mark).frame(width: 20).accessibilityHidden(true)
         }
     }
 
-    private func dot(_ mark: SwitchMark) -> some View {
-        Circle()
-            .fill(markTone(mark))
-            .frame(width: 8, height: 8)
-            .overlay(Circle().stroke(chip.current ? Tone.action : Tone.nested, lineWidth: 1.5))
-    }
-
-    private func markTone(_ mark: SwitchMark) -> Color {
-        switch mark {
-        case .needsYou: Tone.warn
-        case .working: Tone.live
-        case .failed: Tone.failure
-        case .done: Tone.tertiary
+    /// Each state its own shape as well as its colour (item 3895), on a disc of the page's ground, which every tone
+    /// reads on, the filled chip's brown too: the hand of "needs you", the arc of the home's working ring (still:
+    /// nothing in the strip moves), the cross of a failure and the check of an end.
+    private func badge(_ mark: SwitchMark) -> some View {
+        Group {
+            switch mark {
+            case .needsYou: AppGlyph(name: "hand.raised.fill", size: 10).foregroundStyle(Tone.warn)
+            case .working:
+                Circle().trim(from: 0, to: 0.7).stroke(Tone.live, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .frame(width: 8, height: 8)
+            case .failed: AppGlyph(name: "xmark.circle.fill", size: 10).foregroundStyle(Tone.failure)
+            case .done: AppGlyph(name: "checkmark.circle.fill", size: 10).foregroundStyle(Tone.tertiary)
+            }
         }
+        .frame(width: 13, height: 13)
+        .background(Tone.ground, in: Circle())
     }
 }
 

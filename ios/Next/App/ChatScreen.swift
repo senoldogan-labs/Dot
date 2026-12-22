@@ -481,7 +481,14 @@ struct ChatScreen: View {
             .textArea(.chat)
             .background(Tone.chatGround)
             .navigationTitle(view?.thread.title ?? model.list.rows.first { $0.summary.id == thread }?.summary.title ?? model.firstWords(of: thread) ?? model.startingChats[thread] ?? "")
-            .navigationSubtitle(botChat == nil ? subtitle : "")
+            // A view of its own, not `navigationSubtitle`: the system draws that one in its own grey, 3.36:1 on a light
+            // chat, whatever colour its words ask for (item 3895).
+            .toolbar {
+                if botChat == nil {
+                    // `.caption` is the size the system's subtitle had.
+                    ToolbarItem(placement: .subtitle) { Text(subtitle).font(.caption).foregroundStyle(Tone.secondary).lineLimit(1) }
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .modifier(HelperChats(thread: thread, helpers: helpers.map(\.threadId), opened: $openedHelper))
             .navigationDestination(item: $openedTask) { taskThread in
@@ -1148,27 +1155,32 @@ struct ChatScreen: View {
                 .accessibilityIdentifier("owner.delivery")
             if case .rejected(let failure) = delivery {
                 if case .runEnded = failure {
-                    Button(String(localized: "Send as a new message", comment: "Under a steer refused because its run ended")) { model.sendAsMessage(key) }.textRole(.label)
-                } else {
-                    Button(String(localized: "Edit", comment: "Under a refused message: puts its words back in the composer")) {
-                        // The newer draft is kept: the refused words go after it, never over it (plan §13 B3).
-                        // The message leaves the outbox only once the composer holds its words and files, and a message
-                        // that cannot be brought back whole stays whole in the outbox, with nothing of it in the composer:
-                        // half in each would be sent twice (item 3075).
-                        Task {
-                            switch await model.takeBack(key) {
-                            case .nothing:
-                                break
-                            case .kept:
-                                toast = ToastMessage(id: UUID(), text: String(localized: "Edit could not read or copy every attachment. The message is still under Not sent.", comment: "Under a refused message: Edit could not put all its files in the composer, so the message stays whole where it is"), systemImage: "exclamationmark.triangle", actionTitle: nil)
-                            case .ready(let words, let files):
-                                restoreToComposer(words: words, files: files)
-                                await model.release(key)
-                            }
-                        }
+                    WordTarget(title: String(localized: "Send as a new message", comment: "Under a steer refused because its run ended")) { words in
+                        Button { model.sendAsMessage(key) } label: { words }
                     }
-                    .textRole(.label)
-                    Button(String(localized: "Try again", comment: "Under a refused message: sends it again")) { model.retry(key) }.textRole(.label)
+                } else {
+                    WordTarget(title: String(localized: "Edit", comment: "Under a refused message: puts its words back in the composer")) { words in
+                        Button {
+                            // The newer draft is kept: the refused words go after it, never over it (plan §13 B3).
+                            // The message leaves the outbox only once the composer holds its words and files, and a message
+                            // that cannot be brought back whole stays whole in the outbox, with nothing of it in the composer:
+                            // half in each would be sent twice (item 3075).
+                            Task {
+                                switch await model.takeBack(key) {
+                                case .nothing:
+                                    break
+                                case .kept:
+                                    toast = ToastMessage(id: UUID(), text: String(localized: "Edit could not read or copy every attachment. The message is still under Not sent.", comment: "Under a refused message: Edit could not put all its files in the composer, so the message stays whole where it is"), systemImage: "exclamationmark.triangle", actionTitle: nil)
+                                case .ready(let words, let files):
+                                    restoreToComposer(words: words, files: files)
+                                    await model.release(key)
+                                }
+                            }
+                        } label: { words }
+                    }
+                    WordTarget(title: String(localized: "Try again", comment: "Under a refused message: sends it again")) { words in
+                        Button { model.retry(key) } label: { words }
+                    }
                 }
             }
         }
