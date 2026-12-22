@@ -397,11 +397,10 @@ public func composerButtons(hasContent: Bool, runActive: Bool, editing: Bool) ->
     return ComposerButtons(primary: .send, alternate: nil, enabled: hasContent)
 }
 
-/// Whether the composer's microphone place holds the voice-chat button instead (item 3620): while the box is empty
-/// (no words, files or quote) in a chat Talk can start in, the button starts the spoken conversation; as soon as
-/// there is content, or while a queued message is edited, the microphone is back for dictation. Pure.
-public func composerShowsTalk(hasContent: Bool, editing: Bool, canTalk: Bool) -> Bool {
-    canTalk && !hasContent && !editing
+/// Whether the round button beside the composer's box is the microphone (item 3802): while it would be a Send with
+/// nothing to send. A task at work makes it Stop, and an edit its ✓, empty or not. Pure.
+public func composerDictates(_ buttons: ComposerButtons) -> Bool {
+    buttons.primary == .send && !buttons.enabled
 }
 
 /// Whether the chat screen overlays "Syncing…" on an empty transcript (item 3645): only while the chat's

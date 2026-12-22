@@ -249,8 +249,8 @@ struct ChatScreen: View {
     @State private var findGlow: String?
     /// How far a drag to the left slides the rows to show when each message was written (item 2450).
     @State private var timeReveal: TimeReveal = TimeReveal()
-    /// Talk to Dot in this chat (items 2739 and 2744): started from the ⋯ menu or the empty composer's voice-chat
-    /// button (item 3620), it shows the call screen over the chat.
+    /// Talk to Dot in this chat (items 2739 and 2744): started from the header's call button or Dot's ⋯ menu, it
+    /// shows the call screen over the chat.
     @State private var talk: TalkSession = TalkSession()
     /// The composer's dictation: held here so that its notice stands over the capsule (item 3809).
     @State private var voice: VoiceInput = VoiceInput()
@@ -1214,8 +1214,7 @@ struct ChatScreen: View {
                     suggestions: ComposerSuggestions(sections: { trigger in
                         pickerSections(trigger, commands: composerCommands(), catalog: catalog, limit: 8)
                     }),
-                    cancelEdit: cancelEdit, disabled: chat?.freshness == .deleted || keepingMessage,
-                    call: call, callLabel: callLabel)
+                    cancelEdit: cancelEdit, disabled: chat?.freshness == .deleted || keepingMessage)
             }
         }
         .frame(maxWidth: proseWidth)
@@ -1605,26 +1604,19 @@ struct ChatScreen: View {
                     findIndex = 0
                     finding = ""
                 }, library: { panel = .files }, gallery: { panel = .gallery }, call: call, sendResult: sendResult, mascot: mascotHead(work, hero: hero),
+                atWork: mascotAtWork(work),
                 stopTask: activeRun != nil && !stopping ? { stop() } : nil)
         } else {
             header
         }
     }
 
-    /// Call <name> in the ⋯ menu (item 2744) and on the empty composer's voice-chat button (item 3620): Talk in
-    /// this chat, once the Mac has named it (a new chat has no ticket).
+    /// Call <name> beside the ⋯ menu (items 2744 and 3802): Talk in this chat, once the Mac has named it (a new chat has
+    /// no ticket).
     private var call: (() -> Void)? {
         guard model.startingChats[thread] == nil else { return nil }
         let thread: String = thread
         return { talk.start(thread: thread, api: model.engine?.api) }
-    }
-
-    /// The voice-chat button's VoiceOver words: the ⋯ menu's own "Call <name>", so both starts read the same.
-    private var callLabel: String {
-        if let botChat {
-            return String(localized: "Call \(botChat.team?.record.name ?? botChat.record.name)", comment: "Bot chat menu: starts a spoken conversation on a call screen; the argument is the bot's or group chat's name")
-        }
-        return String(localized: "Call Dot", comment: "Chat menu: starts a spoken conversation with Dot on a call screen")
     }
 
     /// **Send to the chat** in the ⋯ menu of a task (a lane, item 2759): its newest result goes to the chat it is a task
@@ -2009,9 +2001,6 @@ private struct ChatComposerBar: View {
     let suggestions: ComposerSuggestions
     let cancelEdit: () -> Void
     let disabled: Bool
-    /// Talk from the empty composer's voice-chat button (item 3620); `nil` until the Mac has named the chat.
-    let call: (() -> Void)?
-    let callLabel: String
     @Environment(AppModel.self) private var model: AppModel
 
     var body: some View {
@@ -2036,7 +2025,7 @@ private struct ChatComposerBar: View {
                 runActive: runActive, editing: composer.edit != nil),
             perform: perform,
             model: choice, openSettings: openSettings,
-            suggestions: suggestions, call: call, callLabel: callLabel, voice: voice
+            suggestions: suggestions, voice: voice
         )
         .disabled(disabled)
         .onChange(of: composer.text) { _, typed in

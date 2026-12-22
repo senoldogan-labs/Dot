@@ -48,6 +48,16 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(workedFor(180, locale: turkish), "3 dk")
     }
 
+    /// Item 3802: the line under a chat's name says the work, unless the chat below says it better; else who it is.
+    func testTheHeadersLineSaysTheWorkElseWhoTheBotIs() {
+        let writing: MascotAtWork = MascotAtWork(.writing, line: .none, allowsWords: true)
+        let kept: MascotAtWork = MascotAtWork(.writing, line: .none, allowsWords: false)
+        XCTAssertEqual(headerLine(atWork: writing, team: nil, role: "Finds leads"), writing.words)
+        XCTAssertEqual(headerLine(atWork: kept, team: nil, role: "Finds leads"), "Finds leads")
+        XCTAssertEqual(headerLine(atWork: nil, team: ["Scout"], role: "Your assistant"), "Scout")
+        XCTAssertNil(headerLine(atWork: nil, team: nil, role: ""))
+    }
+
     /// Item 3620: the box names the bot it writes to, in Turkish with the name's own dative suffix — back and front
     /// vowels, the buffer `y` after a vowel, the last word of a longer name, a number by its last spoken word and a
     /// name with no vowel by its letters' names.

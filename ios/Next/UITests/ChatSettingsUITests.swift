@@ -64,18 +64,18 @@ final class ChatSettingsUITests: XCTestCase {
         XCTAssertTrue(chip.label.contains("Opus 5.5"), "Cancel discards the new model choice")
     }
 
-    /// The composer is one capsule (item 1924): + | field | the model chip | voice chat | send while the box is empty
-    /// (item 3620: the voice-chat button in the microphone's place), on one centre line, each target
-    /// 44 pt or more. The chip is the provider's mark and a chevron; it opens the chat's grouped picker, and a pick
-    /// changes the chip (its VoiceOver label names the model; see ChatListLiveUITests).
+    /// The composer is one row (items 1924 and 3802): + | the box with the model chip and the microphone | one round
+    /// button, here the Stop of the task at work, on one centre line, each target 44 pt or more. The call is the
+    /// header's. The chip is the provider's mark and a chevron; it opens the chat's grouped picker, and a pick changes
+    /// the chip (its VoiceOver label names the model; see ChatListLiveUITests).
     func testTheChipSitsInTheCapsuleOpensThePickerAndAPickChangesIt() {
         let app: XCUIApplication = launch("n2-chat")
         let chip: XCUIElement = app.buttons["composer.model"]
         XCTAssertTrue(chip.waitForExistence(timeout: 10), "the chip is in the capsule at rest")
         XCTAssertTrue(chip.label.hasPrefix("Model: Opus 5.5"), chip.label)
-        let mic: XCUIElement = app.buttons["composer.talk"]
-        XCTAssertTrue(mic.waitForExistence(timeout: 10), "the empty box holds the voice-chat button in the microphone's place")
-        XCTAssertFalse(app.buttons["composer.mic"].exists, "no microphone while the box is empty")
+        let mic: XCUIElement = app.buttons["composer.mic"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 10), "the round button is Stop, so the microphone stands in the box")
+        XCTAssertTrue(app.buttons["botChat.call"].exists, "the call stands in the header")
         let send: XCUIElement = app.buttons["composer.send"]
         let plus: XCUIElement = app.buttons["Attach"]
         for part in [chip, mic, send, plus] {

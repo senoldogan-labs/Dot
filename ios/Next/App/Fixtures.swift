@@ -177,8 +177,8 @@
         /// over no bar background; the look is checked in dark (`-colorScheme dark`) and light.
         case firstMessage = "n2-first-message"
         /// The working chat of `n2-chat` as a named bot's chat (item 3620): Scout's face and name in the header pill,
-        /// the box naming Scout — in Turkish "Scout'a yaz", with the suffix the name takes — and, the box empty, the
-        /// voice-chat button in the microphone's place. Checked in Turkish, light and dark.
+        /// the box naming Scout — in Turkish "Scout'a yaz", with the suffix the name takes — and the call beside ⋯
+        /// (item 3802). Checked in Turkish, light and dark.
         case botChat = "n2-bot-chat"
         /// The working chat of `n2-chat` after the voice service refused Talk (item 3809): the words stand over the
         /// capsule, not between it and the box. Checked in Turkish, light and dark.
