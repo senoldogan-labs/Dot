@@ -87,7 +87,8 @@ test("the chat's notices and events stand centred and plain, in the chat's own i
   assert.match(notice, /VStack\(alignment: \.center/);
   assert.match(notice, /multilineTextAlignment\(\.center\)/);
   assert.match(notice, /text\(line\)[^\n]*\.textSelection\(\.enabled\)/, "the lines stay selectable");
-  assert.match(notice, /\.fontWeight\(\.semibold\)\.foregroundStyle\(Tone\.text\)/, "the title is the stronger line");
+  assert.match(notice, /\.fontWeight\(\.medium\)\.foregroundStyle\(Tone\.secondary\)/, "the title is the stronger line, behind the messages");
+  assert.match(notice, /text\(line\)\.foregroundStyle\(Tone\.tertiary\)/);
   assert.match(notice, /\.accessibilityAddTraits\(titleTraits\)/);
   const event = drawn.split("struct ChatEvent")[1].split("struct NoticeButtonStyle")[0];
   assert.match(event, /multilineTextAlignment\(\.center\)/);

@@ -672,6 +672,7 @@ struct ScopeAddedRow: View {
                 case .idle, .removing, .failed:
                     Button(String(localized: "Remove", comment: "Chat: takes the hosts a task added back out of the program's scope")) { Task { await remove() } }
                         .buttonStyle(NoticeButtonStyle())
+                        .noticeActions()
                         .disabled(state == .removing)
                         .accessibilityHint(String(localized: "Takes these hosts out of the program's scope", comment: "VoiceOver: what Remove on a scope line does"))
                 }
