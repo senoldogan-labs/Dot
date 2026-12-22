@@ -298,9 +298,11 @@ def _strings_end(text: str, end: int) -> int:
     after: re.Match[str] | None = _GOES_ON_AS.match(text, end)
     while after is not None:
         end = after.end()
-        if text[end - 1] in "\"'" and not _ends_there(text, end - 1):
+        if after["escaped"] is None and text[end - 1] in "\"'" and not _ends_there(text, end - 1):
             ends: re.Match[str] | None = _string_ends(text[end - 1]).search(text, end)
-            return len(text) if ends is None else ends.start()
+            if ends is None or ends.group() == "\n":
+                return len(text) if ends is None else ends.start()
+            end = ends.end()
         after = _GOES_ON_AS.match(text, end)
     return end
 

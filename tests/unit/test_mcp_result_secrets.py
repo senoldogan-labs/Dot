@@ -448,6 +448,8 @@ def test_a_record_in_pythons_spelling_stays_readable_around_what_is_hidden(text:
         lambda secret: {"recovery_codes": (secret, 7)},
         lambda secret: {"signing_key": bytearray(secret.encode())},
         lambda secret: {"password": f"{'long line ' * 12}{secret}"},
+        lambda secret: {"password": f"{'long line ' * 12}{secret} {'more words ' * 12}{FIELD}"},
+        lambda secret: {"password": f"{f'long line {secret} ' * 12}{FIELD}", "count": 2},
     ],
 )
 @pytest.mark.parametrize("cut", [0, 1, 3])
