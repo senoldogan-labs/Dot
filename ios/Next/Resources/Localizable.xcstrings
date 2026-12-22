@@ -23389,6 +23389,17 @@
         }
       }
     },
+    "That step was not allowed.": {
+      "comment": "Approval notification: Allow once was not sent, as the notification did not show the step",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O adıma izin verilmedi."
+          }
+        }
+      }
+    },
     "That step was refused.": {
       "comment": "Why a routine's replay stopped: the owner or a rule refused the step",
       "localizations": {

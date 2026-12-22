@@ -21,9 +21,18 @@ _INFO: bytes = b"dot/phone/alert/v1"
 type Outcome = Literal["done", "image", "failed", "waiting", "blocked", "partial", "unverified"]
 
 
+class ShownStep(FrozenModel):
+    """The step of an approval the lock screen may answer (item 3726): the phone offers Allow once only on a
+    notification that shows ``summary``, and only for ``approval``."""
+
+    approval: str
+    summary: str
+
+
 class TaskPreview(FrozenModel):
     bot: str
     outcome: Outcome
+    step: ShownStep | None = None
 
 
 @dataclass(frozen=True, repr=False)
@@ -105,7 +114,8 @@ def sealed_preview(preview: TaskPreview, key: bytes, phone: str, route: str, now
     """AES-GCM authenticated to the intended phone, alert route and issue time. The key is alert-specific."""
     derived: bytes = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=_INFO).derive(key)
     nonce: bytes = os.urandom(12)
-    sealed: bytes = AESGCM(derived).encrypt(nonce, preview.model_dump_json().encode(), _aad(phone, route, now))
+    clear: bytes = preview.model_dump_json(exclude_none=True).encode()
+    sealed: bytes = AESGCM(derived).encrypt(nonce, clear, _aad(phone, route, now))
     return {"v": 1, "at": now, "box": base64.b64encode(nonce + sealed).decode("ascii")}
 
 

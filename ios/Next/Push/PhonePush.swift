@@ -49,18 +49,16 @@ final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completion: @escaping @Sendable () -> Void
     ) {
-        let info: [AnyHashable: Any] = response.notification.request.content.userInfo
-        let route: String? = info["route"] as? String
-        let approval: String? = info["approval_id"] as? String
+        let content: UNNotificationContent = response.notification.request.content
+        let route: String? = content.userInfo["route"] as? String
         let action: String = response.actionIdentifier
+        let reply: PhonePush.ApprovalReply = PhonePush.approvalReply(action, on: content, enrollment: PreviewKeyStore.read)
         Task { @MainActor in
-            if let approve: Bool = PhonePush.approvalAction(action) {
+            if PhonePush.approvalAction(action) != nil {
                 // An answer from the notification itself (item 3603): the chat does not open, and the completion
                 // handler waits for the decision and its outcome notice, so iOS keeps the app alive for both.
                 // A fixture scene draws without a Mac and answers nothing.
-                if !LaunchOptions.read(UserDefaults.standard).drawsFixture, let approval, PhonePush.isApprovalId(approval) {
-                    await push.answerApproval(approval, approve: approve, route: route)
-                }
+                if !LaunchOptions.read(UserDefaults.standard).drawsFixture { await push.answer(reply, route: route) }
             } else if action != UNNotificationDismissActionIdentifier {
                 // The delegate already owns the same model the URL handler uses, even before bind or pairing completes.
                 model.openNotification(route: route)
@@ -132,23 +130,52 @@ final class PhonePush {
         tellEvenInOpenChat || visibleRun != run
     }
 
-    // MARK: Answering an approval from its notification (item 3603)
+    // MARK: Answering an approval from its notification (items 3603 and 3726)
 
-    /// The daemon's category for an approval a run waits for (`APPROVAL_CATEGORY` in notify/apns.py).
-    nonisolated static let approvalCategory: String = "DOT_APPROVAL"
     nonisolated static let approveAction: String = "DOT_APPROVE"
     nonisolated static let denyAction: String = "DOT_DENY"
 
-    /// How answering from the notification ended, for the notice the owner is told with.
+    /// How answering from the notification ended, for the notice the owner is told with. `unseen`: an allow from a
+    /// notification that does not show the step, which is not sent.
     enum ApprovalOutcome: Equatable {
-        case approved, refused, stale, failed, unconfirmed
+        case approved, refused, stale, failed, unconfirmed, unseen
     }
 
-    /// Registers the approval category once at launch, before any pairing or fixture guard: a push that wakes the
-    /// app for an action needs the actions already known to iOS. Both actions need the device unlocked, so a locked
-    /// phone in another hand can neither allow nor refuse the owner's step; Deny is also destructive. Neither
-    /// brings the app to the front.
-    static func registerApprovalCategory() {
+    /// What a notification's action does about its approval.
+    enum ApprovalReply: Equatable {
+        case send(approval: String, approve: Bool)
+        case unseen(approval: String)
+        /// No approval's action (a tap, a dismissal), or an id that is not the daemon's.
+        case nothing
+    }
+
+    /// An allow is sent only from a notification that shows the step it allows (item 3726), checked against the
+    /// preview sealed for this phone; a refusal needs no such thing. `enrollment` is read for an allow alone.
+    nonisolated static func approvalReply(
+        _ action: String, on content: UNNotificationContent, enrollment: () -> PreviewEnrollment?
+    ) -> ApprovalReply {
+        guard let approve: Bool = approvalAction(action), let approval = content.userInfo["approval_id"] as? String,
+            isApprovalId(approval)
+        else { return .nothing }
+        guard !approve || PrivateTaskPreview.shows(approval: approval, on: content, enrollment: enrollment()) else {
+            return .unseen(approval: approval)
+        }
+        return .send(approval: approval, approve: approve)
+    }
+
+    func answer(_ reply: ApprovalReply, route: String?) async {
+        switch reply {
+        case .send(let approval, let approve): await answerApproval(approval, approve: approve, route: route)
+        case .unseen(let approval): await tell(.unseen, approval: approval, route: route)
+        case .nothing: return
+        }
+    }
+
+    /// The categories of an approval's notification. The one the Mac sends refuses alone; the one the notification
+    /// service extension sets, once the step's summary is on the notification, also allows. Both actions need the
+    /// device unlocked, so a locked phone in another hand can neither allow nor refuse the owner's step; Deny is also
+    /// destructive. Neither brings the app to the front.
+    nonisolated static func approvalCategories() -> Set<UNNotificationCategory> {
         let approve: UNNotificationAction = UNNotificationAction(
             identifier: approveAction,
             title: String(localized: "Allow once", comment: "Approval notification: allows this step once"),
@@ -157,9 +184,18 @@ final class PhonePush {
             identifier: denyAction,
             title: String(localized: "Refuse this step", comment: "Approval notification: refuses this step"),
             options: [.authenticationRequired, .destructive])
-        let category: UNNotificationCategory = UNNotificationCategory(
-            identifier: approvalCategory, actions: [approve, deny], intentIdentifiers: [], options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        return [
+            UNNotificationCategory(
+                identifier: ApprovalNotice.refuseCategory, actions: [deny], intentIdentifiers: [], options: []),
+            UNNotificationCategory(
+                identifier: ApprovalNotice.shownCategory, actions: [approve, deny], intentIdentifiers: [], options: []),
+        ]
+    }
+
+    /// Registers the categories once at launch, before any pairing or fixture guard: a push that wakes the app for an
+    /// action needs the actions already known to iOS.
+    static func registerApprovalCategory() {
+        UNUserNotificationCenter.current().setNotificationCategories(approvalCategories())
     }
 
     /// Whether a push's approval id has the daemon's shape (`apr_<base36>_<hex>`, `core/ids.py`): anything else is
@@ -293,6 +329,10 @@ final class PhonePush {
                 String(
                     localized: "Your answer could not be confirmed.",
                     comment: "Approval notification: whether the answer counted could not be read back")
+            case .unseen:
+                String(
+                    localized: "That step was not allowed.",
+                    comment: "Approval notification: Allow once was not sent, as the notification did not show the step")
             }
         content.body = String(localized: "Open Dot to see it.", comment: "Approval notification: opens the chat")
         content.sound = .default

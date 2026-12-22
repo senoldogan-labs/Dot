@@ -1320,12 +1320,14 @@ minute itself, so a lost end cannot leave the card saying "Working". A long task
 the silent announcement Apple requires for remote starts.
 
 DotNext shows task alerts for a question or approval, a stored successful or failed end, and an end the goal check
-found blocked. A low- or medium-risk approval can be answered from its notification (item 3603): **Allow once** and
-**Refuse this step**, both only with the device unlocked, send the decision to the daemon and a local notification
-says how it ended; a question, a secret, a hand-off and a high-risk step still open the chat so the owner reads the
-ask before answering. The phone's language selects the
-English or Turkish task notice. The web uses Settings › General's language for the same task notices. The alert
-contains fixed copy and the chat's route. Task content stays in the chat. A stopped task stays quiet.
+found blocked. A low- or medium-risk approval can be answered from its notification (items 3603 and 3726): **Refuse this
+step**, and **Allow once** only where the notification shows the step's summary, which takes **Private task previews**
+(below). Both work only with the device unlocked, send the decision to the daemon and a local notification
+says how it ended; without **Allow once** a tap opens the chat, where the card shows the step. A question, a secret, a
+hand-off and a high-risk step have neither action and open the chat so the owner reads the ask before answering. The
+phone's language selects the English or Turkish task notice. The web uses Settings › General's language for the same task
+notices. In the clear the alert contains fixed copy and the chat's route, and an answerable approval's id. A stopped task
+stays quiet.
 
 The web also carries routine warnings and ends, drafts, the morning brief and watcher notices.
 Dot Next's notification switches cover questions and approvals and the three task outcomes above.
@@ -1996,20 +1998,32 @@ as `POST https://api.push.apple.com/3/device/<device token>` (`api.sandbox.push.
 an alert, `apns-topic: <bundle id>.push-type.liveactivity` and `apns-push-type: liveactivity` for the Live Activity, and
 `apns-priority: 10`, or `5` for a step of a run at work.
 
-**What a payload may carry.** Apple reads what APNs carries, so a push holds a title that is one of Dot's fixed lines, the
-fixed line "Open Dot to see it.", a route, an id and a number, and nothing a person did or was asked: **never a command, an
-address, page text, a file name, a credential, a question or an answer.** What a thing asks is read in the app, over the
-phone's own key, after Face ID (the `/api/activity` list, the run's page).
+**What a payload may carry.** Apple reads what APNs carries, so what a push holds in the clear is a title that is one of
+Dot's fixed lines, the fixed line "Open Dot to see it.", a route, an id and a number, and nothing a person did or was
+asked: **never a command, an address, page text, a file name, a credential, a question or an answer in plain text.** The
+sealed private preview below is read on the phone alone. What a thing asks is read in the app, over the phone's own key,
+after Face ID (the `/api/activity` list, the run's page).
 
 **Private task previews (Dot Next).** This is off by default. In **Settings › Notifications**, turn on **Private task
 previews** and set iPhone notification previews to **When Unlocked**. A task alert can then show a redacted label from a bot you named and a
 fixed line such as “Made an image.”, “The task failed.” or “Waiting for you”. Use names that do not contain sensitive
-information. The alert does not use a prompt, question, chat title, file name or tool output as text. The private part
+information. Apart from an approval's step (below), the alert does not use a prompt, question, chat title, file name or
+tool output as text. The private part
 travels encrypted and is read on the phone, not by Apple. The encrypted alert keeps the app icon badge count in its
 visible payload, as a count is nothing private. The key can be read only while the phone is unlocked, so **a
 notification that arrives while the phone is locked stays generic**; the same holds for a missing key, an old Mac or an
-expired alert. Turning previews off or forgetting
-the paired Mac tries to remove the phone's preview key. If removal failed, the notification setting shows a warning and
+expired alert.
+
+For an approval of a step of low or medium risk, the private part also holds that step's summary, which the notification
+shows in place of the fixed line (item 3726). It can name a command, an address, a file or a button of a page, with its
+secrets masked as the approval card's are. The Mac leaves it out when the summary shows only the step's start, was cut short or is longer than
+400 characters, and when it cannot read the secrets to mask. **Allow once** is offered only on a notification that shows
+it, so with previews off, on a notification that arrived while the phone was locked, or without the summary, you allow the
+step in the chat.
+
+Turning previews off or forgetting
+the paired Mac tries to remove the phone's preview key, after which **Allow once** on a notification already shown sends
+nothing. If removal failed, the notification setting shows a warning and
 stops renewing the key. Retry while the phone is unlocked, or set **Show Previews** to **Never** in iPhone Settings.
 Dot rechecks the key just before handing the preview to iOS. A preview racing that last handoff can still appear.
 Dot cannot take back one already handed off, including one queued to appear or mirrored by iOS.
@@ -2049,12 +2063,17 @@ An **alert** (`alert_payload`):
   independent of the web interface (item 3396): `DotEngine` decodes `#/runs/<run id>` directly (`PhoneRunLink` and
   `runOpened(by:)`) and opens the chat at the top of the run's delegations (`#/runs` without an id opens no run), so
   queued notifications and activity rows keep opening the right chat when the web interface is removed.
-- A low- or medium-risk approval carries `"category": "DOT_APPROVAL"` in `aps` and `"approval_id"` beside `route`
-  (item 3603); Dot Next's copy resolves its title and body by `title-loc-key` and `loc-key` like its other task
+- A low- or medium-risk approval carries `"category": "DOT_APPROVAL_REFUSE"` in `aps` and `"approval_id"` beside `route`
+  (items 3603 and 3726); Dot Next's copy resolves its title and body by `title-loc-key` and `loc-key` like its other task
   alerts, and it is the one push that approval sends to the phone: the answerable alert replaces the plain task
-  alert for the same event, sealed preview and badge included. Dot Next registers the category at launch with
-  **Allow once** (`.authenticationRequired`) and **Refuse this step** (`.authenticationRequired` and
-  `.destructive`); an action answers through `POST /api/approvals/{id}/decision` with `remember` off, retrying
+  alert for the same event, sealed preview and badge included. Dot Next registers two categories at launch:
+  `DOT_APPROVAL_REFUSE` with **Refuse this step** (`.authenticationRequired` and `.destructive`) alone, and
+  `DOT_APPROVAL_SHOWN` with **Allow once** (`.authenticationRequired`) as well. Its notification service extension
+  gives a notification the second only as it writes on it the step's summary from the opened preview, for the same
+  `approval_id`; when the extension does not run or cannot open the preview, the notification stays as the Mac sent it.
+  An app that registers neither category shows no action. An allow is sent only when the notification has the second
+  category and its body is the summary its sealed preview holds; otherwise a local notification says the step was not
+  allowed. An action answers through `POST /api/approvals/{id}/decision` with `remember` off, retrying
   only a retryable error after 1, 2 and 4 seconds, and a local notification then says the step was allowed,
   refused, no longer waiting (a first attempt's 409 or any 404, answered already or expired), or that the
   answer could not be sent. A 409 on a retry is read back once through `GET /api/approvals/{id}` inside the
