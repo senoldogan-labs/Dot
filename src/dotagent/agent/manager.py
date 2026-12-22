@@ -1046,7 +1046,8 @@ class RunManager:
         # (:meth:`finish_ended`).
         self._drives: dict[str, asyncio.Task[None]] = {}
         # The claims on queued messages the store refused to end (:meth:`_end_claim`), by chat, with the store's way to
-        # end each: its message started (``Store.drop_claimed``) or could not (``Store.hold_claimed``).
+        # end each: its message started (``Store.drop_claimed``) or could not (``Store.hold_claimed``); and the holds a
+        # stop asked for and the store refused (:meth:`_hold_after_stop`).
         self._left_claims: dict[str, Callable[[str], Awaitable[None]]] = {}
         # The runs the owner was told of past the hop limit, so that a fan-out from one tells them once (item 1741).
         self._hop_told: set[str] = set()
@@ -2095,7 +2096,9 @@ class RunManager:
         )
         # The chat the owner first messaged the agent in is the agent's own from then on: a message there goes to it
         # without the page saying so, and it stays the agent's home chat though a newer chat exists.
-        await self._runtime.store.bind_thread_agent(run.thread_id, agent.id)
+        await self._after_delivery(
+            self._runtime.store.bind_thread_agent(run.thread_id, agent.id), run.thread_id, run.id
+        )
         return run
 
     @_enters
@@ -3418,10 +3421,16 @@ class RunManager:
             sent_claim=sent_claim,
             mode_audit=mode_audit,
         )
-        await self._queue_changed(thread_id, None, None, None)
+        await self._after_delivery(self._queue_grew(thread_id, newest.id, follow_up), thread_id, message.id)
+        return message
+
+    async def _queue_grew(self, thread_id: str, newest_run_id: str, follow_up: FollowUpOf | None) -> None:
+        """What a message just put in the queue of ``thread_id`` brings about (:meth:`queue`): the pages are told, and
+        it starts, or is held for the owner after a stop. Pages that could not be told change neither."""
+        await self._after_delivery(self._queue_changed(thread_id, None, None, None), thread_id, newest_run_id)
         if await self.stopped_since_entry(thread_id):
-            await self._hold_for_owner(thread_id)
-            return message
+            await self._hold_after_stop(thread_id)
+            return
         holder: RunHandle | None = self._active_on(thread_id)
         if holder is not None:
             # A run that holds for the answers to its questions ends instead: this message starts the next one.
@@ -3430,8 +3439,26 @@ class RunManager:
             # A run whose end is being recorded reads nothing more, and needs no letting go.
             with suppress(RunConflict):
                 self.tell(holder.run_id, RELEASE_NOTE, "release")
-        await self._drain(thread_id, newest.id)
-        return message
+        await self._drain(thread_id, newest_run_id)
+
+    async def _hold_after_stop(self, thread_id: str) -> None:
+        """Hold the queue of ``thread_id`` for the owner after a stop. A hold the store refused is written before the
+        queue starts anything (:meth:`_start_next`) or at the next pass of :meth:`retry_left_claims`, so that no end of
+        a run starts against the stop what it holds."""
+        try:
+            await self._hold_for_owner(thread_id)
+        except (DotError, sqlite3.Error) as exc:
+            log.error("stopped_queue_not_held", thread_id=thread_id, error=str(exc), error_type=type(exc).__name__)
+            self._left_claims.setdefault(thread_id, self._hold_for_owner)
+
+    async def _after_delivery(self, step: Coroutine[object, object, None], thread_id: str, delivered: str) -> None:
+        """Do ``step``, which follows a message's delivery (``delivered``: the run it started, or the queued message it
+        became). Its failure is logged and never raised: whoever sent the message would take it for one not delivered,
+        and send it again or put it back (item 3729)."""
+        try:
+            await step
+        except Exception:
+            log.exception("message_delivered_and_not_followed", thread_id=thread_id, delivered=delivered)
 
     async def _check_queued(
         self,
@@ -3938,13 +3965,23 @@ class RunManager:
         )
         started: RunHandle | None = self._active_on(task_thread)
         # A free task took the message at once and it left the queue: only its run can be moved, never its message.
-        waiting: bool = any(queued.id == message.id for queued in await self._runtime.store.list_queued(task_thread))
         return RoutedMessage(
             kind="queued",
             thread_id=task_thread,
             run_id=None if started is None else started.run_id,
-            message_id=message.id if waiting else None,
+            message_id=message.id if await self._still_queued(message) else None,
         )
+
+    async def _still_queued(self, message: QueuedMessage) -> bool:
+        """Whether ``message``, delivered to its queue, waits there still. Taken for waiting when the queue cannot be
+        read, as a failure here would say it was not delivered (item 3729): a page that then offers to move it is told
+        it is gone."""
+        try:
+            queued: list[QueuedMessage] = await self._runtime.store.list_queued(message.thread_id)
+        except (DotError, sqlite3.Error) as exc:
+            log.warning("queue_not_read_after_delivery", thread_id=message.thread_id, error=str(exc))
+            return True
+        return any(waiting.id == message.id for waiting in queued)
 
     async def _start_routed(
         self,
@@ -4235,13 +4272,21 @@ class RunManager:
         )
         files: tuple[StoredAttachment, ...] = await load_attachments(self._runtime.workspace, message.attachments)
         taken: QueuedMessage = await store.take_queued(message_id)
+        # To its end whatever the request does: a move cut in the middle could not say whether it had delivered.
+        return await _uncancelled(self._move_or_put_back(chat_id, taken, files, to_thread))
+
+    async def _move_or_put_back(
+        self, chat_id: str, taken: QueuedMessage, files: tuple[StoredAttachment, ...], to_thread: str | None
+    ) -> RoutedMessage:
+        """Move ``taken``, and put it back where it was when the move raises: it raises only while the message has
+        reached nobody (item 3729)."""
         try:
             moved: RoutedMessage = await self._move_taken(chat_id, taken, files, to_thread)
         except BaseException:
-            await _uncancelled(self._put_back(taken))
+            await self._put_back(taken)
             raise
-        await self._queue_changed(taken.thread_id, None, None, None)
-        log.info("message_moved", message_id=message_id, from_thread=taken.thread_id, to_thread=to_thread)
+        await self._after_delivery(self._queue_changed(taken.thread_id, None, None, None), taken.thread_id, taken.id)
+        log.info("message_moved", message_id=taken.id, from_thread=taken.thread_id, to_thread=to_thread)
         return moved
 
     async def _move_taken(
@@ -7226,8 +7271,14 @@ class RunManager:
                 end = store.hold_claimed
         try:
             await end(thread_id)
-        except DotError as exc:
-            log.error("queue_claim_not_ended", thread_id=thread_id, error=exc.message, context=exc.context)
+        except (DotError, sqlite3.Error) as exc:
+            log.error(
+                "queue_claim_not_ended",
+                thread_id=thread_id,
+                error=str(exc),
+                error_type=type(exc).__name__,
+                context=exc.context if isinstance(exc, DotError) else {},
+            )
             self._left_claims[thread_id] = end
         if notice is not None:
             await self._queue_changed(thread_id, None, None, notice.message)
@@ -7506,7 +7557,9 @@ class RunManager:
             opening,
             agent_id,
         )
-        await store.link_follow_up(follow_up.run_id, follow_up.message, follow_up.reaction, run.id)
+        await self._after_delivery(
+            store.link_follow_up(follow_up.run_id, follow_up.message, follow_up.reaction, run.id), thread_id, run.id
+        )
         log.info("reaction_follow_up_started", run_id=run.id, reaction_run_id=follow_up.run_id, thread_id=thread_id)
         return run
 
