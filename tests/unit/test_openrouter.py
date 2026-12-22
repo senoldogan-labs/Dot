@@ -4,15 +4,17 @@ reasoning level as OpenRouter's ``reasoning`` object, and the details of an assi
 that gave them), that an answer not shaped as OpenRouter documents it is a protocol error, and how a model's routing
 goes as the ``provider`` object and is named by a 404 it leaves no provider in (item 737)."""
 
+import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
 import dotagent
 from dotagent.config import OpenRouterConfig, load_config, load_default_config
-from dotagent.core.errors import ConfigError, ProviderAccessError, ProviderProtocolError
+from dotagent.core.errors import ConfigError, ProviderAccessError, ProviderHttpError, ProviderProtocolError
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.types import JsonObject
 from dotagent.llm.codec_chat import ChatOptions, build_chat_body, fold_chat_event, initial_chat_state, merge_details
@@ -407,3 +409,137 @@ async def test_a_routed_request_that_leaves_no_provider_is_a_refused_access_thro
         await provider.aclose()
     assert "[providers.openrouter] routing" in refused.value.message
     assert len(sent) == 1 and sent[0]["provider"]
+
+
+_CLAUDE_ID: str = "anthropic/claude-sonnet-5.5"
+_SHORT_TTL_S: float = 0.01
+
+
+class _Flaky:
+    """An OpenRouter whose list answers as it is told at the time: with ``status``, or not until ``held`` is set. A chat
+    request is refused with the ``refusals`` first and answered after them."""
+
+    def __init__(self) -> None:
+        self.status: int = 200
+        self.held: asyncio.Event | None = None
+        self.reads: int = 0
+        self.sent: list[JsonObject] = []
+        self.refusals: list[httpx.Response] = []
+
+    async def handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            self.reads += 1
+            if self.held is not None:
+                await self.held.wait()
+            return httpx.Response(self.status, json={"data": [_CLAUDE]})
+        self.sent.append(json.loads(request.content))
+        if self.refusals:
+            return self.refusals.pop(0)
+        stream: str = f"data: {_CHUNK}\n\ndata: [DONE]\n\n"
+        return httpx.Response(200, text=stream, headers={"content-type": "text/event-stream"})
+
+
+async def _provider(server: _Flaky, models_ttl_s: float) -> OpenRouterProvider:
+    config: OpenRouterConfig = _config({}).model_copy(update={"models_ttl_s": models_ttl_s})
+    provider: OpenRouterProvider = OpenRouterProvider(config, "sk-or-test")
+    await provider.aclose()
+    provider._client = httpx.AsyncClient(transport=httpx.MockTransport(server.handle))
+    return provider
+
+
+async def _ask_claude(provider: OpenRouterProvider) -> str:
+    request: ChatRequest = _request(_CLAUDE_ID, (user_message("Merhaba", ()),), "off")
+    return (await provider.complete(request, _discard)).text
+
+
+async def test_a_slow_read_of_the_list_does_not_hold_up_calls_while_a_list_is_held() -> None:
+    server: _Flaky = _Flaky()
+    provider: OpenRouterProvider = await _provider(server, _SHORT_TTL_S)
+    try:
+        await provider.list_models()
+        await asyncio.sleep(2 * _SHORT_TTL_S)
+        server.held = asyncio.Event()
+        async with asyncio.timeout(2.0):
+            assert await asyncio.gather(*(_ask_claude(provider) for _ in range(3))) == ["ok"] * 3
+        assert server.reads == 2
+    finally:
+        await provider.aclose()
+
+
+async def test_a_read_that_fails_keeps_the_held_list_and_waits_before_the_next() -> None:
+    server: _Flaky = _Flaky()
+    provider: OpenRouterProvider = await _provider(server, _SHORT_TTL_S)
+    try:
+        await provider.list_models()
+        await asyncio.sleep(2 * _SHORT_TTL_S)
+        server.status = 503
+        infos = await asyncio.gather(*(provider.model_info(_CLAUDE_ID) for _ in range(3)))
+        assert all(info.thinking for info in infos)
+        assert provider._reading is not None
+        await provider._reading
+        assert (await provider.model_info(_CLAUDE_ID)).thinking
+        assert await _ask_claude(provider) == "ok"
+        # One read that worked, then one more read of two tries, not one for each caller.
+        assert server.reads == 3
+    finally:
+        await provider.aclose()
+
+
+async def test_a_list_that_cannot_be_read_does_not_stop_a_model_call() -> None:
+    server: _Flaky = _Flaky()
+    server.status = 503
+    provider: OpenRouterProvider = await _provider(server, 3600.0)
+    try:
+        infos = await asyncio.gather(*(provider.model_info(_CLAUDE_ID) for _ in range(3)))
+        assert [(info.tools, info.thinking) for info in infos] == [(True, False)] * 3
+        assert await _ask_claude(provider) == "ok"
+        assert server.reads == 2, "one short read for all of them"
+        with pytest.raises(ProviderHttpError):
+            await provider.list_models()
+    finally:
+        await provider.aclose()
+
+
+async def test_a_list_that_never_answers_is_given_up_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("dotagent.llm.openrouter._LIST_TIMEOUT_S", 0.05, raising=False)
+    server: _Flaky = _Flaky()
+    server.held = asyncio.Event()
+    provider: OpenRouterProvider = await _provider(server, 3600.0)
+    try:
+        async with asyncio.timeout(2.0):
+            assert await _ask_claude(provider) == "ok"
+    finally:
+        await provider.aclose()
+
+
+async def test_the_list_is_kept_from_when_its_read_ended(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock: list[float] = [1_000.0]
+    monkeypatch.setattr("dotagent.llm.openrouter.time", SimpleNamespace(monotonic=lambda: clock[0]))
+    server: _Flaky = _Flaky()
+    provider: OpenRouterProvider = await _provider(server, 10.0)
+    whole = server.handle
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        clock[0] += 100.0
+        return await whole(request)
+
+    provider._client = httpx.AsyncClient(transport=httpx.MockTransport(slow))
+    try:
+        await provider.list_models()
+        await provider.list_models()
+        await asyncio.sleep(0.05)
+        assert server.reads == 1
+    finally:
+        await provider.aclose()
+
+
+async def test_the_retry_after_a_402_asks_for_no_more_than_the_models_output_limit() -> None:
+    server: _Flaky = _Flaky()
+    message: str = "This request requires more credits, or fewer max_tokens. You can only afford 500000."
+    server.refusals.append(httpx.Response(402, json={"error": {"code": 402, "message": message}}))
+    provider: OpenRouterProvider = await _provider(server, 3600.0)
+    try:
+        assert await _ask_claude(provider) == "ok"
+    finally:
+        await provider.aclose()
+    assert [body.get("max_tokens") for body in server.sent] == [None, 128_000]

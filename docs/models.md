@@ -186,8 +186,8 @@ credits do not pay for the request pauses it as "out of credits"; one that says 
 a rate limit, below. Dot sends no `max_tokens` unless a call sets one, and OpenRouter then prices a call at
 the model's longest answer (131072 tokens for some), so an account with few credits can be refused a call whose answer
 would be short; when that 402 names the longest answer the credits pay for (`can only afford 29597`) and it is at least
-1,024 tokens, the connector asks once more with that as `max_tokens`, logs `openrouter_max_tokens_lowered`, and the
-model is not paused. OpenRouter's 402 that says the credits are held by the account's requests still running ("would
+1,024 tokens, the connector asks once more with that as `max_tokens` (no more than the model's output limit), logs
+`openrouter_max_tokens_lowered`, and the model is not paused. OpenRouter's 402 that says the credits are held by the account's requests still running ("would
 exceed your available credits given your current in-flight requests") is no spent balance but a rate limit: the
 connector retries it as it retries a 429, and when it still comes back the model is paused as "rate limited", which
 sends the owner no payment notice. The run then moves to a standby model when one can take it over, else waits for
@@ -324,6 +324,9 @@ A reader can let its caller handle an interrupted stream without another request
   models_ttl_s` (an hour): whether it reads images and calls tools (the model picker offers only those that do), its
   output limit, whether it takes a temperature, and its reasoning levels, the ones OpenRouter lists for it.
   A variant OpenRouter does not list (`:nitro`, `:floor` or `:online` after the id) can do what its model can.
+  One read of the list runs at a time, and a model call waits for it only while Dot has no list yet, at most 20 seconds.
+  A read that fails keeps the list Dot has and is tried again after a minute; with none read yet, a call takes its model
+  as one the list does not name.
   `[providers.openrouter] routing` sets, by a model's id, how OpenRouter chooses the provider that serves it (item 737):
   the request carries it as OpenRouter's `provider` object
   (https://openrouter.ai/docs/guides/routing/provider-selection), with `sort` (`"price"`, `"throughput"` or
@@ -887,7 +890,8 @@ chat's run keeps only its totals) are its own model's, with no cache.
 How a model's tokens are paid for decides what is shown:
 
 - **priced**: Anthropic, OpenAI and Google with your own key, OpenRouter and OpenCode Zen, by the list's price of the
-  model; OpenCode Zen's free models cost `$0`;
+  model; OpenCode Zen's free models cost `$0`. An OpenRouter variant the list does not name costs its model's price for
+  `:nitro` and `:floor` and `$0` for `:free`; `:online` adds a search fee and stays unknown;
 - **plan**: the Claude plan (`claude_code`), OpenCode Go, Antigravity and Ollama's cloud models are subscriptions, with
   no price per token: they add no dollars, and the line says `+ plan` (`on a plan` when all of it was);
 - **local**: Ollama's models on this Mac cost no dollars;

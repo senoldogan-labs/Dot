@@ -10,6 +10,10 @@ whose id ends in ``:free``, or whose prices are both zero, is free. A variant of
 as OpenRouter's ``provider`` object, a variant's request its model's (item 737). ``GET /key`` tells what the key has
 spent and may spend, and costs nothing. An answer of either that is not shaped as
 OpenRouter documents it is a :class:`ProviderProtocolError`, not an empty list or nothing spent.
+
+A model call does not wait long for the list (item 3748). One read runs at a time, with a short time limit of its own.
+While a list is held, it answers, also while it is read again and after a read that failed. While none could be read, a
+call takes its model as an unlisted one.
 """
 
 import asyncio
@@ -21,7 +25,13 @@ from pydantic import JsonValue
 
 from dotagent import __version__
 from dotagent.config import OpenRouterConfig, OpenRouterRouting
-from dotagent.core.errors import ProviderCreditError, ProviderHttpError, ProviderProtocolError
+from dotagent.core.errors import (
+    ProviderCreditError,
+    ProviderError,
+    ProviderHttpError,
+    ProviderProtocolError,
+    ProviderTransportError,
+)
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.retry import RetryPolicy
@@ -56,6 +66,11 @@ _CHAT_OPTIONS: ChatOptions = ChatOptions(
 _LEAST_AFFORDABLE_TOKENS: int = 1_024
 _FREE_SUFFIX: str = ":free"
 _ZERO_PRICE: str = "0"
+# A model call may wait for the list, so its read has short retries of its own and one time limit for all of them.
+_LIST_POLICY: RetryPolicy = RetryPolicy(attempts=2, base_delay_s=0.5, max_delay_s=2.0)
+_LIST_TIMEOUT_S: float = 20.0
+# How long after a read that failed the next one starts.
+_LIST_PAUSE_S: float = 60.0
 # The output limit of a model OpenRouter lists without one, or does not list at all: assumed, as other providers assume.
 _ASSUMED_OUTPUT: int = 32_768
 _UNLISTED: ModelTraits = ModelTraits(
@@ -219,10 +234,11 @@ class OpenRouterProvider:
         }
         self._slots: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
-        # OpenRouter's list of its models, by id, and when it was read (``None`` before the first read that worked).
-        self._listing: asyncio.Lock = asyncio.Lock()
-        self._listed: dict[str, ListedModel] = {}
-        self._listed_at: float | None = None
+        # OpenRouter's list of its models, by id (``None`` before the first read that worked), when the next read is
+        # due, and the read that is running.
+        self._listed: dict[str, ListedModel] | None = None
+        self._next_read: float = 0.0
+        self._reading: asyncio.Task[dict[str, ListedModel]] | None = None
 
     @property
     def name(self) -> str:
@@ -231,29 +247,57 @@ class OpenRouterProvider:
     def _url(self, path: str) -> str:
         return f"{self._config.base_url.rstrip('/')}{path}"
 
-    async def _catalog(self) -> dict[str, ListedModel]:
-        """The models OpenRouter lists that answer in text, by id, read again once ``models_ttl_s`` has passed."""
-        async with self._listing:
-            now: float = time.monotonic()
-            if self._listed_at is None or now - self._listed_at >= self._config.models_ttl_s:
-                listed: JsonObject = await get_json(
-                    self._client,
-                    self._url("/models"),
-                    self._headers,
-                    classify_generic,
-                    self._policy,
-                    "openrouter.models",
-                )
-                self._listed = catalog_of(listed)
-                self._listed_at = now
+    async def _read_catalog(self) -> dict[str, ListedModel]:
+        """Read the list once. A read that fails leaves the held list in place, and raises when there is none."""
+        url: str = self._url("/models")
+        try:
+            try:
+                async with asyncio.timeout(_LIST_TIMEOUT_S):
+                    listing: JsonObject = await get_json(
+                        self._client, url, self._headers, classify_generic, _LIST_POLICY, "openrouter.models"
+                    )
+            except TimeoutError as error:
+                raise ProviderTransportError(
+                    "OpenRouter's list of models did not come in time", {"url": url, "timeout_s": _LIST_TIMEOUT_S}
+                ) from error
+            self._listed = catalog_of(listing)
+        except ProviderError as error:
+            self._next_read = time.monotonic() + _LIST_PAUSE_S
+            if self._listed is None:
+                raise
+            log.warning("openrouter_catalog_stale", error=error.message, retry_in_s=_LIST_PAUSE_S)
             return self._listed
+        self._next_read = time.monotonic() + self._config.models_ttl_s
+        return self._listed
+
+    async def _catalog(self) -> dict[str, ListedModel]:
+        """The models OpenRouter lists that answer in text, by id. A due read starts unless one is running. Only a
+        caller with no held list waits for it."""
+        if self._listed is not None and time.monotonic() < self._next_read:
+            return self._listed
+        if self._reading is None or self._reading.done():
+            self._reading = asyncio.create_task(self._read_catalog())
+        if self._listed is not None:
+            return self._listed
+        return await asyncio.shield(self._reading)
+
+    async def _found(self, model: str) -> ListedModel | None:
+        """What the list says of ``model``, for a call to it. A list that could not be read does not stop the call: the
+        model is taken as unlisted, and no new read is waited for until the pause has passed."""
+        if self._listed is None and time.monotonic() < self._next_read:
+            return None
+        try:
+            return listed_for(await self._catalog(), model)
+        except ProviderError as error:
+            log.warning("openrouter_catalog_unread", model=model, error=error.message)
+            return None
 
     async def _traits(self, model: str) -> ModelTraits:
-        found: ListedModel | None = listed_for(await self._catalog(), model)
+        found: ListedModel | None = await self._found(model)
         return _UNLISTED if found is None else found.traits
 
     async def model_info(self, model: str) -> ModelInfo:
-        found: ListedModel | None = listed_for(await self._catalog(), model)
+        found: ListedModel | None = await self._found(model)
         if found is None:
             return info_from_traits(model, _UNLISTED, model.endswith(_FREE_SUFFIX))
         return model_info_of(model, found)
@@ -274,7 +318,8 @@ class OpenRouterProvider:
         request at the model's longest answer (131072 tokens for some), so an account with few credits is refused (HTTP
         402) a call whose answer would be short. When the refusal names the longest answer the credits pay for, the
         request is sent once more with that as its ``max_tokens``; a refusal that names none, or less than
-        :data:`_LEAST_AFFORDABLE_TOKENS`, or more than the request asked for, or the second one, is raised."""
+        :data:`_LEAST_AFFORDABLE_TOKENS`, or more than the request asked for, or the second one, is raised. The second
+        request asks for no more than the model's output limit."""
         try:
             return await self._complete_once(request, sink)
         except ProviderCreditError as error:
@@ -286,14 +331,16 @@ class OpenRouterProvider:
                 or (asked is not None and asked <= affordable)
             ):
                 raise
+            lowered: int = min(affordable, (await self._traits(request.model)).max_output_tokens)
             log.warning(
                 "openrouter_max_tokens_lowered",
                 model=request.model,
                 asked_tokens=asked,
                 affordable_tokens=affordable,
+                sent_tokens=lowered,
             )
             await sink(StreamDelta(kind="reset", text=""))
-            return await self._complete_once(request.model_copy(update={"max_output_tokens": affordable}), sink)
+            return await self._complete_once(request.model_copy(update={"max_output_tokens": lowered}), sink)
 
     async def _complete_once(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         traits: ModelTraits = await self._traits(request.model)
@@ -317,4 +364,7 @@ class OpenRouterProvider:
             return await retry_with_reset(attempt, sink, self._policy, "openrouter.chat")
 
     async def aclose(self) -> None:
+        if self._reading is not None:
+            self._reading.cancel()
+            await asyncio.gather(self._reading, return_exceptions=True)
         await self._client.aclose()
