@@ -254,6 +254,11 @@ PRETTY: str = json.dumps(json.dumps({"password": FIELD, "count": 2}, indent=2))
         pprint.pformat({"signing_key": b"0123456789" * 12 + FIELD.encode(), "count": 2}),
         pprint.pformat({"signing_key": "some words " * 12 + FIELD, "count": 2}),
         f"password: b'{FIELD}'",
+        # A string of a program has a letter more (item 3912).
+        f"{{'signing_key': f'{FIELD}', 'count': 2}}",
+        f"{{'password': (Rf'{FIELD}',), 'count': 2}}",
+        f'{{\'password\': fr"""{FIELD}"""}}',
+        f"password: F'{FIELD}'",
         # The same with its end cut off, and with other words after it.
         f"{{'signing_key': 'some words '\n                '{FIELD}",
         f"{{'signing_key': b'some words '\n                b\"it's {FIELD}\\",

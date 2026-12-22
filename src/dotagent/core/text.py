@@ -48,8 +48,8 @@ _SECRET_VALUE: str = (
     r"|(?P<scheme>(?:basic|bearer|token|digest|apikey|api-key|negotiate|ntlm|oauth|key|sso-key|dpop)\s+)?"
     r"(?P<bare>[^\s\"',}]+))"
 )
-# What Python writes before the quote of bytes (``b'…'``) or of another string.
-_PREFIX: str = r"(?:(?:rb?|br?|u)(?=[\"']))?"
+# What stands before the quote of bytes (``b'…'``) or of another string in Python.
+_PREFIX: str = r"(?:(?:r[bf]?|[bf]r?|u)(?=[\"']))?"
 # A secret given by its key's name: ``key=value``, ``KEY='value'``, ``key: value``, ``"key": "value"`` and
 # ``--key=value``; and ``--key value``, an option and its value (one that is not another option).
 _SECRET_FIELDS: tuple[re.Pattern[str], ...] = (
