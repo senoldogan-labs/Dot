@@ -1165,6 +1165,7 @@ async def test_a_one_time_firing_a_crash_cut_before_its_run_is_due_again_unless_
     fired: float = time.time()
     for record in (cut, made):
         thread: ThreadRecord = await runtime.store.create_thread(record.name, SCHEDULE_SOURCE)
+        await runtime.store.link_schedule_thread(thread.id, record.id)
         await runtime.store.record_schedule_fire(record.id, fired, None, thread.id, "starting")
         if record is made:
             await runtime.store.create_run(
