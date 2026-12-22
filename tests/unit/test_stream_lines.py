@@ -33,7 +33,7 @@ async def test_an_event_whose_text_holds_a_line_separator_comes_through_whole() 
     text: str = f"done{_BREAKERS}really"
     event: str = json.dumps({"text": text}, ensure_ascii=False)
     sse = httpx.Response(200, content=f"event: delta\ndata: {event}\n\n".encode())
-    found = [event async for event in iter_sse(sse)]
+    found = [event async for event in iter_sse(sse, {})]
     assert [(event.event, json.loads(event.data)["text"]) for event in found] == [("delta", text)]
     ndjson = httpx.Response(200, content=f"{event}\r\n\n{event}\n".encode())
     assert [line["text"] async for line in iter_ndjson(ndjson, {})] == [text, text]

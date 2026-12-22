@@ -28,6 +28,7 @@ from dotagent.llm.http import (
     iter_sse,
     possible_json_cut,
     raise_for_provider_status,
+    read_json_body,
     reply_parts,
     request_context,
     retry_after_hint,
@@ -42,7 +43,12 @@ log = get_logger(__name__)
 
 # How long to keep reading a stream whose reply is already complete so the connection can be reused.
 _DRAIN_TIMEOUT_S: float = 1.0
-_DRAIN_ERRORS: tuple[type[Exception], ...] = (TimeoutError, ProviderIncompleteReplyError, *transport_error_types())
+_DRAIN_ERRORS: tuple[type[Exception], ...] = (
+    TimeoutError,
+    ProviderIncompleteReplyError,
+    ProviderProtocolError,
+    *transport_error_types(),
+)
 
 
 @dataclass(frozen=True)
@@ -97,7 +103,7 @@ async def stream_model_reply[S](
     try:
         async with client.stream("POST", url, content=body, headers=headers) as response:
             await raise_for_provider_status(response, context, classify)
-            async with aclosing(reply_parts(iter_sse(response), context, mask_error=mask_error)) as events:
+            async with aclosing(reply_parts(iter_sse(response, context), context, mask_error=mask_error)) as events:
                 async for event in events:
                     state, deltas = codec.fold(state, event, context)
                     for delta in deltas:
@@ -226,11 +232,15 @@ async def _json_attempt(
 ) -> JsonObject:
     try:
         response: httpx.Response = await send()
+        try:
+            await raise_for_provider_status(response, context, classify)
+            text: str = await read_json_body(response, context)
+        finally:
+            await response.aclose()
     except transport_error_types() as exc:
         raise wrap_transport_error(exc, context, mask_error=mask_error) from exc
-    await raise_for_provider_status(response, context, classify)
     try:
-        return parse_json_object(response.text, label)
+        return parse_json_object(text, label)
     except JsonParseError as exc:
         # A success whose body is not JSON (a proxy's page, a cut body) breaks the wire format like any other (item
         # 116).
@@ -252,7 +262,7 @@ async def post_json(
     context: JsonObject = request_context(url, payload)
 
     async def send() -> httpx.Response:
-        return await client.post(url, json=payload, headers=headers)
+        return await client.send(client.build_request("POST", url, json=payload, headers=headers), stream=True)
 
     return await retry_async(
         lambda: _unless_out_of_reach(lambda: _json_attempt(send, context, classify, label)),
@@ -277,7 +287,7 @@ async def get_json(
     context: JsonObject = {"url": url}
 
     async def send() -> httpx.Response:
-        return await client.get(url, headers=headers)
+        return await client.send(client.build_request("GET", url, headers=headers), stream=True)
 
     return await retry_async(
         lambda: _unless_out_of_reach(lambda: _json_attempt(send, context, classify, label, mask_error=mask_error)),

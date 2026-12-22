@@ -1,9 +1,10 @@
 """HTTP plumbing shared by all providers: client factory, error mapping, NDJSON and SSE readers."""
 
+import asyncio
 import json
 import re
 import ssl
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import aclosing
 
 import httpx
@@ -42,6 +43,19 @@ _TRANSPORT_ERRORS: tuple[type[Exception], ...] = (httpx.TransportError, httpx.De
 KEEPALIVE_EXPIRY_S: float = 30.0
 
 
+# The most of a provider's answer held at once (item 3747): an error's body is cut there, and past the others the call
+# fails instead of filling memory.
+# A JSON answer may carry a picture as base64, and one line of a stream a whole finished reply.
+ERROR_BODY_BYTES: int = 256 * 1024
+JSON_BODY_BYTES: int = 64 * 1024 * 1024
+STREAM_PART_CHARS: int = 32 * 1024 * 1024
+# The longest an error's body is waited for, and a JSON answer's: the read timeout is for each piece, which a slow drip
+# never reaches.
+ERROR_BODY_TIMEOUT_S: float = 15.0
+JSON_BODY_TIMEOUT_S: float = 120.0
+_ANY_LINE_END: re.Pattern[str] = re.compile(r"[\r\n]")
+
+
 class SseEvent(FrozenModel):
     event: str | None
     data: str
@@ -65,13 +79,72 @@ def request_context(url: str, payload: JsonObject) -> JsonObject:
     return {"url": url, "payload": rendered[:3000]}
 
 
+async def read_json_body(response: httpx.Response, context: JsonObject) -> str:
+    """The body of a successful JSON answer, read as it comes: :class:`ProviderProtocolError` past
+    :data:`JSON_BODY_BYTES`, and a transport error when it has not ended within :data:`JSON_BODY_TIMEOUT_S`."""
+    shown: JsonObject = {**context, "status": response.status_code, "max_bytes": JSON_BODY_BYTES}
+    chunks: list[bytes] = []
+    size: int = 0
+    try:
+        async with asyncio.timeout(JSON_BODY_TIMEOUT_S):
+            async for chunk in response.aiter_bytes():
+                size += len(chunk)
+                if size > JSON_BODY_BYTES:
+                    raise ProviderProtocolError("the provider sent a body over the size Dot reads", shown)
+                chunks.append(chunk)
+    except TimeoutError as exc:
+        raise ProviderTransportError(
+            "the provider's answer did not end in time",
+            {**shown, "timeout_s": JSON_BODY_TIMEOUT_S, "bytes_read": size},
+        ) from exc
+    return b"".join(chunks).decode(response.encoding or "utf-8", errors="replace")
+
+
+async def _read_error_body(response: httpx.Response) -> tuple[str, bool]:
+    """What comes of an error's body within :data:`ERROR_BODY_BYTES` and :data:`ERROR_BODY_TIMEOUT_S`, and whether it
+    was cut there. The status has said what failed already, so a body without end is still the error of its status."""
+    held: bytearray = bytearray()
+    cut: bool = False
+    try:
+        async with asyncio.timeout(ERROR_BODY_TIMEOUT_S):
+            async for chunk in response.aiter_bytes():
+                held += chunk
+                if len(held) > ERROR_BODY_BYTES:
+                    cut = True
+                    break
+    except TimeoutError:
+        cut = True
+    return bytes(held[:ERROR_BODY_BYTES]).decode(response.encoding or "utf-8", errors="replace"), cut
+
+
+def _require_part(chars: int, context: JsonObject) -> None:
+    if chars > STREAM_PART_CHARS:
+        raise ProviderProtocolError(
+            "the provider sent a stream line or event over the size Dot reads",
+            {**context, "max_chars": STREAM_PART_CHARS},
+        )
+
+
+async def _bounded_text(response: httpx.Response, context: JsonObject) -> AsyncIterator[str]:
+    """The text of a stream as it comes, refused once one line of it holds over :data:`STREAM_PART_CHARS`: a line is
+    held until it ends."""
+    open_chars: int = 0
+    async for chunk in response.aiter_text():
+        parts: list[str] = _ANY_LINE_END.split(chunk)
+        lengths: list[int] = [open_chars + len(parts[0]), *(len(part) for part in parts[1:])]
+        _require_part(max(lengths), context)
+        open_chars = lengths[-1]
+        yield chunk
+
+
 async def raise_for_provider_status(response: httpx.Response, context: JsonObject, classify: StatusClassifier) -> None:
     """Raise the provider's typed error for a non-2xx response, including the (redacted) response body."""
     if response.is_success:
         return
-    body_bytes: bytes = await response.aread()
-    body: str = body_bytes.decode("utf-8", errors="replace")
+    body, cut = await _read_error_body(response)
     detail: JsonObject = {**context, "response_body": redact_secrets(body)[:4000]}
+    if cut:
+        detail["response_body_cut"] = True
     raise classify(response.status_code, parse_wire_error(body), parse_retry_after(response.headers), detail)
 
 
@@ -150,7 +223,7 @@ async def iter_ndjson(
     response: httpx.Response, context: JsonObject, *, cut: Callable[[json.JSONDecodeError], bool] | None = None
 ) -> AsyncGenerator[JsonObject]:
     """Yield one JSON object per non-empty line of a newline-delimited JSON stream."""
-    async for line, terminated in framed_lines(response.aiter_text()):
+    async for line, terminated in framed_lines(_bounded_text(response, context)):
         stripped: str = line.strip()
         if stripped == "":
             continue
@@ -166,16 +239,18 @@ async def iter_ndjson(
         yield parsed
 
 
-async def iter_sse(response: httpx.Response) -> AsyncGenerator[SseEvent]:
+async def iter_sse(response: httpx.Response, context: JsonObject) -> AsyncGenerator[SseEvent]:
     """Yield Server-Sent Events (``event:`` + ``data:`` blocks separated by blank lines)."""
     event_name: str | None = None
     data_lines: list[str] = []
-    async for line in stream_lines(response.aiter_text()):
+    data_chars: int = 0
+    async for line in stream_lines(_bounded_text(response, context)):
         if line == "":
             if data_lines:
                 yield SseEvent(event=event_name, data="\n".join(data_lines))
             event_name = None
             data_lines = []
+            data_chars = 0
             continue
         if line.startswith(":"):
             continue
@@ -184,6 +259,8 @@ async def iter_sse(response: httpx.Response) -> AsyncGenerator[SseEvent]:
         if field == "event":
             event_name = cleaned
         elif field == "data":
+            data_chars += len(cleaned) + 1
+            _require_part(data_chars, context)
             data_lines.append(cleaned)
     if data_lines:
         yield SseEvent(event=event_name, data="\n".join(data_lines), at_eof=True)
