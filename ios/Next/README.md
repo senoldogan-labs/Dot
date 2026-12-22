@@ -59,7 +59,8 @@ diagnostics' counts, and the app's counters of each time it was open, `App/PerfC
 alone (`POST /api/phone/metrics`, sent when the app opens) and Settings › Maintenance shows its last seven days. A step's thinking is
 one folded line that a tap opens; the running work is one pill (plain words and clock | Stop | Plan 1/5 | queued |
 helpers done/total), whose plan and people segments open the plan's sheet (`Components/PlanSheet.swift`: "2 of 6 done", where the run
-stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `planAtEnd`) and the
+stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `planAtEnd`; the segment
+goes once every step is done or the run ended done, `planIsOpen`, item 3805) and the
 Helpers sheet; the stream keeps
 no plan card (item 1880) and no row of a run's helpers nor a bot's "Message from" (item 2677: the pill's people segment
 and the switcher strip hold them), but one note, "Scout failed" or "Scout was stopped", for a bot's run that ended so (item

@@ -755,6 +755,19 @@ final class WorkLogTests: XCTestCase {
         XCTAssertNil(planCurrentStep([PlanStep(text: "a", status: "done"), PlanStep(text: "b", status: "skipped")]))
     }
 
+    /// Item 3805 (the owner's shake report): a finished plan leaves the pill over the composer.
+    func testAPlanStandsOverTheComposerOnlyWhileItIsOpen() {
+        let open: [PlanStep] = [PlanStep(text: "Build", status: "done"), PlanStep(text: "Send the link", status: "in_progress")]
+        let over: [PlanStep] = [PlanStep(text: "Build", status: "done"), PlanStep(text: "Send the link", status: "skipped")]
+        for status in ["running", "blocked", "failed", "cancelled"] {
+            XCTAssertTrue(planIsOpen(open, runStatus: status, endReason: nil), status)
+            XCTAssertFalse(planIsOpen(over, runStatus: status, endReason: nil), "every step is done or skipped: \(status)")
+        }
+        XCTAssertFalse(planIsOpen(open, runStatus: "done", endReason: nil), "the run is done, a step left unticked or not")
+        XCTAssertTrue(planIsOpen(open, runStatus: "done", endReason: "owner_wait"), "it goes on once the owner answers")
+        XCTAssertFalse(planIsOpen([], runStatus: "running", endReason: nil))
+    }
+
     // MARK: What the wait at work was asked, for the waiting line (item 3559)
 
     func testTheWaitDetailIsTheOpenWaitCallsArgumentsOnePerLine() {
