@@ -34,6 +34,21 @@ final class ChatSettingsAndVoiceTests: XCTestCase {
         XCTAssertEqual(groups[1].rows.map(\.option.ref), ["ollama:gemma"], "a model without tools cannot run a task")
     }
 
+    /// Items 3759 and 3761: a list that failed in part still brings the models it knows, and says what failed.
+    func testTheModelsThatCameWithAnErrorAreOffered() throws {
+        let part: [ProviderModels] = try JSONDecoder().decode(
+            [ProviderModels].self,
+            from: Data(#"[{"provider":"ollama","models":[{"ref":"ollama:gemma","label":"gemma4","efforts":[],"tools":true}],"error":"Some models could not be read."}]"#.utf8))
+        let none: ModelMarks = ModelMarks(favourites: [], hidden: [])
+        XCTAssertEqual(
+            modelGroups(part, use: .tools, marks: none, defaultRef: nil, chosenRef: nil, showsHidden: false, query: "", filter: .all).flatMap(\.rows).map(\.option.ref),
+            ["ollama:gemma"])
+        XCTAssertEqual(
+            recentRows(part, use: .tools, recent: ["ollama:gemma"], chosenRef: nil, defaultRef: nil, marks: none, showsHidden: false, limit: 4).map(\.option.ref),
+            ["ollama:gemma"])
+        XCTAssertEqual(failedProviders(part).map(\.why), ["Some models could not be read."])
+    }
+
     func testHiddenModelsShowOnlyWhileManagedOrChosenAndTheSearchAndFilterNarrow() throws {
         let marks: ModelMarks = ModelMarks(favourites: [], hidden: ["claude_code:sonnet"])
         let all: [ProviderModels] = try providers()

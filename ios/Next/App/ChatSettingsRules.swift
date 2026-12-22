@@ -75,7 +75,7 @@ enum RunModels: Sendable {
 func choosing(_ mode: ChatModeChoice, in choices: ChatChoices, providers: [ProviderModels]) -> ChatChoices {
     let next: ChatChoices = choices.with(mode: mode.rawValue)
     guard mode != .chat, let ref = next.model else { return next }
-    let option: ModelOption? = providers.filter { $0.error == nil }.flatMap(\.models).first { $0.ref == ref }
+    let option: ModelOption? = providers.flatMap(\.models).first { $0.ref == ref }
     guard let option, !RunModels.tools.admits(option) else { return next }
     return next.with(model: nil, effort: nil).with(speed: "standard")
 }
@@ -162,7 +162,7 @@ struct ModelMarks: Equatable, Sendable {
 }
 
 /// The groups the sheet shows. Only the models `use` admits (a task needs tools, a chat any model; a daemon that does
-/// not say keeps the model); a provider that failed to list or lists none is left out. Hidden models are left out unless the owner
+/// not say keeps the model); a provider that lists none is left out, and one that failed with some models known shows those. Hidden models are left out unless the owner
 /// manages them (or one is the chat's model now); the search keeps a model whose name or reference holds every word;
 /// the filter keeps the favourites or the free ones. Favourites come first in their group.
 func modelGroups(
@@ -172,7 +172,6 @@ func modelGroups(
     // Folded as Settings' search folds (case, accents, the Turkish dotless i); a word may match the provider's name.
     let words: [String] = searchWords(query)
     return providers.compactMap { provider in
-        guard provider.error == nil else { return nil }
         let providerWords: [String] = searchWords(providerTitle(provider.provider) + " " + provider.provider)
         let rows: [ModelRow] = provider.models.compactMap { option in
             guard use.admits(option) else { return nil }
@@ -202,7 +201,7 @@ func recentRows(
     limit: Int
 ) -> [ModelRow] {
     let offered: [String: ModelOption] = Dictionary(
-        providers.filter { $0.error == nil }.flatMap(\.models).map { ($0.ref, $0) }, uniquingKeysWith: { first, _ in first })
+        providers.flatMap(\.models).map { ($0.ref, $0) }, uniquingKeysWith: { first, _ in first })
     var seen: Set<String> = []
     let refs: [String] = ([chosenRef].compactMap { $0 } + recent).filter { seen.insert($0).inserted }
     return refs.compactMap { ref in
@@ -214,7 +213,7 @@ func recentRows(
     .prefix(limit).map { $0 }
 }
 
-/// The providers that listed no model, with the daemon's reason (no key, not installed, refused).
+/// The providers that failed to list all their models, with the daemon's reason (no key, not installed, refused).
 func failedProviders(_ providers: [ProviderModels]) -> [(provider: String, why: String)] {
     providers.compactMap { provider in provider.error.map { (provider.provider, $0) } }
 }
@@ -269,12 +268,12 @@ struct StandingChoices: Equatable, Sendable {
     /// any other mode. Until the models are read the kept values stand as kept.
     func opening(with draft: PhoneDraft, providers: [ProviderModels], defaultModel: String?) -> ChatSettingsDraft {
         let mode: ChatModeChoice = draft.mode.flatMap(ChatModeChoice.init(rawValue:)) ?? .auto
-        func option(_ ref: String?) -> ModelOption? { providers.filter { $0.error == nil }.flatMap(\.models).first { $0.ref == ref } }
+        func option(_ ref: String?) -> ModelOption? { providers.flatMap(\.models).first { $0.ref == ref } }
         var model: String? = draft.model
         var chosen: ModelOption? = option(model ?? defaultModel)
         // A model the daemon no longer offers goes back to its main, once some provider listed its models; until
         // then, and while every provider failed, the kept model stands.
-        if model != nil, chosen == nil, providers.contains(where: { $0.error == nil && !$0.models.isEmpty }) {
+        if model != nil, chosen == nil, providers.contains(where: { !$0.models.isEmpty }) {
             model = nil
             chosen = option(defaultModel)
         }
@@ -495,7 +494,7 @@ let ollamaProvider: String = "ollama"
 /// What a model list shows under the Ollama on the Mac, or `nil` when it did not answer, is not on the Mac, or the
 /// daemon is too old to say (pure).
 func ollamaPullSection(_ providers: [ProviderModels]) -> OllamaPullSection? {
-    guard let ollama = providers.first(where: { $0.provider == ollamaProvider }), ollama.pull == true, ollama.error == nil else { return nil }
+    guard let ollama = providers.first(where: { $0.provider == ollamaProvider }), ollama.pull == true else { return nil }
     return OllamaPullSection(noChatModel: !ollama.models.contains { $0.tools != false }, missing: ollama.missing ?? [])
 }
 

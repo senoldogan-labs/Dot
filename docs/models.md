@@ -70,8 +70,8 @@ provider pressed, starred as in the composer's Chat settings (whose favourites a
 Ollama's service retired stays in Ollama's own list until `ollama rm` removes it, and refuses every question with HTTP
 410: the menu leaves it out and the log names it (`ollama_model_retired`, with the command that removes it), so that it
 does not take Ollama's other models with it (item 1195: `mistral-large-3:675b-cloud`, retired on 2026-11-09, emptied the
-menu of Ollama). A retirement is remembered for 6 hours (item 1309), so the list's refresh does not ask the dead model
-again, and the words of the service are read for the model it says to try (`Try glm-5.3-flash:cloud`): `GET /models`
+menu of Ollama). A retirement is remembered for 6 hours (item 1309), so neither the list's refresh nor a task asks the dead
+model again, and the words of the service are read for the model it says to try (`Try glm-5.3-flash:cloud`): `GET /models`
 gives Ollama's `retired` entries (`model`, `use`, `message`, `since`), and `dotx doctor` has a row for each, which fails
 when `main`, `helpers` or `standby` of your `config.toml` names the model and says which. Dot does not change your
 configuration: the model to use instead is yours to choose, and the row says what the service suggests. A model of your
@@ -303,7 +303,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   `gemma4:cloud`, `qwen3:8b`, `gpt-oss:20b`) have the daemon ask the local Ollama to download the model (`POST
   /api/models/ollama/pull` starts it; Ollama's own `POST /api/pull`, whose progress lines the daemon keeps; `GET
   /api/models/ollama/pulls` reads them, which the page shows until the model is there, then every list reads the
-  models again). It is a local install the owner starts with a click, as `ollama pull` in a terminal: no run and no
+  models again). A model the server fails to describe is missing from the list alone, and the entry's `error` names it and
+  why. It is a local install the owner starts with a click, as `ollama pull` in a terminal: no run and no
   tool can start one, it goes only to an Ollama on this Mac (`localhost` or a loopback address), never to a remote
   server, and a name Ollama cannot take (a space, a shell character) is refused. The pull runs in the daemon, so
   closing the page or the phone does not stop it; a broken connection is tried again (Ollama goes on from what it

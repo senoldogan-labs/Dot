@@ -32,6 +32,10 @@ final class OllamaPullTests: XCTestCase {
             [{"provider":"ollama","models":[{"ref":"ollama:qwen3:8b","label":"qwen3:8b","efforts":[],"tools":true}],"error":null,"pull":true,"missing":[]}]
             """#)
         XCTAssertEqual(ollamaPullSection(providers), OllamaPullSection(noChatModel: false, missing: []))
+        let part: [ProviderModels] = try listed(#"""
+            [{"provider":"ollama","models":[{"ref":"ollama:qwen3:8b","label":"qwen3:8b","efforts":[],"tools":true}],"error":"one is broken","pull":true,"missing":[]}]
+            """#)
+        XCTAssertEqual(ollamaPullSection(part), ollamaPullSection(providers), "a model that cannot be read leaves the Pull")
     }
 
     func testAnOllamaThatDidNotAnswerOrAnOlderDaemonShowsNoPull() throws {

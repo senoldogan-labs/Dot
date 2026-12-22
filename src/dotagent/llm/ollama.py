@@ -12,12 +12,15 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import aclosing
+from dataclasses import dataclass
+from functools import partial
 
 import httpx
 from pydantic import JsonValue
 
 from dotagent.config import OllamaConfig
 from dotagent.core.errors import (
+    ProviderError,
     ProviderHttpError,
     ProviderIncompleteReplyError,
     ProviderProtocolError,
@@ -35,6 +38,8 @@ from dotagent.llm.http import (
     transport_error_types,
     wrap_transport_error,
 )
+from dotagent.llm.kept_facts import FACTS_TTL_S, KeptFacts
+from dotagent.llm.ollama_local import ends_pull
 from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import WireError, classify_ollama, error_from_ollama_stream, wire_error_from_object
 from dotagent.llm.traits import effort_ladder, is_known_label, label_rank
@@ -59,6 +64,10 @@ log = get_logger(__name__)
 # The status Ollama answers for a cloud model its service retired (item 1195): `/api/tags` still lists the model while
 # the account keeps it, and every question of it is refused with this.
 _RETIRED_STATUS: int = 410
+# What it answers for a model it does not have.
+_GONE_STATUS: int = 404
+# How many models are described at once when the list is read: the server may hold dozens.
+_DESCRIBED_AT_ONCE: int = 4
 # How long a retirement is remembered before the model is asked about again (item 1309).
 RETIRED_TTL_S: float = 6 * 3600.0
 # The replacement the service names: "minimax-m2.7 was retired on November 9, 2026. Try glm-5.3-flash:cloud."
@@ -114,6 +123,10 @@ class RetiredModels:
         """The retirements of ``server`` still remembered, by model name."""
         names: list[str] = sorted(model for held_server, model in self._held if held_server == server)
         return tuple(found for found in (self.active(server, name) for name in names) if found is not None)
+
+    def forget(self, server: str, model: str) -> None:
+        """Drop the retirement of ``model``, which the server has again."""
+        self._held.pop((server, model), None)
 
     def forget_unlisted(self, server: str, listed: Sequence[str]) -> None:
         """Drop the retirements of ``server`` whose model it no longer lists (the owner removed it)."""
@@ -428,34 +441,43 @@ def _on_this_mac(base_url: str) -> bool:
 
 
 class OllamaChatModels(FrozenModel):
-    """The ``models`` of a server that can chat, and the names of all it has (``installed``), embedding models too."""
+    """The ``models`` of a server that can chat, the names of all it has (``installed``), embedding models too, and why
+    those it could not describe are missing (``failed``, one line each)."""
 
     models: tuple[ModelInfo, ...]
     installed: tuple[str, ...]
+    failed: tuple[str, ...]
 
 
-class DescribedModels(FrozenModel):
-    """What the server said of each model it lists: the ``models`` it described, and the ``retired`` ones its cloud
-    service no longer serves, each with the server's words."""
+@dataclass(frozen=True)
+class DescribedModels:
+    """What the server said of each model it lists: the ``models`` it described, the ``retired`` ones its cloud service
+    no longer serves, each with the server's words, and the ``failed`` ones, each with why it was not described."""
 
     models: tuple[ModelInfo, ...]
     retired: tuple[tuple[str, str], ...]
+    failed: tuple[tuple[str, ProviderError], ...]
 
 
 def described_models(names: Sequence[str], outcomes: Sequence[ModelInfo | BaseException]) -> DescribedModels:
     """The models of ``names`` that ``outcomes`` (their descriptions, in the same order) describe. A model refused as
-    retired (HTTP 410, item 1195) is set apart with the server's words; any other failure is raised, as the list cannot
-    be told without it."""
+    retired (HTTP 410, item 1195) and one the provider failed to describe are set apart; one the server no longer has
+    (404: removed since it was listed) is left out; a failure that is not the provider's is raised."""
     models: list[ModelInfo] = []
     retired: list[tuple[str, str]] = []
+    failed: list[tuple[str, ProviderError]] = []
     for name, outcome in zip(names, outcomes, strict=True):
-        if isinstance(outcome, ProviderHttpError) and outcome.status == _RETIRED_STATUS:
-            retired.append((name, outcome.message))
-        elif isinstance(outcome, BaseException):
-            raise outcome
-        else:
+        if isinstance(outcome, ModelInfo):
             models.append(outcome)
-    return DescribedModels(models=tuple(models), retired=tuple(retired))
+        elif isinstance(outcome, ProviderHttpError) and outcome.status == _RETIRED_STATUS:
+            retired.append((name, outcome.message))
+        elif isinstance(outcome, ProviderHttpError) and outcome.status == _GONE_STATUS:
+            continue
+        elif isinstance(outcome, ProviderError):
+            failed.append((name, outcome))
+        else:
+            raise outcome
+    return DescribedModels(models=tuple(models), retired=tuple(retired), failed=tuple(failed))
 
 
 class OllamaProvider:
@@ -468,7 +490,7 @@ class OllamaProvider:
         self._headers: dict[str, str] = {"Content-Type": "application/json"}
         if api_key:
             self._headers["Authorization"] = f"Bearer {api_key}"
-        self._details_cache: dict[str, OllamaModelDetails] = {}
+        self._facts: KeptFacts[OllamaModelDetails] = KeptFacts(FACTS_TTL_S, time.monotonic)
         self._places: CallPlaces = CallPlaces(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=20.0)
         self._list_policy: RetryPolicy = (
@@ -490,18 +512,16 @@ class OllamaProvider:
         )
 
     async def _details(self, model: str) -> OllamaModelDetails:
-        cached: OllamaModelDetails | None = self._details_cache.get(model)
-        if cached is not None:
-            return cached
+        return await self._facts.get(model, partial(self._shown, model))
+
+    async def _shown(self, model: str) -> OllamaModelDetails:
         try:
             shown: JsonObject = await self._post_json("/api/show", {"model": model}, "ollama.show")
         except ProviderHttpError as error:
             if error.status == _RETIRED_STATUS:
                 self._retired.note(self._config.base_url, model, error.message)
             raise
-        details: OllamaModelDetails = parse_model_details(model, shown)
-        self._details_cache[model] = details
-        return details
+        return parse_model_details(model, shown)
 
     async def model_info(self, model: str) -> ModelInfo:
         return (await self._details(model)).info
@@ -529,16 +549,25 @@ class OllamaProvider:
         """The models the server has and can describe. A cloud model Ollama's service retired is left out and logged
         (:func:`described_models`, item 1195), so that it does not take the rest of the list with it; it is
         remembered for :data:`RETIRED_TTL_S`, not asked about at every refresh of the list, and :meth:`retired` says
-        which (item 1309). Any other failure fails the list as before."""
-        return await self._described(await self.installed_names())
+        which (item 1309). Any other failure fails the list: who asks takes a model it lacks as one the server lacks."""
+        described: DescribedModels = await self._described(await self.installed_names())
+        if described.failed:
+            raise described.failed[0][1]
+        return described.models
 
-    async def _described(self, names: tuple[str, ...]) -> tuple[ModelInfo, ...]:
+    async def _described(self, names: tuple[str, ...]) -> DescribedModels:
         """The models of ``names``, the server's list, that it can describe (:meth:`list_models`)."""
         server: str = self._config.base_url
         self._retired.forget_unlisted(server, names)
         asked: tuple[str, ...] = tuple(name for name in names if self._retired.active(server, name) is None)
+        places: asyncio.Semaphore = asyncio.Semaphore(_DESCRIBED_AT_ONCE)
+
+        async def described_one(name: str) -> ModelInfo:
+            async with places:
+                return await self.model_info(name)
+
         outcomes: list[ModelInfo | BaseException] = await asyncio.gather(
-            *(self.model_info(name) for name in asked), return_exceptions=True
+            *(described_one(name) for name in asked), return_exceptions=True
         )
         described: DescribedModels = described_models(asked, outcomes)
         for name, message in described.retired:
@@ -546,29 +575,33 @@ class OllamaProvider:
             log.warning(
                 "ollama_model_retired", model=name, error=message, use=retirement.use, remove=f"ollama rm {name}"
             )
-        return described.models
+        for name, error in described.failed:
+            log.warning("ollama_model_not_described", model=name, error=error.message)
+        return described
 
     async def chat_models(self) -> OllamaChatModels:
         """The models of :meth:`list_models` that can chat: an embedding model (Dot's notes use one) is left out, as
         no conversation can run on it (item 2203); with every name the server listed, read once, so that what it
-        lacks is told from the same answer."""
+        lacks is told from the same answer. One model that cannot be described does not take the others with it: it is
+        named in ``failed`` (item 3759), and only when none was described is its failure raised."""
         names: tuple[str, ...] = await self.installed_names()
-        listed: tuple[ModelInfo, ...] = await self._described(names)
-        details: list[OllamaModelDetails] = [await self._details(info.id) for info in listed]
-        chat: tuple[ModelInfo, ...] = tuple(
-            info for info, described in zip(listed, details, strict=True) if described.chat
-        )
-        return OllamaChatModels(models=chat, installed=names)
+        described: DescribedModels = await self._described(names)
+        if described.failed and not described.models:
+            raise described.failed[0][1]
+        details: list[OllamaModelDetails] = [await self._details(info.id) for info in described.models]
+        chat: tuple[ModelInfo, ...] = tuple(one.info for one in details if one.chat)
+        failed: tuple[str, ...] = tuple(f"{name}: {error.message}" for name, error in described.failed)
+        return OllamaChatModels(models=chat, installed=names, failed=failed)
 
     def on_this_mac(self) -> bool:
         """Whether the server is the Ollama on this Mac, the one the owner may pull models into from Dot's pages."""
         return _on_this_mac(self._config.base_url)
 
     async def pull(self, model: str, sink: Callable[[JsonObject], Awaitable[None]]) -> None:
-        """Ask the server to pull ``model`` (``POST /api/pull``) and hand each line of its progress to ``sink``, the
-        last one ``status: success`` or an ``error``. A refusal raises the provider's typed error and a broken
-        connection :class:`ProviderTransportError`; the caller decides whether to try again (Ollama goes on from what
-        it already has)."""
+        """Ask the server to pull ``model`` (``POST /api/pull``) and hand each line of its progress to ``sink``, up to
+        the first ``status: success`` or ``error``: a connection that breaks after it breaks nothing. A
+        refusal raises the provider's typed error and a broken connection :class:`ProviderTransportError`; the caller
+        decides whether to try again (Ollama goes on from what it already has)."""
         url: str = self._url("/api/pull")
         payload: JsonObject = {"model": model, "stream": True}
         context: JsonObject = request_context(url, payload)
@@ -577,14 +610,23 @@ class OllamaProvider:
                 await raise_for_provider_status(response, context, classify_ollama)
                 async for line in iter_ndjson(response, context):
                     await sink(line)
+                    if ends_pull(line):
+                        break
         except transport_error_types() as exc:
             raise wrap_transport_error(exc, context) from exc
 
-    def forget_details(self) -> None:
-        """Forget what ``/api/show`` said of each model: a model pulled again may be another build under its name."""
-        self._details_cache.clear()
+    def pulled(self, model: str) -> None:
+        """Forget what the server said of its models before ``model`` was pulled: it may be another build under its
+        name, and it is there now."""
+        self._facts.forget()
+        self._retired.forget(self._config.base_url, model)
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
+        """One reply. A model known as retired is refused with the service's words, unasked (item 3759)."""
+        server: str = self._config.base_url
+        known: Retirement | None = self._retired.active(server, request.model)
+        if known is not None:
+            raise ProviderHttpError(known.message, _RETIRED_STATUS, {"model": request.model, "use": known.use})
         details: OllamaModelDetails = await self._details(request.model)
         payload: JsonObject = build_chat_payload(request, details, self._config)
         url: str = self._url("/api/chat")
@@ -593,7 +635,14 @@ class OllamaProvider:
         async def attempt() -> ModelReply:
             return await self._stream_once(url, payload, context, request.model, sink)
 
-        return await retry_with_reset(self._places.each_try(request.rank, attempt), sink, self._policy, "ollama.chat")
+        try:
+            return await retry_with_reset(
+                self._places.each_try(request.rank, attempt), sink, self._policy, "ollama.chat"
+            )
+        except ProviderHttpError as error:
+            if error.status == _RETIRED_STATUS:
+                self._retired.note(server, request.model, error.message)
+            raise
 
     async def _stream_once(
         self, url: str, payload: JsonObject, context: JsonObject, model: str, sink: DeltaSink

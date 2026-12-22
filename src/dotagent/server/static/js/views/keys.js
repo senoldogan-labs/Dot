@@ -417,6 +417,8 @@ function buildProvider(initial, isDisposed, host) {
     const main = getSnapshot().status?.models.main ?? "";
     const roleOf = (ref) => ROLES.find((role) => getSnapshot().status?.models[role.id] === ref);
     modelBox.replaceChildren(
+      // A list that failed in part says so over the models it has (items 3759 and 3761).
+      ...(entry.error === null ? [] : [el("div", { class: "note" }, icon("info"), el("span", null, entry.error))]),
       ...entry.models.map((model) => {
         const chips = [
           roleOf(model.ref) === undefined ? null : el("span", { class: "chip b-accent" }, roleOf(model.ref).label),

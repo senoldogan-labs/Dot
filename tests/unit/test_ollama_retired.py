@@ -16,7 +16,7 @@ from dotagent.llm.ollama import (
     described_models,
     suggested_replacement,
 )
-from dotagent.llm.types import ModelInfo
+from dotagent.llm.types import ChatRequest, ModelInfo, StreamDelta, user_message
 from dotagent.server.routes_system import _provider_models
 from dotagent.server.views import ProviderModels
 
@@ -48,10 +48,14 @@ def test_a_retired_model_is_set_apart_with_the_servers_words_and_the_others_are_
     assert described.retired == ((names[1], _RETIRED),)
 
 
-def test_any_other_failure_fails_the_list() -> None:
+def test_a_model_that_cannot_be_described_is_set_apart_with_why_and_one_removed_meanwhile_is_left_out() -> None:
     refused: ProviderHttpError = ProviderHttpError("provider answered HTTP 500: boom", 500, {})
-    with pytest.raises(ProviderHttpError, match="HTTP 500"):
-        described_models(("a", "b"), [_info("a"), refused])
+    gone: ProviderHttpError = ProviderHttpError("provider answered HTTP 404: model 'c' not found", 404, {})
+    described: DescribedModels = described_models(("a", "b", "c"), [_info("a"), refused, gone])
+    assert [info.id for info in described.models] == ["a"]
+    assert described.failed == (("b", refused),) and described.retired == ()
+    with pytest.raises(ValueError, match="a fault of Dot's"):
+        described_models(("a",), [ValueError("a fault of Dot's own")])
 
 
 # ------------------------------------------------------------------ remembered for a while, named, and said (item 1309)
@@ -76,11 +80,15 @@ class _Server:
     def __init__(self) -> None:
         self.shown: list[str] = []
         self.listed: tuple[str, ...] = _LISTED
+        self.chats: int = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/tags":
             return httpx.Response(200, json={"models": [{"name": name} for name in self.listed]})
         asked: str = json.loads(request.content)["model"]
+        if request.url.path == "/api/chat":
+            self.chats += 1
+            return httpx.Response(410, json={"error": _WORDS})
         self.shown.append(asked)
         if asked == "minimax-m2.7:cloud":
             return httpx.Response(410, json={"error": _WORDS})
@@ -146,6 +154,40 @@ async def test_a_model_the_owner_removed_is_forgotten_and_a_call_of_a_retired_mo
         server.listed = ("gemma4:cloud",)
         await provider.list_models()
         assert provider.retired() == ()
+    finally:
+        await provider.aclose()
+
+
+async def test_a_model_retired_after_it_was_described_is_remembered_from_its_chat_and_not_asked_again() -> None:
+    """Item 3759: only ``/api/show`` told of a retirement, so a model described before it was asked at every step."""
+    server: _Server = _Server()
+    provider: OllamaProvider = _provider(server, RetiredModels())
+    request: ChatRequest = ChatRequest(
+        model="gemma4:cloud",
+        messages=(user_message("Say OK.", ()),),
+        tools=(),
+        temperature=None,
+        max_output_tokens=None,
+        effort="off",
+        speed="standard",
+        session_key="s",
+        cache_mark=None,
+        prompt_reuse="single",
+    )
+
+    async def discard(delta: StreamDelta) -> None:
+        return None
+
+    try:
+        await provider.model_info("gemma4:cloud")
+        for _ in range(2):
+            with pytest.raises(ProviderHttpError, match=r"Try glm-5\.3-flash:cloud") as refused:
+                await provider.complete(request, discard)
+            assert refused.value.status == 410
+        assert server.chats == 1
+        assert [(one.model, one.use) for one in provider.retired()] == [("gemma4:cloud", "glm-5.3-flash:cloud")]
+        provider.pulled("gemma4:cloud")
+        assert provider.retired() == (), "a model pulled again is there again"
     finally:
         await provider.aclose()
 

@@ -86,13 +86,12 @@ class OllamaPulls:
         try:
             await retry_async(once, _transport, _no_hint, _PULL_RETRY, "ollama.pull")
         except DotError as error:
-            log.warning("ollama_pull_failed", model=model, error=error.message, context=error.context)
+            log.warning("ollama_pull_broke", model=model, error=error.message, context=error.context)
             self._states[model] = failed_pull(self._states[model], _said(error), time.time())
-            return
         self._states[model] = unfinished_pull(self._states[model], time.time())
         ended: PullState = self._states[model]
         if ended.error is None:
-            (await self._provider()).forget_details()
+            (await self._provider()).pulled(model)
             log.info("ollama_pull_done", model=model)
         else:
             log.warning("ollama_pull_failed", model=model, error=ended.error)
