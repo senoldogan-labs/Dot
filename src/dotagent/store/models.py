@@ -1021,6 +1021,15 @@ class MemoryRecord(FrozenModel):
     kind_by: KindBy | None = None
 
 
+class SeenNote(FrozenModel):
+    """A note as it was read before a change of it was judged (item 3813): the write is refused when the note is no
+    longer that. ``tags`` are its tags, which a retag changes without moving ``updated_at``; ``None`` leaves them out,
+    for the owner's own edit, whose word replaces whatever tags the note has."""
+
+    updated_at: float
+    tags: tuple[str, ...] | None
+
+
 class MemoryRewrite(FrozenModel):
     """What a run's rewrite of a note did: the note as it stands, and whether the rewrite only waits beside it for the
     owner (``proposed``) because the note is the owner's."""
