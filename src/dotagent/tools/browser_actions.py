@@ -75,6 +75,11 @@ _NEEDED: tuple[str, ...] = (_OPEN, _SNAPSHOT, _ACT)
 # A replay is as many browser calls as its batches, each with its own limit, and may wait for the owner's answers.
 _RUN_TIMEOUT_S: float = 1800.0
 _SAVE_TIMEOUT_S: float = 30.0
+_UNLOGGED: str = "Note: the audit log could not be written. What follows stands."
+_NOT_HELD: str = (
+    "that resume is not this chat's, or was used: call browser_action_run without resume to start the action "
+    "from its first page, or do the rest with browser_act."
+)
 
 if TYPE_CHECKING:
     from dotagent.browser.session import BrowserSession
@@ -109,9 +114,35 @@ class RunArgs(ToolArgs):
         return self
 
 
-async def _audit(action: SiteAction, run_id: str, event: AuditEvent, batch: int, seconds: float, detail: str) -> None:
-    line = audit_now(run_id, action.version, event, batch, seconds, detail)
-    await asyncio.to_thread(append_audit, site_actions_dir(), action.site, action.name, line)
+class _AuditLog:
+    """The audit log as one tool call writes it. A line records what is decided already, so one that cannot be written
+    changes none of it: it is logged, and the call's result says so."""
+
+    def __init__(self) -> None:
+        self._unwritten: bool = False
+
+    async def write(
+        self, action: SiteAction, run_id: str, event: AuditEvent, batch: int, seconds: float, detail: str
+    ) -> None:
+        line = audit_now(run_id, action.version, event, batch, seconds, detail)
+        try:
+            await asyncio.to_thread(append_audit, site_actions_dir(), action.site, action.name, line)
+        except OSError as error:
+            self._unwritten = True
+            _log.warning(
+                "site_action_audit_unwritten",
+                site=action.site,
+                action=action.name,
+                audit_event=event,
+                run_id=run_id,
+                error=f"{type(error).__name__}: {error}",
+            )
+
+    def noted(self, result: ToolResult) -> ToolResult:
+        """``result``, its kind as it was, saying first that a line of this call is missing."""
+        if not self._unwritten:
+            return result
+        return result.model_copy(update={"text": f"{_UNLOGGED}\n\n{result.text}"})
 
 
 def _holds_secret(action: SiteAction, known: Sequence[str]) -> bool:
@@ -155,13 +186,17 @@ async def _save(args: SaveArgs, ctx: ToolContext) -> ToolResult:
             "keeps. Leave out the batch it is in."
         )
     placed: SiteAction = await asyncio.to_thread(write_next, site_actions_dir(), kept)
-    await _audit(placed, ctx.run_id, "saved", 0, 0.0, f"{len(placed.batches)} batches from the chat's trail")
+    audit: _AuditLog = _AuditLog()
+    await audit.write(placed, ctx.run_id, "saved", 0, 0.0, f"{len(placed.batches)} batches from the chat's trail")
     _log.info("site_action_saved", site=placed.site, action=placed.name, version=placed.version, run_id=ctx.run_id)
     params: str = ", ".join(param.name for param in placed.params) or "none"
-    return ok(
-        f"Saved the site action {placed.site}/{placed.name} as version {placed.version}: {len(placed.batches)} "
-        f"batch(es), parameters {params}. browser_open of {placed.site} names it from now on, and browser_action_run "
-        "replays it, each step judged as a browser_act call. Tell the owner, in a line, that you saved it."
+    return audit.noted(
+        ok(
+            f"Saved the site action {placed.site}/{placed.name} as version {placed.version}: {len(placed.batches)} "
+            f"batch(es), parameters {params}. browser_open of {placed.site} names it from now on, and "
+            "browser_action_run replays it, each step judged as a browser_act call. Tell the owner, in a line, that "
+            "you saved it."
+        )
     )
 
 
@@ -227,13 +262,24 @@ def _refs(batch: ActionBatch, peeked: PeekedLines | None, fix: _Fix | None) -> t
 
 @dataclass(frozen=True, slots=True)
 class _Replay:
-    """What a replay works with: its action and values, its calls, and its clock."""
+    """What a replay works with: its action and values, its calls, its clock, its audit log, and the resume it goes on
+    from (``None`` for a replay from the start)."""
 
     action: SiteAction
     values: Mapping[str, str]
     nested: NestedCalls
     ctx: ToolContext
     started: float
+    audit: _AuditLog
+    held: Resume | None
+
+
+def _claimed(replay: _Replay, batch: int) -> bool:
+    """A resumed replay claims its resume as its first batch is about to go: ``False`` when another call has."""
+    held: Resume | None = replay.held
+    if held is None or held.batch != batch:
+        return True
+    return replay.ctx.browser.site_trail.claim_resume(replay.ctx.thread_id, held)
 
 
 def _went(action: SiteAction, upto: int) -> str:
@@ -257,13 +303,13 @@ async def _stopped_by(replay: _Replay, refused: bool, text: str, batch: int, wri
     seconds: float = time.monotonic() - replay.started
     healed_line: str = _written_line(action, written)
     if refused:
-        await _audit(action, replay.ctx.run_id, "refused", batch + 1, seconds, text[:200])
+        await replay.audit.write(action, replay.ctx.run_id, "refused", batch + 1, seconds, text[:200])
         return refuse(
             f"The replay of {action.site}/{action.name} stopped at batch {batch + 1}: its call was refused, and the "
             f"refusal stands ({_went(action, batch)}). Do not replay it again or do that step another way."
             f"{healed_line}\n\n{text}"
         )
-    await _audit(action, replay.ctx.run_id, "failed", batch + 1, seconds, text[:200])
+    await replay.audit.write(action, replay.ctx.run_id, "failed", batch + 1, seconds, text[:200])
     return mark_untrusted(
         fail(
             f"The replay of {action.site}/{action.name} failed at batch {batch + 1} ({_went(action, batch)}; batch "
@@ -292,7 +338,9 @@ async def _missed(replay: _Replay, batch: int, missed: _Missed, page: str) -> To
             values=tuple(replay.values.items()),
         ),
     )
-    await _audit(action, ctx.run_id, "missed", batch + 1, time.monotonic() - replay.started, f"step {missed.step + 1}")
+    await replay.audit.write(
+        action, ctx.run_id, "missed", batch + 1, time.monotonic() - replay.started, f"step {missed.step + 1}"
+    )
     step = action.batches[batch].steps[missed.step]
     wanted: str = describe_target(target) if target is not None else "(no element)"
     return mark_untrusted(
@@ -336,7 +384,7 @@ def batch_over_cap(action: SiteAction, start: int, limit: int) -> int | None:
     )
 
 
-async def _over_cap(action: SiteAction, start: int, ctx: ToolContext) -> ToolResult | None:
+async def _over_cap(action: SiteAction, start: int, ctx: ToolContext, audit: _AuditLog) -> ToolResult | None:
     """The refusal of a replay that holds a batch the batch cap would cut, made before any step runs; ``None`` when
     every batch fits."""
     limit: int = ctx.runtime.config.browser.max_batch_steps
@@ -344,7 +392,7 @@ async def _over_cap(action: SiteAction, start: int, ctx: ToolContext) -> ToolRes
     if over is None:
         return None
     steps: int = len(action.batches[over].steps)
-    await _audit(
+    await audit.write(
         action, ctx.run_id, "failed", over + 1, 0.0, f"batch {over + 1} has {steps} steps, over the cap {limit}"
     )
     return fail(
@@ -372,7 +420,8 @@ async def _heal(replay: _Replay, batch: int, fix: _Fix, locator: Locator, flags:
             "was written"
         )
     placed: SiteAction = await asyncio.to_thread(write_next, site_actions_dir(), kept)
-    await _audit(placed, replay.ctx.run_id, "healed", batch + 1, time.monotonic() - replay.started, placed.note)
+    seconds: float = time.monotonic() - replay.started
+    await replay.audit.write(placed, replay.ctx.run_id, "healed", batch + 1, seconds, placed.note)
     _log.info("site_action_healed", site=placed.site, action=placed.name, version=placed.version, note=placed.note)
     return placed
 
@@ -456,7 +505,8 @@ async def _resolve_batch(
         return await _stopped_by(replay, again.refused, again.text, batch, written)
     found = _refs(step_batch, replay.ctx.browser.peek_lines(replay.ctx.thread_id), fix)
     if isinstance(found, _Missed):
-        return await _missed(replay, batch, found, again.text)
+        # A new resume takes this one's place, so this one is claimed first: a call that lost it keeps none.
+        return await _missed(replay, batch, found, again.text) if _claimed(replay, batch) else fail(_NOT_HELD)
     return found
 
 
@@ -495,7 +545,7 @@ async def _heal_batch(
     if isinstance(healing, str):
         # The batch went; the batches after it wait, as the action was not mended.
         seconds: float = time.monotonic() - replay.started
-        await _audit(replay.action, replay.ctx.run_id, "failed", batch + 1, seconds, healing)
+        await replay.audit.write(replay.action, replay.ctx.run_id, "failed", batch + 1, seconds, healing)
         return _unhealed_result(replay.action, batch, healing, result.text)
     return healing
 
@@ -515,6 +565,8 @@ async def _replay_batch(
     found = await _resolve_batch(replay, batch, peeked, fix, written)
     if isinstance(found, ToolResult):
         return found
+    if not _claimed(replay, batch):
+        return fail(_NOT_HELD)
     sent = await _send_batch(replay, batch, found, written)
     if isinstance(sent, ToolResult):
         return sent
@@ -538,20 +590,20 @@ async def _replay(replay: _Replay, start: int, fix: _Fix | None, page: str) -> T
         last, written = step_out
     seconds: float = time.monotonic() - replay.started
     detail: str = f"batches {start + 1} to {len(action.batches)}"
-    await _audit(written or action, replay.ctx.run_id, "ran", 0, seconds, detail)
+    await replay.audit.write(written or action, replay.ctx.run_id, "ran", 0, seconds, detail)
     return _replayed_result(action, start, seconds, written, last)
 
 
-async def _start(args: RunArgs, ctx: ToolContext, nested: NestedCalls) -> ToolResult:
+async def _start(args: RunArgs, ctx: ToolContext, nested: NestedCalls, audit: _AuditLog) -> ToolResult:
     site: str = site_of(f"https://{args.site.strip().lower()}/")
     action: SiteAction | None = await asyncio.to_thread(newest, site_actions_dir(), site, slug_of(args.name))
     if action is None:
         return fail(f"there is no site action {site}/{args.name}: browser_open of the site names the ones it has.")
     filled_values(action, args.params)
-    too_long: ToolResult | None = await _over_cap(action, 0, ctx)
+    too_long: ToolResult | None = await _over_cap(action, 0, ctx, audit)
     if too_long is not None:
         return too_long
-    replay: _Replay = _Replay(action, dict(args.params), nested, ctx, time.monotonic())
+    replay: _Replay = _Replay(action, dict(args.params), nested, ctx, time.monotonic(), audit, None)
     current: str = ctx.browser.current_url(ctx.thread_id) or ""
     first: NestedResult = (
         await nested.call(_SNAPSHOT, {})
@@ -563,13 +615,18 @@ async def _start(args: RunArgs, ctx: ToolContext, nested: NestedCalls) -> ToolRe
     return await _replay(replay, 0, None, first.text)
 
 
-async def _resume(args: RunArgs, ctx: ToolContext, nested: NestedCalls, token: str, ref: str) -> ToolResult:
-    held: Resume | None = ctx.browser.site_trail.take_resume(ctx.thread_id, token)
+async def _resume(
+    args: RunArgs, ctx: ToolContext, nested: NestedCalls, audit: _AuditLog, token: str, ref: str
+) -> ToolResult:
+    """Go on from a resume. Everything is checked while it is only looked at, so a call that sends nothing leaves it."""
+    held: Resume | None = ctx.browser.site_trail.held_resume(ctx.thread_id, token)
+    if held is None:
+        return fail(_NOT_HELD)
     site: str = site_of(f"https://{args.site.strip().lower()}/")
-    if held is None or (held.site, held.name) != (site, args.name):
+    if (held.site, held.name) != (site, args.name):
         return fail(
-            "that resume is not this chat's, or was used: call browser_action_run without resume to start the action "
-            "from its first page, or do the rest with browser_act."
+            f"that resume is of {held.site}/{held.name}, not {site}/{args.name}: nothing was sent. Call again with "
+            "its site and name."
         )
     action: SiteAction | None = await asyncio.to_thread(newest, site_actions_dir(), site, slug_of(args.name))
     if action is None or action.version != held.version:
@@ -579,10 +636,10 @@ async def _resume(args: RunArgs, ctx: ToolContext, nested: NestedCalls, token: s
             "the tab is not where the replay stopped: nothing was sent. Start the action again without resume, or do "
             "the rest with browser_act."
         )
-    too_long: ToolResult | None = await _over_cap(action, held.batch, ctx)
+    too_long: ToolResult | None = await _over_cap(action, held.batch, ctx, audit)
     if too_long is not None:
         return too_long
-    replay: _Replay = _Replay(action, dict(held.values), nested, ctx, time.monotonic())
+    replay: _Replay = _Replay(action, dict(held.values), nested, ctx, time.monotonic(), audit, held)
     return await _replay(replay, held.batch, _Fix(held.step, ref.strip()), "")
 
 
@@ -597,9 +654,10 @@ async def _run(args: RunArgs, ctx: ToolContext) -> ToolResult:
     absent: list[str] = [name for name in _NEEDED if name not in offered]
     if absent:
         return fail(f"browser_action_run needs {', '.join(absent)}, which this run was not given. Nothing ran.")
+    audit: _AuditLog = _AuditLog()
     if args.resume is not None and args.fix is not None:
-        return await _resume(args, ctx, nested, args.resume, args.fix)
-    return await _start(args, ctx, nested)
+        return audit.noted(await _resume(args, ctx, nested, audit, args.resume, args.fix))
+    return audit.noted(await _start(args, ctx, nested, audit))
 
 
 def _run_tool() -> RegisteredTool:

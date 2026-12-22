@@ -821,13 +821,16 @@ same ancestors; its place among them only while there are as many as when it was
 button left of two is not the second). Anything else is a miss, never a guess: `Account 1234` is not taken for `Account 5678`. A miss is read once more (a page still drawing),
 then the replay stops before the batch, sends nothing of it, and hands the model the step and the page with a
 **resume**. `browser_action_run` with that `resume` and `fix` (the ref of the element meant) goes on from that batch,
-only while the tab is where the replay stopped and only once; the element must have the step's role. When the batch
+only while the tab is where the replay stopped and only once; the element must have the step's role. The resume is used
+as that batch goes: a call refused before it (another site or name, a moved tab, a `fix` of another role) sends nothing
+and leaves it for the next call. When the batch
 goes through, the action's next version keeps the new locator (`source` `heal`, with a note of the step and both
 locators), and the result says so, also when a later batch of that replay fails. A heal is held to a save's rules: a
 batch the gate weighed with a flag a save refuses (a deletion, a payment, a login) may still go through as the gate
 allows, but writes no version, and the replay stops after it; a secret Dot keeps in the new locator refuses the version,
 and a value filled from the vault is masked in it. `audit.jsonl` beside the versions has a line for every save, replay, refusal,
-failure, miss and heal: when, which run, which version, which batch, how long.
+failure, miss and heal: when, which run, which version, which batch, how long. A line that cannot be written (a full
+disk, a refused write) changes nothing of what happened: the call's result says the audit log could not be written.
 
 ### A schedule's recorded steps
 
