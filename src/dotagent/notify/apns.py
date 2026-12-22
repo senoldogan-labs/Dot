@@ -115,6 +115,11 @@ class ApnsError(DotError):
     """APNs refused a push, or could not be reached."""
 
 
+class ApnsNotSent(ApnsError):
+    """A push that surely did not reach the phone: APNs was not connected to, or answered that it did not take it
+    (item 3880)."""
+
+
 class ApnsTransport(Protocol):
     """Where a push goes: APNs over HTTP/2, or a stand-in in the tests."""
 
@@ -278,6 +283,9 @@ class HttpTransport:
 
         try:
             answer: httpx.Response = await self._client.post(url, headers=dict(headers), content=body)
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as error:
+            # Raised before the request is written. Any later failure may have delivered it.
+            raise ApnsNotSent("APNs could not be connected to", {"url": url, "error": str(error)}) from error
         except httpx.HTTPError as error:
             raise ApnsError("APNs could not be reached", {"url": url, "error": str(error)}) from error
         if answer.status_code == 200:

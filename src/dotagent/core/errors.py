@@ -562,6 +562,10 @@ class ChannelError(DotError):
     one, a code that is wrong, Messages refusing or not answering."""
 
 
+class ChannelNotSent(ChannelError):
+    """A message of a channel that surely did not go, so that sending it again cannot make it go twice (item 3880)."""
+
+
 class VoiceError(DotError):
     """This Mac could not write down what the owner said (items 626, 969). The message is for the owner, in plain words,
     and says what to do; ``context["code"]`` is what a page tells it by: ``unavailable`` (this Mac cannot write down),

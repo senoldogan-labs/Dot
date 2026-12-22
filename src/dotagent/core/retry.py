@@ -5,6 +5,7 @@ import random
 import time
 from collections.abc import Awaitable, Callable
 
+from dotagent.core.errors import DotError
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 
@@ -87,3 +88,62 @@ async def retry_async[T](
             )
             await sleep(delay)
     return await operation()
+
+
+def _no_hint(error: Exception) -> None:
+    return None
+
+
+def _without_context(text: str) -> str:
+    """The message of a ``DotError``'s words: its context may hold an address that is a key (a phone's push token)."""
+    return text.partition(" | context=")[0]
+
+
+class LaterTries:
+    """Tries again, each in a task of its own, what surely did not go the first time, so that whoever sent it goes on
+    with the next thing (item 3880). The first try is the caller's; ``policy`` says how many follow, the first of them
+    after its ``base_delay_s``."""
+
+    def __init__(self, policy: RetryPolicy) -> None:
+        self._policy: RetryPolicy = policy
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    def add(
+        self,
+        label: str,
+        operation: Callable[[], Awaitable[None]],
+        is_retryable: Callable[[Exception], bool],
+        gave_up: Callable[[DotError], None],
+    ) -> None:
+        """Run ``operation`` again until it ends, fails in a way ``is_retryable`` refuses, or the tries are used up;
+        ``gave_up`` is told the last error."""
+        task: asyncio.Task[None] = asyncio.create_task(
+            self._run(label, operation, is_retryable, gave_up), name=f"later-{label}"
+        )
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _run(
+        self,
+        label: str,
+        operation: Callable[[], Awaitable[None]],
+        is_retryable: Callable[[Exception], bool],
+        gave_up: Callable[[DotError], None],
+    ) -> None:
+        await asyncio.sleep(self._policy.base_delay_s)
+        try:
+            await retry_async(operation, is_retryable, _no_hint, self._policy, label, mask_error=_without_context)
+        except DotError as error:
+            gave_up(error)
+        except Exception:
+            log.exception("later_try_failed", label=label)
+
+    async def settled(self) -> None:
+        """Wait until no try is left."""
+        while self._tasks:
+            await asyncio.wait(set(self._tasks))
+
+    async def close(self) -> None:
+        for task in self._tasks:
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)

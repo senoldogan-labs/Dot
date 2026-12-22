@@ -183,7 +183,13 @@ STORED: tuple[Stored, ...] = (
     Stored("firing_failures", "FiringFailures", "the `schedule_failures` key of the store's kv table", FiringFailures),
     Stored("schedule_notes", "ScheduleNotes", "the `schedule_notes` key of the store's kv table", ScheduleNotes),
     Stored("imessage_state", "ImessageState", "the `channels.imessage` key of the store's kv table", ImessageState),
-    Stored("seen_command", "SeenCommand", "the `channels.imessage.command` key of the store's kv table", SeenCommand),
+    Stored(
+        "seen_command",
+        "SeenCommand",
+        "the `channels.imessage.command`, `channels.imessage.reading` and `channels.imessage.lost` keys of the store's "
+        "kv table",
+        SeenCommand,
+    ),
     Stored("sent_log", "SentLog", "the `imessage.sent` key of the store's kv table", SentLog),
     Stored("sent_pictures", "SentPictures", "the `imessage.pictures` key of the store's kv table", SentPictures),
     Stored("owner_section", "OwnerSection", "the `owner.section` key of the store's kv table", OwnerSection),

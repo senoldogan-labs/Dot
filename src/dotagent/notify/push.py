@@ -499,6 +499,11 @@ async def watch_pushes(
         except DotError as error:
             log.warning("push_event_failed", run_id=event.run_id, kind=event.kind, error=str(error))
             continue
+        except Exception as error:
+            # The database's own error comes unwrapped: it would end the watch, and no push would go until a restart
+            # (item 3880).
+            log.exception("push_event_failed", run_id=event.run_id, kind=event.kind, error_type=type(error).__name__)
+            continue
         if totals.failed:
             log.warning("push_event_not_taken_by_all", run_id=event.run_id, kind=event.kind, **totals.model_dump())
         elif totals.sent or totals.removed:

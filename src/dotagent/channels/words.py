@@ -161,6 +161,12 @@ class Words:
     no_run: str
     stopping: str
     done: str
+    # What a restart cut off (item 3880): the work, the messages that wait behind it, where to go on, and a message
+    # that may have come to nothing.
+    cut_off: str
+    cut_waits: str
+    cut_continue: str
+    lost_message: str
     run_failed: str
     run_stopped: str
     run_ended: str
@@ -307,6 +313,10 @@ ENGLISH: Words = Words(
     no_run="No run is at work in this chat.",
     stopping="Stopping the run.",
     done="Done.",
+    cut_off="Dot restarted and the work was cut off.",
+    cut_waits="Messages waiting: {count}.",
+    cut_continue="Open Dot to continue.",
+    lost_message="A message of yours may not have started before Dot restarted. Send it again if you still want it.",
     run_failed="The run failed.",
     run_stopped="The run was stopped.",
     run_ended="The run ended.",
@@ -414,6 +424,10 @@ TURKISH: Words = Words(
     no_run="Bu sohbette çalışan bir görev yok.",
     stopping="Görevi durduruyorum.",
     done="Tamam.",
+    cut_off="Dot yeniden başladı ve görev yarıda kaldı.",
+    cut_waits="Bekleyen mesaj: {count}.",
+    cut_continue="Sürdürmek için Dot'u aç.",
+    lost_message="Dot yeniden başlamadan önce bir mesajın işleme alınmamış olabilir. Hâlâ istiyorsan yeniden gönder.",
     run_failed="Görev başarısız oldu.",
     run_stopped="Görev durduruldu.",
     run_ended="Görev bitti.",
