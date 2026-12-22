@@ -13,6 +13,7 @@ an update instead of a reply.
 import asyncio
 import json
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from glob import glob
 from pathlib import Path
@@ -160,14 +161,21 @@ class TokenSource:
         self._lock: asyncio.Lock = asyncio.Lock()
 
     @property
+    def credentials(self) -> Credentials:
+        return self._credentials
+
+    @property
     def project(self) -> str:
         """The Cloud Code project the login belongs to."""
         return self._credentials.project
 
-    def forget(self) -> None:
-        """Drop the kept token, so that the next call exchanges the refresh token again."""
-        self._token = ""
-        self._expires_at = 0.0
+    async def forget(self, token: str) -> None:
+        """Drop ``token``, so that the next call exchanges the refresh token again. A newer token, which another call
+        got meanwhile, is kept."""
+        async with self._lock:
+            if self._token == token:
+                self._token = ""
+                self._expires_at = 0.0
 
     async def _exchange(self, form: dict[str, str]) -> httpx.Response:
         """The token endpoint's answer, asked again when the endpoint itself is having a bad moment — a 5xx or a 429
@@ -240,6 +248,16 @@ class TokenSource:
             self._token = token
             self._expires_at = time.monotonic() + max(float(get_int(body, "expires_in")), 60.0)
             return token
+
+
+async def _renewing_token[T](tokens: TokenSource, send: Callable[[str, str], Awaitable[T]]) -> T:
+    """``send`` with the login's project and access token, once more with a new token when the service refuses it."""
+    token: str = await tokens.token()
+    try:
+        return await send(tokens.project, token)
+    except ProviderAuthError:
+        await tokens.forget(token)
+    return await send(tokens.project, await tokens.token())
 
 
 def traits_of(model: str, entry: JsonObject) -> ModelTraits:
@@ -566,6 +584,9 @@ class AntigravityProvider:
         self._config: AntigravityConfig = config
         self._client: httpx.AsyncClient = build_client(config.connect_timeout_s, config.read_timeout_s)
         self._tokens: TokenSource | None = None
+        self._login_lock: asyncio.Lock = asyncio.Lock()
+        self._listing_lock: asyncio.Lock = asyncio.Lock()
+        self._listings: int = 0
         self._entries: dict[str, JsonObject] = {}
         self._slots: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
@@ -577,18 +598,45 @@ class AntigravityProvider:
     def _url(self, path: str) -> str:
         return f"{self._config.base_url.rstrip('/')}{path}"
 
+    async def _read_login(self) -> TokenSource:
+        credentials: Credentials = await asyncio.to_thread(read_credentials, self._config.credentials_file)
+        project: str = self._config.project or credentials.project
+        if not project:
+            raise ProviderAuthError(
+                "the Antigravity login names no Cloud Code project",
+                0,
+                {"path": self._config.credentials_file, "hint": "set [providers.antigravity] project"},
+            )
+        return TokenSource(credentials.model_copy(update={"project": project}), self._client)
+
     async def _tokens_source(self) -> TokenSource:
-        if self._tokens is None:
-            credentials: Credentials = await asyncio.to_thread(read_credentials, self._config.credentials_file)
-            project: str = self._config.project or credentials.project
-            if not project:
-                raise ProviderAuthError(
-                    "the Antigravity login names no Cloud Code project",
-                    0,
-                    {"path": self._config.credentials_file, "hint": "set [providers.antigravity] project"},
-                )
-            self._tokens = TokenSource(credentials.model_copy(update={"project": project}), self._client)
-        return self._tokens
+        async with self._login_lock:
+            if self._tokens is None:
+                self._tokens = await self._read_login()
+            return self._tokens
+
+    async def _newer_login(self, refused: TokenSource) -> TokenSource | None:
+        """The login to try after ``refused`` was: the file is read again, and ``None`` says it still holds the same
+        login. Calls refused together share the one the first of them read."""
+        async with self._login_lock:
+            if self._tokens is refused:
+                read: TokenSource = await self._read_login()
+                if read.credentials == refused.credentials:
+                    return None
+                self._tokens = read
+            return self._tokens
+
+    async def _signed_in[T](self, send: Callable[[str, str], Awaitable[T]]) -> T:
+        """``send`` with the login's project and an access token. When a new token is refused too, or the exchange
+        itself is, a login written since (the owner signed in again) is tried once."""
+        tokens: TokenSource = await self._tokens_source()
+        try:
+            return await _renewing_token(tokens, send)
+        except ProviderAuthError:
+            newer: TokenSource | None = await self._newer_login(tokens)
+            if newer is None:
+                raise
+        return await send(newer.project, await newer.token())
 
     def _headers(self, token: str) -> dict[str, str]:
         return {
@@ -598,21 +646,34 @@ class AntigravityProvider:
             "Accept": "text/event-stream",
         }
 
-    async def _project(self) -> str:
-        return (await self._tokens_source()).project
-
     async def _load_models(self) -> None:
-        tokens: TokenSource = await self._tokens_source()
-        url: str = self._url("/v1internal:fetchAvailableModels")
-        payload: JsonObject = {"project": await self._project()}
-        headers: dict[str, str] = self._headers(await tokens.token())
-        listed: JsonObject = await post_json(
-            self._client, url, headers, payload, classify_generic, self._policy, "antigravity.models"
-        )
-        models: JsonObject = get_obj(listed, "models")
-        self._entries = {
-            model: entry for model, entry in models.items() if isinstance(entry, dict) and is_chat_model(model, entry)
-        }
+        """List the account's models, once for all the calls that ask while a listing is under way."""
+        seen: int = self._listings
+        async with self._listing_lock:
+            if self._listings != seen:
+                return
+            url: str = self._url("/v1internal:fetchAvailableModels")
+
+            async def send(project: str, token: str) -> JsonObject:
+                payload: JsonObject = {"project": project}
+                return await post_json(
+                    self._client,
+                    url,
+                    self._headers(token),
+                    payload,
+                    classify_generic,
+                    self._policy,
+                    "antigravity.models",
+                )
+
+            listed: JsonObject = await self._signed_in(send)
+            models: JsonObject = get_obj(listed, "models")
+            self._entries = {
+                model: entry
+                for model, entry in models.items()
+                if isinstance(entry, dict) and is_chat_model(model, entry)
+            }
+            self._listings += 1
 
     async def model_info(self, model: str) -> ModelInfo:
         if model not in self._entries:
@@ -627,12 +688,11 @@ class AntigravityProvider:
             info_from_traits(model, traits_of(model, entry), True) for model, entry in sorted(self._entries.items())
         )
 
-    async def _run(self, body: JsonObject, model: str, sink: DeltaSink, renew_login: bool) -> ModelReply:
-        tokens: TokenSource = await self._tokens_source()
+    async def _stream(self, body: JsonObject, token: str, model: str, sink: DeltaSink) -> ModelReply:
         url: str = self._url("/v1internal:streamGenerateContent?alt=sse")
         payload: str = dumps_compact(body)
         context: JsonObject = request_context(url, body)
-        headers: dict[str, str] = self._headers(await tokens.token())
+        headers: dict[str, str] = self._headers(token)
 
         async def attempt() -> ModelReply:
             return await stream_model_reply(
@@ -647,23 +707,25 @@ class AntigravityProvider:
                 sink,
             )
 
-        try:
-            async with self._slots:
-                return await retry_with_reset(attempt, sink, self._policy, "antigravity.chat")
-        except ProviderAuthError:
-            if not renew_login:
-                raise
-            tokens.forget()
-        await sink(StreamDelta(kind="reset", text=""))
-        return await self._run(body, model, sink, False)
+        async with self._slots:
+            return await retry_with_reset(attempt, sink, self._policy, "antigravity.chat")
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         if request.model not in self._entries:
             await self._load_models()
         entry: JsonObject | None = self._entries.get(request.model)
         traits: ModelTraits = traits_of(request.model, entry) if entry is not None else assumed_traits(request.model)
-        body: JsonObject = build_request_body(request, traits, await self._project())
-        return await self._run(body, request.model, sink, True)
+        sent: list[bool] = []
+
+        async def send(project: str, token: str) -> ModelReply:
+            if sent:
+                # What the refused try streamed is dropped before the next one streams.
+                await sink(StreamDelta(kind="reset", text=""))
+            sent.append(True)
+            body: JsonObject = build_request_body(request, traits, project)
+            return await self._stream(body, token, request.model, sink)
+
+        return await self._signed_in(send)
 
     async def aclose(self) -> None:
         await self._client.aclose()

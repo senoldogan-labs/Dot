@@ -320,7 +320,8 @@ A reader can let its caller handle an interrupted stream without another request
   (`antigravity/hub/<version> ...`). `dotx models antigravity` lists what the account is served: the Gemini 3.x Flash
   models (`gemini-3.8-flash-high|medium|low`, `gemini-3-flash`, `gemini-3.5-flash-lite`), Claude Sonnet and Opus 4.6 and
   GPT-OSS 120B. They read images and call tools. The login lives as long as the one Antigravity signed in with; when it
-  is revoked, sign in to Antigravity again on this Mac.
+  is revoked, sign in to Antigravity again on this Mac. Dot reads the file again when a login is refused, so it needs
+  no restart.
 - **OpenRouter** (item 349): one key and one balance for the models of many labs,
   `openrouter:anthropic/claude-sonnet-5.5` or `openrouter:openai/gpt-5.6-luna` for example. What each model can do comes
   from OpenRouter's own list of its models, read when a model is first asked about and kept for `[providers.openrouter]
