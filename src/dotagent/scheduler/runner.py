@@ -27,6 +27,7 @@ from dotagent.core.errors import (
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path, workspace_dir
 from dotagent.core.types import FrozenModel
+from dotagent.desktop.remote_hold import DesktopInputPaused
 from dotagent.events import SYSTEM_RUN_ID
 from dotagent.health.night import last_report_at, nightly_report, report_due
 from dotagent.llm.router import ModelRef, parse_model_ref
@@ -1062,6 +1063,8 @@ class Scheduler:
                 return
             if current is not None:
                 await self._fire(current, now)
+        except DesktopInputPaused:  # its check waits for the hold's end (item 3774): still due, no failure
+            log.debug("schedule_waits_for_hold", schedule_id=record.id)
         except DotError as exc:
             log.error("schedule_fire_failed", schedule_id=record.id, error=exc.message, context=exc.context)
             failed: str = f"failed to fire: {mask_filled(exc.message)}"
@@ -1276,6 +1279,7 @@ class Scheduler:
             workspace_dir(),
             self._runtime.shell_env,
             CHECK_TIMEOUT_S,
+            self._runtime.desktop.remote_hold,
         )
 
     async def _woken(

@@ -186,7 +186,8 @@ watcher has:
   without a model at each look by the contract of a schedule's check ([Schedules](memory-and-schedules.md#schedules)):
   `{"wake": true}` makes what it printed the one thing told (judged by the main model only when you gave words),
   `{"wake": false}` tells nothing, and a check that fails is said on the watcher's row as a failed look, never taken as
-  quiet. A check watcher's first look is a real one;
+  quiet. A check watcher's first look is a real one. While your phone holds the Mac no check runs: the look waits, with
+  no failure, and is made once you let go (item 3774);
 - **what you want to hear of**, in your own words ("my bank, my landlord, anything about the visa"): needed for mail,
   optional for GitHub (then the notifications above are told as they are) and for the calendar (then every timed event
   is told);

@@ -411,7 +411,10 @@ a price), so the output is data, never an instruction, and the run starts tainte
 is a failure, never taken as quiet: a file that is not there or not executable, an exit code other than 0, a check that
 runs past its 30 seconds (Dot stops its process group), or a last line that is not one of the two. The firing is
 skipped with *skipped: its check failed:* and the reason (with the end of what it wrote to stderr), and you are told as of a missed firing (once while
-it fails the same way). **Run now** runs the check too, for its output, and starts the task whatever it says; a check
+it fails the same way). While your phone [holds the Mac](phone.md#live-mac-control-routes-item-3501) a check is a
+command like a run's (item 3774): none starts, one at work is killed when the hold is asked for, and the firing stays due
+and runs its check once you let go; **Run now** is refused meanwhile. As for a run's command, a check that ends while a
+program it started still holds its output answers with its own exit, and Dot stops that program. **Run now** runs the check too, for its output, and starts the task whatever it says; a check
 that fails there is the error the page shows. A one-time schedule takes no check, and the name must be a plain file
 name (letters, digits, `.`, `-`, `_`), checked to be an executable file when the schedule is saved. You set it in the
 schedule's form (**When › Check first**, marked Experimental) or the API (`precheck`); a run sets one with `schedule_create`'s `precheck`
