@@ -21,8 +21,10 @@ struct ShownKey: Equatable {
 struct ChatDrawn {
     let items: [TranscriptItem]
     let blocks: [TranscriptBlock]
+    /// Where each bubble stands among its side's (item 3801), by its block's id.
+    let places: [String: BubblePlace]
 
-    static let empty: ChatDrawn = ChatDrawn(items: [], blocks: [])
+    static let empty: ChatDrawn = ChatDrawn(items: [], blocks: [], places: [:])
 }
 
 /// What the chat screen built of one chat (item 2633: the Engineering team's chat froze while the owner typed, each key
@@ -43,7 +45,8 @@ final class ChatShown {
     func drawn(of chat: ChatProjection, key next: ShownKey) -> ChatDrawn {
         if key == next { return drawn }
         let items: [TranscriptItem] = transcript(of: chat, key: next)
-        drawn = ChatDrawn(items: items, blocks: TranscriptBlock.of(streamItems(items)))
+        let blocks: [TranscriptBlock] = TranscriptBlock.of(streamItems(items))
+        drawn = ChatDrawn(items: items, blocks: blocks, places: bubblePlaces(blocks))
         key = next
         return drawn
     }
