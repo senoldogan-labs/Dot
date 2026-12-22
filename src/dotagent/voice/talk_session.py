@@ -55,8 +55,10 @@ MOST_FRAMES_PER_S: int = 100
 MOST_BYTES_PER_S: int = 64 * 1024
 _POLICY_CLOSE: int = 1008
 _ERROR_CLOSE: int = 1011
-# What Google's refusal says when the owner's credit or quota is used up (item 3809).
-_NO_CREDIT_SIGNS: tuple[str, ...] = ("credits are depleted", "exceeded your current quota")
+# What Google's refusal says when the owner's credit is used up (item 3809), and when a limit of the key's plan is
+# reached, which a free key meets and which passes by itself (item 3816). A refused handshake carries its status alone.
+_NO_CREDIT_SIGNS: tuple[str, ...] = ("credits are depleted", "credit balance is depleted", "(http 402)")
+_LIMIT_SIGNS: tuple[str, ...] = ("exceeded your current quota", "resource has been exhausted", "(http 429)")
 _TICK_S: float = 1.0
 # A page whose microphone gave nothing to hear (no frame, or only zeros) is told so after this long, and the session
 # ends after the longer one: the first time the browser asks for the microphone, the owner needs a while to say yes.
@@ -190,15 +192,18 @@ def _start_failure_line(error: Exception, words: TalkWords) -> str:
 
     Cadence's refusal of the connection or the setup carries Google's reason in
     parentheses (item 3571); the page hears it in the owner's language, with the
-    reason kept for the owner to act on, instead of the raw English alone. Credit or
-    quota used up is said plainly (item 3809): no setting mends it.
+    reason kept for the owner to act on, instead of the raw English alone. Credit used
+    up (item 3809) and a limit reached (item 3816) are said plainly: no setting mends them.
     """
     if not isinstance(error, RuntimeError):
         return words.unreachable
     text = str(error)
     if text.startswith("Gemini Live refused"):
-        if any(sign in text.casefold() for sign in _NO_CREDIT_SIGNS):
+        said: str = text.casefold()
+        if any(sign in said for sign in _NO_CREDIT_SIGNS):
             return words.no_credit
+        if any(sign in said for sign in _LIMIT_SIGNS):
+            return words.limit_reached
         reason = text[text.index("(") + 1 : -1] if text.endswith(")") and "(" in text else text
         return words.refused.format(reason=reason)
     return text

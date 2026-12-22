@@ -91,7 +91,8 @@ run needs, sent where the configuration points:
   draft's recipients and subject (a message's words, item 314) or of the result, and the page to open, encrypted for
   that phone's browser and carried by its maker's push service (see [Dot on the phone](phone.md#dot-on-the-phone)): a
   subscription is taken only at the push services of `[notify] push_hosts` (Apple, Google, Firefox, Windows; item 1311),
-  so that no address a caller names receives a push, and it goes with the phone whose key registered it. The
+  so that no address a caller names receives a push, only the key that registered it changes it (a phone's key its
+  own, the Mac's token those of no phone; item 3727), and it goes with the phone whose key registered it. The
   first line of the morning brief goes the same way (item 570): the model wrote it from what the run read, mail of
   others among it, so it may repeat what a sender wrote.
 - **To Dot's iPhone app through Apple's push service (APNs), once you set `[apns]`: titles.** Apple reads what APNs

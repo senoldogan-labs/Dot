@@ -591,7 +591,7 @@ struct ChatScreen: View {
             .onChange(of: quoted) { _, _ in keepExtras() }
             .onChange(of: attachments) { _, _ in keepExtras() }
             .onChange(of: dock) { _, entries in shownAsks = entries }
-            .onChange(of: activeRun?.id) { _, run in if run == nil { stopping = false } }
+            .onChange(of: activeRun?.id) { _, _ in stopping = false }
             .onChange(of: items.count) { _, _ in LatencyProbe.saw(items: items, model: model) }
             .task { await model.loadModels() }
             .task { OutputBox.warmUp() }
@@ -722,6 +722,12 @@ struct ChatScreen: View {
                     }
                     switch work.line {
                     case .none: EmptyView()
+                    case .modelWait(let words):
+                        ModelWaitLine(words: words) {
+                            guard activeRun?.id == run.id, !stopping else { return }
+                            stopping = true
+                            model.perform(.stop(run: run.id, thread: thread))
+                        }
                     case .waiting(let waiting, let canEnd):
                         WaitingLine(
                             words: waiting, endsWaitOf: canEnd ? run.id : nil, detail: waitingDetail(of: chat, run: run.id),
@@ -1014,11 +1020,11 @@ struct ChatScreen: View {
         case .taskResult(_, let shown):
             DotNoteRow(text: String(localized: "A task's result reached this chat: \(shown)", comment: "Chat: the result of a task the owner handled in another chat reached this one; the argument is the task, who did it and the result's start"))
         case .modelSwitched(_, let from, let to, let reason):
-            DotNoteRow(text: modelSwitchWords(from: from, to: to, reason: reason))
+            ChatEvent(text: modelSwitchWords(from: from, to: to, reason: reason, label: model.modelLabel))
         case .agentEnded(_, let name, let status):
-            DotNoteRow(text: agentEndedWords(name: name, status: status))
+            ChatEvent(text: agentEndedWords(name: name, status: status))
         case .jobReplay(_, let steps, let seconds, let stoppedAt, let reason):
-            DotNoteRow(text: jobReplayWords(steps: steps, seconds: seconds, stoppedAt: stoppedAt, reason: reason))
+            ChatEvent(text: jobReplayWords(steps: steps, seconds: seconds, stoppedAt: stoppedAt, reason: reason))
         case .automation(_, let title, let prompt):
             RoutineRow(title: title, prompt: prompt)
         case .answer(let id, let text, let writing, let endedAt):
