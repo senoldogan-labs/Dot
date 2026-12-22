@@ -23,6 +23,7 @@ from dotagent.llm.codec_messages import MessagesOptions, build_messages_body, me
 from dotagent.llm.codec_responses import ResponsesOptions, build_responses_body, responses_codec
 from dotagent.llm.connector import StreamCodec, get_json, retry_with_reset, stream_model_reply
 from dotagent.llm.http import build_client, request_context
+from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import StatusClassifier, WireError, classify_anthropic, classify_openai
 from dotagent.llm.traits import ModelTraits, info_from_traits
 from dotagent.llm.types import (
@@ -217,7 +218,7 @@ class CustomProvider:
         self._classify: StatusClassifier = classify or classifier(config.protocol)
         self._mask_error: Callable[[str], str] | None = mask_error
         self._client: httpx.AsyncClient = build_client(config.connect_timeout_s, config.read_timeout_s)
-        self._slots: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
+        self._places: CallPlaces = CallPlaces(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
         self._models: dict[str, CustomModel] = {model.id: model for model in config.models}
 
@@ -265,7 +266,9 @@ class CustomProvider:
         ]
         return (*configured, *more)
 
-    async def _stream[S](self, body: JsonObject, codec: StreamCodec[S], model: str, sink: DeltaSink) -> ModelReply:
+    async def _stream[S](
+        self, body: JsonObject, codec: StreamCodec[S], request: ChatRequest, sink: DeltaSink
+    ) -> ModelReply:
         url: str = self._url(protocol_path(self._config.protocol))
         payload: str = dumps_compact(body)
         context: JsonObject = request_context(url, body)
@@ -279,15 +282,18 @@ class CustomProvider:
                 context,
                 self._classify,
                 codec,
-                model,
+                request.model,
                 sink,
                 mask_error=self._mask_error,
             )
 
-        async with self._slots:
-            return await retry_with_reset(
-                attempt, sink, self._policy, f"{self._name}.{self._config.protocol}", mask_error=self._mask_error
-            )
+        return await retry_with_reset(
+            self._places.each_try(request.rank, attempt),
+            sink,
+            self._policy,
+            f"{self._name}.{self._config.protocol}",
+            mask_error=self._mask_error,
+        )
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         model: CustomModel = self._model(request.model)
@@ -296,14 +302,14 @@ class CustomProvider:
         match self._config.protocol:
             case "chat":
                 chat_body: JsonObject = build_chat_body(request, traits, _CHAT_OPTIONS, origin)
-                return await self._stream(chat_body, chat_codec(self._classify, _CHAT_OPTIONS), request.model, sink)
+                return await self._stream(chat_body, chat_codec(self._classify, _CHAT_OPTIONS), request, sink)
             case "responses":
                 responses_body: JsonObject = build_responses_body(request, traits, origin, _RESPONSES_OPTIONS)
-                return await self._stream(responses_body, responses_codec(self._classify), request.model, sink)
+                return await self._stream(responses_body, responses_codec(self._classify), request, sink)
             case "messages":
                 options: MessagesOptions = messages_options(model.max_output)
                 messages_body: JsonObject = build_messages_body(request, traits, origin, options)
-                return await self._stream(messages_body, messages_codec(self._classify), request.model, sink)
+                return await self._stream(messages_body, messages_codec(self._classify), request, sink)
 
     async def aclose(self) -> None:
         await self._client.aclose()
