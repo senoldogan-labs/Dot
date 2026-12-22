@@ -160,6 +160,14 @@ async def _bounded_text(response: httpx.Response, context: JsonObject) -> AsyncI
         yield chunk
 
 
+def _moved_to(response: httpx.Response) -> str | None:
+    """The address a redirect names, without what may hold a key (its query, its user), else ``None``. The client goes
+    to none (:func:`build_client`): the key belongs to the address the owner gave."""
+    if response.next_request is None:
+        return None
+    return str(response.next_request.url.copy_with(query=None, fragment=None, userinfo=b""))
+
+
 async def raise_for_provider_status(response: httpx.Response, context: JsonObject, classify: StatusClassifier) -> None:
     """Raise the provider's typed error for a non-2xx response, including the (redacted) response body."""
     if response.is_success:
@@ -169,6 +177,11 @@ async def raise_for_provider_status(response: httpx.Response, context: JsonObjec
     if cut:
         detail["response_body_cut"] = True
     wire: WireError | None = parse_wire_error(body)
+    moved_to: str | None = _moved_to(response)
+    if wire is None and moved_to is not None:
+        detail["moved_to"] = moved_to
+        told: str = f"it sends the call on to {moved_to}, where Dot does not follow: check the base URL"
+        wire = WireError(kind="", code="", message=told, limit_name="")
     wait_s: float | None = parse_retry_after(response.headers, time.time())
     if wait_s is None and wire is not None:
         wait_s = wire.retry_after_s

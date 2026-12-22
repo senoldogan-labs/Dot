@@ -302,3 +302,35 @@ def test_ollamas_words_inside_a_stream_say_what_failed(words: str, kind: type[Pr
     with pytest.raises(ProviderHttpError) as failed:
         apply_chunk(initial_state("m"), {"error": words}, {})
     assert type(failed.value) is kind and failed.value.status == status
+
+
+@pytest.mark.parametrize(
+    ("body", "words"),
+    [
+        ({"error": {"type": "invalid_request_error", "code": "model_not_found", "message": ""}}, ": model_not_found"),
+        ({"error": {"type": "invalid_request_error"}}, ": invalid_request_error"),
+        ({"error": {"code": 400}}, ""),
+        ({"error": {"code": "model_not_found", "message": "no such model"}}, ": no such model"),
+    ],
+)
+async def test_an_error_that_says_only_its_code_is_told_by_it(body: JsonObject, words: str) -> None:
+    """Item 3765: the owner read "provider answered HTTP 400" while the answer named what was wrong."""
+    with pytest.raises(ProviderHttpError) as refused:
+        await raise_for_provider_status(httpx.Response(400, json=body), {}, classify_generic)
+    assert refused.value.message == f"provider answered HTTP 400{words}"
+
+
+async def test_a_redirect_is_not_followed_and_its_address_is_told_without_what_may_hold_a_key() -> None:
+    asked: list[str] = []
+
+    def move(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.host)
+        return httpx.Response(307, headers={"location": "https://user:pw@new.example/v1/models/?key=sk-1#top"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(move)) as client:
+        response: httpx.Response = await client.get("https://old.example/v1/models")
+        with pytest.raises(ProviderHttpError) as moved:
+            await raise_for_provider_status(response, {}, classify_generic)
+    assert "HTTP 307: it sends the call on to https://new.example/v1/models/, " in moved.value.message
+    assert "sk-1" not in str(moved.value) and "pw" not in str(moved.value)
+    assert asked == ["old.example"]

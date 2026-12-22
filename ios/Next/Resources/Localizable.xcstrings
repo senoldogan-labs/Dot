@@ -621,6 +621,17 @@
         }
       }
     },
+    "%@ used": {
+      "comment": "Usage: how full a window of the Claude plan is; the argument is a percentage",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ kullanıldı"
+          }
+        }
+      }
+    },
     "%@ was stopped": {
       "comment": "Chat: one of the owner's bots, run on a part the chat handed it, was stopped; the argument is the bot's name",
       "localizations": {
@@ -1810,6 +1821,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "49 pt, açıklamayla 63; bölüm içinde ayırıcı yok."
+          }
+        }
+      }
+    },
+    "5 hours": {
+      "comment": "Usage: a window of the Claude plan",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 saat"
+          }
+        }
+      }
+    },
+    "7 days": {
+      "comment": "Usage: a window of the Claude plan",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 gün"
+          }
+        }
+      }
+    },
+    "7 days, Opus": {
+      "comment": "Usage: a window of the Claude plan for one model",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 gün, Opus"
+          }
+        }
+      }
+    },
+    "7 days, Sonnet": {
+      "comment": "Usage: a window of the Claude plan for one model",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 gün, Sonnet"
           }
         }
       }
@@ -3554,6 +3609,17 @@
         }
       }
     },
+    "As the last task on the plan saw it.": {
+      "comment": "Usage: when the plan's figures are from",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plandaki son görevin gördüğü durum."
+          }
+        }
+      }
+    },
     "Ask Dot": {
       "comment": "Ask Dot intent: its title",
       "localizations": {
@@ -5153,6 +5219,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Şehir"
+          }
+        }
+      }
+    },
+    "Claude plan": {
+      "comment": "Usage: the heading over how full the plan's windows are",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude planı"
           }
         }
       }
@@ -9267,6 +9344,17 @@
         }
       }
     },
+    "Extra usage": {
+      "comment": "Usage: what the Claude plan lets run past its windows",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ek kullanım"
+          }
+        }
+      }
+    },
     "Face ID is needed to add it; the passcode is not taken here.": {
       "comment": "Connect apps: Face ID failed or is off",
       "localizations": {
@@ -11385,6 +11473,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Henüz bakmadı: %@"
+          }
+        }
+      }
+    },
+    "It has reset since then.": {
+      "comment": "Usage: a window of the Claude plan began anew after its figure was read",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O zamandan beri sıfırlandı."
           }
         }
       }
@@ -14950,6 +15049,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kurulu değil"
+          }
+        }
+      }
+    },
+    "Not known": {
+      "comment": "Usage: the Claude plan did not say how full its window is",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilinmiyor"
           }
         }
       }
@@ -19205,6 +19315,17 @@
         }
       }
     },
+    "Resets: %@": {
+      "comment": "Usage: when a window of the Claude plan begins anew; the argument is a time, or a day and a time",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıfırlanma: %@"
+          }
+        }
+      }
+    },
     "Response streaming": {
       "comment": "Settings switch: answers appear word by word as written",
       "localizations": {
@@ -23402,6 +23523,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görevler tarayıcıyı kullanabilir"
+          }
+        }
+      }
+    },
+    "Tasks on the plan cannot run until it resets.": {
+      "comment": "Usage: a window of the Claude plan is full",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıfırlanana kadar plandaki görevler çalışamaz."
           }
         }
       }

@@ -1,0 +1,14 @@
+{
+  "Claude plan": "Claude planı",
+  "As the last task on the plan saw it.": "Plandaki son görevin gördüğü durum.",
+  "It has reset since then.": "O zamandan beri sıfırlandı.",
+  "%@ used": "%@ kullanıldı",
+  "Not known": "Bilinmiyor",
+  "Tasks on the plan cannot run until it resets.": "Sıfırlanana kadar plandaki görevler çalışamaz.",
+  "Resets: %@": "Sıfırlanma: %@",
+  "5 hours": "5 saat",
+  "7 days": "7 gün",
+  "7 days, Opus": "7 gün, Opus",
+  "7 days, Sonnet": "7 gün, Sonnet",
+  "Extra usage": "Ek kullanım"
+}

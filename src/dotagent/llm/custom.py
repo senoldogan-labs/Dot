@@ -172,7 +172,9 @@ def _check_classifier(
     def checked(status: int, wire: WireError | None, retry: float | None, detail: JsonObject) -> ProviderHttpError:
         # The classifier bounds diagnostic text. Mask first, or that bound can leave part of a key. This
         # check's error needs no raw request or response body in its retry log.
-        clean = wire.model_copy(update={"message": mask(wire.message)}) if wire is not None else None
+        clean = wire and wire.model_copy(
+            update={"message": mask(wire.message), "code": mask(wire.code), "kind": mask(wire.kind)}
+        )
         error = classify(status, clean, retry, {})
         failed(error.message)
         return error
