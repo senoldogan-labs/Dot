@@ -237,7 +237,7 @@ def test_what_a_chat_holds_back_is_taken_out_of_every_text_error_and_address_the
     """One place masks the password manager's values and the cookies a script ran with (items 493 and 533), under their
     own words: a result, an error, the address a log line or a refusal names, and what a judge reads."""
     session: BrowserSession = _session(tmp_path)
-    session._vault_values["chat"] = {"S3cret-Passw0rd"}
+    session._vault_values["chat"] = {"S3cret-Passw0rd": float("inf")}
     session._cookie_values["chat"] = {"abcdef0123456789"}
     assert session.holds_back("chat") and not session.holds_back("other")
     assert session.held_back("chat", "pass S3cret-Passw0rd, session abcdef0123456789") == (
@@ -413,6 +413,33 @@ def test_what_no_request_may_carry_is_looked_for_in_the_tab_and_the_origin_the_v
     )
 
 
+def test_a_filled_value_is_let_go_of_after_its_time_unless_a_tab_it_was_typed_into_is_open(tmp_path: Path) -> None:
+    """Item 3829: the session forgets a value when the masks of the process do, a password's name in Dot's words with
+    it. A page that is still open may show it, however long it stands."""
+    session: BrowserSession = _session(tmp_path)
+    over, later = time.monotonic() - 1, time.monotonic() + 60
+    tab: Tab = Tab(page=object(), vault_held=True)  # type: ignore[arg-type]
+    session._threads["open"] = ThreadTabs(tabs=[Tab(page=object()), tab])  # type: ignore[arg-type]
+    session._threads["other tab"] = ThreadTabs(tabs=[Tab(page=object())])  # type: ignore[arg-type]
+    session._vault_values = {
+        "open": {"Open-Passw0rd": over},
+        "other tab": {"Old-Passw0rd": over, "New-Passw0rd": later},
+        "released": {"Gone-Passw0rd": over},
+    }
+    session._vault_secrets = dict.fromkeys(
+        ("Open-Passw0rd", "Old-Passw0rd", "New-Passw0rd", "Gone-Passw0rd"), float("inf")
+    )
+    session._let_go_of_values()
+    assert session._vault_values == {"open": {"Open-Passw0rd": over}, "other tab": {"New-Passw0rd": later}}
+    assert session._vault_secrets.keys() == {"Open-Passw0rd", "New-Passw0rd"}
+    assert session.held_back("open", "it shows Open-Passw0rd") == f"it shows {MASK}"
+    assert not session.holds_back("released")
+    # The tab closed, its values go too.
+    session._threads["open"].tabs.remove(tab)
+    session._let_go_of_values()
+    assert not session.holds_back("open") and session._vault_secrets.keys() == {"New-Passw0rd"}
+
+
 def test_the_words_a_run_reads_of_a_refused_address_are_made_from_the_values_of_its_own_chat(tmp_path: Path) -> None:
     """The refusal of an address the run's page was sent to names it by its host alone when it carries a password: made
     from every chat's, the words tell a run in a chat that filled nothing whether a word of its own is the password of
@@ -422,7 +449,7 @@ def test_the_words_a_run_reads_of_a_refused_address_are_made_from_the_values_of_
     first, second, stranger = object(), object(), object()
     session._threads["thr_1"] = ThreadTabs(tabs=[Tab(page=first)])  # type: ignore[arg-type]
     session._threads["thr_2"] = ThreadTabs(tabs=[Tab(page=second)])  # type: ignore[arg-type]
-    session._vault_values = {"thr_1": {"Summer2024!", "482913"}, "thr_2": {"Winter1990!"}}
+    session._vault_values = {"thr_1": {"Summer2024!": forever, "482913": forever}, "thr_2": {"Winter1990!": forever}}
     session._cookie_values = {"thr_1": {"cookie-of-the-first"}}
     session._vault_secrets = {"Summer2024!": forever, "Winter1990!": forever, "482913": time.monotonic() - 1}
     held: str = "http://127.0.0.1:8765/x?c=Summer2024%21"

@@ -344,7 +344,7 @@ async def _asked_about_opening(lab: _Lab, address: str, filled: bool) -> bool:
     the password out of the step they show."""
     ctx, gate = await _context(lab.runtime, "ask")
     if filled:
-        lab.runtime.browser._vault_values[ctx.thread_id] = {RIGHT}
+        lab.runtime.browser._vault_values[ctx.thread_id] = {RIGHT: float("inf")}
     call: ToolCall = ToolCall(id="call-1", name="browser_open", arguments={"url": address})
     running = asyncio.create_task(
         execute_calls([call], _opens_nothing(lab.runtime.registry), {}, ctx, gate, 1, lambda outcome: None)
