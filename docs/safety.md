@@ -1366,7 +1366,8 @@ checks hold for such a run, and neither asks you:
   guard is what asks; in `yolo` nothing does.
 - Environment variables that hold a secret are removed from the processes the shell tool starts and from the `osascript`
   of the AppleScript tool, whose `do shell script` starts a shell with the same environment (item 555; `[shell]
-  pass_env` lists exceptions). By name, without regard to case (item 1293): `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`,
+  pass_env` lists exceptions). The Claude Code Dot starts gets none of them either, but the address of a proxy (item
+  3837). By name, without regard to case (item 1293): `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`,
   `CREDENTIAL`, `COOKIE`, `NETRC`, `BEARER` and `WEBHOOK` anywhere in the name; `KEY`, `AUTH` and `SESSION` anywhere in
   it; `PASS`, `PAT`, `PWD` and `DSN` as a word of it (`GH_PAT`, `MYSQL_PWD`, `SENTRY_DSN`; `PATH` has none of them);
   and a name that ends in `_SK` or `_PK`. By name and value: `DATABASE_URL`, `REDIS_URL`, `MONGODB_URI`, `AMQP_URL` and
