@@ -61,7 +61,7 @@ from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, Message, ModelInfo, ModelReply
 from dotagent.policy.types import ApprovalMode
 from dotagent.runtime import Runtime, build_runtime, close_runtime
-from dotagent.secrets import known_secrets, write_env_value
+from dotagent.secrets import known_secrets, mask_filled, write_env_value
 from dotagent.server import UI_SOURCE
 from dotagent.store.models import ApprovalRecord, RunRecord, ThreadRecord, VaultRecord
 from dotagent.tools.base import PreparedCall, ToolResult
@@ -334,7 +334,7 @@ async def parts(
     patch.setenv("DOT_HOME", str(home))
     patch.setenv("DOT_CHROME_DIR", str(tmp_path_factory.mktemp("chrome")))
     patch.setattr(browser_session, "_LAUNCH_ARGS", [*browser_session._LAUNCH_ARGS, "--ignore-certificate-errors"])
-    configure_logging("debug", True, home / "dot.log")
+    configure_logging("debug", True, home / "dot.log", mask_filled)
     built: Runtime = await build_runtime(load_config(home / "config.toml"))
     keychain: MemorySecretStore = MemorySecretStore()
     runtime: Runtime = dataclasses.replace(built, vault_items=VaultItems(built.store, keychain))

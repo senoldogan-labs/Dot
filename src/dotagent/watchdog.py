@@ -42,6 +42,7 @@ from dotagent.core.notify import show_notification
 from dotagent.core.paths import db_path, dot_home, ensure_layout, log_dir, token_path
 from dotagent.core.types import FrozenModel
 from dotagent.launchd import JobState, inspect_job, inspect_restart_job, launch_agent_path, load_job
+from dotagent.secrets import mask_filled
 from dotagent.server.guard import read_token
 from dotagent.server.links import base_url, health_url
 from dotagent.server.views import HealthView
@@ -316,7 +317,7 @@ async def run(uid: int) -> int:
 
 def main() -> None:
     ensure_layout()
-    configure_logging("info", False, log_dir() / "dotx.log")
+    configure_logging("info", False, log_dir() / "dotx.log", mask_filled)
     sys.exit(asyncio.run(run(os.getuid())))
 
 

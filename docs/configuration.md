@@ -207,6 +207,8 @@ names the one in use, and the sign-in screen of a daemon that could not answer p
 `dotx.log.1` (the one before is dropped) and a new one is started (two processes that find it full together take
 turns). A thread of the process writes the lines, in the order they were logged, so a disk slow to take one holds no
 run and no screen; the lines still waiting are written before the process exits (a process killed outright loses them).
+A value filled into a page or given on a card is masked in every field of a line as the line is written (item 3776;
+see [Secrets](safety.md)); the event's name, its level, its time and the name of a `dotx` command are Dot's own words and are written as they are.
 A line the disk will not take is dropped, never raised into the code that logs, and so is one that finds 100,000 lines
 still waiting; the next line that is written says how many were lost (`log_lines_dropped`). The output of the launchd job goes to
 `daemon.out.log` and `daemon.err.log` in the same directory, and the stderr of each MCP server to `mcp-<name>.log`.

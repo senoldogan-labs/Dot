@@ -1,4 +1,5 @@
 import asyncio
+import math
 import time
 
 import pytest
@@ -71,7 +72,7 @@ async def test_secret_values_never_reach_preview_digest_commit_or_result(store, 
     known = "fixture-known-credential"
     filled = "fixture-vault-filled-value"
     monkeypatch.setattr(review, "known_secrets", lambda *, filled: (known,))
-    monkeypatch.setattr(secrets, "_filled", frozenset({filled}))
+    monkeypatch.setattr(secrets, "_filled", frozenset({(filled, math.inf)}))
     unsafe = await _draft(store, new=f"Password is {known}.")
     assert await _prepare(store, unsafe) is CorrectionRefusal.SECRET
     assert await _prepare(store, await _draft(store, old=known)) is CorrectionRefusal.UNAVAILABLE
@@ -96,7 +97,7 @@ async def test_changes_after_preview_fail_closed(store, monkeypatch, change):
         monkeypatch.setattr(review, "known_secrets", lambda *, filled: ("is Neovim.",))
         reason = CorrectionRefusal.SECRET
     elif change == "filled":
-        monkeypatch.setattr(secrets, "_filled", frozenset({"is Neovim."}))
+        monkeypatch.setattr(secrets, "_filled", frozenset({("is Neovim.", math.inf)}))
         reason = CorrectionRefusal.NOT_CURRENT
     elif change == "during_write":
         insert = store._insert_memory

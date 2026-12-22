@@ -64,6 +64,7 @@ from dotagent.launchd import (
     restart_job_path,
 )
 from dotagent.restart_flag import RestartFlag, clear_fence, clear_flag, raise_fence, write_flag
+from dotagent.secrets import mask_filled
 from dotagent.server.guard import read_token
 from dotagent.server.links import health_url, status_url
 from dotagent.server.views import HealthView
@@ -403,7 +404,7 @@ async def run(uid: int) -> int:
 
 def main() -> None:
     ensure_layout()
-    configure_logging("info", False, log_dir() / "dotx.log")
+    configure_logging("info", False, log_dir() / "dotx.log", mask_filled)
     try:
         code: int = asyncio.run(run(os.getuid()))
     except DotError as exc:

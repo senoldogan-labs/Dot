@@ -7,6 +7,7 @@ import asyncio
 import base64
 import html
 import json
+import math
 import threading
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
@@ -354,7 +355,7 @@ async def test_a_tool_result_that_prints_a_held_secret_in_an_encoded_form_reache
         "base64": base64.b64encode(held.encode()).decode(),
         "base64 urlsafe unpadded": base64.urlsafe_b64encode(held.encode()).decode().rstrip("="),
     }
-    monkeypatch.setattr(secrets, "_filled", frozenset({held}))
+    monkeypatch.setattr(secrets, "_filled", frozenset({(held, math.inf)}))
     with scratch_home() as home, eval_environment(home, {}):
         printed: Path = home / "printed.txt"
         await asyncio.to_thread(

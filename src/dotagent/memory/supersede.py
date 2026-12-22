@@ -19,6 +19,7 @@ outside content never replaces a note that was not (item 557).
 
 import re
 import time
+from secrets import token_hex
 
 from dotagent.core.errors import InvalidValueError
 from dotagent.core.logs import get_logger
@@ -41,6 +42,9 @@ from dotagent.store.models import OWNER_EDIT, MemoryRecord
 log = get_logger("dotagent.memory")
 
 _MOST_SUBJECT_CHARS: int = 48
+# How a subject begins when all of one was a filled value; what follows is drawn anew each time, so that a note never
+# replaces another only because both subjects were masked.
+_MASKED_SUBJECT: str = "masked"
 _SUBJECT_NOISE: re.Pattern[str] = re.compile(r"[^\w]+|_")
 _WORD: re.Pattern[str] = re.compile(r"\w+")
 # A note shares at least this many words, at its start and its end, with the note it replaces.
@@ -61,19 +65,22 @@ _BEFORE_VALUE: frozenset[str] = frozenset(
 _CHANGE_WORDS: frozenset[str] = frozenset({"now", "longer", "anymore", "instead", "moved", "switched", "changed"})
 
 
+def _slug(text: str) -> str:
+    return _SUBJECT_NOISE.sub("-", lowercase(text.strip())).strip("-")[:_MOST_SUBJECT_CHARS].strip("-")
+
+
 def normalize_subject(raw: str) -> str:
     """The subject as the notes keep it: lowercase words joined by hyphens, at most :data:`_MOST_SUBJECT_CHARS`
     characters (``User city`` is ``user-city``). One without a letter or a digit is an error. A value filled into a page
-    is masked first, as in the note's text (item 621): the subject is stored and shown in every run's notes."""
-    masked: str = mask_filled(raw)
-    slug: str = _SUBJECT_NOISE.sub("-", lowercase(masked.strip())).strip("-")[:_MOST_SUBJECT_CHARS].strip("-")
-    if not slug:
+    is masked, as in the note's text (item 621): the subject is stored and shown in every run's notes. The refusal is
+    decided on the subject as written, so that it does not tell whether a guess is a filled code (item 3776)."""
+    if not _slug(raw):
         raise InvalidValueError(
             "the subject holds no letter or digit; give a short name for what the note is about, as 'user-city', "
             "or none",
             {"subject": raw},
         )
-    return slug
+    return _slug(mask_filled(raw)) or f"{_MASKED_SUBJECT}-{token_hex(4)}"
 
 
 def _words(text: str) -> list[str]:

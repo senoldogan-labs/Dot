@@ -24,6 +24,7 @@ from dotagent.core.logs import configure_logging, get_logger
 from dotagent.core.paths import ensure_layout, log_dir
 from dotagent.llm.types import KNOWN_PROVIDERS, Effort
 from dotagent.policy.types import ApprovalMode
+from dotagent.secrets import mask_filled
 from dotagent.store.models import (
     DEFAULT_PROOF_TIMEOUT_S,
     MAX_PROOF_CHECKS,
@@ -1047,7 +1048,7 @@ def main() -> None:
         # Before anything is opened: the daemon starts itself again with malloc's space-efficient mode (item 730).
         ensure_space_efficient_heap()
     ensure_layout()
-    configure_logging("info", False, log_dir() / "dotx.log")
+    configure_logging("info", False, log_dir() / "dotx.log", mask_filled)
     started: float = time.perf_counter()
     error: BaseException | None = None
     code: int = 1
@@ -1058,7 +1059,8 @@ def main() -> None:
         # address taken) says why where the log is read, not only in the stderr of its launchd job.
         error = exc
         log.error("command_failed", command=command.name, error=exc.message, context=exc.context)
-        sys.stderr.write(f"error: {exc}\n")
+        # The daemon's stderr is a file too, read after a filled value is let go (item 3776).
+        sys.stderr.write(f"error: {mask_filled(str(exc))}\n")
         code = 2
     except (KeyboardInterrupt, asyncio.CancelledError) as exc:
         error = exc

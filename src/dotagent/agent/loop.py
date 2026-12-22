@@ -348,7 +348,7 @@ from dotagent.scheduler.history import OWNER_WAIT_OPEN, condensed_chat
 from dotagent.scheduler.plans import schedule_timing
 from dotagent.scheduler.timing import format_local
 from dotagent.scopes import authorising_if_readable
-from dotagent.secrets import known_secrets
+from dotagent.secrets import known_secrets, mask_filled
 from dotagent.server import REVIEW_SOURCE, UI_SOURCE
 from dotagent.skills.catalog import load_skills, unreported
 from dotagent.skills.types import SKILL_TOOL, Skill, SkillCatalog
@@ -1340,7 +1340,7 @@ async def _embedding_failed(runtime: Runtime, run: RunRecord, purpose: str, erro
         status=error.context.get("status"),
         error=error.message,
     )
-    await runtime.bus.emit(run.id, EMBEDDING_FAILED, {"purpose": purpose, "error": error.message}, True)
+    await runtime.bus.emit(run.id, EMBEDDING_FAILED, {"purpose": purpose, "error": mask_filled(error.message)}, True)
 
 
 class HandedNotes(FrozenModel):
@@ -4470,10 +4470,10 @@ def _run_context(
     return context, checker
 
 
-async def _secrets_to_mask() -> tuple[str, ...]:
-    """The secrets Dot holds (:func:`known_secrets`) and the values the chats' cards hold (item 3782, short ones too),
-    masked in what a step streams and in the events it leaves."""
-    return (*await asyncio.to_thread(known_secrets, filled=True), *await asyncio.to_thread(all_held_values))
+async def _secrets_to_mask() -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The secrets Dot holds (:func:`known_secrets`) and, apart, the values the chats' cards hold (item 3782, short
+    ones too), masked in what a step streams and in the events it leaves."""
+    return await asyncio.to_thread(known_secrets, filled=True), await asyncio.to_thread(all_held_values)
 
 
 async def run_agent(agent: AgentRun) -> RunOutcome:
@@ -4914,8 +4914,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         steps += 1
         asked_at: float = time.monotonic()
         # The secrets Dot holds, masked in what the step streams and in the message it stores (item 551).
-        held_secrets: tuple[str, ...] = await _secrets_to_mask()
-        sink.begin(held_secrets)
+        known_now, held_now = await _secrets_to_mask()
+        sink.begin_held(known_now, held_now)
         try:
             call: Awaitable[ModelReply] = _complete_in_time(
                 runtime,
@@ -4998,7 +4998,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 await runtime.bus.emit(
                     run.id,
                     STEP_ROUTE_FAILED_EVENT,
-                    {"step": steps, "model": routed.ref.label, "error": str(error)[:300]},
+                    {"step": steps, "model": routed.ref.label, "error": mask_filled(str(error))[:300]},
                     True,
                 )
                 route_skip = True
@@ -5076,8 +5076,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             "assistant",
             {
                 "step": steps,
-                "text": redact_held(reply.text, held_secrets),
-                "thinking": truncate_middle(redact_held(reply.thinking, held_secrets), _THINKING_CHARS),
+                "text": redact_held(reply.text, known_now, held_now),
+                "thinking": truncate_middle(redact_held(reply.thinking, known_now, held_now), _THINKING_CHARS),
                 "thinking_chars": len(reply.thinking),
                 "tool_calls": [call.name for call in reply.tool_calls],
                 "input_tokens": reply.usage.input_tokens,
@@ -5251,7 +5251,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                         {
                             "step": steps,
                             "tool": single_now.tool,
-                            "target": redact_held(single_now.target, held_secrets),
+                            "target": redact_held(single_now.target, known_now, held_now),
                         },
                         True,
                     )

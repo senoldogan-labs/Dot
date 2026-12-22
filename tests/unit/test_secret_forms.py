@@ -6,6 +6,7 @@ goes through."""
 import base64
 import html
 import json
+import math
 from collections.abc import Callable
 from urllib.parse import quote, quote_plus
 
@@ -69,7 +70,7 @@ def test_a_held_secret_is_masked_in_each_form_in_an_event_a_log_line_and_a_note(
     shown_line: tuple[str, ...] = tail_lines(b"started\n" + line + b"\nended\n", False, 3, (SECRET,))
     assert shown_line == ("started", '{"event": "request", "detail": "sent ***"}', "ended")
     # A note a run saves, and a text a login of the vault filled.
-    monkeypatch.setattr(secrets, "_filled", frozenset({SECRET}))
+    monkeypatch.setattr(secrets, "_filled", frozenset({(SECRET, math.inf)}))
     assert mask_filled(f"saw {form}") == "saw ***"
     assert masked(f"saw {form}", (SECRET,)) == f"saw {MASK}"
 
@@ -101,7 +102,8 @@ def test_a_text_without_a_secret_is_unchanged_and_so_is_one_that_holds_only_shor
     assert mask_known(prose, (SECRET, "a-longer-secret-123")) == prose
     assert redact_known("nothing here", (SECRET,)) == "nothing here"
     short: str = "k" * (KNOWN_SECRET_MIN_CHARS - 1)
-    assert mask_known(f"{short} and {quote_plus(short)}", (short,)) == f"{short} and {quote_plus(short)}"
+    assert mask_known(f"a{short} and {short}9", (short,)) == f"a{short} and {short}9"
+    assert mask_known("kkk and kkk", ("kkk",)) == "kkk and kkk"
     assert held_forms((short, ""), KNOWN_SECRET_MIN_CHARS) == ()
 
 
