@@ -144,7 +144,7 @@ _IN_ANGLES: re.Pattern[str] = re.compile(rf"[\[\]{{}}()<>]|(?<!\\){_QUOTE}")
 _CUT: str = r"\\?(?=\n|\Z)"
 _GOES_ON_AS: re.Pattern[str] = re.compile(
     rf"(?:\s|\\++[nrt])++{_PREFIX}(?:\"(?:[^\"\\\n]++|\\[^\n])*+(?:\"|{_CUT})|'(?:[^'\\\n]++|\\[^\n])*+(?:'|{_CUT})"
-    rf"|(?P<escaped>\\++\")(?:(?!(?P=escaped))[^\n])*+(?:(?P=escaped)|{_CUT}))(?!\s*+:)"
+    rf"|(?P<escaped>\\++\")(?:(?!(?P=escaped))[^\n])*+(?:(?P=escaped)|{_CUT}))(?!(?<!\\[\"'])\s*+:)"
 )
 _WHOLE_ENDS: dict[str, re.Pattern[str]] = {
     quote: re.compile(rf"(?:[^\\{quote}\n]++|\\[^\n])*+(?P<end>{quote}|\n|\Z|\\)") for quote in ('"', "'")
@@ -224,13 +224,16 @@ def masked_value(value: JsonValue, known: tuple[str, ...]) -> str:
 
 
 def _record_in(string: str, known: tuple[str, ...]) -> str | None:
-    """A JSON ``string`` that holds a record a server wrote as a string, with that masked, or ``None`` when it holds
-    none."""
-    if _ESCAPED_OPENS.search(string) is None:
+    """A JSON ``string`` that holds a record a server wrote as a string, in JSON's or in Python's spelling, with that
+    masked, or ``None`` when it holds none. What it says is read, not how JSON escaped it: there an apostrophe in a
+    value of Python's looks like the value's end."""
+    if "\\" not in string:
         return None
     try:
         held: str = json.loads(string)
     except ValueError:
+        return None
+    if _ESCAPED_OPENS.search(string) is None and _LOOSE_FIELD.search(held) is None:
         return None
     masked: str = masked_text(held, known)
     return string if masked == held else dumps_compact(masked)
@@ -243,16 +246,16 @@ def _string_ends(quote: str) -> re.Pattern[str]:
 def _string_end(text: str, quote: str, start: int, until: int) -> tuple[int, int] | None:
     """Where the quote that ends the string from ``start`` stands, or the end of the line it was cut off with, up to
     ``until``. A quote after a backslash ends the string when that backslash is itself escaped (``'…\\\\'``) and what
-    follows says so too (:data:`_SURELY_ENDS`)."""
+    follows says so too (:data:`_SURELY_ENDS`); in doubt the string is taken to end with its line."""
     whole: re.Pattern[str] | None = _WHOLE_ENDS.get(quote)
     if whole is not None:
         closed: re.Match[str] | None = whole.match(text, start, until)
         if closed is None or (closed.end() == until and closed["end"] in {"", "\\"}):
             return None
         at: int = closed.start("end") + (closed["end"] == "\\")
-        if _ends_there(text, at):
-            return at, at + 1
-        start = at + 1
+        if not _ends_there(text, at):
+            at = text.find("\n", at, until)
+        return None if at < 0 else (at, at + 1)
     ends: re.Match[str] | None = _string_ends(quote).search(text, start, until)
     return None if ends is None else ends.span()
 
@@ -294,15 +297,14 @@ class _Hidden(NamedTuple):
 
 
 def _strings_end(text: str, end: int) -> int:
-    """Where the last of the strings ends that go on the one that ended at ``end``."""
+    """Where the last of the strings ends that go on the one that ended at ``end``, or its line, when the string may be
+    a cut-off one of JSON whose apostrophe looks like its end (:func:`_ends_there`)."""
     after: re.Match[str] | None = _GOES_ON_AS.match(text, end)
     while after is not None:
         end = after.end()
         if after["escaped"] is None and text[end - 1] in "\"'" and not _ends_there(text, end - 1):
-            ends: re.Match[str] | None = _string_ends(text[end - 1]).search(text, end)
-            if ends is None or ends.group() == "\n":
-                return len(text) if ends is None else ends.start()
-            end = ends.end()
+            line: int = text.find("\n", end)
+            return len(text) if line < 0 else line
         after = _GOES_ON_AS.match(text, end)
     return end
 

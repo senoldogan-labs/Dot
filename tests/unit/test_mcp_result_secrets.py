@@ -438,7 +438,7 @@ def test_a_record_in_pythons_spelling_stays_readable_around_what_is_hidden(text:
     assert mcp_structured.masked_text(text, ()) == masked
 
 
-@pytest.mark.parametrize("after", ["}", ",", "]", ")", " ", "\\", '"', "'", "\n", ", ", "', '", "],"])
+@pytest.mark.parametrize("after", ["}", ",", ":", "': '", "]", ")", " ", "\\", '"', "'", "\n", ", ", "', '", "],"])
 @pytest.mark.parametrize(
     "record",
     [
