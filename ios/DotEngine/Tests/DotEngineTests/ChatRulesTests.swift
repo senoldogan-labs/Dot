@@ -205,13 +205,12 @@ final class ChatRulesTests: XCTestCase {
         }
     }
 
-    /// Item 3620: the empty composer's microphone place holds the voice-chat button in a chat Talk can start in;
-    /// content, an edit, or a chat with no Talk yet (a new chat) brings the microphone back.
-    func testTheEmptyComposerShowsTalkInTheMicrophonesPlace() {
-        XCTAssertTrue(composerShowsTalk(hasContent: false, editing: false, canTalk: true))
-        XCTAssertFalse(composerShowsTalk(hasContent: true, editing: false, canTalk: true), "words in the box: the microphone dictates")
-        XCTAssertFalse(composerShowsTalk(hasContent: false, editing: true, canTalk: true), "an edit is confirmed, not talked over")
-        XCTAssertFalse(composerShowsTalk(hasContent: false, editing: false, canTalk: false), "no Talk in this chat yet: the microphone stays")
+    /// Item 3802: the button beside the box is the microphone while there is nothing to send, stop or confirm.
+    func testTheButtonBesideTheBoxIsTheMicrophoneOnlyWithNothingToSendOrStop() {
+        XCTAssertTrue(composerDictates(composerButtons(hasContent: false, runActive: false, editing: false)))
+        XCTAssertFalse(composerDictates(composerButtons(hasContent: true, runActive: false, editing: false)), "words in the box: Send")
+        XCTAssertFalse(composerDictates(composerButtons(hasContent: false, runActive: true, editing: false)), "a task at work: Stop")
+        XCTAssertFalse(composerDictates(composerButtons(hasContent: false, runActive: false, editing: true)), "an edit is confirmed")
     }
 
     /// Item 3645: "Syncing…" stands over an empty transcript only until the chat loads; a loaded empty

@@ -33,8 +33,8 @@ struct ModelChoice: Hashable, Identifiable {
     var id: String { [ref, mode.rawValue, effort ?? "", once ?? "", fast ? "fast" : ""].joined(separator: "|") }
 }
 
-/// The composer's button: an ink disc of 30 pt in a 44 pt target. Its glyph says what a press does (send or confirm an
-/// edit).
+/// The composer's button beside the box: an ink disc of 44 pt. Its glyph says what a press does (send, stop or confirm
+/// an edit).
 struct ComposerButton: View {
     let buttons: ComposerButtons
     let perform: (ComposerAction) -> Void
@@ -44,10 +44,9 @@ struct ComposerButton: View {
             Image(systemName: glyph(buttons.primary))
                 .font(.system(.callout, weight: .semibold))
                 .foregroundStyle(buttons.enabled ? Tone.onAction : Tone.tertiary)
-                .frame(width: Metric.sendDisc, height: Metric.sendDisc)
-                .background(buttons.enabled ? Tone.action : Tone.nested, in: Circle())
                 .frame(width: Metric.hit, height: Metric.hit)
-                .contentShape(Rectangle())
+                .background(buttons.enabled ? Tone.action : Tone.nested, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(!buttons.enabled)
@@ -149,11 +148,11 @@ private struct ComposerNotice: View {
     }
 }
 
-/// The composer (plan §4.1, R-a §3): a glass pill radius 27; compact at rest with +, the field, the microphone and the
-/// button on one row; expanded with the field above and +, the model · effort chip, the microphone and the button
-/// beneath. While the box is empty in a chat Talk can start in, the microphone's place holds the voice-chat button
-/// instead (item 3620); content brings the microphone back. The camera, photos, files and a document scan go on
-/// the + menu in that order; `/` offers commands and skills, `@` agents.
+/// The composer, as a messenger's (item 3802): a round +, the box, and one round button beside it, all on glass. The
+/// button is the microphone while there is nothing to send and nothing to stop (`composerDictates`), else what a press
+/// does (`ComposerButton`), and the microphone then stands inside the box, in the camera's place. The box is one row
+/// at rest; once the owner writes more than a line the model chip and the microphone stand under the words. The camera,
+/// photos, files and a document scan go on the + menu in that order; `/` offers commands and skills, `@` agents.
 /// The model chip (the model's provider mark and a chevron, never its name) is in both shapes and opens the chat's
 /// settings (PLAN §24), the one grouped model picker; the microphone turns the pill into the recorder (`VoiceRecorderBar`),
 /// whose ✓ puts the words in the field.
@@ -171,11 +170,6 @@ struct ComposerView: View {
     let suggestions: ComposerSuggestions
     /// The field takes the focus as the composer appears (⇧⌘O's empty chat, item 3556); touch is unchanged elsewhere.
     var focusesOnAppear: Bool = false
-    /// Starts Talk in this chat from the empty composer's voice-chat button (item 3620); `nil` where Talk cannot
-    /// start yet (a new chat the Mac has not named, the gallery), and the microphone keeps its place.
-    var call: (() -> Void)? = nil
-    /// The voice-chat button's VoiceOver words ("Call <name>"); read only where `call` is set.
-    var callLabel: String = ""
     @FocusState private var isFocused: Bool
     /// The screen's dictation: the screen owns it, so what it has to say (`ComposerNotices`) can stand where that
     /// screen has room for it, never between the box and the controls right over it (item 3809).
@@ -222,7 +216,15 @@ struct ComposerView: View {
                 .padding(.horizontal, Space.xxs)
                 .composerGlass(in: rounded(Radius.composer))
             } else {
-                fieldPill(compact: compact)
+                HStack(alignment: .bottom, spacing: Space.xs) {
+                    if buttons.primary != .confirmEdit { plusMenu }
+                    box(compact: compact)
+                    if dictates {
+                        micButton.composerGlass(in: Circle())
+                    } else {
+                        ComposerButton(buttons: buttons, perform: went).disabled(blocksSending)
+                    }
+                }
             }
         }
         .haptic(.medium, trigger: voice.phase == .recording)
@@ -312,7 +314,13 @@ struct ComposerView: View {
         perform(action)
     }
 
-    private func fieldPill(compact: Bool) -> some View {
+    /// Whether the round button beside the box is the microphone: not while words wait for the Mac to name a new chat,
+    /// nor while a file is made ready, whose Send is only not ready yet.
+    private var dictates: Bool {
+        composerDictates(buttons) && preparing == nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func box(compact: Bool) -> some View {
             VStack(alignment: .leading, spacing: 0) {
                 if buttons.primary != .confirmEdit {
                     if let quoted = quote { QuoteChip(quote: quoted, remove: { quote = nil }) }
@@ -334,7 +342,6 @@ struct ComposerView: View {
                 // One field in one place whatever the layout: a field made anew when the composer grows on focus would
                 // take the focus away again (found in the N1 end-to-end check).
                 HStack(alignment: .bottom, spacing: 0) {
-                    if compact { plusMenu }
                     TextField(placeholder, text: $text, axis: .vertical)
                         .textRole(.body).foregroundStyle(Tone.text).tint(Tone.text)
                         .lineLimit(compact ? 1...4 : 1...6)
@@ -345,21 +352,19 @@ struct ComposerView: View {
                         .onKeyPress(.escape) { dismissSuggestions() }
                         .accessibilityIdentifier("composer.field")
                         .padding(.vertical, compact ? Space.s : 0)
-                        .padding(.horizontal, compact ? 0 : Space.m - Space.xxs)
+                        .padding(.leading, Space.m - Space.xxs)
+                        .padding(.trailing, compact ? 0 : Space.m - Space.xxs)
                         .padding(.top, compact ? 0 : Space.m)
                     if compact {
                         modelChip(.markOnly)
-                        micOrTalkButton
-                        ComposerButton(buttons: buttons, perform: went).disabled(blocksSending)
+                        if dictates { cameraButton } else { micButton }
                     }
                 }
                 if !compact {
                     HStack(spacing: 0) {
-                        if buttons.primary != .confirmEdit { plusMenu }
-                        Spacer(minLength: 0)
                         modelChip(.named)
-                        micOrTalkButton
-                        ComposerButton(buttons: buttons, perform: went).disabled(blocksSending)
+                        Spacer(minLength: 0)
+                        if dictates { cameraButton } else { micButton }
                     }
                 }
             }
@@ -487,7 +492,8 @@ extension ComposerView {
                 } label: { AppMenuLabel(String(localized: "Paste image", comment: "Composer + menu: adds the image on the clipboard"), systemImage: "doc.on.clipboard") }
             }
         } label: {
-            Symbol(name: "plus", context: .toolbar).foregroundStyle(Tone.secondary).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
+            Symbol(name: "plus", context: .toolbar).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit)
+                .composerGlass(in: Circle()).contentShape(Circle())
         }
         .disabled(preparing != nil)
         .accessibilityIdentifier("composer.attach")
@@ -553,21 +559,15 @@ extension ComposerView {
         app.developerMode ? chipDetail(mode: choice.mode, effort: choice.effort, once: choice.once, fast: choice.fast) : nil
     }
 
-    /// The microphone's place: the voice-chat button while the box is empty in a chat Talk can start in (item 3620,
-    /// `composerShowsTalk`), the microphone as soon as there are words, files or a quote, or an edit to confirm.
-    /// Talk wears the phone glyph, as the chat menu's call does, so it cannot be mistaken for dictation (item 3645).
-    @ViewBuilder fileprivate var micOrTalkButton: some View {
-        let hasContent: Bool = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !attachments.isEmpty || quote != nil || preparing != nil
-        if composerShowsTalk(hasContent: hasContent, editing: buttons.primary == .confirmEdit, canTalk: call != nil), let call {
-            ComposerIconButton(systemImage: "phone", label: callLabel, action: call)
-                .accessibilityIdentifier("composer.talk")
-        } else {
-            micButton
+    /// The camera in the empty box, one tap away as in a messenger; nothing on a device without one.
+    @ViewBuilder fileprivate var cameraButton: some View {
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            ComposerIconButton(systemImage: "camera", label: String(localized: "Camera", comment: "Composer + menu: takes a photo or records a video")) { picking = .camera }
+                .accessibilityIdentifier("composer.camera")
         }
     }
 
-    /// The microphone: the pill becomes the recorder; ✓ adds the words after what was typed.
+    /// The microphone: the composer becomes the recorder; ✓ adds the words after what was typed.
     fileprivate var micButton: some View {
         ComposerIconButton(systemImage: "mic", label: String(localized: "Dictate", comment: "VoiceOver: the composer's microphone button")) {
             let defaults: UserDefaults = .standard

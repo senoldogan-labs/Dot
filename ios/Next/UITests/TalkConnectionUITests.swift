@@ -23,7 +23,7 @@ final class TalkConnectionUITests: XCTestCase {
         let dot = app.buttons["home.bot.dot"]
         XCTAssertTrue(dot.waitForExistence(timeout: 30))
         dot.tap()
-        let call = app.buttons["composer.talk"]
+        let call = app.buttons["botChat.call"]
         for (answer, firstState) in [("accept", "Listening"), ("greet", "Speaking"), ("think", "Thinking"), ("refuse", "")] {
             XCTAssertTrue(call.waitForExistence(timeout: 15))
             call.tap()

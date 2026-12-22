@@ -388,8 +388,9 @@ struct BotChatScreen: View {
 }
 
 /// The header of a bot's chat: the pill and "⋯" beside the system's back button. The pill is always the bot's face and name: how the link stands
-/// is the capsule's, and only a lasting problem (the owner's report of 2026-11-27). `find` and `library` are the chat's
-/// own (none on a bot with no chat). A group chat's pill is its team's faces and name, and opens its bots and chats
+/// is the capsule's, and only a lasting problem (the owner's report of 2026-11-27). Under the name one line says what the
+/// bot is at, else what it is for (`headerLine`, item 3802), and the call stands beside "⋯", as in a messenger. `find`
+/// and `library` are the chat's own (none on a bot with no chat). A group chat's pill is its team's faces and name, and opens its bots and chats
 /// (item 2277).
 struct BotHeader: ToolbarContent {
     let chat: BotChat
@@ -406,20 +407,27 @@ struct BotHeader: ToolbarContent {
     /// Dot in the middle of the header (item 3009) in place of the pill, in a chat with Dot with its mascot shown; `nil`
     /// elsewhere.
     let mascot: MascotHead?
+    /// What the pill's line says of the work; `nil` while none is at work.
+    let atWork: MascotAtWork?
     /// **Stop the task** (item 3591): stops the whole task at work from the ⋯ menu, so a draft in the composer (which
     /// turned the composer's one button into Send) need not be deleted to reach Stop; `nil` with no task at work.
     var stopTask: (() -> Void)? = nil
 
     /// The bot's face and name in a pill, or a group chat's faces and name; a tap opens the profile or the team's sheet.
     private var pill: some View {
-        Button(action: chat.openProfile) {
+        let line: String? = headerLine(atWork: atWork, team: chat.team?.members?.map(\.name), role: shownRole(chat.record))
+        return Button(action: chat.openProfile) {
             HStack(spacing: Space.xs) {
                 if let team = chat.team {
-                    TeamFaces(members: team.members ?? [], size: 26, most: 2)
-                    Text(team.record.name).dotRole(.namePill).foregroundStyle(Tone.text).lineLimit(1)
+                    TeamFaces(members: team.members ?? [], size: 30, most: 2)
                 } else {
-                    LivingBotFace(id: chat.record.id, look: chat.record.look, size: 26, alive: alive)
-                    Text(chat.record.name).dotRole(.namePill).foregroundStyle(Tone.text).lineLimit(1)
+                    LivingBotFace(id: chat.record.id, look: chat.record.look, size: 32, alive: alive)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(chat.team?.record.name ?? chat.record.name).dotRole(.namePill).foregroundStyle(Tone.text).lineLimit(1)
+                    if let line {
+                        Text(line).textRole(.micro).foregroundStyle(Tone.secondary).lineLimit(1)
+                    }
                 }
             }
             .padding(.leading, Space.xs)
@@ -429,6 +437,7 @@ struct BotHeader: ToolbarContent {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(chat.team?.record.name ?? chat.record.name)
+        .accessibilityValue(line ?? "")
         .accessibilityHint(
             chat.team == nil
                 ? String(localized: "Opens the bot's profile", comment: "VoiceOver hint of the pill in a bot's chat header")
@@ -452,70 +461,88 @@ struct BotHeader: ToolbarContent {
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                if let stopTask {
-                    Button(action: stopTask) { AppMenuLabel(String(localized: "Stop the task", comment: "Chat menu: stops the whole task at work, keeping the draft in the composer"), systemImage: "stop.fill") }
-                        .accessibilityHint(String(localized: "Stops the whole task", comment: "VoiceOver hint of Stop: stops the whole task (ask dock and composer)"))
-                        .accessibilityIdentifier("chat.stopTask")
-                    Divider()
-                }
+            HStack(spacing: 0) {
                 if let call {
-                    Button(action: call) { AppMenuLabel(String(localized: "Call \(chat.team?.record.name ?? chat.record.name)", comment: "Bot chat menu: starts a spoken conversation on a call screen; the argument is the bot's or group chat's name"), systemImage: "phone") }
+                    Button(action: call) {
+                        Image(systemName: "phone")
+                            .foregroundStyle(Tone.text)
+                            .frame(width: Metric.hit, height: Metric.hit)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "Call \(chat.team?.record.name ?? chat.record.name)", comment: "Bot chat menu: starts a spoken conversation on a call screen; the argument is the bot's or group chat's name"))
                     .accessibilityIdentifier("botChat.call")
                 }
-                if let sendResult {
-                    Button(action: sendResult) { AppMenuLabel(String(localized: "Send to the chat", comment: "Chat menu of a task: sends the task's result to the chat it is a task of"), systemImage: "arrowshape.turn.up.left") }
-                        .accessibilityIdentifier("chat.sendResult")
-                }
-                if chat.team == nil {
-                    Button(action: chat.openProfile) { AppMenuLabel(String(localized: "View profile", comment: "Bot chat menu: opens the bot's profile"), systemImage: "person.crop.circle") }
-                } else {
-                    Button(action: chat.openProfile) { AppMenuLabel(String(localized: "Bots and chats", comment: "Group chat: the toolbar button that shows the team's bots and its chats"), systemImage: "person.3") }
-                }
-                if !chat.isDot {
-                    Button { chat.menu(.rename) } label: { AppMenuLabel(String(localized: "Rename", comment: "Context menu of a chat"), systemImage: "square.and.pencil") }
-                }
-                if let find { Button(action: find) { AppMenuLabel(String(localized: "Find in chat", comment: "Bot chat menu: searches the open chat"), systemImage: "magnifyingglass") } }
-                if let gallery { Button(action: gallery) { AppMenuLabel(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") } }
-                if let library { Button(action: library) { AppMenuLabel(String(localized: "Library", comment: "Bot chat menu: the files and pages this bot made"), systemImage: "folder") } }
-                if !chat.isDot {
-                    Button {
-                        chat.menu(.shareTemplate)
-                    } label: { AppMenuLabel(String(localized: "Share as template…", comment: "Bot chat menu: shares the agent as a file others can import"), systemImage: "square.and.arrow.up") }
-                }
-                if let offer = chat.freshOffer {
-                    switch offer {
-                    case .startFresh:
-                        // A bot and a group chat have one chat (items 2609 and 2650): Start fresh leaves it for an empty one,
-                        // and it stays in its chats.
-                        Button {
-                            chat.menu(.startFresh)
-                        } label: { AppMenuLabel(String(localized: "Start fresh", comment: "Bot chat menu: leaves the bot's one chat for an empty one; the old chat stays in its chats"), systemImage: "plus.bubble") }
-                        .accessibilityIdentifier("botChat.startFresh")
-                    case .newChat:
-                        // A Mac from before Start fresh has no route for it (issue 1861): the phone starts the chat itself.
-                        Button {
-                            chat.menu(.newChat)
-                        } label: { AppMenuLabel(String(localized: "New chat", comment: "Bot chat menu: starts a new chat with the bot or the group, on a Mac from before Start fresh"), systemImage: "plus.bubble") }
-                        .accessibilityIdentifier("botChat.newChat")
+                Menu {
+                    if let stopTask {
+                        Button(action: stopTask) { AppMenuLabel(String(localized: "Stop the task", comment: "Chat menu: stops the whole task at work, keeping the draft in the composer"), systemImage: "stop.fill") }
+                            .accessibilityHint(String(localized: "Stops the whole task", comment: "VoiceOver hint of Stop: stops the whole task (ask dock and composer)"))
+                            .accessibilityIdentifier("chat.stopTask")
+                        Divider()
                     }
+                    if let sendResult {
+                        Button(action: sendResult) { AppMenuLabel(String(localized: "Send to the chat", comment: "Chat menu of a task: sends the task's result to the chat it is a task of"), systemImage: "arrowshape.turn.up.left") }
+                            .accessibilityIdentifier("chat.sendResult")
+                    }
+                    if chat.team == nil {
+                        Button(action: chat.openProfile) { AppMenuLabel(String(localized: "View profile", comment: "Bot chat menu: opens the bot's profile"), systemImage: "person.crop.circle") }
+                    } else {
+                        Button(action: chat.openProfile) { AppMenuLabel(String(localized: "Bots and chats", comment: "Group chat: the toolbar button that shows the team's bots and its chats"), systemImage: "person.3") }
+                    }
+                    if !chat.isDot {
+                        Button { chat.menu(.rename) } label: { AppMenuLabel(String(localized: "Rename", comment: "Context menu of a chat"), systemImage: "square.and.pencil") }
+                    }
+                    if let find { Button(action: find) { AppMenuLabel(String(localized: "Find in chat", comment: "Bot chat menu: searches the open chat"), systemImage: "magnifyingglass") } }
+                    if let gallery { Button(action: gallery) { AppMenuLabel(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") } }
+                    if let library { Button(action: library) { AppMenuLabel(String(localized: "Library", comment: "Bot chat menu: the files and pages this bot made"), systemImage: "folder") } }
+                    if !chat.isDot {
+                        Button {
+                            chat.menu(.shareTemplate)
+                        } label: { AppMenuLabel(String(localized: "Share as template…", comment: "Bot chat menu: shares the agent as a file others can import"), systemImage: "square.and.arrow.up") }
+                    }
+                    if let offer = chat.freshOffer {
+                        switch offer {
+                        case .startFresh:
+                            // A bot and a group chat have one chat (items 2609 and 2650): Start fresh leaves it for an empty one,
+                            // and it stays in its chats.
+                            Button {
+                                chat.menu(.startFresh)
+                            } label: { AppMenuLabel(String(localized: "Start fresh", comment: "Bot chat menu: leaves the bot's one chat for an empty one; the old chat stays in its chats"), systemImage: "plus.bubble") }
+                            .accessibilityIdentifier("botChat.startFresh")
+                        case .newChat:
+                            // A Mac from before Start fresh has no route for it (issue 1861): the phone starts the chat itself.
+                            Button {
+                                chat.menu(.newChat)
+                            } label: { AppMenuLabel(String(localized: "New chat", comment: "Bot chat menu: starts a new chat with the bot or the group, on a Mac from before Start fresh"), systemImage: "plus.bubble") }
+                            .accessibilityIdentifier("botChat.newChat")
+                        }
+                    }
+                    if !chat.isDot {
+                        Divider()
+                        Button(role: .destructive) { chat.menu(.delete) } label: { AppMenuLabel(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash") }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(Tone.text)
+                        .frame(width: Metric.hit, height: Metric.hit)
+                        .contentShape(Rectangle())
                 }
-                if !chat.isDot {
-                    Divider()
-                    Button(role: .destructive) { chat.menu(.delete) } label: { AppMenuLabel(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash") }
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .foregroundStyle(Tone.text)
-                    .frame(width: Metric.hit, height: Metric.hit)
-                    .interactiveGlass(in: Circle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "More", comment: "VoiceOver: the ⋯ menu of a bot's chat"))
+                .accessibilityIdentifier("botChat.menu")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "More", comment: "VoiceOver: the ⋯ menu of a bot's chat"))
-            .accessibilityIdentifier("botChat.menu")
+            .interactiveGlass(in: Capsule())
         }
         .sharedBackgroundVisibility(.hidden)
     }
+}
+
+/// The line under a name in a chat's header (pure, item 3802): what is at work, unless the chat below says it better
+/// (`MascotAtWork.showsWords`), else a group chat's bots, else the bot's role; `nil` for a bot with none.
+func headerLine(atWork: MascotAtWork?, team: [String]?, role: String) -> String? {
+    if let atWork, atWork.showsWords { return atWork.words }
+    let line: String = team?.formatted(.list(type: .and)) ?? role
+    return line.isEmpty ? nil : line
 }
 
 /// The system's share sheet for a file.

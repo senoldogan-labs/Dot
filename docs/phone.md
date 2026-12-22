@@ -195,10 +195,8 @@ Voice, on your Mac (`/api/voice/streams`, as the web page does). A pause while y
 recognizer closes what was said before it and starts the next words from empty, and the composer keeps both, in
 order (item 2048). Settings › Voice also orders the microphones voice input
 takes (a wired or Bluetooth one is named the first time it is used). **Talk to Dot** (item 2739) is in Dot Next
-too, as **Call <name>** in the chat's ⋯ menu (item 2744) and as the voice-chat button in the empty composer's
-microphone place (item 3620; the button wears the phone glyph, as the menu's call does, so it cannot be taken
-for dictation, item 3645: the microphone returns as soon as there are words, files or a quote, and a new chat
-the Mac has not named yet keeps the microphone, since Talk needs the chat's ticket), as on the web ([Talk to Dot](dot-ui.md#talk-to-dot-item-2652)):
+too, as the call button beside ⋯ in the chat's header (**Call <name>**, items 2744 and 3802; a new chat the Mac has not
+named yet has none, since Talk needs the chat's ticket), as on the web ([Talk to Dot](dot-ui.md#talk-to-dot-item-2652)):
 the app asks the Mac whether Talk can start (`GET /api/voice/talk`) and says why not in the web's words (that line, and dictation's, stand over
 the capsule with an ✕, never between it and the box; credit used up at the voice service is said plainly, item 3809, and so is a limit reached, item 3816), asks for the
 chat's ticket (`POST /api/voice/sessions`), and opens `/api/voice/live` with the phone's own key, which the guard takes
@@ -848,7 +846,8 @@ finishing a run, reaching a goal or getting blocked plays a reaction once. Openi
 history. Reduce Motion and Low Power Mode show a still. VoiceOver reads the mascot's state in the empty chat and the
 name and state in the header. While a task works, a word under the name says what it does ("🔎 Searching",
 "✍️ Writing"). When the live line says what the task is doing, Dot Next leaves out the typing bubble and the header's
-“Thinking” caption (item 3139). Opening the steps can replace the live line with **Hide steps**; then the dots can
+“Thinking” caption (item 3139). Another bot's or a group chat's header is its face and name with one line under it: what
+it is at, in the same words, else the bot's role or the group's bots (item 3802). Opening the steps can replace the live line with **Hide steps**; then the dots can
 show again. Settings › Chat › **Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back,
 and leaves the live line in place. Settings › Chat › **Moving faces** (item 3548, on until turned off, kept on this
 phone alone and never sent to the Mac) holds the mascot and every bot's face still while it is off, as Reduce Motion
@@ -1271,6 +1270,10 @@ key, read from a file as it is sent and written to the Mac's disk as it arrives,
 goes as base64 in JSON (`POST /api/attachments`), up to 20 MiB. Only a video over 200 MiB (about 15 minutes) gets
 **Trim video** on its chip, to choose a shorter part. Files show their name, type and size. Up to 10 attachments go
 with a message.
+
+The composer is a messenger's (item 3802): a round **+**, the box, and one round button beside it. The button is the
+microphone while there is nothing to send, **Send** as soon as there is, and **Stop** while a task works and the box is
+empty; the microphone then stands in the box. The empty box also has the camera, one tap away.
 
 In the composer a photo or a video stands as a tile: the picture (a video's first frame), its length at the foot, a play
 glyph over a video and a × at the corner; while a video is re-encoded its tile is already there with a ring that fills
