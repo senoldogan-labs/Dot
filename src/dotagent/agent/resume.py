@@ -42,7 +42,7 @@ from dotagent.core.text import truncate_tail
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.desktop.types import DESKTOP_ACT_TOOL
 from dotagent.llm.types import ToolCall
-from dotagent.policy.types import OUTWARD_FLAGS, READ_ONLY_KINDS, ActionInfo, ActionKind, Flag
+from dotagent.policy.types import READ_ONLY_KINDS, ActionInfo, ActionKind, Flag
 from dotagent.process_groups import GroupKind, GroupRecord
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
@@ -325,9 +325,8 @@ def helper_not_resumed(
     background for its chat, is not resumed when the daemon starts again; ``None`` when it is. It is not when resuming
     is off (``[agent] resume``), when it ended longer ago than ``[agent] resume_within_s`` (``within_s``), when another
     run went on in its chat since, when it was itself a resumption (a helper that brings Dot down is not resumed again
-    and again, as a root run is not, :func:`resumes_on_start`), or when a call of an outward action (it pays, sends or
-    posts for the owner) was cut while it ran: done or not, a second try could send twice. A call of any other kind that
-    was cut is told in the note, which says to check what it may have changed."""
+    and again, as a root run is not, :func:`resumes_on_start`), or when a cut call holds its run back
+    (:func:`held_back`): it may already have acted outside Dot. Other cut calls are described in the note."""
     if mode == "off":
         return "resuming cut-off runs is off ([agent] resume)"
     if run.finished_at is None or now - run.finished_at > within_s:
@@ -336,11 +335,9 @@ def helper_not_resumed(
         return "another run went on in its chat"
     if resumed_before:
         return "it was itself resumed after a restart, and is not resumed twice"
-    sent: list[str] = [call.tool for call in calls if call.end == "cut_off" and OUTWARD_FLAGS & set(call.flags)]
-    if sent:
-        return (
-            f"a call that pays, sends or posts was cut while it ran ({', '.join(sent)}): a second try could send twice"
-        )
+    held: list[str] = [call.tool for call in calls if held_back(call)]
+    if held:
+        return f"an interrupted call may already have acted outside Dot ({', '.join(held)}); retrying could repeat it"
     return None
 
 
