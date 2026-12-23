@@ -50,7 +50,7 @@ struct HomeShell: View {
     /// The colour scheme ⇧⌥⌘A cycles, kept where Appearance keeps it (item 3556).
     @AppStorage(PrefKey.colorScheme) private var schemeRaw: String = ColorSchemeChoice.system.rawValue
     @State private var showsNewBot: Bool = false
-    /// The write picker a long press on Home's write button opens (item 3573).
+    /// The write picker Home's write button opens (items 3573 and 3951).
     @State private var showsWritePicker: Bool = false
     @State private var showsNewTeam: Bool = false
     /// The run a push or a link named that the Mac could not be asked for, and the toast that offers to try again.
@@ -1151,7 +1151,7 @@ struct HomeList: View {
                 .accessibilityIdentifier("home.hidden")
         }
         if bots.count == 1, model.groups.isEmpty, model.list.freshness == .live {
-            Text(String(localized: "Tap + to create a bot.", comment: "Home: the hint when the owner has no agent yet"))
+            Text(String(localized: "Tap the write button to create a bot.", comment: "Home: the hint when the owner has no agent yet"))
                 .textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
                 .padding(Space.xl)
         }
