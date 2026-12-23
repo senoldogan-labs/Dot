@@ -129,17 +129,27 @@ def test_the_parts_of_a_request_carry_fingerprints_that_move_when_a_section_does
             }
         )
 
-    one: ContextParts = parts_of(request("Intro.\n\n# Skills\nfirst one\n\n# Environment\nToday: Monday", "runs"))
-    same: ContextParts = parts_of(request("Intro.\n\n# Skills\nfirst one\n\n# Environment\nToday: Monday", "runs"))
-    other: ContextParts = parts_of(request("Intro.\n\n# Skills\nsecond one\n\n# Environment\nToday: Monday", "runs"))
+    one: ContextParts = parts_of(
+        request("Intro.\n\n# Skills\nfirst one\n\n# Environment\nToday: Monday", "runs"), "ollama:qwen"
+    )
+    same: ContextParts = parts_of(
+        request("Intro.\n\n# Skills\nfirst one\n\n# Environment\nToday: Monday", "runs"), "ollama:qwen"
+    )
+    other: ContextParts = parts_of(
+        request("Intro.\n\n# Skills\nsecond one\n\n# Environment\nToday: Monday", "runs"), "ollama:qwen"
+    )
     assert one.system_hashes == same.system_hashes and one.tools_hashes == same.tools_hashes
     assert changed_parts(same, one) == ()
     # "first one" and "second one" differ in size too, but a change that keeps the size shows by its fingerprint.
-    swapped: ContextParts = parts_of(request("Intro.\n\n# Skills\nfirst two\n\n# Environment\nToday: Monday", "runs"))
+    swapped: ContextParts = parts_of(
+        request("Intro.\n\n# Skills\nfirst two\n\n# Environment\nToday: Monday", "runs"), "ollama:qwen"
+    )
     assert one.system == swapped.system
     assert changed_parts(swapped, one) == ("system:Skills",)
     assert changed_parts(other, one) == ("system:Skills",)
-    retooled: ContextParts = parts_of(request("Intro.\n\n# Skills\nfirst one\n\n# Environment\nToday: Monday", "runs!"))
+    retooled: ContextParts = parts_of(
+        request("Intro.\n\n# Skills\nfirst one\n\n# Environment\nToday: Monday", "runs!"), "ollama:qwen"
+    )
     assert changed_parts(retooled, one) == ("tools:core",)
 
 

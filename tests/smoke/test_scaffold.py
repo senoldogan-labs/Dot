@@ -80,7 +80,7 @@ class SummarisingProvider:
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         self.requests.append(request)
-        size: int = estimate_tokens(request.messages, request.tools)
+        size: int = estimate_tokens(request.messages, request.tools, "")
         if request.session_key.endswith(_SUMMARY_KEY):
             return ModelReply(
                 model=request.model,
@@ -406,7 +406,7 @@ async def test_a_run_that_passes_the_point_of_summary_compacts_to_stay_inside_th
         before, after = compaction["tokens_before"], compaction["tokens_after"]
         assert isinstance(before, int) and isinstance(after, int), compaction
         assert after < before and after <= compaction_ceiling(summarise_at), compaction
-    assert max(estimate_tokens(step.messages, step.tools) for step in played.steps) <= CONTEXT_TOKENS
+    assert max(estimate_tokens(step.messages, step.tools, "") for step in played.steps) <= CONTEXT_TOKENS
     # Each compaction leaves room for the steps after it, instead of folding the history again at the very next step.
     gaps: list[int] = [
         later - earlier

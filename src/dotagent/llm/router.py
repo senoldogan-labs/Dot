@@ -27,6 +27,7 @@ from dotagent.llm.anthropic import FAST_MODE_MODELS, AnthropicProvider
 from dotagent.llm.antigravity import AntigravityProvider
 from dotagent.llm.calls import CANCELLED, CallOrigin, CallRecorder, ModelCall, rank_of
 from dotagent.llm.claude_code import CLAUDE_CODE_PROVIDER, ClaudeCodeProvider
+from dotagent.llm.context_overflow import is_context_overflow
 from dotagent.llm.custom import CustomProvider
 from dotagent.llm.google import GoogleProvider
 from dotagent.llm.google_image import GeneratedImage, ImageRequest
@@ -35,6 +36,7 @@ from dotagent.llm.openai import OpenAIProvider
 from dotagent.llm.opencode import OpenCodeProvider
 from dotagent.llm.opencode_go import OpenCodeGoProvider
 from dotagent.llm.openrouter import OpenRouterProvider
+from dotagent.llm.sent_size import SentSize, noted_in
 from dotagent.llm.types import (
     KNOWN_PROVIDERS,
     ChatProvider,
@@ -151,7 +153,13 @@ def _hour_writes(ref: ModelRef, request: ChatRequest, reply: ModelReply) -> int:
 
 
 def _answered(
-    ref: ModelRef, request: ChatRequest, origin: CallOrigin, seconds: float, first: float | None, reply: ModelReply
+    ref: ModelRef,
+    request: ChatRequest,
+    origin: CallOrigin,
+    seconds: float,
+    first: float | None,
+    reply: ModelReply,
+    sent: SentSize,
 ) -> ModelCall:
     """A call that got its reply, with the tokens its provider reported and how long its first word took."""
     return ModelCall(
@@ -166,14 +174,22 @@ def _answered(
         cached_tokens=reply.usage.cached_tokens,
         cache_write_tokens=reply.usage.cache_write_tokens,
         cache_write_1h_tokens=_hour_writes(ref, request, reply),
+        request_bytes=sent.bytes,
+        estimated_tokens=request.estimated_tokens,
         error=None,
     )
 
 
 def _failed(
-    ref: ModelRef, request: ChatRequest, origin: CallOrigin, seconds: float, first: float | None, error: str
+    ref: ModelRef,
+    request: ChatRequest,
+    origin: CallOrigin,
+    seconds: float,
+    first: float | None,
+    error: Exception | None,
+    sent: SentSize,
 ) -> ModelCall:
-    """A call that ended without a reply: no provider reported tokens for it."""
+    """A call that ended without a reply, by ``error`` or, for ``None``, cut off: no provider reported tokens for it."""
     return ModelCall(
         run_id=origin.run_id,
         purpose=origin.purpose,
@@ -184,7 +200,10 @@ def _failed(
         input_tokens=0,
         output_tokens=0,
         cached_tokens=0,
-        error=error,
+        request_bytes=sent.bytes,
+        estimated_tokens=request.estimated_tokens,
+        over_window=error is not None and is_context_overflow(error),
+        error=CANCELLED if error is None else type(error).__name__,
     )
 
 
@@ -496,26 +515,28 @@ class ModelRouter:
 
         # The connector that serves the call: one a key change retired meanwhile speaks for the old key alone.
         served: list[ChatProvider] = []
+        sent: SentSize = SentSize(bytes=None)
         try:
             async with self._leased(ref.provider) as provider:
                 served.append(provider)
                 ranked: ChatRequest = request.model_copy(update={"rank": rank_of(origin.purpose)})
-                reply: ModelReply = await provider.complete(ranked, timed)
+                with noted_in(sent):
+                    reply: ModelReply = await provider.complete(ranked, timed)
         except asyncio.CancelledError:
             await self._record_failure(
-                _failed(ref, request, origin, time.monotonic() - started, _first(first), CANCELLED)
+                _failed(ref, request, origin, time.monotonic() - started, _first(first), None, sent)
             )
             raise
         except Exception as error:
             begun: Pause | None = self._pause(ref, error) if self._in_service(ref.provider, served) else None
             await self._record_failure(
-                _failed(ref, request, origin, time.monotonic() - started, _first(first), type(error).__name__)
+                _failed(ref, request, origin, time.monotonic() - started, _first(first), error, sent)
             )
             if begun is not None and begun.reason in MONEY_REASONS:
                 await self._tell_money(ref, begun, error.message if isinstance(error, DotError) else str(error))
             raise
         self._end_pause(ref, before, served)
-        await self._recorder(_answered(ref, request, origin, time.monotonic() - started, _first(first), reply))
+        await self._recorder(_answered(ref, request, origin, time.monotonic() - started, _first(first), reply, sent))
         return reply
 
     async def generate_image(self, request: ImageRequest, origin: CallOrigin) -> GeneratedImage:

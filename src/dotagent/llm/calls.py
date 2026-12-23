@@ -114,6 +114,13 @@ class ModelCall(FrozenModel):
     # What the provider wrote to its cache (item 1742): 0 for a provider that reports none; counted inside the input.
     cache_write_tokens: int = 0
     cache_write_1h_tokens: int = 0
+    # What Dot sent and how large it took it to be (item 3654), against ``input_tokens``, what the provider counted: the
+    # bytes of the request's body (``None`` where Dot sends none itself, as through a command line tool), Dot's estimate
+    # of the prompt before its calibration (``None`` for a call nothing estimated), and whether the provider refused the
+    # call as longer than its window.
+    request_bytes: int | None = None
+    estimated_tokens: int | None = None
+    over_window: bool = False
 
 
 CallRecorder = Callable[[ModelCall], Awaitable[None]]
@@ -131,6 +138,9 @@ def call_event_data(call: ModelCall) -> JsonObject:
         "cached_tokens": call.cached_tokens,
         "cache_write_tokens": call.cache_write_tokens,
         "cache_write_1h_tokens": call.cache_write_1h_tokens,
+        "request_bytes": call.request_bytes,
+        "estimated_tokens": call.estimated_tokens,
+        "over_window": call.over_window,
         "error": call.error,
     }
 

@@ -109,7 +109,7 @@ async def test_an_ollama_run_compacts_before_sending_a_prompt_larger_than_num_ct
     assert run.status == "done", run.result
     assert len(provider.requests) == 1
     request: ChatRequest = provider.requests[0]
-    assert estimate_tokens(request.messages, request.tools) < _WINDOW
+    assert estimate_tokens(request.messages, request.tools, "") < _WINDOW
     assert any(event.kind == "compacted" for event in events)
     assert any(_GOAL in message.content for message in request.messages)
 
@@ -121,7 +121,7 @@ async def test_an_unknown_window_overflow_compacts_and_retries_only_once(failure
     assert run.status == ("done" if failures == 1 else "failed"), run.result
     assert len(provider.requests) == 2
     rejected, retried = provider.requests
-    assert estimate_tokens(retried.messages, retried.tools) < estimate_tokens(rejected.messages, rejected.tools)
+    assert estimate_tokens(retried.messages, retried.tools, "") < estimate_tokens(rejected.messages, rejected.tools, "")
     assert any(_GOAL in message.content for message in retried.messages)
     assert sum(event.kind == "compacted" for event in events) == 1
 
@@ -153,7 +153,7 @@ async def test_a_compaction_leaves_a_local_prompt_smaller_by_cutting_the_newest_
     assert run.status == "done", run.result
     assert len(provider.requests) == 1
     request: ChatRequest = provider.requests[0]
-    assert estimate_tokens(request.messages, request.tools) < _WINDOW
+    assert estimate_tokens(request.messages, request.tools, "") < _WINDOW
     compactions = _compactions(events)
     assert len(compactions) == 1
     before, after = compactions[0]["tokens_before"], compactions[0]["tokens_after"]
@@ -177,4 +177,4 @@ async def test_a_cloud_model_keeps_the_whole_context_whatever_num_ctx_cloud_asks
     run, events = await _run(provider, name="scripted:cloud")
     assert run.status == "done", run.result
     assert not _compactions(events)
-    assert estimate_tokens(provider.requests[0].messages, provider.requests[0].tools) > _WINDOW
+    assert estimate_tokens(provider.requests[0].messages, provider.requests[0].tools, "") > _WINDOW
