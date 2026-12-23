@@ -24030,17 +24030,6 @@
         }
       }
     },
-    "Tap + to create a bot.": {
-      "comment": "Home: the hint when the owner has no agent yet",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bot oluşturmak için + düğmesine dokun."
-          }
-        }
-      }
-    },
     "Tap the eye of a model to hide it from this list or show it again.": {
       "comment": "Chat settings: how hiding a model works",
       "localizations": {
@@ -24059,6 +24048,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Saatini değiştirmek için sabah özetine ya da akşam değerlendirmesine dokun."
+          }
+        }
+      }
+    },
+    "Tap the write button to create a bot.": {
+      "comment": "Home: the hint when the owner has no agent yet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bot oluşturmak için yazma düğmesine dokun."
           }
         }
       }
