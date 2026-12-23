@@ -110,6 +110,7 @@ def _site_pages(inside: str, guarded: str) -> dict[str, str]:
 <a href="{inside}/link">Inside link</a>
 <a href="/hop">Hop to inside</a>
 <a href="/hop" target="_blank">Hop in a new tab</a>
+<a href="/middle" target="_blank">Middle to inside</a>
 <a href="{guarded}/">Guarded link</a>
 <a href="/hop-guarded">Hop to guarded</a>
 <a href="/allow">Allow sign-in</a>
@@ -118,6 +119,14 @@ def _site_pages(inside: str, guarded: str) -> dict[str, str]:
 <img src="/own.png" alt="own">
 <p id="out">quiet</p>""",
         "/sw-page": """<!doctype html><title>Worker</title><h1>Worker page</h1><p id="out">quiet</p>""",
+        # A tab that opens the hop in a tab of its own and closes itself (item 3971): the tab it opened is left with
+        # no opener Playwright can name, and Chrome names the tab before it instead.
+        "/middle": """<!doctype html><title>Middle</title><h1>Middle</h1>
+<script>window.open('/hop', '_blank', 'noopener'); window.close();</script>""",
+        # A page where it may be that hops to the interface only on a timer (item 3971): the landing is asked
+        # again when the hop commits, after the first check passed it.
+        "/later-hop": """<!doctype html><title>Later hop</title><h1>Later hop</h1>
+<script>setTimeout(() => { location.href = '/hop'; }, 2500)</script>""",
     }
 
 
@@ -477,6 +486,77 @@ async def test_a_popup_a_redirect_sends_to_the_interface_is_reset_as_it_is_taken
     switched: PageView = await browser.switch_tab("popup-hop", 2, True)
     assert switched.url == "about:blank" and switched.title == "" and "Inside" not in switched.body, switched
     assert all("Inside" not in tab.title for tab in switched.tabs), switched.tabs
+
+
+async def test_a_popup_whose_opener_closed_itself_is_taken_in_and_reset(browser: BrowserSession, site: str) -> None:
+    """Item 3971: a tab that opens a hop to the interface in a tab of its own and closes itself leaves that tab with
+    no opener Playwright can name. Chrome still names the tab the chain began in, so the popup joins that tab's
+    thread and is reset as it is taken in, as a popup whose opener stayed does."""
+    view: PageView = await browser.open_url("popup-chain", f"{site}/", True)
+    outcome: ActOutcome = await act(
+        browser, "popup-chain", [Step(action="click", ref=ref_of(view.body, 'link "Middle to inside"'))], False
+    )
+    await _until(lambda: len(browser._threads["popup-chain"].tabs) == 2)
+    switched: PageView = await browser.switch_tab("popup-chain", 2, True)
+    assert switched.url == "about:blank" and "Inside" not in switched.body, switched
+    assert all("Inside" not in tab.title for tab in switched.tabs), switched.tabs
+    back: PageView = await browser.switch_tab("popup-chain", 1, True)
+    notes: tuple[str, ...] = outcome.view.notes + back.notes
+    assert any("reset to a blank page" in note for note in notes), notes
+
+
+async def test_a_page_with_no_opener_at_all_is_held_to_the_page_rules(
+    browser: BrowserSession, site: str, inside: str
+) -> None:
+    """Item 3971: a page Chrome opens in Dot's own Chrome with no opener at all (handed to it, say) is no run's tab,
+    and its requests are judged as every page's are; where it landed is judged too, so a hop to the interface is
+    reset to a blank page. A page where it may be stays, and the way back of a sign-in stays as it does for a tab
+    no run drives (item 448). A page that hops there only after that first check, on a timer, is reset when the
+    hop lands; a later navigation to a page where it may be, and to the way back of a sign-in, stays."""
+    context: BrowserContext = await browser._ensure_context()
+    assert context.browser is not None
+    cdp: CDPSession = await context.browser.new_browser_cdp_session()
+
+    async def handed(url: str) -> Page:
+        before: set[int] = {id(page) for page in context.pages}
+        await cdp.send("Target.createTarget", {"url": url, "background": True})
+        await _until(lambda: any(id(page) not in before for page in context.pages))
+        return next(page for page in context.pages if id(page) not in before)
+
+    refused: Page = await handed(f"{site}/hop")
+    try:
+        await _until(lambda: refused.url == "about:blank")
+        assert [arrival.path for arrival in _InsideHandler.arrivals.items] == ["/chain"]
+    finally:
+        await refused.close()
+    allowed: Page = await handed(f"{site}/")
+    try:
+        await _settled()
+        assert allowed.url == f"{site}/"
+    finally:
+        await allowed.close()
+    way_back: Page = await handed(f"{inside}{CALLBACK_PATH}?code=MARKER-code&state=MARKER-state")
+    try:
+        await _settled()
+        assert way_back.url.startswith(f"{inside}{CALLBACK_PATH}"), way_back.url
+    finally:
+        await way_back.close()
+    slow: Page = await handed(f"{site}/later-hop")
+    try:
+        await _until(lambda: slow in browser._orphans)
+        await _settled()
+        assert slow.url == f"{site}/later-hop", slow.url  # the first check passed it where it may be
+        await _until(lambda: slow.url == "about:blank")  # the hop on its timer is reset as it lands
+        assert [arrival.path for arrival in _InsideHandler.arrivals.items].count("/chain") == 1
+        await slow.goto(f"{site}/")
+        await _settled()
+        assert slow.url == f"{site}/", slow.url  # a later navigation where it may be is the owner's to make
+        await slow.goto(f"{inside}{CALLBACK_PATH}?code=MARKER-code&state=MARKER-state")
+        await _settled()
+        assert slow.url.startswith(f"{inside}{CALLBACK_PATH}"), slow.url
+    finally:
+        await slow.close()
+        await cdp.detach()
 
 
 async def test_a_tab_on_a_url_the_rules_forbid_is_left_before_anything_is_read_or_done_in_it(

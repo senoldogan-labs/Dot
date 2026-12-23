@@ -518,8 +518,8 @@ def unhanded_tab(made: str, answer: object) -> str:
     return f"Chrome lists the tab at {_text(ours, 'url') or 'no address'!r}, {attached}, in {where}"
 
 
-async def page_target_id(page: Page) -> str | None:
-    """The id Chrome gives the tab of ``page``, ``None`` when the page cannot tell it (closed since)."""
+async def _target_info(page: Page) -> Mapping[str, object] | None:
+    """What Chrome says of the tab of ``page``, ``None`` when the page cannot tell it (closed since)."""
     try:
         session: CDPSession = await page.context.new_cdp_session(page)
     except PlaywrightError:
@@ -531,7 +531,20 @@ async def page_target_id(page: Page) -> str | None:
     finally:
         with contextlib.suppress(PlaywrightError):
             await session.detach()
-    return _text(own.get("targetInfo"), "targetId")
+    info: object = own.get("targetInfo")
+    return info if isinstance(info, Mapping) else None
+
+
+async def page_target_id(page: Page) -> str | None:
+    """The id Chrome gives the tab of ``page``, ``None`` when the page cannot tell it (closed since)."""
+    return _text(await _target_info(page), "targetId")
+
+
+async def page_opener_id(page: Page) -> str | None:
+    """The id Chrome gives the tab that opened ``page``, ``None`` when Chrome names none. Chrome names it where
+    Playwright's ``opener()`` cannot: a popup opened with ``noopener`` (``canAccessOpener`` is false, the id is still
+    there), and one whose opener closed itself, where Chrome names the tab the chain began in (item 3971)."""
+    return _text(await _target_info(page), "openerId")
 
 
 def _on_target_created(tab: Tab, event: object) -> None:

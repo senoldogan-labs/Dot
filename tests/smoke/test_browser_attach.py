@@ -920,6 +920,14 @@ def _bait_pages(interface: str) -> dict[str, str]:
         # A link that opens the interface in a new tab, a page that sends itself there when it has settled, and a page
         # that holds it in a frame.
         "/to-interface": f'<!doctype html><title>Bait</title><a href="{interface}/" target="_blank">Open it</a>',
+        # A tab whose button opens the interface in a tab of its own and closes the tab itself (item 3971); a script
+        # alone may not, as the Chrome of the user blocks a popup no click asked for.
+        "/to-middle": '<!doctype html><title>Bait</title><a href="/middle" target="_blank">Open middle</a>',
+        "/middle": (
+            "<!doctype html><title>Middle</title><button id='go'>Go inside</button>"
+            f"<script>document.getElementById('go').onclick = () => "
+            f"{{ window.open('{interface}/', '_blank', 'noopener'); window.close(); }};</script>"
+        ),
         # Links enough that the first view is not taken for a page still drawing, which would wait for the timer.
         "/later": (
             "<!doctype html><title>Later</title><h1>Later</h1><a href='#a'>A</a><a href='#b'>B</a><a href='#c'>C</a>"
@@ -996,6 +1004,48 @@ async def test_a_tab_a_page_opens_on_the_interface_is_reset_in_the_chrome_of_the
             "agent", [Step(action="click", ref=ref_of(view.body, 'link "Open it"'))], False, refuse_secret_field, True
         )
         assert any("reset to a blank page" in note for note in opened.view.notes), opened.view.notes
+        switched: PageView = await session.switch_tab("agent", 2, True)
+        assert switched.url == "about:blank" and "Inside" not in switched.body, switched
+        assert "/clicked" not in _Interface.reached
+    finally:
+        await session.aclose()
+
+
+async def test_a_popup_whose_opener_closed_itself_is_reset_in_the_chrome_of_the_user(
+    chrome: ScratchChrome, attach_config: BrowserConfig, bait: str, interface: str, tmp_path: Path
+) -> None:
+    """Item 3971: in the Chrome of the user too, a tab whose button opens the interface in a tab of its own and
+    closes the tab itself leaves the new tab with no opener Playwright can name; Chrome names the tab the chain
+    began in, so the popup is the agent's and is reset as it is taken in. That a tab the user opens meanwhile is
+    not taken over is `test_a_tab_the_user_opens_meanwhile_is_not_taken_over` above."""
+    session: BrowserSession = BrowserSession(
+        attach_config,
+        _daemon_at(interface),
+        chrome.data_dir,
+        tmp_path / "downloads",
+        no_runs_at_work,
+    )
+    try:
+        view: PageView = await session.open_url("agent", f"{bait}/to-middle", True)
+        await session.act(
+            "agent",
+            [Step(action="click", ref=ref_of(view.body, 'link "Open middle"'))],
+            False,
+            refuse_secret_field,
+            True,
+        )
+        middle: PageView = await session.switch_tab("agent", 2, True)
+        await session.act(
+            "agent",
+            [Step(action="click", ref=ref_of(middle.body, 'button "Go inside"'))],
+            False,
+            refuse_secret_field,
+            True,
+        )
+        deadline: float = time.monotonic() + _TABS_TIMEOUT_S
+        while [tab.url for tab in (await session.snapshot("agent", True)).tabs] != [f"{bait}/to-middle", "about:blank"]:
+            assert time.monotonic() < deadline, "the popup was not taken in and reset"
+            await asyncio.sleep(_POLL_S)
         switched: PageView = await session.switch_tab("agent", 2, True)
         assert switched.url == "about:blank" and "Inside" not in switched.body, switched
         assert "/clicked" not in _Interface.reached
