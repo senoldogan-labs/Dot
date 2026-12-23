@@ -560,7 +560,7 @@ struct ImportBotPage: View {
             GroupedSection(
                 header: String(localized: "Profile or instructions", comment: "Import: the field of a pasted profile"),
                 footer: String(
-                    localized: "Paste a bot's profile (a PROFILE.md, Markdown with its --- header) or plain instructions.",
+                    localized: "Paste a bot's profile (a PROFILE.md, Markdown with its --- header), the text of a file a bot was shared as, or plain instructions.",
                     comment: "Import: what the text field takes")
             ) {
                 TextField(String(localized: "Profile or instructions", comment: "Import: the field of a pasted profile"), text: $text, axis: .vertical)

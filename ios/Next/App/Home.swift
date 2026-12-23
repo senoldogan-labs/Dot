@@ -1930,6 +1930,8 @@ struct NewBotSheet: View {
     /// What an import read (item 2287), filling the fields; its actions are the bot's unless the owner gives it every one.
     @State private var draft: BotDraft?
     @State private var everyAction: Bool = false
+    /// What an imported bot never does, a line each, for the owner to read and change (item 3941).
+    @State private var refuses: String = ""
     @FocusState private var instructionsFocused: Bool
 
     /// `name` and `does` are what the form opens with (item 2688): a one-job bot of Describe what you need comes with
@@ -1997,7 +1999,7 @@ struct NewBotSheet: View {
                             footer: everyAction
                                 ? String(localized: "It gets every action, as a bot you write does.", comment: "New bot: an imported bot given every action")
                                 : String(
-                                    localized: "It starts with only the actions its job leans on: \(draft.tools.joined(separator: ", ")).",
+                                    localized: "It starts with only these actions: \(draft.tools.joined(separator: ", ")).",
                                     comment: "New bot: an imported bot's actions; the argument is their list")
                         ) {
                             ToggleRow(
@@ -2005,6 +2007,19 @@ struct NewBotSheet: View {
                                 title: String(localized: "Give it every action", comment: "New bot: lifts an imported bot's bounds"),
                                 description: nil, isOn: $everyAction, footnote: nil)
                             .accessibilityIdentifier("newBot.everyAction")
+                        }
+                        GroupedSection(
+                            header: String(localized: "Never does", comment: "Bot edit page: the edges of the bot's job"),
+                            footer: String(localized: "One a line. The bot stops there whoever asks, and says so.", comment: "Bot edit page: what the lines of Never does do")
+                        ) {
+                            TextField(
+                                String(localized: "Write to anyone but me", comment: "Bot edit page: an example of what a bot never does"), text: $refuses, axis: .vertical
+                            )
+                            .textRole(.body)
+                            .lineLimit(2...12)
+                            .padding(Space.groupedGutter)
+                            .accessibilityLabel(String(localized: "Never does", comment: "Bot edit page: the edges of the bot's job"))
+                            .accessibilityIdentifier("newBot.refuses")
                         }
                     }
                     GroupedSection(header: String(localized: "Name", comment: "Rename alert: the field of the chat's new name"), footer: nil) {
@@ -2094,7 +2109,7 @@ struct NewBotSheet: View {
         let request: AgentRequest? =
             draft.map { read in
                 AgentRequest.drafted(
-                    name: name, does: does, instructions: instructions, refuses: read.refuses, tools: everyAction ? nil : read.tools,
+                    name: name, does: does, instructions: instructions, refuses: ownLines(refuses), tools: everyAction ? nil : read.tools,
                     // Pasted text keeps that it was (item 2619); a link keeps its address.
                     source: read.source.isEmpty ? "import:text" : read.source)
             } ?? AgentRequest.newBot(name: name, does: does, instructions: instructions)
@@ -2111,6 +2126,7 @@ struct NewBotSheet: View {
     private func fill(_ read: BotDraft) {
         draft = read
         everyAction = false
+        refuses = read.refuses.joined(separator: "\n")
         name = read.name
         does = read.role
         instructions = read.instructions

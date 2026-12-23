@@ -231,10 +231,11 @@ and `language` (named in English, "Turkish"), which answers `picks` (`id`, `why`
 
 **Import from text or a link** (item 2287), under the "…" of the Bots page beside **Import a bot**, reads a bot someone
 shared that is not in the catalogue: paste its profile (a `PROFILE.md`, Markdown with its `---` front matter, a
-`template.yaml` of grok-bot-templates' form, or plain instructions), or give the address of its file. Dot reads it as the
+`template.yaml` of grok-bot-templates' form, plain instructions, or the file a bot was shared as), or give the address of its file. Dot reads it as the
 catalogue's are read (the same words and actions) and opens the new bot's form filled with it, saying where it came from,
 what it needs and that nothing is made or runs until **Create**; nothing is made before. The form's actions are the ones
-its words lean on, ticked, never every action; **All actions** gives it every one, your choice. A name it lacks is yours
+its words lean on, ticked, never every action (a shared bot's file keeps its own words and names its own actions, below);
+**All actions** gives it every one, your choice. A name it lacks is yours
 to give. An address is read on the Mac by the web tools' client: http or https alone, a file's page on GitHub
 (`github.com/<owner>/<repo>/blob/…`) read as its raw file, public addresses only (unless `[web] allow_private_hosts` is
 on), every redirect checked as the first request, the web tools' time limit, and 400 KB at most. A web page (HTML), an
@@ -244,8 +245,10 @@ role as **Instructions from**; one made from pasted text keeps `import:text`, wh
 `text` or `url`, one of them, answers the draft (`name`, `role`, `instructions`, `refuses`, `tools`, `needs`, `source`);
 `POST /api/agents` takes its `source` (an http(s) address, `import:text`, `import:file` or `template:<id>`; `owner` and
 `run` are refused, they are the store's to give). The phone's "+" has **Import from text or a link** too: the text or the address,
-**Read it**, and the new bot's form filled, with where it came from, what it needs, and its actions, which **Give it
-every action** lifts.
+**Read it**, and the new bot's form filled, with where it came from, what it needs, its actions, which **Give it
+every action** lifts, and what it never does, a line each. It also reads the file a bot was shared as
+(`<name>.dot-agent.json`, item 3941): its name, role, instructions, actions and what it never does, as written; never its
+approvals, reasoning level or look, which you choose. A file cut off or broken, and any other JSON, is refused.
 
 **Where a bot came from** (item 2619): every bot made since keeps it in its `source`, so the ways of making bots can be
 counted. A catalogue template's bot and an import of a link keep the address read (above); one of Dot's own templates,

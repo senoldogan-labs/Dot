@@ -27,6 +27,7 @@ from dotagent.agent.context_parts import ContextParts
 from dotagent.agent.handover import ChatSession
 from dotagent.agent.prompt_pin import PromptPin
 from dotagent.agent.team_review import TeamReviewState
+from dotagent.agent.templates import AgentFile
 from dotagent.browser.job_replay import JobRecording
 from dotagent.browser.site_actions import SiteAction
 from dotagent.channels.handles import ImessageState
@@ -89,6 +90,7 @@ SOURCE: Path = ROOT / "src" / "dotagent"
 # The models that have a fixture: by name, the model of today. The file is ``<name>__<commit>.json``.
 MODELS: dict[str, type[BaseModel]] = {
     "AddedServers": AddedServers,
+    "AgentFile": AgentFile,
     "AgentLook": AgentLook,
     "AttachedFile": AttachedFile,
     "Book": Book,
