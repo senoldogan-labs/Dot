@@ -42,6 +42,28 @@ final class HomeUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 10), .completed, "the message that carries the file is on screen")
     }
 
+    /// Item 3648: each root stands as it was left: the open page of Settings, and the search of Chats. A tap on Settings
+    /// while it stands goes to its own page.
+    func testEachRootStandsWhereItWasLeft() {
+        let app: XCUIApplication = launch("n2-home-write")
+        let settings: XCUIElement = app.buttons["home.tab.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        settings.tap()
+        let access: XCUIElement = app.buttons["settings.access"]
+        XCTAssertTrue(access.waitForExistence(timeout: 10))
+        access.tap()
+        XCTAssertTrue(app.navigationBars["Access"].waitForExistence(timeout: 5))
+        app.buttons["home.tab.tasks"].tap()
+        XCTAssertTrue(app.buttons["home.tab.tasks"].isSelected)
+        XCTAssertFalse(app.navigationBars["Access"].exists, "the page left the screen")
+        app.buttons["home.tab.settings"].tap()
+        XCTAssertTrue(app.navigationBars["Access"].waitForExistence(timeout: 5), "the page stands as it was left")
+        app.buttons["home.tab.settings"].tap()
+        XCTAssertTrue(access.waitForExistence(timeout: 5), "a second tap goes to Settings' own page")
+        app.buttons["home.tab.chats"].tap()
+        XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 5))
+    }
+
     /// On a Turkish phone the last Settings row clears the floating bar and opens; a scrolled
     /// profile has neither a contrasting full-width band nor a one-pixel divider around its back button.
     func testTurkishRootEndAndPushedChromeInBothSchemes() {

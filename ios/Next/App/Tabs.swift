@@ -58,9 +58,8 @@ enum HomeTab: String, CaseIterable, Hashable, Sendable {
 /// Chats and Tasks share the stack that presents a linked run. Settings has its own stack.
 func homeTabAfterChatOpens(_ tab: HomeTab) -> HomeTab { tab == .tasks ? .tasks : .chats }
 
-/// The start the Settings root stands on after a switch of roots (item 3615): leaving Settings forgets a page a
-/// first step or a shortcut named, so the bar's Settings tab opens on Settings' own page next time, as each
-/// opening of the old sheet did.
+/// The start the Settings root is given after a switch of roots: what a first step or a shortcut asked for is done once
+/// (item 3615), so leaving Settings forgets it. The page itself stays open where the owner left it (item 3648).
 func settingsStartAfterSwitch(from old: HomeTab, to new: HomeTab, start: SettingsStart) -> SettingsStart {
     old == .settings && new != .settings
         ? SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)
@@ -92,8 +91,8 @@ func homeTabBarShows(chatPushed: Bool, keyboardUp: Bool) -> Bool { !chatPushed &
         settle()
     }
 
-    /// The Settings root was torn down or retargeted with a chat still pushed (a tab switch, ⌥⌘A): the stack
-    /// that held the chat is gone, so the set starts again rather than trusting every disappearance to land.
+    /// The Settings root was retargeted with a chat still pushed (⌥⌘A): the stack that held the chat is gone, so the
+    /// set starts again rather than trusting every disappearance to land.
     func reset() {
         standing.removeAll()
         settle()
