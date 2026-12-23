@@ -167,6 +167,8 @@ class UserInput(FrozenModel):
     # What names this message for the page that sent it (item 3710): the key it was sent with, or the id it had in the
     # chat's queue. Its ``steer`` event carries it, so that of two messages of the same words each is known.
     sent_as: str = ""
+    # Private SQLite admission row; not a page or provider id.
+    pending_steer: str | None = None
     # What a follow-up of a reaction follows up (item 586), when the owner sends such a queued message on to a run
     # that reaches the end too late to read it (item 2737): the chat's queue keeps it as the follow-up it was.
     follow_up: FollowUpOf | None = None

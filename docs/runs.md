@@ -686,6 +686,10 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   started in the app tells it how to answer such a message (item 2955): in one short line of text before it goes on
   ("Okay, I'll also check X") when the message changes the plan or asks something, and with no reply when it only adds
   detail.
+- In an ordinary chat, accepting that extra message also saves it until its words enter the transcript or its
+  late-message queue. A run already ending reads it no more: it waits in the queue and starts as the chat's next run,
+  unless that end holds the queue.
+  If the run's process disappears first, recovery places the unread message in the queue, held until you resume. This is not a receipt from the model or any outside service.
 - The store can attach a private receipt to a steering event, pointing only to words identified at intake. It stores offsets and a digest, not a second copy of the words.
   The public event is unchanged; the receipt does not redact it. A missing receipt, an ambiguous source, or a patterns receipt the current masking rules cannot reproduce leaves the source unknown; a malformed or otherwise mismatched receipt raises an error.
   The digest detects a mismatch, not a writer who can alter the database. Deleting events with an older version can leave opaque references, not extra copies of the words.

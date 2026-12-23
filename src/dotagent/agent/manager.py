@@ -2942,6 +2942,7 @@ class RunManager:
         *,
         source: str = UI_SOURCE,
         sent_as: str = "",
+        pending_steer: str | None = None,
     ) -> None:
         """Hand the running agent an extra instruction and its attachments; it reads them before its next step, and a
         run about to end with its answer reads them first, unless it is past its limit and ends with that reply. A run
@@ -2953,7 +2954,14 @@ class RunManager:
         try:
             handle.inbox.put_nowait(
                 UserInput(
-                    text=text, files=files, question_id=None, vouches=True, said=text, source=source, sent_as=sent_as
+                    text=text,
+                    files=files,
+                    question_id=None,
+                    vouches=True,
+                    said=text,
+                    source=source,
+                    sent_as=sent_as,
+                    pending_steer=pending_steer,
                 )
             )
         except asyncio.QueueShutDown as exc:
@@ -2969,19 +2977,41 @@ class RunManager:
         *,
         source: str = UI_SOURCE,
     ) -> None:
-        """:meth:`steer` with a message that may carry a key (item 3642). Its receipt is kept first: a write that fails
-        after the run has the message, or a daemon that dies then, would have the same message steered twice when it is
-        sent again. A run that takes no more messages gives the receipt back."""
-        if sent_claim is None:
-            self.steer(run_id, text, files, source=source)
-            return
+        """Acknowledge ordinary chat input only after its words and its receipt share a durable owner."""
+        handle = self._handle(run_id)
         store: Store = self._runtime.store
-        try:
-            await store.settle_sent(sent_claim, run_id)
-            self.steer(run_id, text, files, source=source, sent_as=sent_claim.page_key)
-        except BaseException:
-            await uncancelled(store.retract_sent(sent_claim))
-            raise
+        if handle.parent_run_id is not None:
+            # Helpers are not chats and cannot be placed in a chat queue.
+            if sent_claim is None:
+                self.steer(run_id, text, files, source=source)
+                return
+            try:
+                await store.settle_sent(sent_claim, run_id)
+                self.steer(run_id, text, files, source=source, sent_as=sent_claim.page_key)
+            except BaseException:
+                await uncancelled(store.retract_sent(sent_claim))
+                raise
+            return
+
+        async def admit() -> None:
+            key = await store.admit_steer(run_id, text, tuple(file.id for file in files), source, sent_claim)
+            try:
+                self.steer(
+                    run_id,
+                    text,
+                    files,
+                    source=source,
+                    sent_as="" if sent_claim is None else sent_claim.page_key,
+                    pending_steer=key,
+                )
+            except RunConflict:
+                # The run is ending: its end starts the words as the chat's next run, or holds the queue (a Stop).
+                log.info("steer_found_run_ended", thread_id=handle.thread_id, run_id=run_id)
+                await store.queue_refused_steer(key)
+                await self._queue_changed(handle.thread_id, None, None, None)
+                await self._follow_ended(handle.thread_id)
+
+        await uncancelled(admit())
 
     async def steer_at_work(
         self,
@@ -4728,10 +4758,13 @@ class RunManager:
         """Put a message taken to steer the run at work back where it was, now that the run ended in that moment, and
         move the queue on as the end of that run does (:meth:`_follow_queue`), since that end may have found the queue
         without it; a run whose end is not stored yet moves the queue on itself, and finds it there."""
-        store: Store = self._runtime.store
-        await store.put_back_queued(message)
-        newest: list[RunRecord] = await store.list_runs(1, message.thread_id)
-        # A run ``ending`` has not ended: its own end moves the queue on.
+        await self._runtime.store.put_back_queued(message)
+        await self._follow_ended(message.thread_id)
+
+    async def _follow_ended(self, thread_id: str) -> None:
+        """Move the queue of ``thread_id`` on as the end of its newest run does, for a message put in it as that run
+        ended. A run ``ending`` has not ended: its own end moves the queue on."""
+        newest: list[RunRecord] = await self._runtime.store.list_runs(1, thread_id)
         if newest and newest[0].status not in OCCUPIED_STATUSES:
             await self._follow_queue(newest[0], newest[0].status)
 
@@ -8114,22 +8147,25 @@ class RunManager:
                 reason="the thread of a delegated run takes no queue",
             )
             return
-        waiting: QueuedMessage = await self._runtime.store.add_queued(
-            run.thread_id,
-            text,
-            [file.id for file in sent.files],
-            run.mode,
-            run.model,
-            None,
-            run.speed,
-            None,
-            NO_PICKS,
-            run.approvals,
-            run.goal_mode,
-            run.agent_id,
-            sent.source,
-            sent.follow_up,
-        )
+        if sent.pending_steer is not None:
+            waiting = await self._runtime.store.queue_pending_steer(sent.pending_steer, run.thread_id)
+        else:
+            waiting = await self._runtime.store.add_queued(
+                run.thread_id,
+                text,
+                [file.id for file in sent.files],
+                run.mode,
+                run.model,
+                None,
+                run.speed,
+                None,
+                NO_PICKS,
+                run.approvals,
+                run.goal_mode,
+                run.agent_id,
+                sent.source,
+                sent.follow_up,
+            )
         await self._queue_changed(run.thread_id, None, None, None)
         log.warning(
             "late_message_queued",
