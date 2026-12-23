@@ -246,9 +246,10 @@ async def _written_brief(store: Store, schedule_id: str, zone: ZoneInfo) -> tupl
     """The excerpt of the newest brief actually written and the ISO day it was written, in the schedule's zone
     (item 3604): of the brief schedule's own ended firings, newest first, the first that ended done with words to
     show. The owner's replies in the brief's chat are not firings and never stand here, and a firing that failed,
-    was cancelled or wrote nothing is passed over, so none of them presents as a written brief; ``(None, None)``
-    while no brief was ever written. The day is the day the run ended, when its words stood."""
-    for run in await store.schedule_runs(schedule_id, SCHEDULE_SOURCE, _EXCERPT_RUNS):
+    was cancelled, wrote nothing or is damaged (item 3994) is passed over, so none of them presents as a written
+    brief; ``(None, None)`` while no brief was ever written. The day is the day the run ended, when its words
+    stood."""
+    for run in await store.schedule_report_runs(schedule_id, SCHEDULE_SOURCE, _EXCERPT_RUNS):
         lines: list[str] = [one_line(line, EXCERPT_CHARS) for line in run.result.splitlines() if line.strip()]
         if run.status != "done" or not lines:
             continue
@@ -286,7 +287,7 @@ async def brief_view(runtime: Runtime) -> BriefView:
         )
     zone: ZoneInfo = await schedule_zone(record.options, runtime.schedule_zone)
     parsed: tuple[str, BriefDays] | None = parse_cron(record.cron)
-    latest: list[RunRecord] = [] if record.thread_id is None else await store.list_runs(1, record.thread_id)
+    latest: RunRecord | None = None if record.thread_id is None else await store.latest_report_run(record.thread_id)
     excerpt, excerpt_day = await _written_brief(store, record.id, zone)
     return BriefView(
         enabled=record.enabled,
@@ -300,7 +301,7 @@ async def brief_view(runtime: Runtime) -> BriefView:
         next_local=None if record.next_run_at is None or not record.enabled else format_local(record.next_run_at, zone),
         last_local=None if record.last_run_at is None else format_local(record.last_run_at, zone),
         last_status=record.last_status,
-        last_run_id=latest[0].id if latest else None,
+        last_run_id=latest.id if latest else None,
         excerpt=excerpt,
         excerpt_day=excerpt_day,
         accounts=accounts,

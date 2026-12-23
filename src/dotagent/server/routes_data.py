@@ -166,10 +166,11 @@ RULES_CHANGED_EVENT: str = "rules_changed"
 
 async def last_command_result(store: Store, record: ScheduleRecord) -> str | None:
     """The answer of the newest ended firing of the command schedule ``record`` (item 2323): its exit line and the end
-    of its output. ``None`` for a schedule of a model's runs and for one that has not ended a firing yet."""
+    of its output. ``None`` for a schedule of a model's runs, for one that has not ended a firing yet, and for one
+    whose newest ended firing is damaged (item 3994: no older answer stands in its place)."""
     if record.options.command is None:
         return None
-    ended: list[RunRecord] = await store.schedule_runs(record.id, SCHEDULE_SOURCE, 1)
+    ended: list[RunRecord] = await store.schedule_report_runs(record.id, SCHEDULE_SOURCE, 1)
     return ended[0].result if ended else None
 
 

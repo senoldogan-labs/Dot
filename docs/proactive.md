@@ -33,7 +33,8 @@ and the last brief's chat. The settings are the time of day (08:00, read in `[sc
 this Mac unless the configuration says another), every day or the weekdays, and a box, **Also tell me about**, for your
 own lines, one thing each (at most 20 lines of 300 characters). Switched on, Dot writes the brief at that time, and your
 phone gets the push of its first line, which opens the brief in its chat. The sheet asks before it drops what you
-changed, and says inside it why the daemon refused.
+changed, and says inside it why the daemon refused. A damaged run among its firings is logged and left out of
+the row (item 3994), so the row still loads and switching the brief off answers as saved.
 
 **It is a schedule.** The brief is a schedule of the scheduler you already have (see
 [Schedules](memory-and-schedules.md#schedules)), marked as the brief, so that it stands in Settings › Scheduled tasks too

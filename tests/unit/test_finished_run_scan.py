@@ -12,7 +12,7 @@ from structlog.testing import capture_logs
 
 from dotagent.core.errors import UnreadableRowError
 from dotagent.oauth.tokens import Account
-from dotagent.proactive.brief import BRIEF_KEY, BriefState, last_report_start, prepare, record_parts
+from dotagent.proactive.brief import BRIEF_KEY, BriefState, brief_view, last_report_start, prepare, record_parts
 from dotagent.proactive.checkin import CHECKIN_KEY, CheckinState, prepare_checkin
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
@@ -326,3 +326,51 @@ async def test_report_projections_propagate_real_query_errors(tmp_path: Path) ->
             await store.report_run_source("fixture")
         with pytest.raises(sqlite3.OperationalError, match="no such table: runs"):
             await store.recent_report_runs(200, 1)
+        with pytest.raises(sqlite3.OperationalError, match="no such table: runs"):
+            await store.schedule_report_runs("fixture", SCHEDULE_SOURCE, 1)
+        with pytest.raises(sqlite3.OperationalError, match="no such table: runs"):
+            await store.latest_report_run("fixture")
+
+
+@pytest.mark.parametrize("damage", ["goal = CAST(x'ff' AS TEXT)", "owner_words = 'not-json'"])
+async def test_the_brief_card_and_a_command_result_leave_a_damaged_run_out(tmp_path: Path, damage: str) -> None:
+    """Item 3994: the brief's card and a command schedule's last result read firings strictly, so one damaged
+    run failed the card (and a switch-off was saved but answered with an error). Each is left out and logged."""
+    path = tmp_path / "store.db"
+    store = await Store.open(path, tmp_path / "images")
+    try:
+        chat = await store.create_thread("Brief fixture", SCHEDULE_SOURCE)
+        record = await store.add_schedule(
+            "Morning brief", None, 200000.0, "Fixture", "research", 200000.0, UNSET_OPTIONS, chat.id, False
+        )
+        await store.link_schedule_thread(chat.id, record.id)
+        await store.kv_set(
+            BRIEF_KEY, BriefState(schedule_id=record.id, time="08:00", days="every", lines=()).model_dump_json()
+        )
+        with sqlite3.connect(path) as seed:
+            seed.executemany(_INSERT, [("written", 100, 101), ("damaged-firing", 200, 201), ("reply", 300, 301)])
+            seed.execute("UPDATE runs SET thread_id = ?, source = ?", (chat.id, SCHEDULE_SOURCE))
+            seed.execute("UPDATE runs SET result = 'The written brief' WHERE id = 'written'")
+            seed.execute("UPDATE runs SET source = 'ui' WHERE id = 'reply'")
+            seed.execute(f"UPDATE runs SET {damage} WHERE id IN ('damaged-firing', 'reply')")
+        runtime = cast(
+            Runtime,
+            SimpleNamespace(
+                store=store, accounts=SimpleNamespace(accounts=_no_accounts), schedule_zone=ZoneInfo("UTC")
+            ),
+        )
+        with capture_logs() as logs:
+            view = await brief_view(runtime)
+            # The command read's window of one: the damaged newest firing admits no older answer in its place.
+            assert await store.schedule_report_runs(record.id, SCHEDULE_SOURCE, 1) == []
+            assert [run.id for run in await store.schedule_report_runs(record.id, SCHEDULE_SOURCE, 10)] == ["written"]
+            assert await store.latest_report_run(chat.id) is None
+        assert view.excerpt == "The written brief"
+        assert view.last_run_id is None
+        warnings = [entry for entry in logs if entry["event"] == "report_run_unreadable"]
+        assert warnings and "private fixture goal" not in repr(warnings)
+        # The strict reads the scheduler's history uses are unchanged.
+        with pytest.raises((UnreadableRowError, sqlite3.OperationalError)):
+            await store.schedule_runs(record.id, SCHEDULE_SOURCE, 10)
+    finally:
+        await store.close()
