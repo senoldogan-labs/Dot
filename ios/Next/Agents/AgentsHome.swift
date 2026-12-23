@@ -20,8 +20,11 @@ struct AgentsHome: View {
     @State private var dropping: WorkOrderView?
     @State private var answers: [String: String] = [:]
     @State private var sendingAnswers: Set<String> = []
-    /// Why the work orders could not be read or an answer could not be sent; the typed answer stays.
+    /// Why the work orders could not be read.
     @State private var orderProblem: SettingsFailure?
+    /// Why the last answer to an order could not be sent; the typed answer stays. It is apart from a read's
+    /// `orderProblem`, so no read clears it (item 4007).
+    @State private var orderRefused: SettingsFailure?
     /// Which load's work orders may land: only the newest asked for (item 3995). The agents list itself is kept by
     /// the model, whose own read order already says which answer stands.
     @State private var reads = PageReads()
@@ -64,13 +67,13 @@ struct AgentsHome: View {
                         }
                     }
                 }
-                if !waiting.isEmpty || orderProblem != nil {
+                if !waiting.isEmpty || orderRefused != nil || orderProblem != nil {
                     GroupedSection(
                         header: String(localized: "Waiting for you", comment: "Agents: work orders that wait for the owner"),
                         footer: nil
                     ) {
-                        if let orderProblem {
-                            FailureBanner(failure: orderProblem, retry: nil)
+                        if let told = orderRefused ?? orderProblem {
+                            FailureBanner(failure: told, retry: nil)
                                 .padding([.top, .horizontal], Space.xs)
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("agents.workOrders.failure")
@@ -148,7 +151,10 @@ struct AgentsHome: View {
             Text(verbatim: order.order.title)
         }
         .task { await load() }
-        .pullsToRefresh { await load() }
+        .pullsToRefresh {
+            orderRefused = nil
+            await load()
+        }
     }
 
     private func load() async {
@@ -188,9 +194,9 @@ struct AgentsHome: View {
         }) {
         case .success:
             if answers[id] == said { answers[id] = nil }
-            orderProblem = nil
+            orderRefused = nil
             await load()
-        case .failure(let box): orderProblem = box.failure
+        case .failure(let box): orderRefused = box.failure
         }
     }
 }

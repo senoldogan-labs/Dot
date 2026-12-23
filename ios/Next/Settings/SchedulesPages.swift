@@ -326,6 +326,9 @@ struct SchedulesPage: View {
     @State private var readAt: ActivityWake?
     @State private var editing: ScheduleView?
     @State private var problem: SettingsFailure?
+    /// Why the last change was not kept. It is apart from a read's `problem`, so no read clears it (item 4007): the next
+    /// change does, or the owner pulling the page down.
+    @State private var refused: SettingsFailure?
     @State private var switching: Set<String> = []
     @State private var deleting: ScheduleView?
     @State private var said: String?
@@ -345,7 +348,7 @@ struct SchedulesPage: View {
                     }
                 }
             }
-            if let problem { FailureBanner(failure: problem, retry: nil) }
+            if let told = refused ?? problem { FailureBanner(failure: told, retry: nil) }
             if let said { Notice(tone: .info, message: said, dismiss: { self.said = nil }) }
             LoadedPage(state: state, retry: { Task { await load() } }) { schedules in
                 if schedules.isEmpty {
@@ -395,6 +398,7 @@ struct SchedulesPage: View {
                 switch await model.write({ api throws(DaemonRequestError) in try await api.editSchedule(schedule.id, edit: edit) }) {
                 case .success(let saved):
                     replace(saved)
+                    refused = nil
                     // Read again (item 3995), so that a read asked for before the change cannot put the old one back.
                     Task { await load() }
                     return nil
@@ -408,7 +412,7 @@ struct SchedulesPage: View {
                 case .success(let made):
                     // A bot's Routines show only its own: one made for another agent goes to that agent's list.
                     if scope.holds(made) { state = .loaded((state.value ?? []) + [made]) }
-                    problem = nil
+                    refused = nil
                     Task { await load() }
                     return nil
                 case .failure(let box): return box.failure
@@ -439,7 +443,10 @@ struct SchedulesPage: View {
             self.readAt = wake
             await load()
         }
-        .pullsToRefresh { await load() }
+        .pullsToRefresh {
+            refused = nil
+            await load()
+        }
     }
 
     private var wake: ActivityWake { ActivityWake(heard: model.heard, live: model.transport == .up) }
@@ -503,12 +510,12 @@ struct SchedulesPage: View {
         case .success(let saved):
             replace(saved)
             offers.removeAll { $0.id == offer.id }
-            problem = nil
+            refused = nil
             said = String(localized: "“\(offer.name)” now runs only when something changed.", comment: "Schedules: an offer was taken; the argument is its name")
             switching.remove(offer.scheduleId)
             await load()
         case .failure(let box):
-            problem = box.failure
+            refused = box.failure
             switching.remove(offer.scheduleId)
         }
     }
@@ -518,11 +525,11 @@ struct SchedulesPage: View {
         switch await model.write({ api throws(DaemonRequestError) in try await api.dismissIdleSchedule(offer.scheduleId) }) {
         case .success:
             offers.removeAll { $0.id == offer.id }
-            problem = nil
+            refused = nil
             switching.remove(offer.scheduleId)
             await load()
         case .failure(let box):
-            problem = box.failure
+            refused = box.failure
             switching.remove(offer.scheduleId)
         }
     }
@@ -576,9 +583,13 @@ struct SchedulesPage: View {
     private func runNow(_ schedule: ScheduleView) async {
         switch await model.write({ api throws(DaemonRequestError) in try await api.runSchedule(schedule.id) }) {
         case .success:
-            problem = nil
+            refused = nil
             said = String(localized: "“\(schedule.record.name)” is running now; its chat shows it.", comment: "Schedules: a run started at once; the argument is its name")
-        case .failure(let box): problem = box.failure
+            // Read again at once (item 4007), as after a delete: a read asked before the run started must
+            // not land over it with the row as it was, or with a failure of its own.
+            await load()
+        case .failure(let box):
+            refused = box.failure
         }
     }
 
@@ -586,9 +597,9 @@ struct SchedulesPage: View {
         switch await model.write({ api throws(DaemonRequestError) in try await api.deleteSchedule(schedule.id) }) {
         case .success:
             state = .loaded((state.value ?? []).filter { $0.id != schedule.id })
-            problem = nil
+            refused = nil
             await load()
-        case .failure(let box): problem = box.failure
+        case .failure(let box): refused = box.failure
         }
     }
 
@@ -597,11 +608,11 @@ struct SchedulesPage: View {
         switch await model.write({ api throws(DaemonRequestError) in try await api.setSchedule(schedule.id, enabled: enabled) }) {
         case .success(let saved):
             replace(saved)
-            problem = nil
+            refused = nil
             switching.remove(schedule.id)
             await load()
         case .failure(let box):
-            problem = box.failure
+            refused = box.failure
             switching.remove(schedule.id)
         }
     }

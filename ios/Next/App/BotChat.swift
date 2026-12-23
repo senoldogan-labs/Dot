@@ -222,6 +222,8 @@ private struct BotChatContent: View {
     @State private var fresh: Bool = false
     @State private var sharing: SharedFile?
     @State private var problem: SettingsFailure?
+    /// Whether a Start fresh is on its way (item 4007): its offer stays on screen, and a second press does nothing.
+    @State private var startingFresh: Bool = false
     /// A chat chosen in the profile, in place of the route's.
     @State private var chosen: String?
     /// The chat the screen showed first when the route named none (the bot's latest then), held so that a newer chat
@@ -389,7 +391,10 @@ private struct BotChatContent: View {
             composingFocuses = false
             composing = true
         case .startFresh:
+            guard !startingFresh else { return }
+            startingFresh = true
             Task {
+                defer { startingFresh = false }
                 problem = await model.startFresh(bot.id)
                 if problem == nil { startedFresh() }
             }
