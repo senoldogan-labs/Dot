@@ -196,6 +196,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
     info:
       path: NextLiveActivity/Info.plist
       properties:

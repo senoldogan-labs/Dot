@@ -19,7 +19,7 @@ def extracted_files(derived: Path) -> list[Path]:
         path
         for path in derived.rglob("*.stringsdata")
         if not path.name.startswith("ExtractedAppShortcuts")
-        and any(part in {"DotNext.build", "DotNextShare.build"} for part in path.parts)
+        and any(part in {"DotNext.build", "DotNextShare.build", "DotNextLiveActivity.build"} for part in path.parts)
     )
 
 

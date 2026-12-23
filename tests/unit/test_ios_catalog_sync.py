@@ -16,11 +16,12 @@ def test_catalog_writing_is_stable_without_dropping_translator_context() -> None
     assert json.loads(normalized)["strings"]["File"] == second["strings"]["File"]
 
 
-def test_extraction_sorts_only_app_and_share_strings_data(tmp_path: Path) -> None:
+def test_extraction_sorts_only_the_strings_data_of_the_app_and_its_extensions(tmp_path: Path) -> None:
     names = (
         "DotNextShare.build/path with spaces/Z.stringsdata",
         "DotNext.build/B.stringsdata",
         "DotNext.build/A.stringsdata",
+        "DotNextLiveActivity.build/C.stringsdata",
         "DotNext.build/ExtractedAppShortcutsMetadata.stringsdata",
         "Unrelated.build/X.stringsdata",
     )
@@ -28,4 +29,4 @@ def test_extraction_sorts_only_app_and_share_strings_data(tmp_path: Path) -> Non
         path: Path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
-    assert _SYNC["extracted_files"](tmp_path) == [tmp_path / name for name in sorted(names[:3])]
+    assert _SYNC["extracted_files"](tmp_path) == [tmp_path / name for name in sorted(names[:4])]
