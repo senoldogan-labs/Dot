@@ -1127,6 +1127,8 @@ any program's new file gets (`0666` less your umask), and a file that was there 
 long file in pages of lines, including the text of a PDF, each page ending with the line to go on from. It consumes
 text in bounded chunks and refuses an image, PDF or Office file over 64 MB before handing it to its reader (item
 2512). An image goes to the model as an image, an iPhone's HEIC photo too, which macOS draws first (item 556).
+A command may carry a few words of what it does in your language (`title`, item 4000): the phone's steps show them in its
+place; what is weighed, and what a card asks you about, is the command.
 A shell command runs with the `PATH` of your login shell, in its own process
 group (cancelling a run ends the whole group) and under a timeout (`[shell] default_timeout_s`, at most
 `max_timeout_s`). A command that times out is said to be killed only once its whole group is gone; a group still there

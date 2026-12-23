@@ -74,6 +74,7 @@ class OpenArgs(ToolArgs):
             "program you type into, nor a server."
         ),
     )
+    title: str | None = Field(default=None, description="As shell's title.")
 
 
 def chatless_specs(specs: Iterable[ToolSpec]) -> tuple[ToolSpec, ...]:
