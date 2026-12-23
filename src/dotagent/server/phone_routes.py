@@ -99,6 +99,7 @@ DELETE /api/runs/{run_id}/messages/{message}/reactions/{reaction}
 DELETE /api/saved/{output_id}
 DELETE /api/schedules/{schedule_id}
 DELETE /api/skills/learned/{name}
+DELETE /api/skills/learned/{name}/retired
 DELETE /api/teach/{thread_id}
 DELETE /api/teams/{team_id}
 DELETE /api/themes/{theme_id}

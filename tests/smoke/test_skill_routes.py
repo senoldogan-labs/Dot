@@ -178,6 +178,8 @@ async def test_the_list_says_which_skills_rest_and_why_and_the_owner_pins_rests_
         # A skill that is not there is not found, and a pin names its state.
         assert (await client.post("/api/skills/learned/learned-no-such-skill/rest")).status_code == 404
         assert (await client.put(f"/api/skills/learned/{fresh}/pin", json={"pinned": "yes"})).status_code == 422
+        # Only a retired skill is deleted as one (item 3929).
+        assert (await client.delete(f"/api/skills/learned/{taught}/retired")).status_code == 404
         # Delete is the owner's alone and works on a skill that rests.
         deleted = await client.delete(f"/api/skills/learned/{taught}")
         assert deleted.status_code == 200 and taught not in _by_name(deleted.json())

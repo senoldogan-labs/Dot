@@ -14,6 +14,8 @@ struct SettingsSheet: View {
     @State private var owner: String = ""
     /// Why the owner's name could not be read (the card then says "You").
     @State private var ownerProblem: SettingsFailure?
+    /// How many times the name was asked for: only the last one's answer is shown.
+    @State private var ownerReads: Int = 0
     @State private var connectApps: ConnectAppsOpening
     /// How many notes about the owner wait for them to say whether they are right (item 2297), shown on Memory's row;
     /// 0 until read, and while the read fails (the Memory page says why).
@@ -86,7 +88,12 @@ struct SettingsSheet: View {
     }
 
     private func readOwner() async {
-        switch await model.readAssistant() {
+        ownerReads += 1
+        let turn: Int = ownerReads
+        let answer: Loadable<AssistantView> = await model.readAssistant()
+        // A later read is on its way or done: what an older one says of the name is past.
+        guard turn == ownerReads else { return }
+        switch answer {
         case .loaded(let assistant):
             owner = assistant.owner
             ownerProblem = nil

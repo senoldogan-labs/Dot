@@ -182,6 +182,19 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(queued.attachments.count, 1)
     }
 
+    /// Item 3929: a photo an older build kept is stopped as every other attachment is.
+    func testCancellingAnOlderBuildsPhotoStopsItsUpload() async throws {
+        daemon.holdUploads = true
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let key: String = newMessageKey()
+        try await outbox.enqueue(message("(photo)"), id: key, images: [Data("jpeg-bytes".utf8)])
+        try await items(outbox, "uploading") { $0.first?.attachmentUpload?.count == 1 }
+        await outbox.cancelUpload(key)
+        try await items(outbox, "cancelled") { $0.first?.phase == .failed && $0.first?.attachmentUpload == nil }
+        XCTAssertEqual(try onDisk().first?.failure, .uploadCancelled)
+        XCTAssertEqual(daemon.count("POST", "/queue"), 0)
+    }
+
     func testAnAnswerLostAfterTheDaemonTookTheMessageDoesNotSendItTwice() async throws {
         daemon.loseNextAnswers(2)
         let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })

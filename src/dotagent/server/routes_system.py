@@ -21,6 +21,7 @@ from dotagent.agent.playbooks import (
     PlaybookEntry,
     PlaybookMeta,
     drop_playbook,
+    drop_retired_playbook,
     list_playbooks,
     share_playbook,
     skill_resting,
@@ -749,6 +750,11 @@ async def _drop_learned(config: AppConfig, name: str) -> LearnedSkillsView:
     return await _learned_list(config)
 
 
+async def _drop_retired(config: AppConfig, name: str) -> LearnedSkillsView:
+    await asyncio.to_thread(drop_retired_playbook, playbooks_dir(), name)
+    return await _learned_list(config)
+
+
 async def _share_learned(config: AppConfig, name: str, request: SkillShareRequest) -> LearnedSkillsView:
     await asyncio.to_thread(share_playbook, playbooks_dir(), name, request.shared)
     return await _learned_list(config)
@@ -980,6 +986,11 @@ def _register_recon_sandbox_skill_routes(router: APIRouter, ctx: ServerContext, 
         """Remove a learned skill, active or retired; the list after it. Only the owner deletes a skill: nothing Dot
         does on its own does (item 585)."""
         return await _drop_learned(config, name)
+
+    @router.delete("/skills/learned/{name}/retired")
+    async def drop_retired_skill(name: str) -> LearnedSkillsView:
+        """Remove a retired skill and leave an active one of the same name; the list after it."""
+        return await _drop_retired(config, name)
 
     @router.put("/skills/learned/{name}")
     async def share_learned_skill(name: str, request: SkillShareRequest) -> LearnedSkillsView:

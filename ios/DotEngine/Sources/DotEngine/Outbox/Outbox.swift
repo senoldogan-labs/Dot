@@ -924,7 +924,8 @@ public actor Outbox {
                 }
                 id = try await upload(attachment, item: item, number: number + 1)
             } else {
-                id = try await api.uploadAttachment(name: name, jpeg: data)
+                // A photo kept by an older build: sent as the others are, so a stop ends it too.
+                id = try await upload(OutgoingAttachment(name: name, mediaType: "image/jpeg", data: data), item: item, number: number + 1)
             }
             guard items.contains(where: { $0.id == item.id && $0.phase == .sending }) else {
                 throw .transport(path: "/api/attachments", underlying: URLError(.cancelled))
