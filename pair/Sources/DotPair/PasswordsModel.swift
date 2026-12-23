@@ -35,6 +35,8 @@ final class PasswordsModel {
     private(set) var importing: Bool = false
     /// Counts leaving the view and the window: a password asked for before is not shown after.
     private var turn: Int = 0
+    /// Counts leaving the view alone: what went wrong with a Show is not said on the next visit.
+    private var visit: Int = 0
     /// macOS's own question takes the focus; that is not the owner leaving.
     private var unlocking: Bool = false
     private var hiding: Task<Void, Never>?
@@ -55,6 +57,7 @@ final class PasswordsModel {
         }
     }
 
+    /// What an import did or why it failed is said on the next visit too: the file still lies where it was.
     func importFile(_ file: URL) async {
         guard !busy else { return }
         busy = true
@@ -99,17 +102,17 @@ final class PasswordsModel {
         defer { busy = false }
         hide()
         problem = nil
-        let began: Int = turn
+        let (began, visited): (Int, Int) = (turn, visit)
         do {
             unlocking = true
             defer { unlocking = false }
             guard try await gate.unlock(words.passwords.unlockReason) else { return }
             guard await gate.frontmost() else {
-                problem = words.passwords.notInFront
+                if visited == visit { problem = words.passwords.notInFront }
                 return
             }
         } catch {
-            problem = error.localizedDescription
+            if visited == visit { problem = error.localizedDescription }
             return
         }
         do {
@@ -118,7 +121,7 @@ final class PasswordsModel {
             shown = ShownPassword(id: record.id, value: value)
             hideLater()
         } catch {
-            problem = reason(error, words: words)
+            if visited == visit { problem = reason(error, words: words) }
         }
     }
 
@@ -162,6 +165,7 @@ final class PasswordsModel {
     /// The view is gone.
     func leave() {
         turn += 1
+        visit += 1
         hide()
         imported = nil
         problem = nil

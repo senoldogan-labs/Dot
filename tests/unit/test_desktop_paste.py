@@ -1,7 +1,7 @@
 """A paste through the clipboard puts back what the owner had copied, whether or not the paste went through (item 555),
 on a fake pasteboard: nothing here touches the clipboard of this Mac."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,7 +9,10 @@ import pytest
 from AppKit import NSPasteboardItem
 
 from dotagent.core.errors import DesktopError
+from dotagent.desktop import actions
 from dotagent.desktop import input as hid
+from dotagent.desktop.cua import CuaResult
+from dotagent.desktop.types import Step
 
 _PLAIN: str = "public.utf8-plain-text"
 
@@ -113,6 +116,48 @@ def test_a_saved_password_copied_in_dot_pair_is_read_to_no_task(monkeypatch: pyt
     assert "made-up-word" not in str(refused.value)
     board.items = [dict(_COPIED)]
     assert hid.read_clipboard() == "what the owner copied"
+
+
+def test_a_paste_puts_no_saved_password_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3881: Dot Pair takes only its own copy off, so a password the paste put back stayed on the clipboard."""
+    board: _Pasteboard = _Pasteboard([{_PLAIN: b"made-up-word", hid.SAVED_PASSWORD_TYPE: b"1"}])
+    posted: list[object] = []
+    _patched(monkeypatch, board, posted)
+    hid.paste_text(object(), "a long text", 0.0)
+    assert len(posted) == 1
+    assert board.items == []
+
+
+@pytest.mark.parametrize(("key", "pastes"), [("cmd+v", True), ("cmd+shift+v", True), ("v", False), ("cmd+c", False)])
+@pytest.mark.parametrize("way", [actions._key, actions._background_key])
+def test_no_task_pastes_a_saved_password(
+    monkeypatch: pytest.MonkeyPatch, way: Callable[..., object], key: str, pastes: bool
+) -> None:
+    board: _Pasteboard = _Pasteboard([{_PLAIN: b"made-up-word", hid.SAVED_PASSWORD_TYPE: b"1"}])
+    posted: list[object] = []
+    _patched(monkeypatch, board, posted)
+    monkeypatch.setattr(actions, "_check_secure", lambda env, inspection, doing: None)
+    monkeypatch.setattr(actions, "_focused_window", lambda env: SimpleNamespace(window_id=1))
+    inspection = SimpleNamespace(context=SimpleNamespace(app="Notes"))
+
+    def driver_call(tool: str, arguments: object) -> CuaResult:
+        posted.append(tool)
+        return CuaResult("", False, None, "confirmed", {})
+
+    env = SimpleNamespace(
+        source=object(), app=SimpleNamespace(pid=1), background=SimpleNamespace(call=driver_call, name="driver")
+    )
+
+    def press() -> None:
+        way(env, Step(action="key", key=key), inspection)
+
+    if pastes:
+        with pytest.raises(DesktopError, match="saved password"):
+            press()
+        assert posted == []
+        board.items = [dict(_COPIED)]
+    press()
+    assert len(posted) == 1
 
 
 def test_the_clipboard_is_put_back_after_a_paste(monkeypatch: pytest.MonkeyPatch) -> None:

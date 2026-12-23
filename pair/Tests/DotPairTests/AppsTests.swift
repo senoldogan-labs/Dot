@@ -123,13 +123,21 @@ func answerWith(_ reply: URLProtocol, _ code: Int, _ body: String) {
     #expect(setup.problem != nil)
 }
 
-/// A stand-in engine whose read of the apps ends only when the test lets it.
+/// A stand-in engine whose answers about the apps end only when the test lets them; a removal only when `holdsRemoval`.
 private final class LateApps: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var held: [LateApps] = []
     private static let lock = NSLock()
+    static let holdsRemoval = Mutex(false)
 
     static func hold(_ reply: LateApps) { lock.withLock { held.append(reply) } }
-    static func takeHeld() -> LateApps? { lock.withLock { held.popLast() } }
+
+    /// The next answer that waits.
+    static func next() async throws -> LateApps {
+        while true {
+            if let reply: LateApps = lock.withLock({ held.popLast() }) { return reply }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -138,7 +146,7 @@ private final class LateApps: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         if request.url?.path == "/api/proof" {
             answerWith(self, 200, fixtureProofJSON(for: request, key: "setup-key"))
-        } else if request.httpMethod == "DELETE" {
+        } else if request.httpMethod == "DELETE", !Self.holdsRemoval.withLock({ $0 }) {
             answerWith(self, 200, #"{"servers":[],"services":[]}"#)
         } else {
             Self.hold(self)
@@ -146,25 +154,64 @@ private final class LateApps: URLProtocol, @unchecked Sendable {
     }
 }
 
-@Test @MainActor func appsReadThatEndsAfterARemoveBringsNothingBack() async throws {
-    let (setup, home, session) = try model(LateApps.self) { _ in }
-    defer {
-        session.invalidateAndCancel()
-        try? FileManager.default.removeItem(at: home)
-    }
-    setup.show(.app("linear"))
+/// One at a time: they share the stand-in's waiting answers.
+@Suite(.serialized) @MainActor struct LateAppsTests {
+    @Test func appsReadThatEndsAfterARemoveBringsNothingBack() async throws {
+        let (setup, home, session) = try model(LateApps.self) { _ in }
+        defer {
+            session.invalidateAndCancel()
+            try? FileManager.default.removeItem(at: home)
+        }
+        setup.show(.app("linear"))
 
-    let read = Task { await setup.follow(.app("linear")) }
-    var late: LateApps?
-    while late == nil {
-        try await Task.sleep(for: .milliseconds(5))
-        late = LateApps.takeHeld()
-    }
-    await setup.removeApp("linear")
-    #expect(setup.apps?.servers.isEmpty == true)
-    #expect(setup.place == .apps)
-    if let late { answerWith(late, 200, listing) }
-    await read.value
+        let read = Task { await setup.follow(.app("linear")) }
+        let late = try await LateApps.next()
+        await setup.removeApp("linear")
+        #expect(setup.apps?.servers.isEmpty == true)
+        #expect(setup.place == .apps)
+        answerWith(late, 200, listing)
+        await read.value
 
-    #expect(setup.apps?.servers.isEmpty == true)
+        #expect(setup.apps?.servers.isEmpty == true)
+    }
+
+    /// The engine may start a server for a minute; the owner looks at another view meanwhile.
+    @Test(arguments: [false, true]) func anAppAddedAfterItsViewWasLeftMovesNobody(leaves: Bool) async throws {
+        let (setup, home, session) = try model(LateApps.self) { _ in }
+        defer {
+            session.invalidateAndCancel()
+            try? FileManager.default.removeItem(at: home)
+        }
+        setup.show(.addApp)
+        let press = Task { await setup.addServer(name: "linear", address: "https://linear.example.com/mcp", client: nil) }
+        let added = try await LateApps.next()
+        if leaves { setup.show(.passwords) }
+        answerWith(added, 200, linear)
+        answerWith(try await LateApps.next(), 200, listing)
+        await press.value
+
+        #expect(setup.place == (leaves ? .passwords : .app("linear")))
+        #expect(setup.problem == nil)
+    }
+
+    /// A removal that failed is said on the app's view and on the list it still stands in, and moves nobody.
+    @Test(arguments: [SetupPlace.app("linear"), .apps, .passwords])
+    func aRemovalThatFailedIsSaidWhereTheAppStands(then place: SetupPlace) async throws {
+        LateApps.holdsRemoval.withLock { $0 = true }
+        defer { LateApps.holdsRemoval.withLock { $0 = false } }
+        let (setup, home, session) = try model(LateApps.self) { _ in }
+        defer {
+            session.invalidateAndCancel()
+            try? FileManager.default.removeItem(at: home)
+        }
+        setup.show(.app("linear"))
+        let press = Task { await setup.removeApp("linear") }
+        let late = try await LateApps.next()
+        if place != .app("linear") { setup.show(place) }
+        answerWith(late, 500, #"{"message":"linear could not be removed"}"#)
+        await press.value
+
+        #expect(setup.place == place)
+        #expect(setup.problem == (place == .passwords ? nil : "linear could not be removed"))
+    }
 }

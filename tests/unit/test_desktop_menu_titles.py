@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from dotagent.core.errors import DesktopError
 from dotagent.core.text import fold_menu_title
 from dotagent.desktop import ax
 from dotagent.desktop.safety import StepContext, assess_step
@@ -44,3 +45,24 @@ def test_a_menu_other_than_the_apple_menu_is_not_judged_as_it(tmp_path: Path) ->
     judged = assess_step(Step(action="menu", path=["File", "Save"]), context, tmp_path, (), ())
     assert "system_settings" not in judged.flags
     assert fold_menu_title("İçe Aktar…") == "ice aktar"
+
+
+def test_a_menu_entry_that_pastes_asks_what_the_clipboard_holds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3881: a saved password is pasted by no task, however the application names its Paste."""
+
+    def refuse() -> None:
+        raise DesktopError("the clipboard holds a saved password", {})
+
+    paste: dict[str, object] = {"AXTitle": "Yapıştır", "AXMenuItemCmdChar": "V"}
+    copy: dict[str, object] = {"AXTitle": "Kopyala", "AXMenuItemCmdChar": "C"}
+    entries: dict[str, object] = {"AXRole": "AXMenu", "AXChildren": [paste, copy]}
+    bar: dict[str, object] = {"AXChildren": [{"AXTitle": "Düzen", "AXChildren": [entries]}]}
+    pressed: list[object] = []
+    monkeypatch.setattr(ax, "read_optional", lambda element, attribute, pid: element.get(attribute))
+    monkeypatch.setattr(ax, "read_state", lambda element, pid: SimpleNamespace(enabled=True))
+    monkeypatch.setattr(ax, "press", lambda element, pid: pressed.append(element))
+    monkeypatch.setattr(ax, "check_pasteable", refuse)
+    with pytest.raises(DesktopError, match="saved password"):
+        ax.choose_menu_item({"AXMenuBar": bar}, 1, ["Düzen", "Yapıştır"])
+    ax.choose_menu_item({"AXMenuBar": bar}, 1, ["Düzen", "Kopyala"])
+    assert pressed == [copy]

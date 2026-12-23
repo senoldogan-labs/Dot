@@ -177,6 +177,25 @@ private final class VaultReply: URLProtocol, @unchecked Sendable {
         #expect(VaultReply.lines == ["POST /api/vault/items/abc/reveal"])
     }
 
+    @Test func aShowThatFailsAfterTheViewWasLeftIsNotSaidOnTheNextVisit() async throws {
+        defer { done() }
+        let passwords = model(shownFor: .seconds(30))
+        VaultReply.holds.withLock { $0 = true }
+
+        for leaves in [false, true] {
+            let asked = Task { await passwords.show(login) }
+            var late: VaultReply?
+            while late == nil {
+                try await Task.sleep(for: .milliseconds(5))
+                late = VaultReply.takeHeld()
+            }
+            if leaves { passwords.leave() }
+            if let late { answerWith(late, 500, #"{"message":"the keychain is locked"}"#) }
+            await asked.value
+            #expect(passwords.problem == (leaves ? nil : "the keychain is locked"))
+        }
+    }
+
     @Test func aCopyIsConcealedAndTakenBackOnlyWhileItIsStillThere() async throws {
         defer { done() }
         let pasteboard = SecretPasteboard(board: board, keptFor: .milliseconds(200))
