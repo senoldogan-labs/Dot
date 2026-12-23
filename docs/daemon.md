@@ -63,7 +63,8 @@ away** in its Activity screen and, with Settings › Chat › **Show the day in 
 
 `GET /api/activity` answers what waits for you, what works, the runs that ended today and what is due later today
 (`due`, the schedules that fire); Dot Next's [Activity screen](phone.md#the-activity-screen-of-dot-next-item-1826)
-reads it.
+reads it. In this view the stored end of a run wins over an older list of live runs (item 4001); a question or step
+left for the owner stays visible.
 
 ### Event streams
 

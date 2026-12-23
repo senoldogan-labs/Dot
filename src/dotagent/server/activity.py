@@ -158,7 +158,11 @@ async def activity_view(store: Store, manager: RunManager, now: float) -> Activi
     the last to end first) and due (the schedules due before the day ends)."""
     waiting: list[ActivityRow] = []
     working: list[ActivityRow] = []
-    live: dict[str, RunRecord] = await live_runs(store, manager)
+    # A handle or the relay's last snapshot can outlive a committed end. Read those runs as ended here too, not
+    # as working or held beside their own ended row. Cards left for the owner are read separately by open_asks.
+    live: dict[str, RunRecord] = {
+        run_id: run for run_id, run in (await live_runs(store, manager)).items() if run.status not in _ENDED
+    }
     covered: set[str] = set()
     for ask, asking in await open_asks(store, live):
         if ask.status == "pending":

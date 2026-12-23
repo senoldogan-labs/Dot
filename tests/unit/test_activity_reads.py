@@ -4,11 +4,13 @@ reason a failed run's row carries."""
 
 from pathlib import Path
 
+import pytest
+
 from dotagent.agent.manager import RunManager
 from dotagent.server.activity import activity_view, current_activity
 from dotagent.server.views import ActivityView
 from dotagent.store.db import Store
-from dotagent.store.models import RunRecord, ThreadRecord
+from dotagent.store.models import RunRecord, RunStatus, ThreadRecord
 
 _ENDED_TODAY: int = 60
 
@@ -16,15 +18,16 @@ _ENDED_TODAY: int = 60
 class _Live:
     """The part of the run manager the activity reads: which runs work here, and which of them the owner holds."""
 
-    def __init__(self, active: list[str], held: set[str]) -> None:
+    def __init__(self, active: list[str], held: set[str], elsewhere: tuple[str, ...] = ()) -> None:
         self._active: list[str] = active
         self._held: set[str] = held
+        self._elsewhere: tuple[str, ...] = elsewhere
 
     def active_run_ids(self) -> list[str]:
         return list(self._active)
 
     def elsewhere_run_ids(self) -> list[str]:
-        return []
+        return list(self._elsewhere)
 
     def held(self, run_id: str) -> bool:
         return run_id in self._held
@@ -127,5 +130,96 @@ async def test_a_failed_activity_row_sends_the_runs_reason(tmp_path: Path) -> No
         assert recent[done.id]["failure_reason"] is None
         assert wire["working"][0]["id"] == active.id
         assert wire["working"][0]["failure_reason"] is None
+    finally:
+        await store.close()
+
+
+@pytest.mark.parametrize("status", ["done", "failed", "cancelled"])
+@pytest.mark.parametrize("reported_by", ["local", "local_held", "relay"])
+async def test_a_committed_end_wins_over_a_stale_live_run_id(
+    tmp_path: Path, status: RunStatus, reported_by: str
+) -> None:
+    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "shots")
+    try:
+        thread: ThreadRecord = await store.create_thread("Work", "test")
+        ended: RunRecord = await _run(store, thread, "Ended")
+        assert await store.finish_run(ended.id, status, "Finished")
+        finished_at: float | None = (await store.get_run(ended.id)).finished_at
+        assert finished_at is not None
+        active: RunRecord = await _run(store, thread, "Working")
+        await store.set_run_status(active.id, "running")
+        active_ids: list[str] = [active.id] if reported_by == "relay" else [active.id, ended.id]
+        held: set[str] = {ended.id} if reported_by == "local_held" else set()
+        elsewhere: tuple[str, ...] = (ended.id,) if reported_by == "relay" else ()
+        manager: RunManager = _Live(active_ids, held, elsewhere)  # type: ignore[assignment]
+        view: ActivityView = await activity_view(store, manager, finished_at)
+        assert [(row.id, row.status) for row in view.working] == [(active.id, "running")]
+        assert not view.waiting
+        assert not view.ended_delegated
+        assert [(row.id, row.status) for row in view.recent] == [(ended.id, status)]
+    finally:
+        await store.close()
+
+
+async def test_a_finished_helper_with_a_stale_live_id_stays_under_its_working_parent(tmp_path: Path) -> None:
+    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "shots")
+    try:
+        thread: ThreadRecord = await store.create_thread("Work", "test")
+        parent: RunRecord = await _run(store, thread, "Parent")
+        await store.set_run_status(parent.id, "running")
+        ended: RunRecord = await _run(store, thread, "Finished helper", parent.id)
+        assert await store.finish_run(ended.id, "done", "Finished")
+        finished_at: float | None = (await store.get_run(ended.id)).finished_at
+        assert finished_at is not None
+        active: RunRecord = await _run(store, thread, "Working helper", parent.id)
+        await store.set_run_status(active.id, "running")
+        manager: RunManager = _Live([parent.id, ended.id, active.id], set())  # type: ignore[assignment]
+        view: ActivityView = await activity_view(store, manager, finished_at)
+        assert {row.id for row in view.working} == {parent.id, active.id}
+        assert [(row.id, row.status, row.parent_run_id) for row in view.ended_delegated] == [
+            (ended.id, "done", parent.id)
+        ]
+        assert not view.recent
+    finally:
+        await store.close()
+
+
+async def test_finished_runs_keep_left_cards_and_working_runs_keep_their_waits(tmp_path: Path) -> None:
+    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "shots")
+    try:
+        thread: ThreadRecord = await store.create_thread("Work", "test")
+        ended: RunRecord = await _run(store, thread, "Ended")
+        left = await store.create_left_approval(ended.id, "ask_user", "Which day?", "question", {})
+        kept = await store.create_kept_approval(
+            ended.id, "example", "Kept step", "medium", {}, "d", 9e9, thread.id, None
+        )
+        stale = await store.create_approval(ended.id, "example", "Old pending card", "medium", {})
+        assert await store.finish_run(ended.id, "done", "Finished")
+        finished_at: float | None = (await store.get_run(ended.id)).finished_at
+        assert finished_at is not None
+        active: RunRecord = await _run(store, thread, "Waiting")
+        await store.set_run_status(active.id, "blocked")
+        pending = await store.create_approval(active.id, "ask_user", "Which name?", "question", {})
+        approval = await store.create_approval(active.id, "example", "Check this step", "medium", {})
+        side: ThreadRecord = await store.create_thread("Side", "test")
+        held: RunRecord = await _run(store, side, "Held")
+        await store.set_run_status(held.id, "running")
+        manager: RunManager = _Live([ended.id, active.id, held.id], {held.id})  # type: ignore[assignment]
+        view: ActivityView = await activity_view(store, manager, finished_at)
+        assert {row.id: (row.run_id, row.kind, row.status) for row in view.waiting} == {
+            left.id: (ended.id, "question", "done"),
+            kept.id: (ended.id, "approval", "done"),
+            pending.id: (active.id, "question", "blocked"),
+            approval.id: (active.id, "approval", "blocked"),
+            held.id: (held.id, "takeover", "running"),
+        }
+        assert not view.working
+        assert [row.id for row in view.recent] == [ended.id]
+        # The Activity makes no decisions: even the stale pending card's stored status is unchanged.
+        assert (await store.get_approval(stale.id)).status == "pending"
+        assert (await store.get_approval(left.id)).status == "left"
+        assert (await store.get_approval(kept.id)).status == "left"
+        assert (await store.get_approval(pending.id)).status == "pending"
+        assert (await store.get_approval(approval.id)).status == "pending"
     finally:
         await store.close()
