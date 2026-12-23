@@ -108,6 +108,35 @@ async def test_relay_polls_the_occupied_index_and_returns_other_owners_in_order(
         await store.close()
 
 
+async def test_a_chat_s_files_are_read_through_its_own_runs(tmp_path: Path) -> None:
+    """Item 3692: the gallery, each of its pictures and a file named in an answer read the events of the chat's runs,
+    not those of every chat, in a store with statistics as in a new one."""
+    path: Path = tmp_path / "dot.sqlite3"
+    await (await Store.open(path, tmp_path / "screenshots")).close()
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute(
+            "INSERT INTO threads(id, title, source, created_at, updated_at) VALUES('thr_1', 'Chat', 'ui', 0, 0)"
+        )
+        connection.commit()
+    _fill(path)
+    store: Store = await Store.open(path, tmp_path / "screenshots")
+    asked: list[str] = []
+    try:
+        await store._db.set_trace_callback(asked.append)
+        await store.gallery_records("thr_1")
+        await store.gallery_records("thr_1", "run_007")
+        await store.thread_file_targets("thr_1")
+        await store._db.set_trace_callback(None)
+        reads: list[str] = [sql for sql in asked if "JOIN events AS e" in sql]
+        assert len(reads) == 3
+        for sql in reads:
+            plan: list[str] = [str(row["detail"]) for row in await store._all(f"EXPLAIN QUERY PLAN {sql}", ())]
+            (event_read,) = [step for step in plan if step.startswith(("SEARCH e ", "SCAN e"))]
+            assert event_read.startswith("SEARCH e USING INDEX ") and "(run_id=?" in event_read, plan
+    finally:
+        await store.close()
+
+
 async def test_statistics_that_fail_at_the_close_are_logged_and_the_store_closes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
