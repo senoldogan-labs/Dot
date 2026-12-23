@@ -418,7 +418,9 @@ async def test_a_call_whose_connection_is_gone_is_given_up_and_asked_again_as_so
     # Offline since the call fell silent, not since it was given up.
     assert reconnected.data["offline_s"] >= 0.2
     assert len(played.kind("model_back")) == 1
-    assert model.calls == 3 and network.checks == 4
+    # Three checks found it down and the fourth let the call be asked again. A later call that a busy machine keeps
+    # silent for ``check_s`` is checked too, and found there (item 3960).
+    assert model.calls == 3 and network.checks >= 4
     # Given up a moment after it fell silent, not at model_call_timeout_s.
     assert waiting.ts - played.kind("run_started")[0].ts < 10.0
 
