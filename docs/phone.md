@@ -148,9 +148,10 @@ the route omit this section. Install or fix the service on the Mac with `dotx se
 In **Health checks**, confirm **Run full check** to include the Mac’s browser launch. Opening the page reads the last full result and its time; it does not start a full check. If the reply is lost, the phone reads back without starting a second check; the Mac forgets this result when Dot restarts.
 With **Developer mode** on, **Settings › System › Problems** shows Dot’s problem book: open problems first, with
 counts, dates and notes. Tap a row for its evidence. **Look now** checks the Mac’s record without repairing anything.
-If the check is refused or fails, the page keeps the last book it loaded and explains why. **Access › Plugins** lists the gallery's plugins by popularity under a large title, with a search
-button and Featured, All and Installed chips (item 3614). Each row names the publisher and marks the plugin's state,
-and opens the plugin's own page: its marks, stars, category, skills, installed and gallery versions, its actions and
+If the check is refused or fails, the page keeps the last book it loaded and explains why. **Access › Plugins** lists the gallery's plugins by popularity, with a search
+button and Featured, All and Installed chips (item 3614). Each row has the plugin's logo or initial,
+its publisher and its state in words, with Install, or a menu with Revert and Remove, at its end (item 3967),
+and opens the plugin's own page: who made it, stars, category, skills, installed and gallery versions, its actions and
 its homepage; the list reads the gallery again when the page closes.
 Installed also lists the plugins Dot reads that are not the gallery's, under "Not from the gallery". Install asks first,
 naming what the plugin adds and its repository @ short commit (item 3449). Remove and Revert ask first and move the

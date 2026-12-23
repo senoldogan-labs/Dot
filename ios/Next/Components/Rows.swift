@@ -418,7 +418,7 @@ struct MenuPickerRow<Value: Hashable>: View {
                 } else {
                     Text(title).textRole(.body).foregroundStyle(Tone.text)
                     Spacer(minLength: Space.s)
-                    Text(chosenTitle).textRole(.body).foregroundStyle(Tone.secondary).lineLimit(1)
+                    Text(chosenTitle).textRole(.body).foregroundStyle(Tone.secondary).lineLimit(2).multilineTextAlignment(.trailing)
                 }
                 Symbol(name: "chevron.up.chevron.down", context: .chevron).foregroundStyle(Tone.glyph)
             }

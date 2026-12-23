@@ -123,7 +123,8 @@ struct PendingPaymentKeysSection: View {
                         }
                     }
                 }
-                if let problem { FailureBanner(failure: problem, retry: nil) }
+                .padding(.bottom, Space.groupedGutter)
+                if let problem { FailureBanner(failure: problem, retry: nil).padding(.bottom, Space.groupedGutter) }
             }
         }
         .task { await load() }

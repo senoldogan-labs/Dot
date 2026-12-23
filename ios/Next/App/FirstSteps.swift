@@ -86,7 +86,7 @@ struct FirstStepsCard: View {
             ForEach(rows) { row in stepRow(row) }
         }
         .padding(.vertical, Space.xs).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tone.nested, in: rounded(Radius.bubble))
+        .background(Tone.card, in: rounded(Radius.section))
         .padding(.horizontal, Space.gutter).padding(.bottom, Space.s)
         .accessibilityElement(children: .contain).accessibilityIdentifier("home.firstSteps")
     }

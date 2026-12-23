@@ -29,21 +29,22 @@ struct ScheduleRunnerFields: View {
         models = await model.read { api throws(DaemonRequestError) in try await api.models() }
     }
 
+    /// Dot, the saved agent when the list no longer has it, then the others.
+    private var agentChoices: [MenuChoice<String?>] {
+        let available: [AgentSummary] = (agents.value ?? []).filter { $0.record.id != dotAgentId }
+        let missing: [MenuChoice<String?>] = savedAgentId.flatMap { id in
+            available.contains(where: { $0.record.id == id }) ? nil : [MenuChoice(value: Optional(id), title: savedAgentName ?? id)]
+        } ?? []
+        return [MenuChoice(value: nil as String?, title: "Dot")] + missing + available.map { MenuChoice(value: Optional($0.record.id), title: $0.record.name) }
+    }
+
     /// Who runs it and how: the agent, task or research, the model and its reasoning.
     var body: some View {
         GroupedSection(
             header: String(localized: "How its tasks run", comment: "New schedule: the agent, mode and model its runs take"),
             footer: String(localized: "What is left on Default takes your Mac's setting, or the agent's, when it runs.", comment: "New schedule: what Default means")
         ) {
-            Picker(String(localized: "Agent", comment: "New schedule: the agent its runs run as"), selection: $runner.agentId) {
-                Text(verbatim: "Dot").tag(nil as String?)
-                let available: [AgentSummary] = (agents.value ?? []).filter { $0.record.id != dotAgentId }
-                if let id = savedAgentId, !available.contains(where: { $0.record.id == id }) {
-                    Text(verbatim: savedAgentName ?? id).tag(Optional(id))
-                }
-                ForEach(available, id: \.record.id) { summary in Text(verbatim: summary.record.name).tag(Optional(summary.record.id)) }
-            }
-            .pickerRow()
+            MenuPickerRow(title: String(localized: "Agent", comment: "New schedule: the agent its runs run as"), choices: agentChoices, selection: $runner.agentId)
             .accessibilityIdentifier("schedule.agent")
             .disabled(agents.value == nil)
             RadioRow(title: String(localized: "Task", comment: "New schedule mode: do the job"), description: String(localized: "Does the job", comment: "New schedule mode: what a task does"), isSelected: runner.mode == "task") { runner.mode = "task" }

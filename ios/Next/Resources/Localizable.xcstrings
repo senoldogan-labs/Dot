@@ -2745,6 +2745,17 @@
         }
       }
     },
+    "Actions for %@": {
+      "comment": "VoiceOver: the menu of a plugin's row; the argument is the plugin's name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ için işlemler"
+          }
+        }
+      }
+    },
     "Active": {
       "comment": "Unscheduled: an objective that is being worked on",
       "localizations": {
@@ -9951,7 +9962,7 @@
       }
     },
     "Featured": {
-      "comment": "Connect apps: the section of the most used services\nPlugins: the filter of the featured plugins\nPlugins: the gallery features this plugin",
+      "comment": "Connect apps: the section of the most used services\nPlugins: the filter of the featured plugins",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -21004,7 +21015,7 @@
       }
     },
     "Search": {
-      "comment": "Home: the search of bots, chats and messages\nMemory: the search section",
+      "comment": "Home: the search of bots, chats and messages",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -27578,7 +27589,7 @@
       }
     },
     "Verified": {
-      "comment": "Plugins: an official plugin, from its publisher\nPlugins: the plugin comes from its maker\nVoiceOver: the verified mark beside an account's name on a post card",
+      "comment": "Plugins: an official plugin, from its publisher\nVoiceOver: the verified mark beside an account's name on a post card",
       "localizations": {
         "tr": {
           "stringUnit": {

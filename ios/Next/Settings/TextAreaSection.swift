@@ -24,13 +24,10 @@ struct TextAreaSection: View {
                 .padding(Space.groupedGutter)
                 .animation(.default, value: faceRaw)
                 .accessibilityIdentifier("textArea.\(area.rawValue).preview")
-            Picker(selection: $faceRaw) {
-                ForEach(TextFace.allCases, id: \.rawValue) { face in Text(face.title).tag(face.rawValue) }
-            } label: {
-                Text(String(localized: "Font", comment: "Appearance › text areas: the font picker")).textRole(.body).foregroundStyle(Tone.text)
-            }
-            .pickerStyle(.menu)
-            .padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row)
+            MenuPickerRow(
+                title: String(localized: "Font", comment: "Appearance › text areas: the font picker"),
+                choices: TextFace.allCases.map { MenuChoice(value: $0.rawValue, title: $0.title) }, selection: $faceRaw
+            )
             .accessibilityIdentifier("textArea.\(area.rawValue).font")
             sizeRow
         }

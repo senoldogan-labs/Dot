@@ -89,19 +89,18 @@ struct ScheduleWhen: View {
     /// When it runs: the rhythm, then the one control it needs; the footer says it in words, as the list will.
     var body: some View {
         GroupedSection(header: String(localized: "When", comment: "New schedule: when it runs"), footer: whenFooter) {
-            Picker(String(localized: "Repeat", comment: "New schedule: how often it runs"), selection: $draft.kind) {
-                ForEach(RhythmKind.allCases) { kind in Text(kind.title).tag(kind) }
-            }
-            .pickerRow()
+            MenuPickerRow(
+                title: String(localized: "Repeat", comment: "New schedule: how often it runs"),
+                choices: RhythmKind.allCases.map { MenuChoice(value: $0, title: $0.title) }, selection: $draft.kind
+            )
             .accessibilityIdentifier(repeatId)
             switch draft.kind {
             case .daily, .weekdays:
                 timeRow
             case .weekly:
-                Picker(String(localized: "Day", comment: "New schedule: the weekday it runs on"), selection: $draft.weekday) {
-                    ForEach(weekdayOrder, id: \.self) { day in Text(weekdayCalendar.weekdaySymbols[day]).tag(day) }
-                }
-                .pickerRow()
+                MenuPickerRow(
+                    title: String(localized: "Day", comment: "New schedule: the weekday it runs on"),
+                    choices: weekdayOrder.map { MenuChoice(value: $0, title: weekdayCalendar.weekdaySymbols[$0]) }, selection: $draft.weekday)
                 timeRow
             case .hourly:
                 EmptyView()
@@ -270,13 +269,6 @@ struct ScheduleCreateSheet: View {
         problem = await save(body)
         saving = false
         if problem == nil { dismiss() }
-    }
-}
-
-extension View {
-    /// A menu picker as a settings row: its title at the left, the choice at the right, the row's height.
-    func pickerRow() -> some View {
-        pickerStyle(.menu).textRole(.body).tint(Tone.secondary).padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row)
     }
 }
 

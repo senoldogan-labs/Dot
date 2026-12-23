@@ -147,10 +147,10 @@ struct WatcherFormSheet: View {
     /// What it watches: the kind, then the one or two controls that kind needs.
     private var watches: some View {
         GroupedSection(header: String(localized: "Source", comment: "Change sheet: a Markdown file shown as it is written"), footer: watchesFooter) {
-            Picker(String(localized: "Watcher", comment: "Standing orders: the kind of a watcher"), selection: $kind) {
-                ForEach(["mail", "calendar", "github", "check"], id: \.self) { one in Text(watcherKindWords(one).word).tag(one) }
-            }
-            .pickerStyle(.menu).textRole(.body).tint(Tone.secondary).padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row)
+            MenuPickerRow(
+                title: String(localized: "Watcher", comment: "Standing orders: the kind of a watcher"),
+                choices: ["mail", "calendar", "github", "check"].map { MenuChoice(value: $0, title: watcherKindWords($0).word) }, selection: $kind
+            )
             .accessibilityIdentifier("watcherForm.kind")
             .onChange(of: kind) { _, new in
                 if watcher == nil { minutes = options?.minutes[new] ?? minutes }
@@ -158,10 +158,10 @@ struct WatcherFormSheet: View {
                 if (new == "mail" || new == "calendar") && account.isEmpty { account = options?.accounts.first?.address ?? "" }
             }
             if kind == "mail" || kind == "calendar" {
-                Picker(String(localized: "Account", comment: "Watcher form: the account it looks in"), selection: $account) {
-                    ForEach(accountChoices, id: \.self) { address in Text(address).tag(address) }
-                }
-                .pickerStyle(.menu).textRole(.body).tint(Tone.secondary).padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row)
+                MenuPickerRow(
+                    title: String(localized: "Account", comment: "Watcher form: the account it looks in"),
+                    choices: accountChoices.map { MenuChoice(value: $0, title: $0) }, selection: $account
+                )
                 .accessibilityIdentifier("watcherForm.account")
             }
             if kind == "check" {

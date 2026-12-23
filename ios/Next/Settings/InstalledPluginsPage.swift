@@ -83,7 +83,7 @@ struct InstalledPluginsPage: View {
             .padding(.horizontal, Space.gutter).padding(.vertical, Space.groupedGutter).readableColumn()
         }
         .scrollEdgeEffectStyle(.hard, for: .top).background(Tone.ground)
-        .navigationTitle(String(localized: "Plugins", comment: "Settings: the plugin gallery page's title")).navigationBarTitleDisplayMode(.large)
+        .navigationTitle(String(localized: "Plugins", comment: "Settings: the plugin gallery page's title")).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: toggleSearch) {
@@ -141,40 +141,65 @@ struct InstalledPluginsPage: View {
     }
     private func toggleSearch() { searching.toggle(); if !searching { query = ""; searchFocused = false } }
     private func pluginRow(_ plugin: GalleryPlugin) -> some View {
-        GalleryRow(systemImage: "puzzlepiece", title: plugin.name, subtitle: pluginSubtitle(plugin), destination: .plugin(plugin.id), identifier: "plugins.row.\(plugin.id)") {
-            if plugin.official == true { stateMark("checkmark.seal", label: String(localized: "Verified", comment: "Plugins: an official plugin, from its publisher"), warn: false) }
-            switch plugin.state {
-            case .installed, .updated: stateMark("checkmark.circle.fill", label: String(localized: "Installed", comment: "Plugins: the plugin is installed on the Mac"), warn: false)
-            case .outdated: stateMark("arrow.up.circle", label: String(localized: "Older version", comment: "Plugins: the installed plugin is older than the gallery's pin"), warn: true)
-            case .taken: stateMark("lock", label: String(localized: "That name is already in use.", comment: "Plugins: a local plugin occupies this gallery name"), warn: false)
-            case .available: if plugin.installSource == nil { stateMark("questionmark.circle", label: String(localized: "The Mac did not provide a source.", comment: "Plugins: cannot confirm where installation would come from"), warn: false) }
-            }
+        GalleryRow(
+            logo: plugin.logo, title: plugin.name, verified: plugin.official == true, subtitle: pluginSubtitle(plugin), standing: standing(of: plugin),
+            destination: .plugin(plugin.id), identifier: "plugins.row.\(plugin.id)"
+        ) {
             if plugin.installed {
-                if plugin.revertible { iconButton(systemImage: "arrow.uturn.backward", label: String(localized: "Revert", comment: "Plugins: restores the earlier version"), identifier: "plugins.revert.\(plugin.id)") { store.pending = .revert(plugin) } }
-                iconButton(systemImage: "trash", label: String(localized: "Remove", comment: "Plugins: sends the installed plugin to the Mac's Trash"), identifier: "plugins.remove.\(plugin.id)") { store.pending = .remove(PluginRemoval(name: plugin.id, label: plugin.name, connectedApps: false)) }
+                actionsMenu(name: plugin.name, identifier: "plugins.actions.\(plugin.id)") {
+                    if plugin.revertible {
+                        Button { store.pending = .revert(plugin) } label: { AppMenuLabel(String(localized: "Revert", comment: "Plugins: restores the earlier version"), systemImage: "arrow.uturn.backward") }
+                            .accessibilityIdentifier("plugins.revert.\(plugin.id)")
+                    }
+                    removeButton(PluginRemoval(name: plugin.id, label: plugin.name, connectedApps: false))
+                }
             } else if plugin.state == .available, let source = plugin.installSource {
-                iconButton(systemImage: "square.and.arrow.down", label: String(localized: "Install", comment: "Plugin proposal: installs it"), identifier: "plugins.install.\(plugin.id)") { store.pending = .install(plugin, source: source) }
+                Button(String(localized: "Install", comment: "Plugin proposal: installs it")) { store.pending = .install(plugin, source: source) }
+                    .buttonStyle(ChipButtonStyle()).accessibilityIdentifier("plugins.install.\(plugin.id)")
             }
         }
     }
     private func otherRow(_ other: OtherPlugin) -> some View {
-        GalleryRow(systemImage: "puzzlepiece", title: other.name, subtitle: other.description ?? (other.own ? String(localized: "Installed", comment: "Plugins: the plugin is installed on the Mac") : String(localized: "Managed on your Mac", comment: "Plugins: set up in the Mac's configuration")), destination: nil, identifier: nil) {
+        GalleryRow(
+            logo: nil, title: other.name, verified: false, subtitle: other.description,
+            standing: other.own ? nil : Standing(words: String(localized: "Managed on your Mac", comment: "Plugins: set up in the Mac's configuration"), ink: Tone.secondary),
+            destination: nil, identifier: nil
+        ) {
             if other.own {
-                iconButton(systemImage: "trash", label: String(localized: "Remove", comment: "Plugins: sends the installed plugin to the Mac's Trash"), identifier: "plugins.remove.\(other.name)") { store.pending = .remove(PluginRemoval(name: other.name, label: other.name, connectedApps: other.servers > 0)) }
-            } else { stateMark("desktopcomputer", label: String(localized: "Managed on your Mac", comment: "Plugins: set up in the Mac's configuration"), warn: false) }
+                actionsMenu(name: other.name, identifier: "plugins.actions.\(other.name)") {
+                    removeButton(PluginRemoval(name: other.name, label: other.name, connectedApps: other.servers > 0))
+                }
+            }
         }
     }
     private func pluginSubtitle(_ plugin: GalleryPlugin) -> String { plugin.publisher.flatMap { $0.isEmpty ? nil : $0 } ?? plugin.does }
-    private func stateMark(_ systemImage: String, label: String, warn: Bool) -> some View {
-        Symbol(name: systemImage, context: .status).foregroundStyle(warn ? Tone.warn : Tone.secondary).frame(width: 20, height: 22).accessibilityElement(children: .ignore).accessibilityLabel(label)
-    }
-    private func iconButton(systemImage: String, label: String, identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Symbol(name: systemImage, context: .row).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
+    /// How a plugin stands, in words under its name (item 3967); an available one with a source says it by its Install.
+    private func standing(of plugin: GalleryPlugin) -> Standing? {
+        switch plugin.state {
+        case .installed, .updated: Standing(words: String(localized: "Installed", comment: "Plugins: the plugin is installed on the Mac"), ink: Tone.secondary)
+        case .outdated: Standing(words: String(localized: "Older version", comment: "Plugins: the installed plugin is older than the gallery's pin"), ink: Tone.warn)
+        case .taken: Standing(words: String(localized: "That name is already in use.", comment: "Plugins: a local plugin occupies this gallery name"), ink: Tone.secondary)
+        case .available:
+            plugin.installSource == nil
+                ? Standing(words: String(localized: "The Mac did not provide a source.", comment: "Plugins: cannot confirm where installation would come from"), ink: Tone.secondary) : nil
         }
-        .buttonStyle(.plain).accessibilityLabel(label).accessibilityIdentifier(identifier)
     }
+    private func removeButton(_ removal: PluginRemoval) -> some View {
+        Button(role: .destructive) { store.pending = .remove(removal) } label: { AppMenuLabel(String(localized: "Remove", comment: "Plugins: sends the installed plugin to the Mac's Trash"), systemImage: "trash") }
+            .accessibilityIdentifier("plugins.remove.\(removal.name)")
+    }
+    private func actionsMenu<Items: View>(name: String, identifier: String, @ViewBuilder items: () -> Items) -> some View {
+        Menu(content: items) {
+            Image(systemName: "ellipsis").font(.body.weight(.medium)).foregroundStyle(Tone.secondary).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
+        }
+        .accessibilityLabel(String(localized: "Actions for \(name)", comment: "VoiceOver: the menu of a plugin's row; the argument is the plugin's name")).accessibilityIdentifier(identifier)
+    }
+}
 
+/// How a row of the gallery stands: a few words and their ink.
+private struct Standing {
+    let words: String
+    let ink: Color
 }
 
 struct PluginActionDialogs: ViewModifier {
@@ -232,9 +257,11 @@ extension View {
 }
 
 private struct GalleryRow<Trailing: View>: View {
-    let systemImage: String
+    let logo: String?
     let title: String
-    let subtitle: String
+    let verified: Bool
+    let subtitle: String?
+    let standing: Standing?
     let destination: SettingsPage?
     let identifier: String?
     @Environment(\.listDensity) private var density
@@ -259,11 +286,18 @@ private struct GalleryRow<Trailing: View>: View {
         } else { label }
     }
     private var label: some View {
-        HStack(alignment: textSize.isAccessibilitySize ? .top : .center, spacing: Space.xs) {
-            Symbol(name: systemImage, context: .row).foregroundStyle(Tone.text).frame(minWidth: Metric.iconSlot)
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(title).textRole(.body).foregroundStyle(Tone.text).lineLimit(lines)
-                Text(subtitle).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(lines)
+        HStack(alignment: textSize.isAccessibilitySize ? .top : .center, spacing: Space.s) {
+            LogoTile(logo: logo, glyph: nil, name: title, ground: Tone.nested)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: Space.xxs) {
+                    Text(title).textRole(.body).foregroundStyle(Tone.text).lineLimit(lines)
+                    if verified {
+                        Symbol(name: "checkmark.seal", context: .status).foregroundStyle(Tone.secondary)
+                            .accessibilityElement(children: .ignore).accessibilityLabel(String(localized: "Verified", comment: "Plugins: an official plugin, from its publisher"))
+                    }
+                }
+                if let subtitle { Text(subtitle).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(lines) }
+                if let standing { Text(standing.words).textRole(.footnote).foregroundStyle(standing.ink).lineLimit(lines) }
             }.accessibilityElement(children: .combine)
             Spacer(minLength: Space.s)
         }.frame(minHeight: Metric.hit).contentShape(Rectangle())

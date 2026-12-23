@@ -669,8 +669,6 @@ struct ChatListView: View {
                         .tag(row.summary.id)
                         .listRowBackground(selection == row.summary.id ? Tone.nested : Tone.ground)
                         .focusEffectDisabled()
-                        // Rows are told apart by their air, as Home's are (item 3967).
-                        .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: Space.xxs, leading: Space.gutter, bottom: Space.xxs, trailing: Space.gutter))
                         // In select mode a row only takes its check: no swipe, no menu.
                         .swipeActions(edge: .leading) {
@@ -705,6 +703,8 @@ struct ChatListView: View {
                             }
                         }
                 }
+                // Rows, and the fold's own, are told apart by their air, as Home's are (item 3967).
+                .listRowSeparator(.hidden)
             } header: {
                 if let title, let identifier {
                     Text(title).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary).accessibilityIdentifier(identifier)

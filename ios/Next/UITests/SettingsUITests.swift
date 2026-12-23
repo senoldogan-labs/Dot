@@ -410,7 +410,7 @@ final class SettingsUITests: XCTestCase {
     func testGalleryInstallCanBeCancelledThenConfirmed() {
         let app = launch("settings-plugins")
         let install = app.buttons["plugins.install.notes"]
-        let remove = app.buttons["plugins.remove.notes"]
+        let actions = app.buttons["plugins.actions.notes"]
         // iOS 26 draws a dialog's button inside another with the same identifier.
         let confirm = app.buttons["plugins.install.confirm"].firstMatch
         XCTAssertTrue(install.waitForExistence(timeout: 10))
@@ -419,12 +419,14 @@ final class SettingsUITests: XCTestCase {
         dismissConfirmation(app)
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
         XCTAssertTrue(install.exists)
-        XCTAssertFalse(remove.exists)
+        XCTAssertFalse(actions.exists)
         install.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
-        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        XCTAssertTrue(actions.waitForExistence(timeout: 5))
         XCTAssertFalse(install.exists)
+        actions.tap()
+        XCTAssertTrue(app.buttons["plugins.remove.notes"].firstMatch.waitForExistence(timeout: 5))
     }
 
     func testGalleryMatchesTurkishCategoryLabels() {
@@ -480,6 +482,9 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["plugins.page.revert"].exists)
         detail.buttons.firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Plugins"].waitForExistence(timeout: 5))
+        let actions: XCUIElement = app.buttons["plugins.actions.reports"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 5))
+        actions.tap()
         let revert: XCUIElement = app.buttons["Revert"].firstMatch
         XCTAssertTrue(revert.waitForExistence(timeout: 5))
         revert.tap()

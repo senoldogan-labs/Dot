@@ -79,7 +79,7 @@ struct ShownActionCard: View {
 
     private func words(_ face: ActionFace) -> some View {
         HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: Space.m) {
-            LogoTile(logo: face.logo, glyph: face.glyph, name: face.name)
+            LogoTile(logo: face.logo, glyph: face.glyph, name: face.name, ground: Tone.card)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(face.name).textRole(.body).foregroundStyle(Tone.text).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 Text(face.line).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)

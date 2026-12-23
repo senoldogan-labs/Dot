@@ -817,11 +817,12 @@ struct ScheduleEditSheet: View {
     private var zoneSection: some View {
         let zones: [String] = Array(Set(["UTC", TimeZone.current.identifier, schedule.zone] + [schedule.record.options.timezone].compactMap { $0 })).sorted()
         return GroupedSection(header: nil, footer: nil) {
-            Picker(String(localized: "Time zone", comment: "Schedule edit: time zone for this schedule"), selection: $runTimezone) {
-                Text(String(localized: "Use the Mac’s time zone", comment: "Schedule edit: no time zone override")).tag(nil as String?)
-                ForEach(zones, id: \.self) { zone in Text(verbatim: zone).tag(Optional(zone)) }
-            }
-            .pickerRow()
+            MenuPickerRow(
+                title: String(localized: "Time zone", comment: "Schedule edit: time zone for this schedule"),
+                choices: [MenuChoice(value: nil as String?, title: String(localized: "Use the Mac’s time zone", comment: "Schedule edit: no time zone override"))]
+                    + zones.map { MenuChoice(value: Optional($0), title: $0) },
+                selection: $runTimezone
+            )
             .accessibilityIdentifier("schedule.timezone")
         }
     }
