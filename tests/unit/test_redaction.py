@@ -90,9 +90,19 @@ _MASKED: list[tuple[str, str]] = [
     ("password: <Kind.KEY: 'S3>R3T'> next", "password: *** next"),
     ("password: foo('S3CR3T\nnext", "password: ***\nnext"),
     ("api_key=Secret('S3CR3T')", "api_key=***"),
+    # The same where its first word or bracket alone is no secret (item 3920).
+    ('{"api_key": ["A1b2c3d4e5f6"], "count": 2}', '{"api_key": ***, "count": 2}'),
+    ("token: Secret('abcDEF123456') next", "token: *** next"),
+    ('api_key=f("A1b2c3d4e5f6")', "api_key=***"),
+    ("token: [Key(id=1, value='abcDEF123456'), 2]", "token: ***"),
 ]
 _KEPT: list[str] = [
     '"max_tokens": 4096',
+    # A call or a list under such a name with no key in it (item 3920).
+    "token: str = next(words)",
+    'token: get("user-session")',
+    '"token": ["expires", "2026-12-23"]',
+    '"token": {"path": "/tmp/build2/token1.txt"}',
     "the tokenizer splits words, tokens: 12",
     "Basic usage of the tool",
     "http://localhost:8765/api/status",
