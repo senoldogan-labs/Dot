@@ -209,8 +209,11 @@ async def _call(runtime: Runtime, name: str, arguments: JsonObject) -> tuple[Too
 
 
 def _answer(result: ToolResult, remote_tool: str) -> str:
-    """The text inside the fence of an MCP result; the fence itself must be intact and the result untrusted."""
-    found: re.Match[str] | None = FENCE.fullmatch(result.text)
+    """The text inside the fence of an MCP result; the fence itself must be intact and the result untrusted. Dot's line
+    that the call failed stands before the fence of an error alone (item 3634)."""
+    said, line, fenced = result.text.partition("\n") if result.is_error else ("FAILED", "\n", result.text)
+    assert "FAILED" in said and line, result.text
+    found: re.Match[str] | None = FENCE.fullmatch(fenced)
     assert found is not None, result.text
     assert (found["server"], found["tool"]) == ("fixture", remote_tool)
     assert result.untrusted

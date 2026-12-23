@@ -20,7 +20,9 @@ async def _show(reply: CallToolResult, work: Path, limit: int = 2000) -> ToolRes
 
 
 def _body(reply: ToolResult) -> str:
-    opening, rest = reply.text.split("\n", 1)
+    said, line, fenced = reply.text.partition("\n") if reply.is_error else ("FAILED", "\n", reply.text)
+    assert "FAILED" in said and line
+    opening, rest = fenced.split("\n", 1)
     middle, closing = rest.rsplit("\n", 1)
     assert opening == '<mcp_content nonce="nnnnnn" server="fixture" tool="read">'
     assert closing == '</mcp_content nonce="nnnnnn">' and reply.untrusted

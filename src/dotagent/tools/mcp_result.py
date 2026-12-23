@@ -35,6 +35,9 @@ FENCE_OVERHEAD_CHARS: int = 300
 # Error fields that may carry words from the server, its stderr or the client library.
 SERVER_WORD_FIELDS: frozenset[str] = frozenset({"error", "stderr_tail", "causes"})
 _NO_CONTENT: str = "(the tool returned no content)"
+# Dot's words before the fence of a call the server says failed (item 3634). Its answer may look like a result ("0", or
+# nothing at all), and a model's messages have no field for the failure in every provider's format.
+_FAILED: str = "This call FAILED, says the server; what follows is its error, not a result:\n"
 _NAME_CHARS: int = 60
 _UNSAFE_NAME: re.Pattern[str] = re.compile(r"[^A-Za-z0-9_.-]+")
 
@@ -158,6 +161,7 @@ async def render_call_result(
         if image is not None:
             images.append(image)
     body: str = "\n".join(parts) if parts else _NO_CONTENT
+    said: str = _FAILED if result.is_error else ""
     text: str
     if len(body) <= text_chars:
         text = fence_mcp(server, tool, body, nonce)
@@ -168,4 +172,4 @@ async def render_call_result(
         room: int = text_chars - longest
         shown, shown_lines = _leading_lines(body, max(room, 0))
         text = f"{fence_mcp(server, tool, shown, nonce)}\n{_kept_note(path, body, shown_lines)}"
-    return ToolResult(text=text, images=tuple(images), is_error=result.is_error, untrusted=True)
+    return ToolResult(text=f"{said}{text}", images=tuple(images), is_error=result.is_error, untrusted=True)
