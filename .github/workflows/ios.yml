@@ -148,8 +148,9 @@ jobs:
 
   engine:
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'repository_dispatch' }}
-    runs-on: macos-26
-    timeout-minutes: 20
+    # An Intel Mac, as `build` below (item 3936).
+    runs-on: macos-26-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -175,12 +176,14 @@ jobs:
     # A pull request of this repository builds on Dot's own Macs (item 3845): GitHub at times gives this job no runner
     # for a quarter of an hour, and the merge waits. Item 3448 had moved it to GitHub's as the two Macs were full, but
     # of the long test parts, which no pull request runs any more. Every other event keeps GitHub's runner.
-    # It asks for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise.
+    # It asks for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise: an Intel
+    # one, whose pool has machines while the Apple silicon one has none (item 3936). It compiles for arm64 all the same;
+    # the parts that run the app stay on Apple silicon, as an Intel Mac's simulator cannot run it.
     runs-on: >-
       ${{ vars.DOT_MACS == 'true' && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
-      && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
-    timeout-minutes: 30
+      && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26-intel' }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -189,9 +192,21 @@ jobs:
       - name: Xcode
         if: runner.environment == 'github-hosted'
         run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+      # Its own release, for either chip: Homebrew has no ready build of it for an Intel Mac and compiled it for
+      # 13 minutes (item 3937). Dot's own Mac has one already.
       - name: XcodeGen
-        # Dot's own Mac has a pinned XcodeGen and no brew.
-        run: (command -v xcodegen >/dev/null || brew install xcodegen) && (cd ios && xcodegen generate)
+        env:
+          VERSION: 2.49.1
+          SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+        run: |
+          if ! command -v xcodegen > /dev/null; then
+            curl -fsSL --retry 5 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/xcodegen.zip" \
+              "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
+            echo "$SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+            PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          fi
+          cd ios && xcodegen generate
       # Signed ad hoc (`-`): the simulator then gives the app its app group and Keychain group, as on the owner's Mac.
       # arm64 only, with no index store (item 3482): a generic simulator destination has no active architecture, so
       # the build also compiled x86_64, which no runner of these tests uses (every one is Apple silicon); the index is
