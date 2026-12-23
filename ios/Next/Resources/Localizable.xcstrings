@@ -12011,13 +12011,13 @@
         }
       }
     },
-    "It starts with only the actions its job leans on: %@.": {
+    "It starts with only these actions: %@.": {
       "comment": "New bot: an imported bot's actions; the argument is their list",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yalnızca işinin dayandığı eylemlerle başlar: %@."
+            "value": "Yalnızca şu eylemlerle başlar: %@."
           }
         }
       }
@@ -17935,13 +17935,13 @@
         }
       }
     },
-    "Paste a bot's profile (a PROFILE.md, Markdown with its --- header) or plain instructions.": {
+    "Paste a bot's profile (a PROFILE.md, Markdown with its --- header), the text of a file a bot was shared as, or plain instructions.": {
       "comment": "Import: what the text field takes",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bir botun profilini (bir PROFILE.md, --- başlıklı Markdown) ya da düz talimatlarını yapıştır."
+            "value": "Bir botun profilini (bir PROFILE.md, --- başlıklı Markdown), paylaşılan bir bot dosyasının metnini ya da düz talimatları yapıştır."
           }
         }
       }

@@ -343,10 +343,10 @@ TR: dict[str, str] = {
     "Imported": "İçe aktarılan",
     "It gets every action, as a bot you write does.": "Senin yazdığın bir bot gibi her eylemi alır.",
     "It needs: %@": "İhtiyaç duyduğu: %@",
-    "It starts with only the actions its job leans on: %@.": "Yalnızca işinin dayandığı eylemlerle başlar: %@.",
+    "It starts with only these actions: %@.": "Yalnızca şu eylemlerle başlar: %@.",
     "Its words are someone else's: read them, change what you like. Nothing is made and nothing runs until you press Create.": "Sözleri başkasına ait: oku, istediğini değiştir. Oluştur'a basana kadar hiçbir şey oluşturulmaz ve çalışmaz.",
     "Or the address of its file": "Ya da dosyasının adresi",
-    "Paste a bot's profile (a PROFILE.md, Markdown with its --- header) or plain instructions.": "Bir botun profilini (bir PROFILE.md, --- başlıklı Markdown) ya da düz talimatlarını yapıştır.",
+    "Paste a bot's profile (a PROFILE.md, Markdown with its --- header), the text of a file a bot was shared as, or plain instructions.": "Bir botun profilini (bir PROFILE.md, --- başlıklı Markdown), paylaşılan bir bot dosyasının metnini ya da düz talimatları yapıştır.",
     "Profile or instructions": "Profil ya da talimatlar",
     "Read it": "Oku",
     # Item 2286: the catalogue of ready-made bots, by category, with a search.

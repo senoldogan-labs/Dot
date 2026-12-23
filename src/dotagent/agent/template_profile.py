@@ -1,9 +1,11 @@
 """Bot templates written for Grok Bot, read into Dot's terms (items 2286 and 2287): a profile in Markdown (with or
-without YAML front matter, as awesome-grokbot's ``PROFILE.md``), a ``template.yaml`` of grok-bot-templates' form, or
-plain instructions. What comes out is a draft of a bot: a name, a role line, the instructions, what it never does, the
+without YAML front matter, as awesome-grokbot's ``PROFILE.md``), a ``template.yaml`` of grok-bot-templates' form,
+plain instructions, or the file a bot of Dot was shared as (item 3941). What comes out is a draft of a bot:
+a name, a role line, the instructions, what it never does, the
 tools it may use and what it needs of the Mac, and nothing is made until the owner saves it.
 
-The words are third-party text. A draft names its tools, so a bot made from it never has more than its job leans on:
+The words are third-party text. A draft names its tools, so a bot made from it never has more than its job leans on
+(a shared bot's file names its own, which the form lists):
 the files, notes and drafting every template names, the web when its words read the web, Dot's Chrome for a service
 Dot reaches only there (Slack, X, LinkedIn, Reddit), and the owner's signed-in mail and calendar for Gmail and Google
 Calendar. A service Dot reaches as a connector (GitHub, Notion, Google Drive) names no tool: a run reaches it when the
@@ -11,6 +13,7 @@ owner picks that connector for a message, and ``needs`` says so. The owner widen
 to. What only Grok Bot does (its shared cloud computer, its Share as Template) is left out of the words."""
 
 import hashlib
+import json
 import re
 from collections.abc import Sequence
 from typing import Final
@@ -25,6 +28,7 @@ from dotagent.agent.templates import (
     MAILBOX_TOOLS,
     TEXT_TOOLS,
     WEB_TOOLS,
+    AgentFile,
     AgentTemplate,
 )
 from dotagent.core.errors import InvalidValueError
@@ -433,22 +437,75 @@ def _greyling_yaml(text: str) -> GreylingTemplate | None:
         ) from exc
 
 
+def _shared_file(text: str) -> AgentFile | None:
+    """``text`` as the file a bot of Dot is shared as (item 315), or ``None`` when it is no JSON object. JSON of
+    anything else, and such a file cut off, are refused: neither is instructions."""
+    if not text.lstrip().startswith("{"):
+        return None
+    try:
+        raw: object = json.loads(text)
+    except json.JSONDecodeError as exc:
+        if '"dot-agent"' not in text:
+            return None
+        raise InvalidValueError("the shared bot's file is cut off or broken", {"error": str(exc)}) from exc
+    if not isinstance(raw, dict) or raw.get("format") != "dot-agent":
+        raise InvalidValueError("the JSON is not the file a bot was shared as", {})
+    try:
+        return AgentFile.model_validate_json(text)
+    except ValidationError as exc:
+        raise InvalidValueError(
+            "the file is a shared bot's but lacks what one holds", {"error": str(exc.errors()[0]["msg"])}
+        ) from exc
+
+
+def draft_of_file(file: AgentFile, source: str) -> BotDraft:
+    """The draft of a bot shared from Dot (item 3941). Its approvals, reasoning level and look are left out: who made
+    the file does not choose what asks the owner. What it never does stands as written, never cut or reworded. A file
+    that names no tools (every tool) gets the ones its words lean on, as any other import does; the owner widens them
+    on the form."""
+    tools: tuple[str, ...] = file.tools or tools_for((), file.instructions)
+    return BotDraft(
+        name=file.name,
+        role=file.role,
+        instructions=file.instructions,
+        refuses=tuple(line.strip() for line in file.refuses.splitlines() if line.strip()),
+        tools=tools,
+        needs=needs_for((), tools),
+        source=source,
+    )
+
+
+def _draft_of(text: str, source: str) -> BotDraft:
+    """The draft of ``text`` in whichever of the forms it has."""
+    shared: AgentFile | None = _shared_file(text)
+    if shared is not None:
+        return draft_of_file(shared, source)
+    greyling: GreylingTemplate | None = _greyling_yaml(text)
+    return draft_of_markdown(text, source) if greyling is None else draft_of_greyling(greyling, source)
+
+
+def _refuse_secrets(words: Sequence[str], known: Sequence[str]) -> None:
+    """Raise when one of ``words`` holds one of the ``known`` secrets, or a key, a token or a password by its form."""
+    if any(redact_known(word, known) != word for word in words):
+        raise InvalidValueError(
+            "the text holds what looks like a password, a key or a token; take it out and import it again", {}
+        )
+
+
 def draft_of_text(text: str, source: str, known: Sequence[str]) -> BotDraft:
-    """The draft of what the owner pasted or an address gave (item 2287): a ``template.yaml``, a profile in Markdown
-    or plain instructions. Text too long to be a bot's, or that holds what looks like a key, a token or a password
-    (one of the ``known`` secrets Dot holds, or one by its form), is refused."""
+    """The draft of what the owner pasted or an address gave (item 2287): a ``template.yaml``, a profile in Markdown,
+    plain instructions or a shared bot's file. Text too long to be a bot's, or that holds what looks like a key, a token
+    or a password (one of the ``known`` secrets Dot holds, or one by its form), is refused."""
     if text.strip() == "":
         raise InvalidValueError("there is nothing to import: paste a profile or give the address of one", {})
     if len(text) > MOST_PROFILE_CHARS:
         raise InvalidValueError(
             "the text is too long to be a bot's profile", {"chars": len(text), "limit": MOST_PROFILE_CHARS}
         )
-    if redact_known(text, known) != text:
-        raise InvalidValueError(
-            "the text holds what looks like a password, a key or a token; take it out and import it again", {}
-        )
-    greyling: GreylingTemplate | None = _greyling_yaml(text)
-    draft: BotDraft = draft_of_markdown(text, source) if greyling is None else draft_of_greyling(greyling, source)
+    _refuse_secrets([text], known)
+    draft: BotDraft = _draft_of(text, source)
+    # Again as they read: the escapes of a JSON or YAML file can hide a key from the look at its text.
+    _refuse_secrets([draft.name, draft.role, draft.instructions, *draft.refuses], known)
     if len(draft.instructions) > MOST_INSTRUCTION_CHARS:
         raise InvalidValueError(
             "the instructions are longer than a bot's may be",
@@ -457,7 +514,8 @@ def draft_of_text(text: str, source: str, known: Sequence[str]) -> BotDraft:
     return draft
 
 
-# The media types an import reads (item 2287): a file's text, Markdown or YAML. A web page is none of them.
+# The media types an import reads (item 2287): a file's text, Markdown, YAML or a shared bot's JSON. A web page is
+# none of them.
 _READ_TYPES: Final[frozenset[str]] = frozenset(
     {
         "text/plain",
@@ -467,6 +525,7 @@ _READ_TYPES: Final[frozenset[str]] = frozenset(
         "text/x-yaml",
         "application/yaml",
         "application/x-yaml",
+        "application/json",
         "application/octet-stream",
     }
 )

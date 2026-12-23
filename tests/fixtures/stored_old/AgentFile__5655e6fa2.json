@@ -1,0 +1,12 @@
+{
+  "format": "dot-agent",
+  "version": 1,
+  "name": "Courier",
+  "role": "Carries notes",
+  "instructions": "Write a note and nothing else.",
+  "model": "",
+  "effort": "low",
+  "approvals": "ask",
+  "tools": ["read_file"],
+  "look": null
+}

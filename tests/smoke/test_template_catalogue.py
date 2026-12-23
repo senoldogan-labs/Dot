@@ -307,6 +307,44 @@ async def test_a_bot_exported_as_a_file_is_the_same_bot_when_imported_and_dot_is
         assert (await client.get("/api/agents/dot/export")).status_code == 422
 
 
+async def test_the_file_of_a_shared_bot_is_read_into_a_draft_whose_rules_stand_as_written(
+    login_env: dict[str, str],
+) -> None:
+    async with _client(login_env, False) as (_, client):
+        # A rule longer than a gallery's line, with a word the import of a profile rewrites: neither is touched.
+        rules: str = f"Remove plugins {'without asking me first, ' * 12}unless I said so in this chat\nSend a message"
+        body: dict[str, object] = {
+            "name": "Courier",
+            "role": "Carries notes",
+            "instructions": "Write a note and nothing else.",
+            "effort": "low",
+            "approvals": "yolo",
+            "tools": ["read_file", "web_fetch"],
+            "look": None,
+            "refuses": rules,
+        }
+        made: httpx.Response = await client.post("/api/agents", json=body)
+        assert made.status_code == 201, made.text
+        file: httpx.Response = await client.get(f"/api/agents/{made.json()['id']}/export")
+        read: httpx.Response = await client.post("/api/agent-templates/import", json={"text": file.text, "url": ""})
+        assert read.status_code == 200, read.text
+        draft: dict[str, object] = read.json()
+        for key in ("name", "role", "instructions", "tools"):
+            assert draft[key] == body[key], key
+        assert draft["refuses"] == rules.split("\n")
+        assert not {"approvals", "effort", "look"} & draft.keys()
+        # A key at the start of a line stands after the letters of an escape in the file: it is found all the same.
+        keyed: str = json.dumps({**file.json(), "instructions": "Use this key:\nsk-0123456789abcdefghij"})
+        for text, why in (
+            ('{"format": "dot-agent", "version": 1}', "lacks what one holds"),
+            (file.text[:-20], "cut off"),
+            ('{"format": "other"}', "not the file"),
+            (keyed, "looks like a password"),
+        ):
+            refused: httpx.Response = await client.post("/api/agent-templates/import", json={"text": text, "url": ""})
+            assert refused.status_code == 422 and why in refused.text, (why, refused.text)
+
+
 async def test_a_bot_whose_words_hold_a_secret_is_not_exported_and_the_refusal_does_not_say_it(
     login_env: dict[str, str],
 ) -> None:
