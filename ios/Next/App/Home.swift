@@ -32,6 +32,8 @@ struct HomeShell: View {
     /// same page again retargets the root as ⌥⌘A retargeted the sheet (item 3556).
     @State private var settingsStart: SettingsStart
     @State private var settingsEpoch: Int = 0
+    /// The chat a notification or a link opened while Settings stood (item 3648): Back from it returns there.
+    @State private var openedOverSettings: BotRoute?
     /// Returns from the Settings root, counted (item 3595): Home's first steps card reads again on each return.
     @State private var settingsReturns: Int = 0
     /// The keyboard stands (item 3615): the floating bar hides while it does.
@@ -92,10 +94,13 @@ struct HomeShell: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .onChange(of: tab) { old, new in
             if old == .settings, new != .settings { settingsReturns += 1 }
-            if old == .settings || new == .settings { settingsChatPush.reset() }
             settingsStart = settingsStartAfterSwitch(from: old, to: new, start: settingsStart)
         }
         .onChange(of: settingsEpoch) { settingsChatPush.reset() }
+        .onChange(of: selection) { old, new in
+            if new == nil, let old, old == openedOverSettings { tab = .settings }
+            if new != openedOverSettings { openedOverSettings = nil }
+        }
         .focusedSceneValue(\.phoneKeys, PhoneKeyActions(
             search: { keySearch() }, newChat: { keyNewChat() }, appearance: { keyAppearance() }, cycleScheme: { keyCycleScheme() }))
         .sheet(isPresented: $showsNewBot) {
@@ -145,9 +150,11 @@ struct HomeShell: View {
                         id: UUID(), text: String(localized: "This chat was deleted", comment: "Chat subtitle: the chat was deleted on the Mac or the web"),
                         systemImage: "exclamationmark.triangle", actionTitle: nil))
                 } else if !place.ownerMoved(from: stoodOn) {
+                    let route: BotRoute = model.route(forRunOf: target.agent, in: target.thread)
+                    openedOverSettings = tab == .settings && sizeClass != .regular ? route : nil
                     tab = homeTabAfterChatOpens(tab)
                     closeSheets()
-                    selection = model.route(forRunOf: target.agent, in: target.thread)
+                    selection = route
                 }
             case .failure(let box):
                 guard !Task.isCancelled, model.requestedRun == request else { return }
@@ -227,30 +234,40 @@ struct HomeShell: View {
         }
     }
 
-    /// The root standing (item 3615), switched above the outer stack so each root owns its stack: Settings is
-    /// the settings pages themselves, their own stack with its title and search, no sheet and no close button —
-    /// nested inside the home stack its bar never stood and both were lost. Chats and Tasks are the one home
-    /// list on its two sides, in the split whose detail is a bot's chat. The floating bar is each root's bottom
-    /// inset, over the home indicator: a chat pushed over the root covers it, and the keyboard hides it
-    /// (`homeTabBarShows`).
-    @ViewBuilder private var shell: some View {
-        if tab == .settings {
-            SettingsSheet(start: settingsStart, close: {}, showsClose: false)
-                .id(settingsEpoch)
-                .environment(\.settingsChatPush, settingsChatPush)
-                .floatingHomeBar(visible: homeTabBarShows(chatPushed: settingsChatPush.chatPushed, keyboardUp: keyboardUp)) {
-                    HomeTabBar(tab: $tab) { writeButton }
-                }
-        } else {
-            chatsAndTasks
+    /// The root standing (item 3615), each owning its stack: Settings is the settings pages themselves, their own
+    /// stack with its title and search, no sheet and no close button. Chats and Tasks are the one home list on its
+    /// two sides, in the split whose detail is a bot's chat. The system's tab view keeps the two stacks as they were
+    /// left (item 3648: the open page, the search, the scroll) and tells each when it leaves the screen; its own bar
+    /// is hidden for the floating bar, each root's bottom inset over the home indicator: a chat pushed over the root
+    /// covers it, and the keyboard hides it (`homeTabBarShows`).
+    private var shell: some View {
+        TabView(selection: .constant(tab == .settings)) {
+            Tab(value: false) {
+                chatsAndTasks.toolbar(.hidden, for: .tabBar)
+            } label: { EmptyView() }
+            Tab(value: true) {
+                settingsRoot.toolbar(.hidden, for: .tabBar)
+            } label: { EmptyView() }
         }
+    }
+
+    private var settingsRoot: some View {
+        SettingsSheet(start: settingsStart, close: {}, showsClose: false)
+            .id(settingsEpoch)
+            .environment(\.settingsChatPush, settingsChatPush)
+            .floatingHomeBar(visible: homeTabBarShows(chatPushed: settingsChatPush.chatPushed, keyboardUp: keyboardUp)) {
+                // A tap on Settings while it stands opens its own page, as a tap on a standing tab does everywhere.
+                HomeTabBar(tab: Binding(get: { tab }, set: { asked in
+                    if asked == .settings { openSettings(SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)) } else { tab = asked }
+                })) { writeButton }
+            }
     }
 
     private var chatsAndTasks: some View {
         AdaptiveSplit(selection: $selection) {
             HomeList(
                 selection: $selection, tab: $tab, searchFocusRequest: searchFocusRequest, ownerNavigated: { lastChatGate.ownerNavigated() },
-                slashFocusesSearch: selection == nil && !showsNewBot && !showsNewTeam && !showsWritePicker,
+                slashFocusesSearch: tab != .settings && selection == nil && !showsNewBot && !showsNewTeam && !showsWritePicker,
                 openSettings: openSettings, settingsReturns: settingsReturns,
                 startsSearch: startsSearch)
                 .textArea(.list)
@@ -311,6 +328,7 @@ struct HomeShell: View {
         closeSheets()
         switch place {
         case .chats:
+            openedOverSettings = nil
             tab = .chats
             selection = nil
         case .settings(let path):
@@ -382,6 +400,7 @@ struct HomeShell: View {
     /// ⌘K: Chats (the iPad's sidebar stays beside its chat), its sheets closed, the search field focused.
     @MainActor private func keySearch() {
         lastChatGate.ownerNavigated()
+        openedOverSettings = nil
         let going: Bool = sheetOpen || tab == .settings || (sizeClass != .regular && selection != nil)
         closeSheets()
         tab = .chats
