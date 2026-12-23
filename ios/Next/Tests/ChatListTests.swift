@@ -111,6 +111,7 @@ final class ChatListTests: XCTestCase {
         XCTAssertEqual(homeFilterLabel(title: "Needs you", count: 2), "Needs you 2")
         XCTAssertEqual(homeFilterLabel(title: "Working", count: 0), "Working", "none is not written")
         XCTAssertEqual(homeFilterLabel(title: "All", count: nil), "All")
+        XCTAssertEqual(homeNoBotHint(button: "New chat"), "Tap New chat to create a bot.", "the hint names the button as VoiceOver says it (item 3990)")
     }
 
     /// Item 2096: a chat whose newest run ended not verified says so in amber, not Failed in red; any other failure is

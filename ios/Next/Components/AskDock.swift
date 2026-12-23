@@ -278,6 +278,8 @@ struct AskCard: View {
     @Binding var draft: QuestionDraft
     @State private var secret: String = ""
     @FocusState private var secretFocused: Bool
+    /// The box of a card of several secrets being typed in, by field name, so Return can move to the next one.
+    @FocusState private var secretFieldFocused: String?
     /// The values of a card of several secrets while they are typed (item 2040): in memory, emptied once sent.
     @State private var secrets: [String: String] = [:]
     /// What the card says of each file field: the file picked (its name and size) or why it was not taken.
@@ -513,11 +515,7 @@ struct AskCard: View {
                 .textRole(.label).foregroundStyle(Tone.tertiary)
             stacked(
                 primary: String(localized: "Save securely", comment: "Ask dock: sends a secret to the Mac"),
-                approve: {
-                    actions.giveSecrets(ask, ask.secretFields.map { (name: $0.name, value: secrets[$0.name] ?? "") })
-                    secrets = [:]
-                    fileWords = [:]
-                }, extra: nil,
+                approve: saveSecrets, extra: nil,
                 deny: (String(localized: "Decline", comment: "Ask dock: refuses to give a secret"), {
                     secrets = [:]
                     fileWords = [:]
@@ -541,6 +539,8 @@ struct AskCard: View {
         case .secret:
             SecureField(field.label, text: binding)
                 .textContentType(.password).textInputAutocapitalization(.never).autocorrectionDisabled()
+                .focused($secretFieldFocused, equals: field.name)
+                .submitLabel(secretSubmitLabel(field)).onSubmit { secretReturn(field) }
                 .textRole(.body).padding(Space.s).frame(minHeight: Metric.hit).background(Tone.nested, in: rounded(Radius.inner))
                 .accessibilityLabel(field.label).accessibilityIdentifier("secret.field." + field.name)
         case .text:
@@ -555,6 +555,8 @@ struct AskCard: View {
                     }
                 }
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .focused($secretFieldFocused, equals: field.name)
+                .submitLabel(secretSubmitLabel(field)).onSubmit { secretReturn(field) }
                 .textRole(.body).padding(Space.s).frame(minHeight: Metric.hit)
                 .accessibilityLabel(field.label).accessibilityIdentifier("secret.field." + field.name)
                 Button {
@@ -582,6 +584,32 @@ struct AskCard: View {
                 Text(fileWords[field.name] ?? String(localized: "No file chosen", comment: "Ask dock: a card's file field before a file is picked"))
                     .textRole(.label).foregroundStyle(Tone.secondary).lineLimit(2)
             }
+        }
+    }
+
+    /// Sends every field of the card together and lets the values go, as Save securely does.
+    private func saveSecrets() {
+        actions.giveSecrets(ask, ask.secretFields.map { (name: $0.name, value: secrets[$0.name] ?? "") })
+        secrets = [:]
+        fileWords = [:]
+    }
+
+    /// The Return key of a box on the card: Send on the last box that takes typing, Next on the ones before it.
+    private func secretSubmitLabel(_ field: SecretField) -> SubmitLabel {
+        ask.secretFields.last(where: { $0.kind != .file })?.name == field.name ? .send : .next
+    }
+
+    /// Return in a box (item 3990): in the last box that takes typing it saves once every field is filled, as Save
+    /// securely does (with the keyboard up the card may have no room for its button); in an earlier box it moves to
+    /// the next box that takes typing. A last box on a card not yet ready does nothing, as the one secret's does.
+    private func secretReturn(_ field: SecretField) {
+        if secretReturnSaves(field, fields: ask.secretFields, values: secrets) {
+            saveSecrets()
+            return
+        }
+        let typed: [SecretField] = ask.secretFields.filter { $0.kind != .file }
+        if let at = typed.firstIndex(where: { $0.name == field.name }), at + 1 < typed.count {
+            secretFieldFocused = typed[at + 1].name
         }
     }
 

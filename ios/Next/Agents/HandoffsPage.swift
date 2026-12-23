@@ -9,6 +9,7 @@ struct HandoffsPage: View {
     @State private var chat: BotRoute?
     @State private var problem: SettingsFailure?
     @State private var opening: String?
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Handoffs", comment: "Agents: what Dot and its bots asked each other today")) {
@@ -41,8 +42,10 @@ struct HandoffsPage: View {
     }
 
     private func load() async {
+        let mine: Int = reads.begin()
         let fresh: Loadable<[TeamHandoff]> = await model.read { api throws(DaemonRequestError) in try await api.teamHandoffs() }
-        guard !Task.isCancelled else { return }
+        // A read given up for a newer one says nothing (item 3990).
+        guard reads.accepts(mine) else { return }
         state = state.keeping(fresh)
     }
 

@@ -239,6 +239,26 @@ extension View {
     }
 }
 
+/// Which of a page's reads is the newest asked for (item 3990, pure). A pull's read runs in a task of its own, past
+/// the redraw that ends the pull (below), so it is never cancelled and `Task.isCancelled` says nothing about it: a
+/// second pull, a wake or a poll can ask again while the first read is still on its way, and the older answer must
+/// not land over the newer one's. Each load begins a read and writes only while its own is still the newest.
+struct PageReads {
+    private var asked: Int = 0
+
+    mutating func begin() -> Int {
+        asked += 1
+        return asked
+    }
+
+    /// Whether no read begun after `read` has been asked for since.
+    func isNewest(_ read: Int) -> Bool { read == asked }
+
+    /// Whether the page takes the answer of `read`: the newest, and not of a page that was left while it ran, whose read
+    /// ends as a failure that is none.
+    func accepts(_ read: Int) -> Bool { isNewest(read) && !Task.isCancelled }
+}
+
 extension View {
     /// Reads the page again when the owner pulls it down (item 3953). SwiftUI cancels a pull's own task as soon as what it
     /// read draws the page anew, so its next request died and the page said the Mac could not be reached. The reads run

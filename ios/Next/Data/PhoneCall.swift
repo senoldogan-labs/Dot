@@ -61,6 +61,11 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
     private var speaking: Set<ObjectIdentifier> = []
     /// What is to be said once the owner's turn is over: the voice never cuts into their words, nor drops them.
     private var held: [(words: String, language: String?)] = []
+    /// When the first of `held` began to wait; `nil` while nothing waits.
+    private var heldAt: Double?
+    /// When the microphone was last loud while listening (`phoneSpeechLevel`), so an answer can wait for speech the
+    /// recognizer has not written down yet; `-infinity` when never, as with script ears, which report no level.
+    private var loudAt: Double = -.infinity
     /// The recognizer's failures in a row, with no word heard between.
     private var failures: Int = 0
     private var photo: OutgoingAttachment?
@@ -119,7 +124,8 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
             listen()
             return
         }
-        // What was said before the tap is said.
+        // What was said before the tap is said, and nothing waits for speech a muted microphone cannot hear.
+        loudAt = -.infinity
         if !transcript.text.isEmpty { turn(transcript.text) }
         stopListening()
     }
@@ -183,6 +189,10 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
             turn(transcript.text)
             return
         }
+        // A line held for a loud moment that brought no words is said once the quiet after it has lasted, or once it has
+        // waited long enough: neither a cough nor a noisy room strands an answer. Words arriving meanwhile take the turn's
+        // path above instead.
+        if !held.isEmpty, speaking.isEmpty, !phoneAnswerWaits(words: transcript.text, loudAt: loudAt, heldAt: heldAt, now: now) { sayHeld() }
         if let held = wait, speaking.isEmpty, transcript.text.isEmpty {
             let (next, step): (PhoneCallWait, PhoneCallStep) = phoneCallStep(
                 held, working: working, ended: newestEnd > endBeforeTurn, now: now)
@@ -198,7 +208,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
                 return
             }
         }
-        if wait == nil, speaking.isEmpty, transcript.text.isEmpty, now - movedAt >= phoneQuietEnd {
+        if wait == nil, held.isEmpty, speaking.isEmpty, transcript.text.isEmpty, now - movedAt >= phoneQuietEnd {
             tell(.ended(String(localized: "Talk ended: nobody spoke for three minutes.", comment: "Call without a voice service: a long silence ended it")))
             return
         }
@@ -221,9 +231,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
             guard let self, !self.closed, !kept else { return }
             self.tell(.ended(messageStorageFailure()))
         }
-        let due: [(words: String, language: String?)] = held
-        held = []
-        for line in due { say(line.words, language: line.language) }
+        sayHeld()
     }
 
     /// Says the call's state when it changed.
@@ -236,10 +244,20 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
 
     // MARK: Speaking
 
-    /// Speaks `words` after what is being said, and after the owner's turn when they are in the middle of one;
-    /// `language` `nil` is the app's own.
+    /// Says what was held, in order; a line the owner has begun speaking over waits again, as `say` holds it anew.
+    private func sayHeld() {
+        let due: [(words: String, language: String?)] = held
+        held = []
+        for line in due { say(line.words, language: line.language) }
+        if held.isEmpty { heldAt = nil }
+    }
+
+    /// Speaks `words` after what is being said, and after the owner's turn when they are in the middle of one — or have
+    /// just begun one the recognizer has not written down yet (`phoneAnswerWaits`), and never before a line that waits
+    /// already; `language` `nil` is the app's own.
     private func say(_ words: String, language: String?) {
-        guard transcript.text.isEmpty else {
+        guard held.isEmpty, !phoneAnswerWaits(words: transcript.text, loudAt: loudAt, heldAt: heldAt, now: now) else {
+            heldAt = heldAt ?? now
             held.append((words, language))
             return
         }
@@ -324,7 +342,11 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    private func took(level: Float) { self.level = muted ? 0 : level }
+    private func took(level: Float) {
+        self.level = muted ? 0 : level
+        // Only while listening: the voice's own sound, and a muted microphone, begin no turn of the owner's.
+        if !muted, speaking.isEmpty, level >= phoneSpeechLevel { loudAt = now }
+    }
 
     /// A fresh recognition, after the words of this turn heard so far; none while the voice speaks or the microphone is
     /// muted.

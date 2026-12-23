@@ -1153,7 +1153,7 @@ struct HomeList: View {
                 .accessibilityIdentifier("home.hidden")
         }
         if bots.count == 1, model.groups.isEmpty, model.list.freshness == .live {
-            Text(String(localized: "Tap the write button to create a bot.", comment: "Home: the hint when the owner has no agent yet"))
+            Text(homeNoBotHint(button: newChatWords))
                 .textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
                 .padding(Space.xl)
         }
@@ -1491,6 +1491,12 @@ struct HiddenBotsSheet: View {
 
 /// What the write button and the sheet it opens are called.
 private var newChatWords: String { String(localized: "New chat", comment: "Write picker: opens a new empty chat with the bot") }
+
+/// Home's hint when the owner has no bot yet (pure, item 3990): it names the button by the words VoiceOver
+/// says for it (`newChatWords`, the write button's accessibility label), not by a name no element carries.
+func homeNoBotHint(button: String) -> String {
+    String(localized: "Tap \(button) to create a bot.", comment: "Home: the hint when the owner has no agent yet; the argument is the button's name, as VoiceOver says it")
+}
 
 /// The New chat sheet (items 3573, 3951 and 3966), a tap on Home's write button. What makes something new stands first,
 /// as two tiles side by side; under them the bots of Home's list in its order, each one row: its face, its name and

@@ -11,7 +11,7 @@
   "Review your draft before sending.": "Göndermeden önce taslağını gözden geçir.",
   "Run separately": "Ayrı çalıştır",
   "Swipe left to hide a bot or group.": "Bir botu veya grubu gizlemek için sola kaydır.",
-  "Tap the write button to create a bot.": "Bot oluşturmak için yazma düğmesine dokun.",
+  "Tap %@ to create a bot.": "Bot oluşturmak için %@ düğmesine dokun.",
   "This chat was deleted on another device.": "Bu sohbet başka bir cihazda silindi.",
   "This is for a different Mac than the one paired with this phone.": "Bu, bu telefonla eşlenmiş Mac için değil, başka bir Mac için.",
   "Unavailable bot": "Kullanılamayan bot"

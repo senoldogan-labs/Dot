@@ -4,12 +4,30 @@ import XCTest
 @testable import DotNext
 
 /// The call that needs no voice service (item 3952): when a turn is over, what the wait for an answer leads to, what of an
-/// answer is read aloud, and with which voice.
+/// answer is read aloud, with which voice, and whether a voice or pace pick reaches the Mac.
 final class PhoneCallTests: XCTestCase {
     func testATurnEndsWithAPauseAfterWords() {
         XCTAssertFalse(phoneTurnEnded(words: "", changedAt: 0, now: 60), "a silence is no turn")
         XCTAssertFalse(phoneTurnEnded(words: "Yarın", changedAt: 10, now: 10.9), "a breath within a sentence")
         XCTAssertTrue(phoneTurnEnded(words: "Yarın hava nasıl", changedAt: 10, now: 11.4))
+    }
+
+    /// A pace pick in a call on this iPhone opens no talk on the Mac; in a live call through the Mac it does (item 3990).
+    func testAPacePickInAPhoneCallNeverReachesTheMac() {
+        XCTAssertFalse(talkChangeReachesMac(isPhoneCall: true, live: true, switching: false, spoken: "", chosen: "Kore:fast"), "the free call has no talk on the Mac to change")
+        XCTAssertTrue(talkChangeReachesMac(isPhoneCall: false, live: true, switching: false, spoken: "Kore:normal", chosen: "Kore:fast"))
+        XCTAssertFalse(talkChangeReachesMac(isPhoneCall: false, live: true, switching: false, spoken: "Kore:fast", chosen: "Kore:fast"), "already speaking with the pick")
+        XCTAssertFalse(talkChangeReachesMac(isPhoneCall: false, live: true, switching: true, spoken: "Kore:normal", chosen: "Kore:fast"), "one change at a time")
+        XCTAssertFalse(talkChangeReachesMac(isPhoneCall: false, live: false, switching: false, spoken: "Kore:normal", chosen: "Kore:fast"), "not live yet")
+    }
+
+    func testAnAnswerWaitsForSpeechTheRecognizerHasNotWrittenDownYet() {
+        XCTAssertFalse(phoneAnswerWaits(words: "", loudAt: -.infinity, heldAt: nil, now: 60), "a silence, and script ears that report no level")
+        XCTAssertTrue(phoneAnswerWaits(words: "", loudAt: 10, heldAt: nil, now: 10.2), "loud a moment ago: the words may still be coming")
+        XCTAssertTrue(phoneAnswerWaits(words: "", loudAt: 0, heldAt: 0, now: phoneSpeechQuiet - 0.1), "still within the quiet that ends a turn")
+        XCTAssertFalse(phoneAnswerWaits(words: "", loudAt: 0, heldAt: 0, now: phoneSpeechQuiet), "loud, then quiet, and no words: a cough holds nothing")
+        XCTAssertFalse(phoneAnswerWaits(words: "", loudAt: 60, heldAt: 60 - phoneSpeechMost, now: 60), "a room that is never quiet hears the answer")
+        XCTAssertTrue(phoneAnswerWaits(words: "Yarın", loudAt: -.infinity, heldAt: 0, now: 60), "words in flight wait however quiet")
     }
 
     func testAWaitSaysOnceThatDotIsAtItAndNoticesAnEndWithoutAnAnswer() {

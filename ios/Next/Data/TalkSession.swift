@@ -112,6 +112,10 @@ final class TalkSession {
         let mine: Int = go
         phase = .starting
         isPhoneCall = true
+        // No line of the Mac's is this call's: whatever a call before it left standing is let go of here too (item 3990).
+        api = nil
+        thread = ""
+        spoken = ""
         Task {
             let (ears, gate): (PhoneCall.Ears?, DictationGate) = await Self.phoneEars()
             guard go == mine else { return }
@@ -458,7 +462,7 @@ final class TalkSession {
     /// Says the voice and the speed now chosen to the live session: one change at a time, and when it is done the choice
     /// is looked at again, so that only the last of several quick picks is left standing.
     private func applyVoice() {
-        guard phase == .live, !switching, spoken != settings.choices.socketVoice else { return }
+        guard talkChangeReachesMac(isPhoneCall: isPhoneCall, live: phase == .live, switching: switching, spoken: spoken, chosen: settings.choices.socketVoice) else { return }
         switching = true
         let mine: Int = go
         Task { await changeVoice(mine: mine) }
@@ -667,7 +671,9 @@ final class TalkSession {
 
     /// What the phone saw of its own audio, told to the Mac, which logs it; a failure to tell is of no matter.
     private func report(_ phase: TalkAudioReport.Phase, why: TalkAudioReport.End) {
-        guard let api else { return }
+        // A call on this iPhone is never reported to the Mac, which did not carry it (item 3990); `end` reports a Mac
+        // call before it clears `isPhoneCall`, so its own end still goes.
+        guard !isPhoneCall, let api else { return }
         let seen: TalkPlayback = audio?.playback() ?? .none
         let report: TalkAudioReport = TalkAudioReport(
             phase: phase, audioContext: audio == nil ? .none : seen.running ? .running : .suspended, sampleRate: Int(seen.sampleRate),
