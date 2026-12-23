@@ -1,12 +1,13 @@
 """Creating, changing, switching and describing schedules. The store holds all of their state."""
 
 import asyncio
+import hashlib
 from typing import Literal
 from zoneinfo import ZoneInfo
 
 from dotagent.browser.job_replay_store import forget_recordings, job_replays_dir
 from dotagent.config import SchedulerConfig
-from dotagent.core.errors import InvalidValueError, StoreError, ToolExecutionError, ToolInputError
+from dotagent.core.errors import InvalidValueError, RunConflict, StoreError, ToolExecutionError, ToolInputError
 from dotagent.core.types import FrozenModel
 from dotagent.llm.router import parse_model_ref
 from dotagent.scheduler import DAEMON_NOTE
@@ -62,6 +63,20 @@ class ScheduleRequest(FrozenModel):
     at: str | None
     mode: Literal["task", "research"]
     options: ScheduleOptions
+    # The revision of the schedule this new state was written over (:func:`schedule_revision`): the edit is refused when
+    # the schedule was changed since. None for a new schedule and for a writer that read it just now.
+    written_over: str | None = None
+
+
+# One edit at a time, so that the schedule compared with ``written_over`` is the one that is replaced.
+_EDITING: asyncio.Lock = asyncio.Lock()
+
+
+def schedule_revision(record: ScheduleRecord) -> str:
+    """What the owner can edit of ``record``, as one short word that changes with it (item 3662). Its switch is left
+    out, as an edit keeps the switch as it is, and so is what its firings write."""
+    edited: str = record.model_dump_json(include={"name", "cron", "run_at", "goal", "mode", "options"})
+    return hashlib.sha256(edited.encode()).hexdigest()[:16]
 
 
 async def schedule_zone(options: ScheduleOptions, fallback: ZoneInfo) -> ZoneInfo:
@@ -278,8 +293,26 @@ async def edit_schedule(
 ) -> ScheduleRecord:
     """Change everything about a schedule but its history. Switched on, it waits for its next firing under the new
     timing (one whose cron and time zone stay keeps the run it waits for, :meth:`Store.update_schedule`); a schedule
-    switched on that has no firing left is refused."""
+    switched on that has no firing left is refused, and so is a state written over an older one (item 3662)."""
+    async with _EDITING:
+        return await _edit_schedule(store, config, fallback_zone, schedule_id, request, enabled, now)
+
+
+async def _edit_schedule(
+    store: Store,
+    config: SchedulerConfig,
+    fallback_zone: ZoneInfo,
+    schedule_id: str,
+    request: ScheduleRequest,
+    enabled: bool,
+    now: float,
+) -> ScheduleRecord:
+    """The change :func:`edit_schedule` makes, alone."""
     record: ScheduleRecord = await store.get_schedule(schedule_id)
+    if request.written_over is not None and request.written_over != schedule_revision(record):
+        raise RunConflict(
+            "this schedule was changed meanwhile; read it again before you change it", {"schedule_id": schedule_id}
+        )
     _check_options(request.options)
     await _check_agent(store, request.options)
     _check_watch(request)

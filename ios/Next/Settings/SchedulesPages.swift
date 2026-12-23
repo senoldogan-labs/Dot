@@ -300,6 +300,8 @@ struct SchedulesPage: View {
     let scope: ScheduleScope
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<[ScheduleView]> = .loading
+    /// What the list was last read at (item 3662); `nil` before the page was shown.
+    @State private var readAt: ActivityWake?
     @State private var editing: ScheduleView?
     @State private var problem: SettingsFailure?
     @State private var switching: Set<String> = []
@@ -373,7 +375,7 @@ struct SchedulesPage: View {
                 case .success(let saved):
                     replace(saved)
                     return nil
-                case .failure(let box): return box.failure
+                case .failure(let box): return scheduleEditFailure(box.failure)
                 }
             }
         }
@@ -403,8 +405,20 @@ struct SchedulesPage: View {
             if editsFirst, let first = state.value?.first { editing = first }
             if createsNew { creating = true }
         }
+        .task(id: wake) {
+            // The page's own first read stands above; from then on every change told reads again (item 3662).
+            guard let readAt, readAt != wake else {
+                readAt = wake
+                return
+            }
+            guard await ActivityWake.settled() else { return }
+            self.readAt = wake
+            await load()
+        }
         .refreshable { await load() }
     }
+
+    private var wake: ActivityWake { ActivityWake(heard: model.heard, live: model.transport == .up) }
 
     /// Where a group chat's routines come from.
     private var chatsWords: String {
@@ -493,6 +507,8 @@ struct SchedulesPage: View {
 
     private func load() async {
         let read: Loadable<[ScheduleView]> = await model.read { api throws(DaemonRequestError) in try await api.schedules() }
+        // A read given up for a newer one says nothing.
+        guard !Task.isCancelled else { return }
         guard case .loaded(let all) = read else {
             // The list that was read before stays under the reason a later read failed.
             if state.value == nil { state = read } else if case .failed(let failure) = read { problem = failure }
@@ -503,13 +519,17 @@ struct SchedulesPage: View {
         // A schedule's results only add a section to its edit sheet: a Mac that cannot give them says so above the list.
         switch await model.write({ api throws(DaemonRequestError) in try await api.scheduleResults(days: 7) }) {
         case .success(let week): results = Dictionary(uniqueKeysWithValues: week.compactMap { entry in entry.scheduleId.map { ($0, entry) } })
-        case .failure(let box): problem = box.failure
+        case .failure(let box):
+            guard !Task.isCancelled else { return }
+            problem = box.failure
         }
         // The offers (item 2362) are read on their own; a Mac from before them has none to make, which is no problem.
         switch await model.read({ api throws(DaemonRequestError) in try await api.idleSchedules() }) {
         case .loaded(let found): offers = found
         case .failed(.daemonTooOld): offers = []
-        case .failed(let failure): problem = failure
+        case .failed(let failure):
+            guard !Task.isCancelled else { return }
+            problem = failure
         case .loading: break
         }
     }
@@ -548,6 +568,16 @@ struct SchedulesPage: View {
         }
         switching.remove(schedule.id)
     }
+}
+
+/// Why an edit was not kept, in the owner's words where the Mac says the schedule was changed since the form was opened
+/// (item 3662, pure).
+func scheduleEditFailure(_ failure: SettingsFailure) -> SettingsFailure {
+    guard failure == .other("this schedule was changed meanwhile; read it again before you change it") else { return failure }
+    return .other(
+        String(
+            localized: "it was changed somewhere else after you opened it. Close this form and open it again.",
+            comment: "Schedule edit: a save was refused because the schedule changed meanwhile; follows “That did not work: ”"))
 }
 
 /// The approval modes a schedule can start its runs in; nil = the default of Settings › Rules.
@@ -888,7 +918,8 @@ struct ScheduleEditSheet: View {
             watch: editedWatch == (record.options.watch ?? []) ? nil : editedWatch,
             runChoices: runChoices, originalRunChoices: record.options.runChoices, agentId: runner.agentId, originalAgentId: schedule.agentId,
             // The edit itself sends the check only when it changed, an explicit null clearing it (item 3516).
-            precheck: editedPrecheck, originalPrecheck: record.options.precheck)
+            precheck: editedPrecheck, originalPrecheck: record.options.precheck,
+            revision: schedule.revision)
         saving = true
         problem = await save(edit)
         saving = false

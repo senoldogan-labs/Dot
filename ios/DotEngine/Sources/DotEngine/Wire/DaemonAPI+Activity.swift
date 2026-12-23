@@ -31,10 +31,29 @@ extension DaemonAPI {
         try await send("PUT", "/api/brief", body: Self.json(change))
     }
 
+    /// Switches the brief and nothing else of it: its time, days and lines as this phone last read them would put back
+    /// what was changed elsewhere since (item 3662). A brief that has no schedule yet is made from what is shown.
+    public func switchBrief(_ brief: BriefView, on: Bool) async throws(DaemonRequestError) -> BriefView {
+        guard let schedule = brief.scheduleId else {
+            return try await changeBrief(BriefChange(enabled: on, time: brief.time, days: brief.days, lines: brief.lines))
+        }
+        _ = try await setSchedule(schedule, enabled: on)
+        return try await self.brief()
+    }
+
     public func checkin() async throws(DaemonRequestError) -> CheckinView { try await get("/api/checkin", query: []) }
 
     public func changeCheckin(_ change: CheckinChange) async throws(DaemonRequestError) -> CheckinView {
         try await send("PUT", "/api/checkin", body: Self.json(change))
+    }
+
+    /// Switches the check-in and nothing else of it, as `switchBrief` does.
+    public func switchCheckin(_ checkin: CheckinView, on: Bool) async throws(DaemonRequestError) -> CheckinView {
+        guard let schedule = checkin.scheduleId else {
+            return try await changeCheckin(CheckinChange(enabled: on, time: checkin.time, days: checkin.days))
+        }
+        _ = try await setSchedule(schedule, enabled: on)
+        return try await self.checkin()
     }
 
     /// Starts a run of a schedule now, by hand (`POST /api/schedules/{id}/run`; 409 while one of its runs works, while

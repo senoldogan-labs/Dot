@@ -37,6 +37,7 @@ from dotagent.scheduler.plans import (
 )
 from dotagent.scheduler.precheck import check_name, ready_check
 from dotagent.scheduler.timing import Timing, describe_timing, plan_timing
+from dotagent.scheduler.told import tell_schedules_changed
 from dotagent.scheduler.watch import MOST_SOURCES, watch_sources
 from dotagent.store.db import Store
 from dotagent.store.models import (
@@ -402,6 +403,7 @@ async def _run_create(args: CreateArgs, ctx: ToolContext) -> ToolResult:
         store, ctx.runtime.config.scheduler, zone, request, time.time(), owner.thread_id
     )
     await ctx.runtime.bus.emit(ctx.run_id, SCHEDULE_MADE_EVENT, schedule_made_event(record, zone), True)
+    await tell_schedules_changed(ctx.runtime.bus)
     return ok(created_reply(record, zone, is_command=command is not None))
 
 
@@ -473,6 +475,7 @@ def _delete_tool() -> RegisteredTool:
 
     async def run(args: DeleteArgs, ctx: ToolContext) -> ToolResult:
         record: ScheduleRecord = await remove_schedule(ctx.runtime.store, args.schedule_id)
+        await tell_schedules_changed(ctx.runtime.bus)
         own_zone: ZoneInfo = await schedule_zone(record.options, ctx.runtime.schedule_zone)
         return ok(f"Deleted: {render_schedule(record, own_zone)}")
 
@@ -582,6 +585,7 @@ def _watch_tool() -> RegisteredTool:
             record.enabled,
             time.time(),
         )
+        await tell_schedules_changed(ctx.runtime.bus)
         own_zone: ZoneInfo = await schedule_zone(edited.options, ctx.runtime.schedule_zone)
         return ok(f"Changed: {render_schedule(edited, own_zone)}")
 

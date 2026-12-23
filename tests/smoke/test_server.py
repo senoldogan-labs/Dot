@@ -47,6 +47,7 @@ from dotagent.desktop.perms import PANE_TITLES, Pane, check_permissions, respons
 from dotagent.desktop.types import Permissions
 from dotagent.llm.types import ChatProvider, ImageData, Message
 from dotagent.runtime import Runtime, build_runtime, close_runtime
+from dotagent.scheduler.told import SCHEDULES_CHANGED_EVENT
 from dotagent.server import bodylimit, routes_browser, routes_connections, routes_runs, routes_system
 from dotagent.server.app import STATIC_DIR, create_app
 from dotagent.server.context import ServerContext
@@ -55,7 +56,7 @@ from dotagent.server.guard import daemon_proof
 from dotagent.server.kept_pages import keep_pages
 from dotagent.server.links import ui_url
 from dotagent.server.shared_assets import keep_assets
-from dotagent.server.stream import OPENING, follow_run
+from dotagent.server.stream import LIFECYCLE_KINDS, OPENING, follow_run
 from dotagent.server.views import PermissionsView
 from dotagent.store.db import Store
 from dotagent.store.endings import RESULT_RESTARTED, RESULT_STOPPED
@@ -519,6 +520,53 @@ async def test_schedules_are_created_switched_and_deleted_through_the_api(client
     assert both.status_code == 422
     assert (await client.delete(f"/api/schedules/{schedule_id}")).status_code == 200
     assert (await client.delete(f"/api/schedules/{schedule_id}")).status_code == 404
+
+
+async def test_each_change_of_a_schedule_is_told_once_and_an_old_form_undoes_none(
+    client: httpx.AsyncClient, runtime: Runtime
+) -> None:
+    """Item 3662: every list hears a change, and a form opened before one is refused, its change left standing."""
+    assert SCHEDULES_CHANGED_EVENT in LIFECYCLE_KINDS
+    async with runtime.bus.subscribe_kinds(frozenset({SCHEDULES_CHANGED_EVENT})) as feed:
+
+        def told() -> int:
+            count: int = feed.queue.qsize()
+            for _ in range(count):
+                feed.queue.get_nowait()
+            return count
+
+        opened: JsonObject = (
+            await client.post("/api/schedules", json={"name": "look", "goal": "Say hello.", "cron": "0 9 * * *"})
+        ).json()
+        assert told() == 1
+        path: str = f"/api/schedules/{opened['record']['id']}"
+        body: JsonObject = {
+            "name": "look",
+            "goal": "Say good evening.",
+            "cron": "0 18 * * *",
+            "at": None,
+            "mode": "task",
+            "model": None,
+            "effort": None,
+            "approvals": None,
+            "goal_mode": None,
+            "timezone": None,
+        }
+        first: httpx.Response = await client.patch(path, json={**body, "revision": opened["revision"]})
+        assert (first.status_code, told()) == (200, 1), first.text
+        stale: httpx.Response = await client.patch(
+            path, json={**body, "goal": "Say hello.", "revision": opened["revision"]}
+        )
+        assert (stale.status_code, told()) == (409, 0), stale.text
+        assert (await client.get(path)).json()["record"]["goal"] == "Say good evening."
+        # The switch is no part of what a form edits: a form stays good when the schedule is paused meanwhile.
+        paused: JsonObject = (await client.post(f"{path}/disable")).json()
+        assert (paused["revision"], told()) == (first.json()["revision"], 1)
+        # A client from before the revision sends none, and its edit is made.
+        assert (await client.patch(path, json=body)).status_code == 200
+        assert told() == 1
+        assert (await client.delete(path)).status_code == 200
+        assert told() == 1
 
 
 @requires_embedder

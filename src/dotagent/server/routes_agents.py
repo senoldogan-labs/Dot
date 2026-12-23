@@ -40,6 +40,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.paths import playbooks_dir
 from dotagent.llm.router import ModelRef, parse_model_ref
 from dotagent.llm.types import answers_single_question
+from dotagent.scheduler.told import tell_schedules_changed
 from dotagent.secrets import known_secrets
 from dotagent.server import REVIEW_SOURCE, UI_SOURCE
 from dotagent.server.context import ServerContext
@@ -397,9 +398,10 @@ def _add_team_review_routes(router: APIRouter, ctx: ServerContext) -> None:
     async def accept_team_proposal(proposal_id: str) -> TeamReviewView:
         """Make the change a proposal of the newest review proposes, as the owner's own; 409 for one that no longer
         fits the team or was decided already, 404 for one that is not there."""
-        return _review_view(
-            store, reviews, await team_review_service.accept(store, ctx.manager.desk, proposal_id, time.time())
-        )
+        review: TeamReviewState = await team_review_service.accept(store, ctx.manager.desk, proposal_id, time.time())
+        # An agent it archived had its schedules switched off with it.
+        await tell_schedules_changed(ctx.runtime.bus)
+        return _review_view(store, reviews, review)
 
     @router.post("/team-review/proposals/{proposal_id}/skip")
     async def skip_team_proposal(proposal_id: str) -> TeamReviewView:
@@ -868,10 +870,16 @@ def agents_router(ctx: ServerContext) -> APIRouter:
                 "this agent has a run at work: stop it first, then delete the agent",
                 {"agent_id": agent_id, "run_id": working[0].id},
             )
-        await store.delete_agent(agent_id)
-        await asyncio.to_thread(release_playbooks, playbooks_dir(), agent_id)
+        await _delete_agent(ctx, agent_id)
 
     return router
+
+
+async def _delete_agent(ctx: ServerContext, agent_id: str) -> None:
+    """Delete the agent and what goes with it: its schedules are switched off, and its playbooks are let go."""
+    await ctx.runtime.store.delete_agent(agent_id)
+    await tell_schedules_changed(ctx.runtime.bus)
+    await asyncio.to_thread(release_playbooks, playbooks_dir(), agent_id)
 
 
 async def agent_learning(store: Store, agent_id: str, rest_days: int) -> AgentLearning:

@@ -405,6 +405,8 @@ public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
     /// A one-time schedule that ran at its moment and has no run left, not one switched off by hand; `nil` from a Mac
     /// before it.
     public let ranOnce: Bool?
+    /// The state an edit was made on, sent back with it (item 3662); `nil` from a Mac before it.
+    public let revision: String?
 
     public var id: String { record.id }
     /// The stored owner still exists as an ID when its entry is missing from the Mac's agent list.
@@ -412,7 +414,7 @@ public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
 
     public init(
         record: ScheduleRecord, when: String, nextLocal: String?, lastLocal: String?, runAtInput: String?, zone: String, agent: ScheduleAgent?,
-        lastResult: String?, notes: [ScheduleNote]?, ranOnce: Bool?
+        lastResult: String?, notes: [ScheduleNote]?, ranOnce: Bool?, revision: String?
     ) {
         self.record = record
         self.when = when
@@ -424,10 +426,11 @@ public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
         self.lastResult = lastResult
         self.notes = notes
         self.ranOnce = ranOnce
+        self.revision = revision
     }
 
     enum CodingKeys: String, CodingKey {
-        case record, when, zone, agent, notes
+        case record, when, zone, agent, notes, revision
         case nextLocal = "next_local"
         case lastLocal = "last_local"
         case runAtInput = "run_at_input"
@@ -587,7 +590,8 @@ public struct ScheduleAgent: Codable, Sendable, Hashable {
 
 /// The body of `PATCH /api/schedules/{id}`. The required fields are written even when null. Enabled and
 /// unchanged agent, watch, check and run choices are left out; an explicit null run choice or check clears it
-/// (items 3407 and 3516).
+/// (items 3407 and 3516). A Mac that gave the schedule's revision refuses the edit with a 409 once the schedule changed
+/// since; one that gave none is sent none, as it knows no such key (item 3662).
 public struct ScheduleEdit: Encodable, Sendable, Hashable {
     public let name: String
     public let goal: String
@@ -606,11 +610,13 @@ public struct ScheduleEdit: Encodable, Sendable, Hashable {
     private let originalAgentId: String?
     private let runChoices: ScheduleRunChoices
     private let originalRunChoices: ScheduleRunChoices
+    private let revision: String?
 
     public init(
         name: String, goal: String, cron: String?, at: String?, mode: String, model: String?, effort: String?, approvals: String?, goalMode: Bool?, timezone: String?,
         watch: [String]?, runChoices: ScheduleRunChoices = ScheduleRunChoices(), originalRunChoices: ScheduleRunChoices = ScheduleRunChoices(),
-        agentId: String? = nil, originalAgentId: String? = nil, precheck: String? = nil, originalPrecheck: String? = nil
+        agentId: String? = nil, originalAgentId: String? = nil, precheck: String? = nil, originalPrecheck: String? = nil,
+        revision: String? = nil
     ) {
         self.name = name
         self.goal = goal
@@ -629,10 +635,11 @@ public struct ScheduleEdit: Encodable, Sendable, Hashable {
         self.originalRunChoices = originalRunChoices
         self.agentId = agentId
         self.originalAgentId = originalAgentId
+        self.revision = revision
     }
 
     enum CodingKeys: String, CodingKey {
-        case name, goal, cron, at, mode, model, effort, approvals, timezone, watch, notify, precheck
+        case name, goal, cron, at, mode, model, effort, approvals, timezone, watch, notify, precheck, revision
         case agentId = "agent_id"
         case goalMode = "goal_mode"
         case historyRuns = "history_runs"
@@ -659,6 +666,7 @@ public struct ScheduleEdit: Encodable, Sendable, Hashable {
         if runChoices.sameChat != originalRunChoices.sameChat { try container.encode(runChoices.sameChat, forKey: .sameChat) }
         if runChoices.stopAfterFailures != originalRunChoices.stopAfterFailures { try container.encode(runChoices.stopAfterFailures, forKey: .stopAfterFailures) }
         if runChoices.notify != originalRunChoices.notify { try container.encode(runChoices.notify, forKey: .notify) }
+        try container.encodeIfPresent(revision, forKey: .revision)
     }
 }
 

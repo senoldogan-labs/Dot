@@ -64,5 +64,6 @@
       "at": 1700000005.0,
       "status": "skipped: the previous task was still going"
     }
-  ]
+  ],
+  "revision": ""
 }

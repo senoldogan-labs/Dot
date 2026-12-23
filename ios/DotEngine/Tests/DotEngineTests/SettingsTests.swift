@@ -102,6 +102,14 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(object["at"] is NSNull)
     }
 
+    /// Item 3662: the state the form was opened on goes back with the edit; a Mac that gave none is sent none.
+    func testAScheduleEditSaysWhichStateItWasMadeOn() throws {
+        let edit: ScheduleEdit = ScheduleEdit(
+            name: "n", goal: "g", cron: "0 9 * * *", at: nil, mode: "task", model: nil, effort: nil, approvals: nil, goalMode: nil, timezone: nil, watch: nil, revision: "0f3a")
+        let object: [String: Any] = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(edit)) as? [String: Any])
+        XCTAssertEqual(object["revision"] as? String, "0f3a")
+    }
+
     func testAScheduleEditSendsItsWatchedSourcesOnlyWhenGiven() throws {
         let edit: ScheduleEdit = ScheduleEdit(
             name: "n", goal: "g", cron: "0 9 * * *", at: nil, mode: "task", model: nil, effort: nil, approvals: nil, goalMode: nil, timezone: nil,

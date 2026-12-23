@@ -75,10 +75,12 @@ from dotagent.scheduler.plans import (
     ran_once,
     remove_schedule,
     schedule_order,
+    schedule_revision,
     schedule_timing,
     schedule_zone,
 )
 from dotagent.scheduler.timing import format_local
+from dotagent.scheduler.told import tell_schedules_changed
 from dotagent.scheduler.watch import watch_sources
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import refuse_from_a_phone
@@ -214,6 +216,7 @@ def _schedule_view(
         ran_once=ran_once(record),
         last_result=last_result,
         notes=notes,
+        revision=schedule_revision(record),
     )
 
 
@@ -815,6 +818,7 @@ def _update_plan(current: ScheduleRecord, request: ScheduleUpdateRequest) -> Sch
             # 2611).
             made_by_run=kept.made_by_run if goal == current.goal else None,
         ),
+        written_over=request.revision,
     )
 
 
@@ -834,6 +838,12 @@ async def _change_schedule(
     enabled: bool = (await store.get_schedule(schedule_id)).enabled if request.enabled is None else request.enabled
     edited: ScheduleRecord = await edit_schedule(store, config, zone, schedule_id, plan, enabled, time.time())
     return await _view_of(store, zone, edited)
+
+
+async def _told(ctx: ServerContext, changed: ScheduleView) -> ScheduleView:
+    """``changed``, once every open list of schedules was told to read them again."""
+    await tell_schedules_changed(ctx.runtime.bus)
+    return changed
 
 
 async def _run_schedule_now(ctx: ServerContext, schedule_id: str) -> RunRecord:
@@ -875,7 +885,7 @@ def _register_schedule_read_and_offer_routes(
     @router.post("/schedule-offers/{schedule_id}/watch")
     async def watch_idle_schedule(schedule_id: str) -> ScheduleView:
         """Take the offer of item 2362: the schedule watches the sources offered; 409 when there is no offer now."""
-        return await _watch_idle_schedule(store, config, zone, schedule_id)
+        return await _told(ctx, await _watch_idle_schedule(store, config, zone, schedule_id))
 
     @router.post("/schedule-offers/{schedule_id}/dismiss", status_code=204)
     async def dismiss_idle_schedule(schedule_id: str) -> None:
@@ -894,27 +904,29 @@ def _register_schedule_change_routes(
     @router.post("/schedules", status_code=201)
     async def add_schedule(request: ScheduleCreateRequest) -> ScheduleView:
         """Make a schedule from the form's plan, switched on unless the form says off."""
-        return await _add_schedule(store, config, zone, request)
+        return await _told(ctx, await _add_schedule(store, config, zone, request))
 
     @router.patch("/schedules/{schedule_id}")
     async def change_schedule(schedule_id: str, request: ScheduleUpdateRequest) -> ScheduleView:
-        """Change a schedule from the form's plan; fields left out keep what the schedule has."""
-        return await _change_schedule(store, config, zone, schedule_id, request)
+        """Change a schedule from the form's plan; fields left out keep what the schedule has. 409 when the form's
+        ``revision`` is not the schedule's any more."""
+        return await _told(ctx, await _change_schedule(store, config, zone, schedule_id, request))
 
     @router.post("/schedules/{schedule_id}/enable")
     async def switch_on_schedule(schedule_id: str) -> ScheduleView:
         """Switch a schedule on."""
-        return await _view_of(store, zone, await enable_schedule(store, config, zone, schedule_id, time.time()))
+        record: ScheduleRecord = await enable_schedule(store, config, zone, schedule_id, time.time())
+        return await _told(ctx, await _view_of(store, zone, record))
 
     @router.post("/schedules/{schedule_id}/disable")
     async def switch_off_schedule(schedule_id: str) -> ScheduleView:
         """Switch a schedule off."""
-        return await _view_of(store, zone, await disable_schedule(store, schedule_id))
+        return await _told(ctx, await _view_of(store, zone, await disable_schedule(store, schedule_id)))
 
     @router.delete("/schedules/{schedule_id}")
     async def delete_schedule(schedule_id: str) -> ScheduleView:
         """Delete a schedule."""
-        return await _view_of(store, zone, await remove_schedule(store, schedule_id))
+        return await _told(ctx, await _view_of(store, zone, await remove_schedule(store, schedule_id)))
 
     @router.post("/schedules/{schedule_id}/run", status_code=201)
     async def run_schedule_now(schedule_id: str) -> RunRecord:
