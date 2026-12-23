@@ -75,3 +75,35 @@ async def test_timed_out_value_read_attempts_release_without_waiting_forever() -
     async with asyncio.timeout(1):
         assert await run_script(cast(Page, page), "", 0, (), lambda: None) == ("timeout", "", False)
     handle.dispose.assert_awaited_once_with()
+
+
+async def test_a_timed_out_read_still_releases_a_handle_that_needs_a_loop_turn() -> None:
+    """Item 4002: the release given the script's passed deadline was cancelled before it ran."""
+    page, handle = _page_and_handle()
+    released: list[bool] = []
+
+    async def wait(*args: object) -> None:
+        await asyncio.Future[None]()
+
+    async def release() -> None:
+        await asyncio.sleep(0)
+        released.append(True)
+
+    handle.evaluate.side_effect = wait
+    handle.dispose.side_effect = release
+    assert await run_script(cast(Page, page), "", 0.05, (), lambda: None) == ("timeout", "", False)
+    assert released == [True]
+
+
+async def test_a_value_read_is_kept_when_only_the_release_is_late() -> None:
+    """Item 4002: a release that ends after the script's deadline, or not within its own bound, keeps the value."""
+    page, handle = _page_and_handle()
+    released: list[bool] = []
+
+    async def release() -> None:
+        await asyncio.sleep(0)
+        released.append(True)
+
+    handle.dispose.side_effect = release
+    assert await run_script(cast(Page, page), "", 0, (), lambda: None) == ("value", "42", False)
+    assert released == [True]
