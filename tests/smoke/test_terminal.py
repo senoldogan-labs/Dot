@@ -243,12 +243,17 @@ async def test_a_command_in_the_background_runs_unread_and_its_end_alone_is_told
         )
         stopped: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), True, "run_test")
         await terminals.close("chat", stopped.id)
-        # The reaper looks every half of the idle time.
-        await asyncio.sleep(4.0)
+        # The reaper looks every half of the idle time: wait for it to take the idle one, not a fixed span (item 3985).
+        async with asyncio.timeout(10.0):
+            while [session.id for session in terminals.sessions("chat")] != [left.id]:  # noqa: ASYNC110 - polls the sessions
+                await asyncio.sleep(0.05)
         assert [session.id for session in terminals.sessions("chat")] == [left.id], idle.id
         assert await asyncio.wait_for(watcher.ended.get(), 10.0) == ("chat", left.id, 0)
         assert [session.id for session in terminals.sessions("chat")] == [left.id]
-        await asyncio.sleep(4.0)
+        # Kept the idle time more after its end, then reaped: wait for that, not a fixed span.
+        async with asyncio.timeout(10.0):
+            while terminals.sessions("chat") != []:  # noqa: ASYNC110 - polls the sessions
+                await asyncio.sleep(0.05)
         assert terminals.sessions("chat") == []
         # Opened three times, closed by hand, closed idle twice, and one end: each was heard.
         assert watcher.changed.count("chat") >= 6, watcher.changed

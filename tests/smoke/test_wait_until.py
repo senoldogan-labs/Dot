@@ -93,16 +93,26 @@ def _write(path: Path) -> None:
     path.write_text("build ok\n", encoding="utf-8")
 
 
-async def _write_later(path: Path) -> None:
-    await asyncio.sleep(3.0)
+async def _write_later(path: Path, after_s: float = 3.0) -> None:
+    await asyncio.sleep(after_s)
     await asyncio.to_thread(_write, path)
 
 
+def _polls_ten_times_faster(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Poll every 0.2 s where the call asks every 2 (the product's floor): the waits below keep their ratios and
+    their check counts, and spend a tenth of the time between checks (item 3985)."""
+    monkeypatch.setattr("dotagent.tools.waits._poll_s", lambda args: args.every_s / 10)
+
+
 async def _waits(
-    runtime: Runtime, writes: Path | None, approvals: ApprovalMode = "yolo", answer: bool = False
+    runtime: Runtime,
+    writes: Path | None,
+    approvals: ApprovalMode = "yolo",
+    answer: bool = False,
+    write_after_s: float = 3.0,
 ) -> list[tuple[bool, str]]:
-    """Run the scripted turns, writing ``writes`` (in the workspace) 3 s in, and skipping what the run asks the owner
-    when ``answer``; what each wait_until said."""
+    """Run the scripted turns, writing ``writes`` (in the workspace) ``write_after_s`` in, and skipping what the run
+    asks the owner when ``answer``; what each wait_until said."""
     manager: RunManager = RunManager(runtime)
     try:
         async with runtime.bus.subscribe(None) as heard:
@@ -130,7 +140,7 @@ async def _waits(
             assert question.summary.startswith("Wait until test -f built/out.txt succeeds")
             await manager.decide(question.id, False, "ui", "", None)
         writing: asyncio.Task[None] | None = (
-            asyncio.create_task(_write_later(runtime.workspace / writes)) if writes is not None else None
+            asyncio.create_task(_write_later(runtime.workspace / writes, write_after_s)) if writes is not None else None
         )
         async with asyncio.timeout(RUN_WAIT_S):
             assert (await manager.wait(run.id)).status == "done"
@@ -148,6 +158,7 @@ async def _waits(
 async def test_a_run_waits_in_code_for_a_file_a_check_and_an_address(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _polls_ten_times_faster(monkeypatch)
     site = _Site()
     port: int = await site.start()
     turns: list[ScriptedTurn] = [
@@ -161,13 +172,13 @@ async def test_a_run_waits_in_code_for_a_file_a_check_and_an_address(
         _call(WAIT_UNTIL_TOOL, command="git ls-remote origin", every_s=2),
         _call(WAIT_UNTIL_TOOL, command="test -f built/out.txt", every_s=2),
         _call(WAIT_UNTIL_TOOL, url=f"http://127.0.0.1:{port}/", contains="ready", every_s=2, within_minutes=1),
-        _call(WAIT_UNTIL_TOOL, file="never/there.txt", every_s=2, within_minutes=0.05),
+        _call(WAIT_UNTIL_TOOL, file="never/there.txt", every_s=2, within_minutes=0.005),
         _call(WAIT_UNTIL_TOOL, file="a.txt", url="https://example.org"),
         _call(FINISH_TOOL, answer="Waited.", success=True),
     ]
     try:
         async with _dot(tmp_path, monkeypatch, turns, private_ok=True) as runtime:
-            said: list[tuple[bool, str]] = await _waits(runtime, Path("built/out.txt"))
+            said: list[tuple[bool, str]] = await _waits(runtime, Path("built/out.txt"), write_after_s=0.3)
     finally:
         if site.server is not None:
             site.server.close()
@@ -177,7 +188,7 @@ async def test_a_run_waits_in_code_for_a_file_a_check_and_an_address(
     assert said[6][0] and "exit 0" in said[6][1]
     assert said[7][0] and "HTTP 200, with the text" in said[7][1] and "(3 checks)" in said[7][1]
     assert site.asked == 3
-    assert not said[8][0] and "did not hold within 0.05 min" in said[8][1] and "not there yet" in said[8][1]
+    assert not said[8][0] and "did not hold within 0.005 min" in said[8][1] and "not there yet" in said[8][1]
     assert not said[9][0] and "exactly one of command, url and file" in said[9][1]
 
 
@@ -216,11 +227,14 @@ async def test_a_command_that_takes_longer_than_an_address_check_runs_to_its_end
 ) -> None:
     """Item 2420: a model waits a set time with ``sleep 120``; on the owner's Mac four runs saw each such check killed
     at the 60 s an address check may take, and the wait fail after its whole window. A command may take what is left of
-    the wait (the 60 s are made 1 s here, so that the test is short)."""
-    monkeypatch.setattr("dotagent.tools.waits._CHECK_S", 1)
+    the wait (the 60 s are made 0.2 s here, and every wait around them a fifth as long, so that the test is short;
+    item 3985)."""
+    monkeypatch.setattr("dotagent.tools.waits._CHECK_S", 0.2)
+    monkeypatch.setattr("dotagent.tools.waits._LEAST_EVERY_S", 0.2)
+    monkeypatch.setattr("dotagent.tools.owned_shell._STOP_GRACE_S", 0.2)
     turns: list[ScriptedTurn] = [
-        _call(WAIT_UNTIL_TOOL, command="sleep 3; test -e .", every_s=2, within_minutes=1),
-        _call(WAIT_UNTIL_TOOL, command="sleep 30; test -e .", every_s=2, within_minutes=0.05),
+        _call(WAIT_UNTIL_TOOL, command="sleep 0.6; test -e .", every_s=2, within_minutes=1),
+        _call(WAIT_UNTIL_TOOL, command="sleep 6; test -e .", every_s=2, within_minutes=0.01),
         _call(FINISH_TOOL, answer="Waited.", success=True),
     ]
     async with _dot(tmp_path, monkeypatch, turns, private_ok=False) as runtime:
@@ -228,7 +242,7 @@ async def test_a_command_that_takes_longer_than_an_address_check_runs_to_its_end
     assert said[0][0] and "(1 check): exit 0" in said[0][1], said
     # Only macOS tells that the stopped command's whole process group is gone; elsewhere the wait ends saying it is not.
     ended: tuple[str, ...] = (
-        ("did not hold within 0.05 min (1 check)", "timed out")
+        ("did not hold within 0.01 min (1 check)", "timed out")
         if sys.platform == "darwin"
         else ("not confirmed gone, so Dot stopped waiting",)
     )

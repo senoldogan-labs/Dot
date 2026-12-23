@@ -194,10 +194,12 @@ async def _thread_text(runtime: Runtime, run: RunRecord) -> str:
 
 
 async def test_an_agent_reacts_to_what_another_wrote_while_both_work_and_no_run_starts(
-    login_env: dict[str, str],
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Scout writes the price to Writer in the middle of its work; Writer, which was working on what it could, reads it
     before its next step and answers with it, while Scout still works. The three runs overlapped."""
+    # The report grace is not what this checks (item 3985): a moment of it, not the product's two seconds.
+    monkeypatch.setattr("dotagent.agent.manager.GROUP_REPORT_GRACE_S", 0.05)
     cast: _Cast = _Cast(
         lead=[_send_all(), _finish("Summary."), *_READ_REPORTS],
         members={
@@ -249,8 +251,10 @@ async def test_an_agent_that_ends_says_its_answer_to_the_agents_still_at_work(lo
 
 
 async def test_a_message_that_says_nothing_or_goes_to_an_agent_that_ended_or_past_the_limit_is_refused(
-    login_env: dict[str, str],
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The report grace is not what this checks (item 3985): a moment of it, not the product's two seconds.
+    monkeypatch.setattr("dotagent.agent.manager.GROUP_REPORT_GRACE_S", 0.05)
     cast: _Cast = _Cast(
         lead=[_send_all(), _finish("Summary."), *_READ_REPORTS],
         members={
