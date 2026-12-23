@@ -5,6 +5,7 @@ nor while the emergency stop is engaged; one that cannot start leaves nothing be
 schedule's Firings list it, at work and ended, beside the runs that fired at their time."""
 
 import asyncio
+import sqlite3
 import time
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
@@ -18,7 +19,7 @@ import pytest_asyncio
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
 from dotagent.core.errors import RunConflict
-from dotagent.core.paths import failsafe_path
+from dotagent.core.paths import db_path, failsafe_path
 from dotagent.core.types import JsonObject
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
@@ -26,10 +27,12 @@ from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.scheduler.failures import firing_failure
+from dotagent.scheduler.plans import UNSET_OPTIONS
 from dotagent.scheduler.runner import Scheduler
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
+from dotagent.store.endings import GOAL_CHECK_MARK, OWNER_WAIT_NOTE
 from dotagent.store.models import RunRecord, ScheduleRecord
 
 pytestmark = [pytest.mark.asyncio(loop_scope="module")]
@@ -334,3 +337,67 @@ async def test_the_pages_read_and_plan_in_the_zone_the_mac_is_in_now(
     await client.delete(f"/api/schedules/{record.id}")
     monkeypatch.undo()
     await scheduler.tick(time.time())
+
+
+_DAMAGES: tuple[str, ...] = ("owner_words = 'not-json'", "goal = CAST(x'ff' AS TEXT)", "hops = 'not-a-number'")
+
+
+@pytest.mark.parametrize("damage", _DAMAGES)
+@pytest.mark.parametrize("same_chat", [True, False])
+async def test_a_run_that_cannot_be_read_does_not_stop_the_next_firing(
+    runtime: Runtime,
+    manager: RunManager,
+    scheduler: Scheduler,
+    client: httpx.AsyncClient,
+    damage: str,
+    same_chat: bool,
+) -> None:
+    """Item 3984: no run can start in a chat whose last run's row is damaged, so a schedule that goes on in one chat,
+    as the morning brief does, goes on in a new one; one that reads its earlier answers fires without them."""
+    created: ScheduleRecord = await runtime.store.add_schedule(
+        "one chat",
+        "0 9 * * *",
+        None,
+        "Say hello.",
+        "task",
+        time.time() + 86_400.0,
+        UNSET_OPTIONS.model_copy(update={"same_chat": same_chat, "history_runs": 3}),
+        None,
+        True,
+    )
+    first: RunRecord = await _run_by_hand(client, created.id)
+    assert (await _ended(manager, first)).status == "done"
+    await _settled(runtime, scheduler, created.id)
+    with sqlite3.connect(db_path()) as seed:
+        seed.execute(f"UPDATE runs SET {damage} WHERE id = ?", (first.id,))
+    second: RunRecord = await _run_by_hand(client, created.id)
+    assert second.thread_id != first.thread_id
+    assert (await _ended(manager, second)).status == "done"
+    after: ScheduleRecord = await _settled(runtime, scheduler, created.id)
+    assert after.thread_id == second.thread_id
+    # The next goes on where it should: in the new chat, or again in one of its own.
+    third: RunRecord = await _run_by_hand(client, created.id)
+    assert (third.thread_id == second.thread_id) is same_chat
+    assert (await _ended(manager, third)).status == "done"
+
+
+@pytest.mark.parametrize("damage", _DAMAGES)
+async def test_a_waiting_run_that_cannot_be_read_does_not_stop_the_firing_that_is_due(
+    runtime: Runtime, manager: RunManager, scheduler: Scheduler, client: httpx.AsyncClient, damage: str
+) -> None:
+    """Item 3984: a firing that is due asks which earlier run waits on the owner; one that does not decode leaves the
+    note out and the firing starts, where it failed the scheduler's tick again and again."""
+    created: ScheduleRecord = await runtime.store.add_schedule(
+        "waits", "0 9 * * *", None, "Say hello.", "task", time.time() + 86_400.0, UNSET_OPTIONS, None, True
+    )
+    first: RunRecord = await _run_by_hand(client, created.id)
+    assert (await _ended(manager, first)).status == "done"
+    await _settled(runtime, scheduler, created.id)
+    with sqlite3.connect(db_path()) as seed:
+        seed.execute("UPDATE runs SET result = ? WHERE id = ?", (f"{GOAL_CHECK_MARK}{OWNER_WAIT_NOTE}", first.id))
+        seed.execute(f"UPDATE runs SET {damage} WHERE id = ?", (first.id,))
+        seed.execute("UPDATE schedules SET next_run_at = ? WHERE id = ?", (time.time() - 1.0, created.id))
+    await scheduler.tick(time.time())
+    after: ScheduleRecord = await _settled(runtime, scheduler, created.id)
+    assert after.thread_id != first.thread_id
+    assert after.last_status == "done"

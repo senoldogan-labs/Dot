@@ -1,6 +1,7 @@
 """The scheduler: starts the runs of the schedules that are due, for as long as the Dot daemon lives."""
 
 import asyncio
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable
 from zoneinfo import ZoneInfo
@@ -8,7 +9,7 @@ from zoneinfo import ZoneInfo
 from dotagent.agent import team_review_service
 from dotagent.agent.chat_title import thread_title
 from dotagent.agent.helpers import SCHEDULE_EFFORT_EVENT
-from dotagent.agent.manager import RunManager, agent_bounds
+from dotagent.agent.manager import THREAD_INSTRUCTION_RUNS, RunManager, agent_bounds
 from dotagent.agent.owner_words import typed_words
 from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT, cut_off_by, origin_run
 from dotagent.agent.team_review import review_due
@@ -142,7 +143,7 @@ from dotagent.scheduler.watch import keep_done as keep_watch_done
 from dotagent.scheduler.watch import keep_look as keep_watch_look
 from dotagent.scheduler.watch import read_state as read_watch_state
 from dotagent.secrets import mask_filled
-from dotagent.store.db import AGENT_DELETED_STATUS, Store, command_unreadable
+from dotagent.store.db import AGENT_DELETED_STATUS, Store, command_unreadable, unreadable_reason
 from dotagent.store.endings import PARTIAL, classify_ending
 from dotagent.store.maintenance import STORE_MAINTENANCE_INTERVAL_S, maintain_store
 from dotagent.store.models import (
@@ -2025,18 +2026,32 @@ class Scheduler:
         config: SchedulerConfig = self._runtime.config.scheduler
         same_chat: bool = self._same_chat(record)
         kept: int = config.history_runs if record.options.history_runs is None else record.options.history_runs
-        digest: Digest = (
-            NO_DIGEST
-            if same_chat or kept == 0
-            else history_digest(await store.schedule_runs(record.id, SCHEDULE_SOURCE, kept), zone, config.history_chars)
-        )
-        return same_chat, digest
+        if same_chat or kept == 0:
+            return same_chat, NO_DIGEST
+        try:
+            earlier: list[RunRecord] = await store.schedule_runs(record.id, SCHEDULE_SOURCE, kept)
+        except (DotError, sqlite3.OperationalError) as error:
+            reason: str | None = unreadable_reason(error)
+            if reason is None:
+                raise
+            # The firing goes without its earlier answers rather than not at all (item 3984).
+            log.warning("schedule_history_unreadable", schedule_id=record.id, error=reason)
+            return same_chat, NO_DIGEST
+        return same_chat, history_digest(earlier, zone, config.history_chars)
 
     async def _with_owner_wait(self, record: ScheduleRecord, digest: Digest, zone: ZoneInfo, now: float) -> Digest:
         """``digest`` with, in front, the note that an earlier run of ``record`` waits on the owner while one does (item
         1952), so that the firing does not meet again what only the owner can clear. A firing the owner starts by hand
-        has none: they asked for it."""
-        wait: OwnerWait | None = await owner_wait_of(self._runtime.store, record.id, now)
+        has none: they asked for it. A waiting run that does not decode leaves the note out (item 3984): the firing
+        meets the wall again and says so, where failing it would stop the schedule."""
+        try:
+            wait: OwnerWait | None = await owner_wait_of(self._runtime.store, record.id, now)
+        except (DotError, sqlite3.OperationalError) as error:
+            reason: str | None = unreadable_reason(error)
+            if reason is None:
+                raise
+            log.warning("schedule_owner_wait_unreadable", schedule_id=record.id, error=reason)
+            return digest
         if wait is None:
             return digest
         log.info("schedule_firing_skips_owner_wait", schedule_id=record.id, waiting_run_id=wait.run_id)
@@ -2217,8 +2232,9 @@ class Scheduler:
 
     async def _firing_chat(self, record: ScheduleRecord, same_chat: bool, title: str) -> tuple[str, bool]:
         """The chat a firing's run goes in, and whether it was made for it: with ``same_chat``, the chat of the
-        schedule's last firing while it is there; otherwise, and when the owner deleted that chat, a new one titled
-        ``title``. Either is marked as the schedule's, whose next firings read its runs (item 257)."""
+        schedule's last firing while it is there; otherwise, and when the owner deleted that chat or one of the runs a
+        start reads there is damaged (item 3984), a new one titled ``title``. Either is marked as the schedule's, whose
+        next firings read its runs (item 257)."""
         store: Store = self._runtime.store
         if same_chat and record.thread_id is not None:
             try:
@@ -2226,11 +2242,26 @@ class Scheduler:
             except NotFoundError:
                 log.info("schedule_chat_deleted", schedule_id=record.id, thread_id=record.thread_id)
             else:
-                await store.link_schedule_thread(record.thread_id, record.id)
-                return record.thread_id, False
+                damage: str | None = await self._chat_damage(record.thread_id)
+                if damage is None:
+                    await store.link_schedule_thread(record.thread_id, record.id)
+                    return record.thread_id, False
+                log.warning("schedule_chat_unreadable", schedule_id=record.id, thread_id=record.thread_id, error=damage)
         thread: ThreadRecord = await store.create_thread(title, SCHEDULE_SOURCE)
         await store.link_schedule_thread(thread.id, record.id)
         return thread.id, True
+
+    async def _chat_damage(self, thread_id: str) -> str | None:
+        """Why no run can start in the chat ``thread_id``: one of the runs a start reads there does not decode. ``None``
+        when they all do."""
+        try:
+            await self._runtime.store.list_runs(THREAD_INSTRUCTION_RUNS, thread_id)
+        except (DotError, sqlite3.OperationalError) as error:
+            reason: str | None = unreadable_reason(error)
+            if reason is None:
+                raise
+            return reason
+        return None
 
     async def _drop_chat(self, schedule_id: str, thread_id: str) -> None:
         """Delete the chat made for a firing whose run did not start. One the store does not take stays, logged: the

@@ -361,7 +361,7 @@ _WITHHELD: str = "(withheld: Dot could not read its secrets file to mask this)"
 # How much of a run's result a refusal to resume it shows.
 _REFUSED_RESULT_CHARS: int = 200
 # The earlier runs of a thread whose goals count as the user's instructions to a reviewer.
-_THREAD_INSTRUCTION_RUNS: int = 30
+THREAD_INSTRUCTION_RUNS: int = 30
 # The sources of runs whose goals are not the owner's words, which no reviewer takes as an instruction, in the run or in
 # a later run of its chat: the notice of a command in the background (item 229), a run of Dot's own initiative (item
 # 715), and a resumed run, whose goal is the goal of the run it resumes, which counts or not as that run's does (the
@@ -6911,7 +6911,7 @@ class RunManager:
         wording there."""
         if parent_run_id is not None:
             return () if parent is None else parent.gate.words
-        recent: list[RunRecord] = await self._runtime.store.list_runs(_THREAD_INSTRUCTION_RUNS, thread_id)
+        recent: list[RunRecord] = await self._runtime.store.list_runs(THREAD_INSTRUCTION_RUNS, thread_id)
         earlier: list[OwnerWord] = [
             word for record in reversed(recent) if record.parent_run_id is None for word in record.owner_words
         ]
@@ -6921,7 +6921,7 @@ class RunManager:
         """What the owner had told the run ``parent`` when it started, read again from its chat
         (:meth:`_instructions_for` as it was then): the words the chat's runs up to it recorded (item 2611).
         For a helper resumed after that run ended (item 1668), which takes them as its parent's gate held them."""
-        recent: list[RunRecord] = await self._runtime.store.list_runs(_THREAD_INSTRUCTION_RUNS, parent.thread_id)
+        recent: list[RunRecord] = await self._runtime.store.list_runs(THREAD_INSTRUCTION_RUNS, parent.thread_id)
         return without_repeats(
             tuple(
                 word
