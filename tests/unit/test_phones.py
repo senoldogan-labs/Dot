@@ -6,6 +6,7 @@ most every ten minutes; a removed phone's event is set, so that its open streams
 where the installation's token alone is taken (pairing codes and the paired phones), and lets it in elsewhere.
 """
 
+import asyncio
 import hashlib
 import json
 import stat
@@ -14,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from dotagent.core.errors import ConfigError
+from dotagent.core.files import write_whole
 from dotagent.server.guard import Refusal, check_request, needs_main_token
 from dotagent.server.phones import (
     LAST_USED_EVERY_S,
@@ -97,6 +99,22 @@ async def test_a_phones_last_use_is_written_at_most_every_ten_minutes(tmp_path: 
     assert json.loads(_kept(path))[0]["last_used_at"] == 2000.0
     await phones.used(phone.id, 2000.0 + LAST_USED_EVERY_S)
     assert json.loads(_kept(path))[0]["last_used_at"] == 2000.0 + LAST_USED_EVERY_S
+
+
+async def test_a_burst_of_requests_writes_a_phones_last_use_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    phones: PairedPhones = PairedPhones.load(tmp_path / "phones.json")
+    phone, _ = await phones.pair(None, 1000.0)
+    writes: list[str] = []
+
+    def counted(path: Path, text: str) -> None:
+        writes.append(text)
+        write_whole(path, text)
+
+    monkeypatch.setattr("dotagent.server.phones.write_whole", counted)
+    await asyncio.gather(*(phones.used(phone.id, 2000.0 + at) for at in range(8)))
+    assert len(writes) == 1
 
 
 @pytest.mark.parametrize(

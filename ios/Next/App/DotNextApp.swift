@@ -12,6 +12,8 @@ struct DotNextApp: App {
         #if DEBUG
             SlowPhone.applyWhenAsked(UserDefaults.standard)
         #endif
+        let start: Date = Date()
+        Task.detached(priority: .utility) { removeFileCopies(madeBefore: start, in: fileCopies) }
     }
 
     var body: some Scene {

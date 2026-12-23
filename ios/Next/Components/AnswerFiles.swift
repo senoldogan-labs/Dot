@@ -109,11 +109,13 @@ enum PreviewState {
 
     @MainActor func publishIfCurrent(_ publish: (Self) -> Void) {
         guard Task.isCancelled else { publish(self); return }
-        // Every export URL is a private copy in its own temporary directory, never the source on the Mac.
-        if case .ready(_, let content) = self, let copy = content.exportURL {
-            do { try FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
-            catch { answersLogger.warning("an unused file preview could not be removed: \(String(describing: error), privacy: .public)") }
-        }
+        removeCopy()
+    }
+
+    /// Removes the copy Share and Save to Files take from: every export URL is a private copy in a temporary folder of
+    /// its own, never the source on the Mac.
+    func removeCopy() {
+        if case .ready(_, let content) = self, let copy = content.exportURL { removeFileCopy(copy) }
     }
 }
 
@@ -133,6 +135,8 @@ struct FilePreviewSheet: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: PreviewState = .loading
     @State private var saving: URL?
+    /// The copy of a video or a sound made for Save to Files, up to 200 MB: it goes with the next one and with the sheet.
+    @State private var mediaCopy: URL?
     /// The copy of a video or a sound being made for Save to Files: one at a time, stopped when the sheet closes (item 2849).
     @State private var mediaSave: MediaSaveSlot = MediaSaveSlot()
     @State private var notice: (tone: NoticeTone, words: String)?
@@ -176,6 +180,8 @@ struct FilePreviewSheet: View {
         .onDisappear {
             // The copy stops and leaves no file: nobody is left to save it.
             mediaSave.cancel()
+            state.removeCopy()
+            if let mediaCopy { removeFileCopy(mediaCopy) }
         }
         .sheet(item: Binding(get: { saving.map { OpenedFile(path: $0.path) } }, set: { if $0 == nil { saving = nil } })) { _ in
             if let saving { SaveToFiles(url: saving).ignoresSafeArea() }
@@ -337,8 +343,10 @@ struct FilePreviewSheet: View {
             case .success(let url):
                 if Task.isCancelled {
                     // Closed as it finished: nobody is left to save it.
-                    try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+                    removeFileCopy(url)
                 } else {
+                    if let mediaCopy { removeFileCopy(mediaCopy) }
+                    mediaCopy = url
                     saving = url
                 }
             case .failure(let failure):
@@ -624,10 +632,36 @@ func fileFailureWords(_ error: DaemonRequestError) -> String {
     }
 }
 
-/// Where a file named `name` is kept, in a folder of its own in the phone's temporary files, for Share and Save to Files.
+/// Where the copies for Share and Save to Files stand, each in a folder of its own: the phone's temporary files.
+let fileCopies: URL = URL.temporaryDirectory.appending(path: "DotFiles", directoryHint: .isDirectory)
+
+/// Where a file named `name` is kept for Share and Save to Files.
 private func keptFileDestination(named name: String) -> URL {
-    let folder: URL = URL.temporaryDirectory.appending(path: "DotFiles/\(UUID().uuidString)", directoryHint: .isDirectory)
-    return folder.appending(path: name.isEmpty ? "file" : name)
+    fileCopies.appending(path: UUID().uuidString, directoryHint: .isDirectory).appending(path: name.isEmpty ? "file" : name)
+}
+
+/// Removes a copy of `fileCopies` with the folder it stands in.
+func removeFileCopy(_ copy: URL) {
+    do {
+        try FileManager.default.removeItem(at: copy.deletingLastPathComponent())
+    } catch {
+        answersLogger.warning("a copy of a file could not be removed error=\(String(describing: error), privacy: .public)")
+    }
+}
+
+/// Removes the copies of `folder` made before `start` (item 3694): an app that was closed over an open file left its copy
+/// behind, and iOS clears temporary files only when the phone is short of space.
+func removeFileCopies(madeBefore start: Date, in folder: URL) {
+    let files: FileManager = FileManager.default
+    guard files.fileExists(atPath: folder.path) else { return }
+    do {
+        for copy in try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])
+        where try copy.resourceValues(forKeys: [.creationDateKey]).creationDate ?? .distantPast < start {
+            try files.removeItem(at: copy)
+        }
+    } catch {
+        answersLogger.warning("old copies of files could not be removed error=\(String(describing: error), privacy: .public)")
+    }
 }
 
 /// `data` kept as a file named `name` in a folder of its own in the phone's temporary files, for Share and Save to

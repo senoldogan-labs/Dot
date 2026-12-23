@@ -58,6 +58,11 @@ def phone_id_of(key: str | None) -> str | None:
     return None if found is None else found.group(1)
 
 
+def _use_is_due(phone: Phone, now: float) -> bool:
+    """Whether a use of ``phone`` now is to be written: its last one is ``LAST_USED_EVERY_S`` old."""
+    return phone.last_used_at is None or now - phone.last_used_at >= LAST_USED_EVERY_S
+
+
 def is_phone_id(text: str) -> bool:
     return _ID_PATTERN.fullmatch(text) is not None
 
@@ -184,11 +189,12 @@ class PairedPhones:
         """Note that a phone was used now, written at most every ``LAST_USED_EVERY_S``. A write that fails is logged and
         the request goes on: when a phone was last used never keeps it out."""
         phone: Phone | None = self._phones.get(phone_id)
-        if phone is None or (phone.last_used_at is not None and now - phone.last_used_at < LAST_USED_EVERY_S):
+        if phone is None or not _use_is_due(phone, now):
             return
         async with self._lock:
             phone = self._phones.get(phone_id)
-            if phone is None:
+            # Of the requests of one burst the first writes, and the others waited for it here.
+            if phone is None or not _use_is_due(phone, now):
                 return
             try:
                 await self._write({**self._phones, phone_id: replace(phone, last_used_at=now)})

@@ -106,6 +106,36 @@ final class MediaExportTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
     }
 
+    /// Item 3694: the copies an app left behind go at its next start, and one made since stays.
+    func testCopiesLeftFromBeforeTheStartAreRemoved() throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: folder) }
+        let old = folder.appending(path: "old/film.mp4")
+        let new = folder.appending(path: "new/film.mp4")
+        for file in [old, new] {
+            try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([1]).write(to: file)
+        }
+        let start = Date()
+        try files.setAttributes([.creationDate: start.addingTimeInterval(-60)], ofItemAtPath: old.deletingLastPathComponent().path)
+        try files.setAttributes([.creationDate: start.addingTimeInterval(60)], ofItemAtPath: new.deletingLastPathComponent().path)
+        removeFileCopies(madeBefore: start, in: folder)
+        XCTAssertFalse(files.fileExists(atPath: old.path))
+        XCTAssertTrue(files.fileExists(atPath: new.path))
+        removeFileCopies(madeBefore: start, in: folder.appending(path: "none"))
+    }
+
+    @MainActor
+    func testAClosedPreviewLeavesNoCopy() throws {
+        let content = try FileContent.picture(Data([1]), named: "receipt.png", display: nil)
+        let copy = try XCTUnwrap(content.exportURL)
+        let facts = ShownFile(path: "receipt.png", name: "receipt.png", size: 1, modified: 0, opens: false, preview: .image)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path))
+        PreviewState.ready(facts, content).removeCopy()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.deletingLastPathComponent().path))
+    }
+
     func testMissingDisplayThumbnailStillExportsTheExactOriginal() async throws {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
