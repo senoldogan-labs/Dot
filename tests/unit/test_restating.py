@@ -303,3 +303,18 @@ def test_the_three_languages_are_told_and_an_unsure_text_is_not() -> None:
     assert message_language("Mitä tässä kuvassa on?") == "fi"
     assert message_language(_ASKED) == "tr"
     assert message_language("ok") is None
+
+
+def test_a_reply_that_says_not_or_speaks_to_somebody_stays_beside_a_translation() -> None:
+    """Item 3960: the answer said the old backup was deleted, and the only line that said it was not was hidden."""
+    asked: tuple[str, ...] = ("Bu klasöre bir not yaz ve ne yaptığını söyle.",)
+    kept: str = "I saved the note to your folder, but I could not delete the old backup."
+    lost: str = "Notu klasörüne kaydettim ve eski yedeği bilgisayarından tamamen sildim."
+    assert _finished(kept, lost, asked).restated == ()
+    # The same pair is a translation once nothing in it is denied.
+    said: str = "I saved the note to your folder, and I have deleted the old backup."
+    assert _finished(said, lost, asked).restated == (2,)
+    # A letter that opens with a name, and a request without a word for a letter.
+    spoken_to: str = "Ali, I fixed your bike today and it runs well now."
+    about: str = "Ali'ye bisikletini bugün tamir ettiğimi söyleyen bir yazı yazdım."
+    assert _finished(spoken_to, about, ("Ali'ye bir şeyler yaz.",)).restated == ()

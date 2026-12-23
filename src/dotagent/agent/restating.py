@@ -72,6 +72,13 @@ _SPEAKS_OF_ANOTHER: re.Pattern[str] = re.compile(
     r"yukarı|üstte|tasla[kğ]|\babove\b|\bdraft|\byllä|luonno",
     re.IGNORECASE,
 )
+# What says that something is not so where it is no word of its own (Turkish) or none of :data:`_NOT` (Finnish).
+_NOT_SO: re.Pattern[str] = re.compile(
+    r"m[ae]d[ıi]|m[ıiuü]yor|m[ae]z\b|m[ae]y[ae]c|m[ae]m[ıi]ş|\b(?:ei|en|et|emme|ette|eivät|älä|älkää)\b",
+    re.IGNORECASE,
+)
+# A text that opens with a name it speaks to ("Ali, I fixed your bike"): a letter without a greeting.
+_SPOKEN_TO: re.Pattern[str] = re.compile(r"\A\W*[A-ZÇĞİÖŞÜÄ][\w'’.-]*(?: [A-ZÇĞİÖŞÜÄ][\w'’.-]*)?,\s")
 # A letter the run wrote for somebody else: its greeting or its subject opens a line.
 _LETTER: re.Pattern[str] = re.compile(
     r"^\W*(?:hi|hello|hey|dear|subject|merhaba|sayın|selam|konu|hei|moi|hyvä|aihe)\b[^\n]*[,:!]",
@@ -204,15 +211,24 @@ def _shaped_alike(reply: str, answer: str) -> bool:
     return shortest <= size <= longest and _sentences(answer) >= _sentences(reply)
 
 
+def _says_not(text: str) -> bool:
+    """Whether ``text`` says that something is not so, in any of the owner's languages."""
+    return any(word in _NOT for word in _tokens(text)) or _NOT_SO.search(text) is not None
+
+
 def translated(reply: str, answer: str, asked: Sequence[str]) -> bool:
     """Whether ``answer`` says ``reply`` again in the owner's language (item 3950): the two are in different languages,
     each told for certain; the answer is in the language of the newest message of ``asked`` whose language can be told,
     when one can; it is shaped like the reply (:func:`_shaped_alike`) and holds every figure of it; the reply is no
-    letter and the answer speaks of no text beside it; and no message asked for words in another language or for a text
-    to somebody. A pair this does not settle shows both: twice the same is better than a text lost."""
+    letter and says of nothing that it is not so (an answer that lost "could not delete" says the opposite, and no
+    word-by-word look tells that across two languages; item 3960), and the answer speaks of no text beside it; and no
+    message asked for words in another language or for a text to somebody. A pair this does not settle shows
+    both: twice the same is better than a text lost."""
     if not _shaped_alike(reply, answer) or not other_language(reply, answer):
         return False
-    if _LETTER.search(reply) or _SPEAKS_OF_ANOTHER.search(answer):
+    if _LETTER.search(reply) or _SPOKEN_TO.search(reply) or _SPEAKS_OF_ANOTHER.search(answer):
+        return False
+    if _says_not(reply):
         return False
     if any(_ASKS_ANOTHER_LANGUAGE.search(message) or _ASKS_FOR_A_TEXT.search(message) for message in asked):
         return False
