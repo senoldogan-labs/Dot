@@ -4060,6 +4060,17 @@
         }
       }
     },
+    "Banners are off for Dot Next in iOS Settings, so you can miss a notification.": {
+      "comment": "Notifications: iOS shows no banners of the app",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS Ayarları'nda Dot Next için başlıklar kapalı, bu yüzden bir bildirimi kaçırabilirsin."
+          }
+        }
+      }
+    },
     "Between steps": {
       "comment": "Speed: the time between two steps",
       "localizations": {
@@ -17923,6 +17934,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir komutun çıktısının önizlemesi"
+          }
+        }
+      }
+    },
+    "Previews are off for Dot Next in iOS Settings, so you do not see the private ones.": {
+      "comment": "Notifications: Private task previews are on, but iOS hides every preview",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS Ayarları'nda Dot Next için önizlemeler kapalı, bu yüzden özel önizlemeleri görmezsin."
           }
         }
       }

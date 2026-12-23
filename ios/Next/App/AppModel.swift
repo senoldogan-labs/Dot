@@ -1091,7 +1091,15 @@ final class AppModel {
     func open(_ thread: String) {
         guard let engine else { return }
         visiblePushThread = thread
+        let runs: Set<String> = runs(of: thread)
+        Task { await DeliveredNotices.removeRead(runs: runs) }
         Task { await engine.supervisor.openChat(thread) }
+    }
+
+    /// The runs of a chat this phone knows: those its picture holds, and its newest.
+    func runs(of thread: String) -> Set<String> {
+        let latest: String? = list.rows.first { $0.summary.id == thread }?.summary.latestRunId
+        return Set(chat(thread)?.runs.keys.map(\.self) ?? []).union(latest.map { [$0] } ?? [])
     }
 
     /// Reads the page of runs before those the open chat `thread` holds ("Load earlier activity"); whether it came.
@@ -1109,6 +1117,9 @@ final class AppModel {
     func close(_ thread: String) {
         guard let engine else { return }
         if visiblePushThread == thread { visiblePushThread = nil }
+        // What was told while the chat was open, and what its picture did not hold when it opened.
+        let runs: Set<String> = runs(of: thread)
+        Task { await DeliveredNotices.removeRead(runs: runs) }
         Task { await engine.supervisor.closeChat(thread) }
     }
 
@@ -1295,6 +1306,7 @@ extension AppModel {
             return
         }
         noteAnswered(ask.id)
+        if fixtureMac == nil { Task { await DeliveredNotices.remove(approval: ask.id) } }
         perform(.decision(approval: ask.id, run: ask.runId, thread: thread, approve: approve, note: note, remember: remember))
     }
 
@@ -1323,6 +1335,7 @@ extension AppModel {
             do throws(DaemonRequestError) {
                 _ = try await engine.api.approvePayment(
                     approval: ask.id, proof: PaymentProofBody(phone: phoneId(ofKey: engine.api.key) ?? "", signature: signature), allowing: allowing)
+                await DeliveredNotices.remove(approval: ask.id)
             } catch {
                 if error.statusCode == 409 {
                     let phase: AskPhase = await phaseOfRefusedPayment(ask.id, engine: engine, refusal: error)
@@ -1377,6 +1390,7 @@ extension AppModel {
             do throws(DaemonRequestError) {
                 _ = try await engine.giveSecret(approval: ask.id, value: value)
                 noteAnswered(ask.id)
+                await DeliveredNotices.remove(approval: ask.id)
             } catch {
                 if error.statusCode == 409 || error.statusCode == 404 {
                     askPhases[ask.id] = .answeredElsewhere
@@ -1398,6 +1412,7 @@ extension AppModel {
             do throws(DaemonRequestError) {
                 _ = try await engine.giveSecrets(approval: ask.id, answers: answers)
                 noteAnswered(ask.id)
+                await DeliveredNotices.remove(approval: ask.id)
             } catch {
                 if error.statusCode == 409 || error.statusCode == 404 {
                     askPhases[ask.id] = .answeredElsewhere

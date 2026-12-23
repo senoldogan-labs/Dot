@@ -1478,10 +1478,13 @@ the retired app's pairing and local drafts do not transfer.
 On a paired iPhone, Dot Next asks iOS for notification permission and registers with APNs when it comes to the
 foreground. Allow notifications in iOS Settings › Notifications › Dot Next. Dot Next's own Settings › Notifications
 controls which task alerts the Mac sends to this phone. A task that ends waiting on you or blocked uses
-**Dot needs you**, and a regular success or failure uses **Done, failed or blocked**. An alert naming the current chat's
-latest run shows only its badge while that chat is open, unless **Tell me even in the open chat** is on: that switch
+**Dot needs you**, and a regular success or failure uses **Done, failed or blocked**. An alert naming a run of the
+open chat shows only its badge, unless **Tell me even in the open chat** is on: that switch
 (item 3540, off until turned on) belongs to this phone alone and never goes to the Mac, and with it on the alert
-shows, with its sound, like any other run's. A bot profile's Notifications switch controls counts on the
+shows, with its sound, like any other run's. A notification leaves Notification Centre once its chat was opened, and
+an approval's also when Dot Next comes to the front and the Mac says that step waits no more (item 3744). Leaving the
+Mac takes its notifications and the number on the app's icon with it. Settings › Notifications also says when iOS hides
+Dot Next's banners, or its previews while private previews are on. A bot profile's Notifications switch controls counts on the
 phone's home. When Dot checks for useful work on its own and finds nothing to add to its list, the check
 still appears in its chat but doesn't send a Done notification on the web or the phone. Checks you
 steer, checks that ask a helper for work, new work, questions and failures keep their usual notifications.
