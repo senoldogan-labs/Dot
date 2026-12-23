@@ -64,6 +64,24 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 5))
     }
 
+    /// Item 3946: Tasks opened from Settings has its scheduled tasks, over a network that takes its time, and they stand at
+    /// once when the owner comes back to it.
+    func testTasksHasItsScheduledTasksWhenOpenedFromSettings() {
+        let app: XCUIApplication = launch("n2-home-write", defaults: ["-slowSchedules", "YES"])
+        let settings: XCUIElement = app.buttons["home.tab.settings"]
+        let tasks: XCUIElement = app.buttons["home.tab.tasks"]
+        let schedules: XCUIElement = app.buttons["home.tasks.schedules.manage"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        settings.tap()
+        XCTAssertTrue(app.buttons["settings.access"].waitForExistence(timeout: 10))
+        tasks.tap()
+        XCTAssertTrue(schedules.waitForExistence(timeout: 10), "the first visit reads them")
+        settings.tap()
+        XCTAssertTrue(app.buttons["settings.access"].waitForExistence(timeout: 10))
+        tasks.tap()
+        XCTAssertTrue(schedules.waitForExistence(timeout: 10), "the second visit has them too")
+    }
+
     /// On a Turkish phone the last Settings row clears the floating bar and opens; a scrolled
     /// profile has neither a contrasting full-width band nor a one-pixel divider around its back button.
     func testTurkishRootEndAndPushedChromeInBothSchemes() {

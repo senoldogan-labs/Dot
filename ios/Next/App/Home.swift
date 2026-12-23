@@ -766,6 +766,8 @@ struct HomeList: View {
     @State private var searching = false
     @State private var profileOf: String?
     @State private var showsHidden = false
+    /// What Tasks last read, kept while another root stands (item 3946).
+    @State private var tasksReads: TasksReads = TasksReads()
     /// "/" searches here (item 3556): Home alone on screen, no chat or sheet over it.
     let slashFocusesSearch: Bool
     /// Opens the Settings root at a start (items 3595 and 3615: a first step names its page).
@@ -952,7 +954,7 @@ struct HomeList: View {
     @ViewBuilder private var list: some View {
         if tab == .tasks {
             offlineLine
-            TasksRoot(bots: bots, groups: model.groups, open: open)
+            TasksRoot(bots: bots, groups: model.groups, reads: $tasksReads, open: open)
         } else {
             chats
         }
