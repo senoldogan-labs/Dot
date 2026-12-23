@@ -340,7 +340,7 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    choosing a chat goes back to the owner's screen and opens it there, never pushed on the pushed chat.
    A group chat has the same button, listing the team's chats (item 2758): its team's bots working for a run
    are the capsule's Helpers: its people segment is the icon and the done/total count alone, even while the run waits
-   on them — no "Waiting for N helpers" words beside it (item 3780); VoiceOver hears the wait in that segment's label.
+   on them — no "Waiting for N helpers" words beside it (item 3780); VoiceOver announces the waiting, finished and total counts in a single localized label.
    Any chat's helpers are reached from that segment alone (item 3954): its list names each with its face and how it
    stands, and a row opens the helper's chat in the sheet; no strip of chips stands under the header.
    The chats with something unread or waiting on you are reached from the home
@@ -516,6 +516,8 @@ the bot's header.
 
    When a file preview shows a photo, the phone limits the bytes as they arrive, even if the file changed on the Mac.
    The full-screen attachment shows up to 4096 pixels on its long side; sharing the original file preserves its detail.
+   If its source dimensions exceed the preview's pixel limit, the viewer suggests opening the file on the Mac.
+   Unreadable image data instead shows a read error.
    A byte-verified picture can still be shared or saved when it is too large to draw. A PDF copy uses every page
    at the resolution sent by the Mac; the phone never offers a lower-resolution or partial PDF as the file.
    Site icons are read up to 512 KiB and drawn at up to 96 pixels (item 3664).

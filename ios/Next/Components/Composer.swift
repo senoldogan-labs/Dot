@@ -950,10 +950,12 @@ struct WorkingSummary: Equatable, Sendable {
     /// The people segment's VoiceOver label: the wait on helpers first while the run waits for them (item 3780), then
     /// how many ended of all of them; the drawn segment is only the icon and the count.
     var helpersLabel: String {
-        let done: String = String(localized: "Helpers, \(helpersDone) of \(helpersTotal) done", comment: "VoiceOver: the capsule segment of the run's helpers; the arguments are the helpers that ended and all of them")
-        guard helpersWaited > 0 else { return done }
-        let waiting: String = String(localized: "Waiting for \(helpersWaited) helpers", comment: "Capsule: the run waits for its helpers; the argument is how many still work")
-        return "\(waiting), \(done)"
+        if helpersWaited > 0 {
+            return String(
+                localized: "Waiting for \(helpersWaited) helpers, Helpers, \(helpersDone) of \(helpersTotal) done",
+                comment: "VoiceOver: how many helpers the run waits for, how many finished and how many there are in total")
+        }
+        return String(localized: "Helpers, \(helpersDone) of \(helpersTotal) done", comment: "VoiceOver: the capsule segment of the run's helpers; the arguments are the helpers that ended and all of them")
     }
     var isEmpty: Bool { !leads && queued == 0 && helpersTotal == 0 && plan == nil && tasks == 0 && chats == nil }
 }
