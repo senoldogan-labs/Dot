@@ -1524,7 +1524,8 @@ struct WritePickerSheet: View {
                 if words.isEmpty { tiles }
                 if shown.isEmpty, !words.isEmpty {
                     ContentUnavailableView.search(text: words).padding(.top, Space.xxl)
-                } else {
+                } else if !shown.isEmpty {
+                    // With every bot hidden the two tiles stand alone: no heading over an empty card (item 4003).
                     GroupedSection(header: String(localized: "Bots", comment: "Group chat: the bots of the team"), footer: nil) {
                         ForEach(shown) { row($0) }
                     }
@@ -1618,7 +1619,11 @@ private struct MakeTile: View {
     let title: String
     let faces: [AgentLook]
     let action: () -> Void
-    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var scaledSide: CGFloat = 40
+
+    /// The faces grow with the text up to the size at which three of them still fit beside the plus on the narrowest
+    /// iPhone (item 4003); the words under them grow on.
+    private var side: CGFloat { min(scaledSide, 72) }
 
     /// The face of a bot still to be made, and the faces of a group: of the bots' own family, no bot's own.
     static let unborn: AgentLook = AgentLook(shape: BotShape.cloud.rawValue, expression: "calm", colour: BotColour.green.rawValue)
