@@ -338,18 +338,6 @@ public struct ChatStart: Codable, Sendable, Hashable {
     public static let daemons: ChatStart = ChatStart(choices: .daemons, planFirst: false, once: nil)
 }
 
-struct AttachmentUpload: Encodable, Sendable {
-    let name: String
-    let mediaType: String
-    let dataB64: String
-
-    enum CodingKeys: String, CodingKey {
-        case name
-        case mediaType = "media_type"
-        case dataB64 = "data_b64"
-    }
-}
-
 private struct StoredAttachmentId: Decodable { let id: String }
 private struct DecisionBody: Encodable {
     let approve: Bool
@@ -421,18 +409,15 @@ extension DaemonAPI {
         try await uploadAttachment(OutgoingAttachment(name: name, mediaType: "image/jpeg", data: jpeg), folder: FileManager.default.temporaryDirectory) { _ in }
     }
 
-    /// Keeps a file for a message to come and answers its id. Bytes go as base64 in JSON (`POST /api/attachments`); a
-    /// file goes as the raw body of `PUT /api/attachments/stream`, read from the disk as it is sent and written to the
-    /// daemon's disk as it arrives (item 1933). ``folder`` is where a `kept` file is found.
+    /// Keeps a file for a message to come and answers its id: the raw body of `PUT /api/attachments/stream`, written to the
+    /// daemon's disk as it arrives (item 1933), from memory for a photo or a document and read from the disk as it is sent
+    /// for a video or a sound. ``folder`` is where a `kept` file is found.
     public func uploadAttachment(_ attachment: OutgoingAttachment, folder: URL, progress: @escaping @Sendable (Int) -> Void) async throws(DaemonRequestError) -> String {
         switch attachment.content {
         case .bytes(let bytes):
-            let path: String = "/api/attachments"
-            let body: Data = Self.json(AttachmentUpload(name: attachment.name, mediaType: attachment.mediaType, dataB64: bytes.base64EncodedString()))
-            let request: URLRequest = request(method: "POST", path: path, query: [], body: body)
-            let reply: Data = try await data(request, path: path, delegate: AttachmentProgressDelegate(progress))
-            let stored: StoredAttachmentId = try decode(reply, path: path)
-            return stored.id
+            return try await streamAttachment(attachment) { session, request in
+                try await session.upload(for: request, from: bytes, delegate: AttachmentProgressDelegate(progress))
+            }
         case .file(let url):
             return try await streamAttachment(attachment, from: url, progress: progress)
         case .kept(let name):
@@ -441,6 +426,14 @@ extension DaemonAPI {
     }
 
     private func streamAttachment(_ attachment: OutgoingAttachment, from file: URL, progress: @escaping @Sendable (Int) -> Void) async throws(DaemonRequestError) -> String {
+        try await streamAttachment(attachment) { session, request in
+            try await session.upload(for: request, fromFile: file, delegate: AttachmentProgressDelegate(progress))
+        }
+    }
+
+    private func streamAttachment(
+        _ attachment: OutgoingAttachment, upload: @Sendable (URLSession, URLRequest) async throws -> (Data, URLResponse)
+    ) async throws(DaemonRequestError) -> String {
         try await proveDaemon()
         let path: String = "/api/attachments/stream"
         var request: URLRequest = request(
@@ -452,7 +445,7 @@ extension DaemonAPI {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await streamSession.upload(for: request, fromFile: file, delegate: AttachmentProgressDelegate(progress))
+            (data, response) = try await upload(streamSession, request)
         } catch let error as URLError {
             throw await lost(error, path: path)
         } catch {
@@ -538,6 +531,11 @@ extension DaemonAPI {
     public func attachmentPicture(_ id: String) async throws(DaemonRequestError) -> Data {
         let path: String = "/api/attachments/\(id)/image"
         return try await boundedFileBytes(path, query: [], limit: BoundedMedia.pictureBytes, timeout: 30)
+    }
+
+    /// The same picture small, for its tile in the chat (`GET /api/attachments/{id}/thumbnail`, item 3690).
+    public func attachmentThumbnail(_ id: String) async throws(DaemonRequestError) -> Data {
+        try await boundedFileBytes("/api/attachments/\(id)/thumbnail", query: [], limit: BoundedMedia.pictureBytes, timeout: 30)
     }
 
     /// Where a video or a sound attached to a message is played from (`GET /api/attachments/{id}/media`, served in

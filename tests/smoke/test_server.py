@@ -668,6 +668,10 @@ async def test_attached_files_are_kept_and_reach_the_message_the_model_reads(
     assert (pdf.status_code, pdf.json()["kind"]) == (201, "pdf"), pdf.text
     photo: httpx.Response = await _upload(client, "photo.png", "", tiny_png())
     assert (photo.status_code, photo.json()["kind"], photo.json()["media_type"]) == (201, "image", "image/png")
+    # Its tile in the chat reads it small (item 3690); a file that is no picture has none.
+    small: httpx.Response = await client.get(f"/api/attachments/{photo.json()['id']}/thumbnail")
+    assert (small.status_code, small.headers["content-type"]) == (200, "image/jpeg"), small.text
+    assert (await client.get(f"/api/attachments/{pdf.json()['id']}/thumbnail")).status_code == 404
     # Word, Excel and PowerPoint files are read for their text (item 194); one of before 2007 or locked with a
     # password is refused, with what to save instead.
     office_names: tuple[str, ...] = ("plan.docx", "budget.xlsx", "deck.pptx")

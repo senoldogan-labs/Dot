@@ -2,7 +2,7 @@ import Foundation
 
 /// A file the owner selected for a message. The name and media type travel with the content, even when sent later.
 public struct OutgoingAttachment: Codable, Sendable, Equatable {
-    /// A photo or a document, sent as base64 in a JSON body, which the daemon holds whole in memory (`agent/attachments.py`).
+    /// A photo or a document, held in memory here and sent as the raw body of the streamed upload (`agent/attachments.py`).
     public static let maximumBytes: Int = 20 * 1024 * 1024
     /// A video or a sound, sent as the raw body of the streamed upload and written to disk as it arrives (item 1933).
     public static let maximumMediaBytes: Int = 200 * 1024 * 1024

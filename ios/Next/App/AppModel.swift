@@ -1586,13 +1586,14 @@ extension AppModel {
         }
     }
 
-    /// The picture of an image a message carried, kept in memory for the session (item 1992).
+    /// The picture of an image a message carried as its tile shows it: the Mac's thumbnail (item 3690), kept in memory for
+    /// the session (item 1992).
     func attachmentPicture(_ id: String) async -> UIImage? {
         let key: NSString = "att:\(id)" as NSString
         if let held: UIImage = images.object(forKey: key) { return held }
         guard let engine else { return nil }
         do {
-            let data: Data = try await engine.api.attachmentPicture(id)
+            let data: Data = try await engine.api.attachmentThumbnail(id)
             guard let image: UIImage = await ImageSizing.preparedMediaPreview(data, longest: ImageSizing.display) else { return nil }
             images.setObject(image, forKey: key, cost: imageCost(image))
             return image
@@ -1603,7 +1604,7 @@ extension AppModel {
     }
 
     /// The picture of an image a message carried decoded for the full-screen photo (item
-    /// 2752): ``attachmentPicture`` is the tile's, decoded smaller. Not kept: it is read again each time it is opened.
+    /// 2752): ``attachmentPicture`` is the tile's, the thumbnail. Not kept: it is read again each time it is opened.
     func wholeAttachmentPicture(_ id: String) async -> UIImage? {
         guard let engine else { return nil }
         do {

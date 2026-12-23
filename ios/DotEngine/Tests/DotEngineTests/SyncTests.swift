@@ -881,7 +881,7 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(reset.count("POST", "/api/threads/thr_1/queue"), 0, "nothing of the old daemon's chats is sent")
         XCTAssertEqual(reset.count("PATCH", "/api/threads/thr_2"), 0)
         XCTAssertEqual(reset.count("POST", "/api/runs/run_1/cancel"), 0)
-        XCTAssertEqual(reset.count("POST", "/api/attachments"), 0, "the old message's photo is not sent")
+        XCTAssertEqual(reset.count("PUT", "/api/attachments/stream"), 0, "the old message's photo is not sent")
 
         await after.store.resetTaken()
         await after.supervisor.stop()
