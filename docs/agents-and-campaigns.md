@@ -27,8 +27,7 @@ every box ticked saves as every tool, a bot that names each tool there is keeps 
 tick All actions yourself, and none ticked is refused, item 512) and a look: a shape, a rest expression and a colour of
 the character (see the design system); a bot has no model of its own (item 2734): its runs take the model chosen in the
 chat's settings, else Dot's main model; the look is picked under **Avatar** where you edit the bot, worn as a face
-wherever the bot shows, and until you choose one the shape and colour its id's hue gives it (`PUT
-/api/agents/{id}/look` sets the look alone). A bot's profile shows its face and role and opens its chat; **Edit** there
+wherever the bot shows, and until you choose one the shape and colour its id's hue gives it. A bot's profile shows its face and role and opens its chat; **Edit** there
 changes its name, role, instructions, what it never does and its avatar. A bot is one conversation (item 1233, the
 owner's word of 2026-11-19 after Grok Bot, whose bots are each one ongoing chat: "a bot has one purpose, and its chat is
 used all the time"): its home chat is the newest of the chats that are its own — each chat a message to it reached,
@@ -148,12 +147,11 @@ does, reasoning level, approvals, tools and look (`"format": "dot-agent"`, `"ver
 or chats (a file from before item 2734 may name a model: it is read, and the model ignored). A bot whose name, role or
 instructions hold a secret is not exported, and the phone says why: a value Dot holds (any value of the home's `.env`,
 and a key the daemon has read from the Keychain), or a key, a token or a password by its form, as the masking of
-secrets finds them. `POST /api/agents/import` makes the same bot from such a file, in this home or another; a file that
-names a tool this home lacks is refused with the tool's name.
+secrets finds them. **New bot › Import from text or a link** reads
+such a file back into the form of a new bot, in this home or another (item 3941).
 
 The API: `GET /api/agent-templates` (each with `cron` and `task`, empty for one that suggests no routine, and its
-`questions`), `POST /api/agent-templates/{id}/use` (with `answers`, in the questions' order, 500 characters each; 422 for a name another bot has), `GET /api/agents/{id}/export` and `POST /api/agents/import` (422 for Dot, for a name another bot has, for a secret,
-and for a file that is not a bot's or names tools not here); a template's routine is `POST /api/schedules` with
+`questions`), `POST /api/agent-templates/{id}/use` (with `answers`, in the questions' order, 500 characters each; 422 for a name another bot has), `GET /api/agents/{id}/export` (422 for Dot and for a secret); a template's routine is `POST /api/schedules` with
 `"enabled": false`.
 
 Under Dot's own, **From open collections** (item 2286) holds 52 more, from two collections of profiles people wrote for
@@ -220,8 +218,8 @@ The API: `POST /api/agent-templates/import` with `text` or `url`, one of them, a
 
 **Where a bot came from** (item 2619): every bot made since keeps it in its `source`, so the ways of making bots can be
 counted. A catalogue template's bot and an import of a link keep the address read (above); one of Dot's own templates,
-a team's members among them, keeps `template:<id>`; pasted text keeps `import:text`; an agent file `import:file`; a
-run's `create_agent` `run`; and one you wrote, or one a team review split off, `owner`. A bot made
+a team's members among them, keeps `template:<id>`; pasted text keeps `import:text`; an agent file a web page
+read has `import:file`; a run's `create_agent` `run`; and one you wrote, or one a team review split off, `owner`. A bot made
 before keeps what it had, empty for all but the addresses.
 
 **Teams** (item 504). **New group chat** offers four ready teams, each a few templates whose bots work side by side:

@@ -302,22 +302,18 @@ could say it had not). A restart changes nothing: a count nobody took back stand
 
 **Your yes to a payment is your body's, not a tap's** (item 2339, your word of 2026-12-01). The daemon takes a yes to a
 payment's card only with a proof that you gave it yourself, judged in `ApprovalBroker` under every route that decides
-(the pages, Dot Next, a kept step's "Allow once", the terminal) and in every mode, yolo and free mode included:
+(Dot Next, a kept step's "Allow once", the terminal) and in every mode, yolo and free mode included:
 
 - in Dot Next, Face ID signs the card's own message (`dot-payment:<id>`) with the phone's Secure Enclave key, which iOS
   uses only after Face ID or Touch ID, with no passcode to fall back on, and which never leaves the phone; the phone
-  registered its public key with its own key (`POST /api/phone/payment-key`);
-- in the web UI, a passkey of the device (WebAuthn, ES256, user verification required: Touch ID, Face ID, the device's
-  PIN) signs the card's own challenge. A passkey is added in Settings › Devices (`POST /api/payments/passkeys`) and
-  answers nothing until a paired iPhone confirms it after Face ID (`POST /api/payments/passkeys/{id}/confirm`), so one a
-  task made with the installation's token approves nothing. Passkeys need a secure page with a name: Dot at its
-  Tailscale name or at `localhost`, not at an address of numbers: at one (Dot.app loads `127.0.0.1`), Settings › Devices
-  offers no **Add a passkey** and says to open Dot at its Tailscale name, and a payment's Allow says to approve it in
-  Dot Next (item 2379).
+  registered its public key with its own key (`POST /api/phone/payment-key`).
 
-**Letting Dot make one payment click** (item 2965, your word of 2026-12-08). The hand-off card of a payment (the web and
-Dot Next both) says what is paid as far as Dot read it, the site, the button and the amount, and offers **Allow Dot to
-do this payment** beside **I did it**. The choice is a payment's yes: it needs your proof (Face ID or a passkey, over
+A passkey of the web interface was a second such proof. No page makes or uses one any more, so Face ID in Dot Next is the
+one way; the code that still reads one goes with item 3926.
+
+**Letting Dot make one payment click** (item 2965, your word of 2026-12-08). The hand-off card of a payment in
+Dot Next says what is paid as far as Dot read it, the site, the button and the amount, and offers **Allow Dot to
+do this payment** beside **I did it**. The choice is a payment's yes: it needs your proof (Face ID, over
 `dot-payment:<id>`, kept with the yes and judged again where it is used) and no note, and is refused unless the run
 still waits for that card in the daemon (a card kept for you, or of a run of another process, says you did it). It lets
 exactly one step through, once: the lone click of one named button of a `browser_act` call whose only flag is the
@@ -347,7 +343,7 @@ did it**, which says you paid yourself. No click in Dot's window, no "don't ask 
 phone's key and no token answers a payment. On the Mac that closes one path in particular: a click on the payment's card
 in Dot's own window, which the desktop tools let a yolo run make (Dot's window is refused in every mode but yolo),
 approves nothing without your Touch ID or Face ID. The terminal of a `dotx` command cannot give a proof, so a payment is
-approved in Dot Next or the web UI. The keys are kept in `payment_keys.json` of Dot's home, which the agent neither
+approved in Dot Next. The keys are kept in `payment_keys.json` of Dot's home, which the agent neither
 reads nor writes outside a run you started in yolo or while free mode is on (item 3479: such a run's file tools and
 shell reach Dot's home unasked, as below); removing a phone removes its key and the passkeys it confirmed.
 

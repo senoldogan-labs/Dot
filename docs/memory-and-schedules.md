@@ -134,7 +134,7 @@ dotx memory reindex      # embed every note again, for example after changing [m
   the note has (item 796). A run that saves the words of your own note or of a pinned one again, with a time to hold,
   leaves that note's time as it is: it never rests by a run's say (item 899).
 - A merge made earlier (several notes that said the same, put to rest and kept, with the merged note listing them in
-  `merged_from`) can be taken back: **Undo the merge** (`POST /api/memories/{id}/unmerge`, `dotx memory unmerge`)
+  `merged_from`) can be taken back: `dotx memory unmerge`
   wakes the sources and puts the merged note in the trash.
 - The nightly tidy (item 2996) uses the existing maintenance pass, once per local date when Dot is running.
   It keeps the newest of identical, never-used task notes from the same author and scope, and sets aside task notes
@@ -143,11 +143,10 @@ dotx memory reindex      # embed every note again, for example after changing [m
   move to the existing trash on a pass; they can be restored. Nothing is permanently deleted by the tidy.
 - Otherwise, a note that has rested for `forget_after_days` (90; counted from its
   `rest` tag, or from its last use or write plus `rest_days` for one that rested before dates were kept) is proposed
-  to you, never deleted: **Proposed to forget** and `dotx memory proposals` list them, the longest resting first,
+  to you, never deleted: `dotx memory proposals` lists them, the longest resting first,
   and your notes and the pinned ones (the standing ones among them) are never among them.
-  **Forget** and **Forget all** (`POST /api/memories/proposals/forget`, `dotx memory forget --proposed`) name the
-  notes by the ids that were listed, so a note that became a proposal afterwards is not forgotten unseen. **Keep**
-  (`POST /api/memories/proposals/keep`, `dotx memory keep`) also acts only on current proposals
+  `dotx memory forget --proposed` names the notes by the ids that were listed, so a note that became a proposal
+  afterwards is not forgotten unseen. `dotx memory keep` also acts only on current proposals
   and reports the skipped IDs. It wakes an ordinary note or gives a merged or replaced note another rest period
   while leaving it retired. A note you forget, from there or from any other Forget, goes to the trash for `trash_days` (30),
   whole with its embedding: `GET /api/memories/trash` and `dotx memory trash` list it (the newest 200, and say how

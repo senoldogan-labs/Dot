@@ -1,4 +1,4 @@
-"""The health receipt reports only aggregate memory and correction-ledger measurements."""
+"""The health receipt reports only aggregate measurements of memory."""
 
 from time import time
 from typing import cast
