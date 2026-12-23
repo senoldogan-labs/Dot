@@ -24,7 +24,7 @@ from dotagent.cli import build_parser, parse_command
 from dotagent.cli_commands import Command, ServiceInstallCommand, ServiceRestartCommand, ServiceUninstallCommand
 from dotagent.cli_daemon import _restart_line, dispatch
 from dotagent.config import load_user_config
-from dotagent.core.errors import RestartingError, RunConflict, ServiceError
+from dotagent.core.errors import DotError, RestartingError, RunConflict, ServiceError
 from dotagent.core.paths import db_path, dot_home, ensure_layout, screenshots_dir, token_path
 from dotagent.core.runenv import RUN_SHELL_MARKER, started_by_a_run
 from dotagent.launchd import (
@@ -302,6 +302,36 @@ async def test_a_fence_left_by_a_dead_waiter_lapses_and_giving_up_lifts_it(
         assert await store.kv_get(FENCE_KEY) is None, "giving up lifted the fence"
         await store.set_run_status(run.id, "done")
         await _run_in(store, "running", 2)
+    finally:
+        await store.close()
+
+
+async def test_cancelling_the_wait_under_the_fence_lifts_it(tmp_path: Path) -> None:
+    """Item 3996: a waiter cancelled while fenced lifts the fence on its way out, so admissions open again
+    instead of staying refused until the lease lapses."""
+    database: Path = tmp_path / "dot.sqlite3"
+    store: Store = await Store.open(database, tmp_path / "images")
+    try:
+        asked: list[int] = []
+        under_fence: asyncio.Event = asyncio.Event()
+
+        async def night() -> tuple[str, ...]:
+            asked.append(1)
+            if len(asked) == 1:
+                return ()
+            # The second look, under the fence: it waits here until the test cancels the waiter.
+            under_fence.set()
+            await asyncio.sleep(3600.0)
+            return ()
+
+        waiting: asyncio.Task[Busy] = asyncio.create_task(wait_until_idle(database, 0.01, 30.0, night, 30.0))
+        await asyncio.wait_for(under_fence.wait(), 10.0)
+        assert await store.kv_get(FENCE_KEY) is not None, "the fence is up while the second look waits"
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        assert await store.kv_get(FENCE_KEY) is None, "cancelling the wait lifted the fence"
+        await _run_in(store, "running", 1)
     finally:
         await store.close()
 
@@ -722,6 +752,28 @@ async def test_the_program_that_cannot_restart_the_daemon_says_so_and_still_unlo
         assert _read(plist) is None
         assert [title for title, _ in _BANNERS] == ["Dot was not restarted"]
         assert _ENDING == ["banner", "release"]
+    finally:
+        await store.close()
+
+
+async def test_the_program_lifts_a_fence_its_wait_left_up_when_it_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, launchctl: Path
+) -> None:
+    """Item 3996: the program lifts the fence at its end whatever its wait left up, so a failure after the
+    fence went up does not leave admissions refused until the lease lapses."""
+    store: Store = await _scratch_home(tmp_path, monkeypatch, 9)
+    try:
+
+        async def failed(database: Path, uid: int, asked_by: str = "") -> int:
+            raise_fence(database, time.time())
+            raise DotError("the wait failed under the fence", {})
+
+        monkeypatch.setattr(restart_when_idle, "wait_and_restart", failed)
+        plist: Path = restart_job_path(dot_home())
+        await install_restart_job(plist, b"<plist/>\n", UID)
+        assert await asyncio.wait_for(restart_when_idle.run(UID), 30.0) == 2
+        assert await store.kv_get(FENCE_KEY) is None, "the program lifted the fence its wait left up"
+        await _run_in(store, "running", 1)
     finally:
         await store.close()
 

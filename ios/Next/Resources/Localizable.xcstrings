@@ -16133,6 +16133,17 @@
         }
       }
     },
+    "Nothing is picked. Pick at least one action, or All actions.": {
+      "comment": "Bot actions: saving with nothing picked",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiçbir eylem seçili değil. En az bir eylem seç ya da Tüm eylemler'i aç."
+          }
+        }
+      }
+    },
     "Nothing measured": {
       "comment": "Speed: no runs in the window",
       "localizations": {
@@ -18074,7 +18085,7 @@
       }
     },
     "Pick the actions it may use, or All actions for every one.": {
-      "comment": "Bot actions: what to pick, and what saving nothing says",
+      "comment": "Bot actions: the section footer, what to pick",
       "localizations": {
         "tr": {
           "stringUnit": {

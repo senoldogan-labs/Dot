@@ -243,4 +243,45 @@ final class MascotTests: XCTestCase {
         session.apply(MascotFeed(pendingApproval: true, work: .waitingForYou), now: start.addingTimeInterval(0.2))
         XCTAssertEqual(session.state, .askRisky)
     }
+
+    /// Item 3996: the chat feeds its session while Talk covers it, covered, so a run ending during the call
+    /// is observed then and its reaction expires under the call instead of queueing for the return — with
+    /// the microphone open (voice_live over the reaction) and muted (no signal over it) alike. The surface
+    /// and the player feeding the same feed take it once.
+    func testARunEndingWhileCoveredDoesNotReplayOnReturn() {
+        let session: MascotSession = MascotSession()
+        let start: Date = Date(timeIntervalSince1970: 5_000)
+        func end(_ run: String, _ status: String) -> MascotFeed.RunEnd {
+            MascotFeed.RunEnd(runId: run, status: status, endReason: nil)
+        }
+        session.apply(MascotFeed(runEnds: [end("run-1", "done")]), now: start)
+        session.apply(MascotFeed(work: .thinking, runEnds: [end("run-1", "done"), end("run-2", "running")]), now: start.addingTimeInterval(2))
+        XCTAssertEqual(session.state, .thinking)
+        // The call covers the chat and run-2 ends under it, microphone open.
+        let coveredEnds: [MascotFeed.RunEnd] = [end("run-1", "done"), end("run-2", "done")]
+        session.apply(MascotFeed(voiceActive: true, runEnds: coveredEnds), now: start.addingTimeInterval(4), covered: true)
+        XCTAssertEqual(session.state, .voiceLive)
+        // Back from the call: no completed reaction was queued behind it.
+        session.apply(MascotFeed(runEnds: coveredEnds), now: start.addingTimeInterval(6))
+        XCTAssertEqual(session.state, .idle, "a run that ended during the call does not replay on return")
+        // Muted under the next call, nothing outranks the reaction, and it still expires covered.
+        session.apply(MascotFeed(work: .thinking, runEnds: coveredEnds + [end("run-3", "running")]), now: start.addingTimeInterval(8))
+        XCTAssertEqual(session.state, .thinking)
+        let mutedEnds: [MascotFeed.RunEnd] = coveredEnds + [end("run-3", "done")]
+        session.apply(MascotFeed(runEnds: mutedEnds), now: start.addingTimeInterval(10), covered: true)
+        XCTAssertEqual(session.state, .idle, "covered, the reaction expires instead of showing unseen")
+        session.apply(MascotFeed(runEnds: mutedEnds), now: start.addingTimeInterval(12))
+        XCTAssertEqual(session.state, .idle, "and nothing queues for the return either")
+        // The same feed from the surface and the player is one take: the reaction shows once.
+        session.apply(MascotFeed(work: .thinking, runEnds: mutedEnds + [end("run-4", "running")]), now: start.addingTimeInterval(14))
+        let doneFeed: MascotFeed = MascotFeed(runEnds: mutedEnds + [end("run-4", "done")])
+        session.apply(doneFeed, now: start.addingTimeInterval(16))
+        session.apply(doneFeed, now: start.addingTimeInterval(16))
+        XCTAssertEqual(session.state, .completed)
+        XCTAssertEqual(session.playId, "run-4/completed")
+        session.clipEnded("run-4/completed", now: start.addingTimeInterval(18))
+        XCTAssertEqual(session.state, .idle)
+        session.apply(doneFeed, now: start.addingTimeInterval(20))
+        XCTAssertEqual(session.state, .idle, "the same end is not shown twice")
+    }
 }

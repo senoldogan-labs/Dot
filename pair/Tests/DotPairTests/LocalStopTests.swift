@@ -91,9 +91,16 @@ private final class StopReply: URLProtocol, @unchecked Sendable {
     StopReply.fixtureKey.withLock { $0 = "fixture-ok" }
     try "fixture-ok".write(to: token, atomically: true, encoding: .utf8)
     model.requestStop()
+    let askedAt = Date()
     await model.confirmStop()
     await model.confirmStop()
-    #expect(model.stop == .confirmed)
+    // The receipt carries when Dot confirmed (item 3996), so it cannot read as the stop still standing.
+    guard case .confirmed(let confirmedAt) = model.stop else {
+        Issue.record("Expected a confirmed stop, got \(model.stop)")
+        return
+    }
+    #expect(confirmedAt >= askedAt && confirmedAt <= Date())
+    #expect(String(format: englishWords.stopConfirmed, "14:05") == "Dot confirmed the stop at 14:05.")
     #expect(StopReply.requests == ["POST http://127.0.0.1:15473/api/failsafe Bearer fixture-ok"])
 
     for value in ["fixture-refused", "fixture-no", "fixture-missing", "fixture-malformed", "fixture-offline"] {

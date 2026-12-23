@@ -166,6 +166,9 @@ async def test_masks_longer_than_what_they_hide_keep_a_cut_text_within_its_bound
         "() => '\\x00'.repeat(900000)",
         "() => Array(300000).fill({ name: 'abcdefghij', more: ['klmnopqrst'] })",
         "() => ({ html: '<p>'.repeat(2000000), rest: 'y'.repeat(2000000) })",
+        "() => new Map([['k', 'x'.repeat(5000000)]])",
+        "() => new Set(['x'.repeat(5000000)])",
+        "() => ({ m: new Map([['k', 'x'.repeat(5000000)]]) })",
     ],
 )
 async def test_a_script_value_is_cut_in_the_page_and_says_so(browser: BrowserSession, site: str, script: str) -> None:
@@ -192,6 +195,13 @@ async def test_a_script_value_within_the_bound_comes_as_it_did(browser: BrowserS
     }
     binary: ScriptRun = await browser.run_script("values", "() => new Uint8Array(3000000)", 10.0, False)
     assert json.loads(binary.text) == "[3000000 bytes of binary data left out]"
+    # A Map or a Set comes as the pairs or values JSON can hold, within the bound as cut past it (item 3996).
+    collections: ScriptRun = await browser.run_script(
+        "values", "() => ({ map: new Map([['k', 'v']]), set: new Set([1, 'two']) })", 10.0, False
+    )
+    assert json.loads(collections.text) == {"map": [["k", "v"]], "set": [1, "two"]}
+    alone: ScriptRun = await browser.run_script("values", "() => new Map([['k', 'v']])", 10.0, False)
+    assert json.loads(alone.text) == [["k", "v"]]
 
 
 async def test_a_large_answer_of_a_background_call_is_refused_and_a_small_one_read(

@@ -32,6 +32,7 @@ public struct Words: Equatable, Sendable {
     public let stopAll: String
     public let stopAsk: String
     public let stopping: String
+    /// `%@` is the time Dot confirmed, so the receipt says when, not that the stop still stands.
     public let stopConfirmed: String
     public let stopUnconfirmed: String
     public let oneMissingGrant: String
@@ -149,7 +150,7 @@ public let englishWords: Words = Words(
     stopAll: "Stop all",
     stopAsk: "Stop every running task and pause schedules and desktop control until the stop is released?",
     stopping: "Stopping…",
-    stopConfirmed: "Dot confirmed the stop.",
+    stopConfirmed: "Dot confirmed the stop at %@.",
     stopUnconfirmed: "Dot did not confirm the stop",
     oneMissingGrant: "1 permission needed",
     missingGrants: "%d permissions needed",
@@ -257,7 +258,7 @@ public let turkishWords: Words = Words(
     stopAll: "Tümünü durdur",
     stopAsk: "Çalışan tüm görevler durdurulsun mu? Durdurmayı kaldırana kadar zamanlanmış görevler ve masaüstü denetimi bekler.",
     stopping: "Durduruluyor…",
-    stopConfirmed: "Dot durdurmayı onayladı.",
+    stopConfirmed: "Dot durdurmayı %@ saatinde onayladı.",
     stopUnconfirmed: "Dot durdurmayı onaylamadı",
     oneMissingGrant: "1 izin gerekiyor",
     missingGrants: "%d izin gerekiyor",

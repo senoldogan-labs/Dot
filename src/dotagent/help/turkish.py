@@ -8,7 +8,8 @@ from functools import lru_cache
 
 from dotagent.core.text import fold_search
 
-# Keyed by the words a skill's name or description says that work with. Each holds the words of that work as a goal
+# Keyed by the words a skill's name says that work with: the name alone, as a skill that merely mentions a
+# format in its description is not of that work (item 3996). Each holds the words of that work as a goal
 # phrases it ("ses seviyesini düşür") and the suffixed forms of its verbs (hesaplayıp, kapatıp): the word ranking
 # compares whole folded words, so a verb's form is listed as it is said. A verb that fits any skill (aç, ekle, kaydet,
 # düzenle), the function word ve and words that say other work as often (açık, hesap, sayfa, veri: an open pull
@@ -24,7 +25,7 @@ TURKISH_INDEX: tuple[tuple[tuple[str, ...], str], ...] = (
         "kitabındaki sayfadaki",
     ),
     (
-        ("microsoft word", "word document", "word documents", "docx"),
+        ("word", "microsoft word", "word document", "word documents", "docx"),
         "Word belgesi metin başlık paragraf biçimlendirme. belge belgeye belgeyi belgenin belgedeki belgeler metin "
         "metni metne metindeki başlık başlığı başlıklar paragraf paragrafı paragraflar biçimlendirme "
         "biçimlendirmeyi yazı yazıyı yazının içindekiler tablo tabloyu",
@@ -138,7 +139,9 @@ def stemmed(word: str) -> str:
 
 
 def turkish_index(name: str, description: str) -> str:
-    """The Turkish index words of the kind of work a skill named ``name`` with ``description`` does, or nothing when
-    they name none of the kinds in :data:`TURKISH_INDEX`; the signals are whole folded words or phrases of them."""
-    said: str = f" {_NON_WORD.sub(' ', fold_search(f'{name} {description}'))} "
+    """The Turkish index words of the kind of work a skill named ``name`` does, or nothing when the name names none
+    of the kinds in :data:`TURKISH_INDEX`; the signals are whole folded words or phrases of them, matched on the
+    name alone — a ``description`` that merely mentions a format (a weekly report saved as a docx) is not that
+    work, and earns no index (item 3996)."""
+    said: str = f" {_NON_WORD.sub(' ', fold_search(name))} "
     return " ".join(words for signals, words in TURKISH_INDEX if any(f" {signal} " in said for signal in signals))

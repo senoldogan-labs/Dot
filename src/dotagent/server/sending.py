@@ -21,15 +21,16 @@ _STALE_S: float = 120.0
 _KEPT_S: float = 86_400.0
 
 
-async def sent_target(store: Store, kind: SendingKind, key: str) -> str | None:
-    """The recorded result, if settled and still kept; this never takes an old claim over."""
-    return await store.settled_sent_target(f"{kind}:{key}", time.time() - _KEPT_S)
+async def sent_receipt(store: Store, kind: SendingKind, key: str) -> SentMessage | None:
+    """The recorded result, and when the message first came in, if settled and still kept; this never takes an old
+    claim over."""
+    return await store.settled_sent(f"{kind}:{key}", time.time() - _KEPT_S)
 
 
-async def settled_target(store: Store, kind: SendingKind, key: str | None) -> str | None:
-    """:func:`sent_target` of a message that may carry no key. Asked before a message is checked again: a file or a
+async def settled_receipt(store: Store, kind: SendingKind, key: str | None) -> SentMessage | None:
+    """:func:`sent_receipt` of a message that may carry no key. Asked before a message is checked again: a file or a
     model it names may be gone since its first sending was taken (item 3708)."""
-    return None if key is None else await sent_target(store, kind, key)
+    return None if key is None else await sent_receipt(store, kind, key)
 
 
 def accepted_send_error(kind: SendingKind, target: str, stage: str, error: Exception) -> StoreError:

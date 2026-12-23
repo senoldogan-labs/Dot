@@ -173,7 +173,20 @@ class _Handler(BaseHTTPRequestHandler):
         api_key: str = self.headers.get("x-goog-api-key", "")
         self.server.requests.append((self.path, api_key, body))
         if api_key != KEY:
-            self._send(401, "application/json", b'{"error": "Missing or invalid API key."}')
+            # As Google itself answers a key it does not know (measured, item 3191): HTTP 400, not 401, with the
+            # API_KEY_INVALID reason the classification reads — so this stand-in proves the real wire pauses the
+            # judge, and fails if that branch goes (item 3996).
+            refused: bytes = json.dumps(
+                {
+                    "error": {
+                        "code": 400,
+                        "message": "API key not valid. Please pass a valid API key.",
+                        "status": "INVALID_ARGUMENT",
+                        "details": [{"reason": "API_KEY_INVALID"}],
+                    }
+                }
+            ).encode()
+            self._send(400, "application/json", refused)
             return
         state: JsonValue = json.loads(str(body["input"]))
         questions: JsonValue = body["questions"]
@@ -406,7 +419,7 @@ async def test_a_refused_key_makes_the_judge_unavailable_for_the_cooldown_until_
     # A refused key is not retried, and nothing is asked while the judge is unavailable.
     assert (while_paused, len(service.requests) - before) == (1, 2)
     assert [event.data["reason"] for event in events] == ["key refused", "key refused"]
-    assert all(str(event.data["error"]).startswith("provider answered HTTP 401") for event in events)
+    assert all(str(event.data["error"]).startswith("provider answered HTTP 400") for event in events)
 
 
 _POSTS: list[JsonObject] = [

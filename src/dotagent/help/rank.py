@@ -23,7 +23,9 @@ _WORD: re.Pattern[str] = re.compile(r"[^\W_]+")
 # ``foo_bar`` no ``foo``); punctuation around it (``$x'i kullan``, ``use $x.``) is a boundary.
 _TOKEN: re.Pattern[str] = re.compile(r"(?<![\w-])\$?([a-z0-9]+(?:-[a-z0-9]+)*)(?![\w-])")
 # Words that say nothing of what a thing is for: English, and Turkish function words only (folded, so "için" is
-# "icin") — a Turkish verb is never one, as it can pick out the skill (item 3650).
+# "icin") — a Turkish verb is never one, as it can pick out the skill (item 3650). The Turkish "en", "mi", "ne",
+# "su" and "ya" are not here: each is also a word of another language a need may be phrased in, and dropping it
+# from every ranking cost more than its noise in a Turkish need (item 3996).
 _COMMON: frozenset[str] = frozenset(
     {
         "ama",
@@ -82,7 +84,6 @@ _COMMON: frozenset[str] = frozenset(
         "da",
         "de",
         "eger",
-        "en",
         "gibi",
         "hangi",
         "hic",
@@ -90,15 +91,11 @@ _COMMON: frozenset[str] = frozenset(
         "ile",
         "kadar",
         "ki",
-        "mi",
         "mu",
         "nasil",
-        "ne",
         "onu",
-        "su",
         "sunu",
         "ve",
-        "ya",
     }
 )
 _K1: float = 1.2

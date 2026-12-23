@@ -31,6 +31,9 @@ class InertManager:
         self.store = store
         self.calls = 0
 
+    async def answered_in_chat(self, thread_id: str, text: str, sent_at: float) -> None:
+        return None
+
     async def start_picked(
         self, goal: str, mode: RunMode, *_args: object, sent_claim: SentClaim | None = None, **_kwargs: object
     ) -> RunRecord:
@@ -140,7 +143,8 @@ async def test_queue_receipt_precedes_manager_notification(tmp_path: Path, cance
             message = await store.add_queued(
                 tid, "x", [], "chat", None, None, "standard", None, NO_PICKS, None, None, None, "ui", sent_claim=claim
             )
-            assert await store.settled_sent_target(f"queue:{KEY}", 0) == message.id
+            receipt = await store.settled_sent(f"queue:{KEY}", 0)
+            assert receipt is not None and receipt.target == message.id
             if cancel:
                 raise asyncio.CancelledError
             raise OSError("after admission")

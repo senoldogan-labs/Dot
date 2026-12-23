@@ -109,12 +109,10 @@ private func titled(_ name: String) -> String {
     name.split(whereSeparator: { $0 == "-" || $0 == "_" }).map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
 }
 
-/// Whether a tool belongs to a feature still unproven in docs/maturity.md.
+/// Whether a tool belongs to a feature still unproven in docs/maturity.md: only `show_cards` (charts and
+/// product cards) is both a tool the daemon still offers and unproven there. The names this once also
+/// listed (`add_proof`, `browser_extension_load`, `search_flights`, the `objective_`, `safari_` and
+/// `theme_` prefixes) name tools that no longer exist (item 3996).
 func isExperimentalTool(_ tool: String) -> Bool {
-    switch tool {
-    case "add_proof", "browser_extension_load", "search_flights", "show_cards":
-        true
-    default:
-        ["objective_", "safari_", "theme_"].contains { tool.hasPrefix($0) }
-    }
+    tool == "show_cards"
 }

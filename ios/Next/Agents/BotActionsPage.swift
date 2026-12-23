@@ -26,7 +26,7 @@ struct BotActionsPage: View {
                     header: nil,
                     footer: String(
                         localized: "Pick the actions it may use, or All actions for every one.",
-                        comment: "Bot actions: what to pick, and what saving nothing says")
+                        comment: "Bot actions: the section footer, what to pick")
                 ) {
                     ToggleRow(
                         systemImage: nil,
@@ -111,9 +111,10 @@ struct BotActionsPage: View {
         case .everyTool: tools = nil
         case .named(let names): tools = names
         case .nonePicked:
+            // Its own sentence, not the section footer's repeated at the top of the same screen (item 3996).
             problem = .other(String(
-                localized: "Pick the actions it may use, or All actions for every one.",
-                comment: "Bot actions: what to pick, and what saving nothing says"))
+                localized: "Nothing is picked. Pick at least one action, or All actions.",
+                comment: "Bot actions: saving with nothing picked"))
             return
         }
         saving = true

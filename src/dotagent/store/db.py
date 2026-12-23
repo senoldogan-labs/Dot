@@ -5050,14 +5050,17 @@ class Store:
         )
         await self._db.commit()
 
-    async def settled_sent_target(self, key: str, kept_after: float) -> str | None:
-        """Read a settled receipt without claiming, refreshing or re-sending a message."""
+    async def settled_sent(self, key: str, kept_after: float) -> SentMessage | None:
+        """Read a settled receipt, with when its message first came in, without claiming, refreshing or re-sending
+        it: a message sent again answers the choice cards asked by that first sending (item 3996)."""
         # A receipt is an acknowledgement: never expose an uncommitted target on this shared connection.
         async with self._write_lock:
             row: aiosqlite.Row | None = await self._one(
-                "SELECT target FROM sent_messages WHERE key = ? AND sent_at >= ?", (key, kept_after)
+                "SELECT sent_at, target FROM sent_messages WHERE key = ? AND sent_at >= ?", (key, kept_after)
             )
-            return None if row is None or row["target"] is None else str(row["target"])
+            if row is None or row["target"] is None:
+                return None
+            return SentMessage(key=key, sent_at=float(row["sent_at"]), target=str(row["target"]))
 
     async def claim_sent(self, key: str, now: float, stale_before: float, forget_before: float) -> SentMessage | None:
         """Take the key of a message the pages send for this sending, in one write: ``None`` when it is taken, else

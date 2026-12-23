@@ -467,6 +467,14 @@ async def test_a_stored_run_that_turns_on_the_safari_group_is_told_safari_contro
     assert not any(group_of(name) == "safari" for name in REGISTRY.tools)
 
 
+async def test_a_stored_run_that_turns_on_the_proof_group_is_told_the_proof_tool_was_removed() -> None:
+    """Item 3996: a run stored before the proof tool left may still call ``use_tools("proof")``; it gets one
+    sentence that names --proof instead, and the group is no longer among any run's groups."""
+    refused: ToolResult = await _use_tools("proof", None)
+    assert refused.is_error and refused.text.startswith("The proof tool was removed (item 3242)")
+    assert not any(group_of(name) == "proof" for name in REGISTRY.tools)
+
+
 async def test_a_stored_search_flights_call_meets_the_unknown_tool_refusal() -> None:
     """Item 3245: flight search is gone (item 3243), so a stored call of it is refused in one plain sentence,
     never a crash."""

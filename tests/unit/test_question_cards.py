@@ -33,10 +33,12 @@ from dotagent.agent.question_cards import (
     typed_by_the_owner,
 )
 from dotagent.core.types import JsonObject
-from dotagent.server import CLI_SOURCE, REVIEW_SOURCE, UI_SOURCE, VOICE_SOURCE
+from dotagent.server import CLI_SOURCE, REVIEW_SOURCE, UI_SOURCE, VOICE_SOURCE, routes_queue, routes_runs
+from dotagent.server.context import ServerContext
 from dotagent.server.routes_queue import _answered_task
+from dotagent.server.views import QueueMessageRequest, SteerRequest
 from dotagent.store.db import Store
-from dotagent.store.models import ApprovalRecord, RunRecord, ThreadRecord
+from dotagent.store.models import ApprovalRecord, RunRecord, SentClaim, ThreadRecord
 
 
 def test_the_card_keeps_the_message_that_answered_it_and_the_reason_it_was_closed() -> None:
@@ -217,5 +219,64 @@ async def test_a_typed_answer_resolves_the_pending_question_a_run_waits_on(tmp_p
         )
         await RunManager.answered_in_chat(cast(RunManager, manager), thread.id, "8431", time.time() + 1)
         resolve.assert_awaited_once_with(card.id, True, CHAT_DECIDER, "8431", None)
+    finally:
+        await store.close()
+
+
+async def test_a_message_sent_again_closes_the_cards_its_first_sending_left_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3996: a steer, or a message steered where it was sent, whose first sending placed it and then failed
+    before its cards closed is sent again to the settled receipt, which closes them as of the first sending; one
+    left in a queue still answers nothing."""
+    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
+    try:
+        thread: ThreadRecord = await store.create_thread("Colour", UI_SOURCE)
+        run: RunRecord = await store.create_run(
+            thread.id,
+            "Colour it.",
+            "task",
+            "ollama:x",
+            None,
+            UI_SOURCE,
+            "medium",
+            "standard",
+            None,
+            "ask",
+            False,
+            None,
+            None,
+        )
+        answered: list[tuple[str, str, float]] = []
+
+        class Manager:
+            async def answered_in_chat(self, thread_id: str, text: str, sent_at: float) -> None:
+                answered.append((thread_id, text, sent_at))
+
+        ctx: ServerContext = cast(
+            ServerContext, SimpleNamespace(runtime=SimpleNamespace(store=store), manager=Manager())
+        )
+        monkeypatch.setattr(routes_runs, "run_detail", AsyncMock(return_value=None))
+        monkeypatch.setattr(routes_queue, "queue_receipt", AsyncMock(return_value=None))
+        first_sent: float = time.time() - 60.0
+
+        async def settled(key: str, target: str) -> None:
+            assert await store.claim_sent(key, first_sent, first_sent - 120.0, first_sent - 86_400.0) is None
+            await store.settle_sent(SentClaim(key=key, sent_at=first_sent), target)
+
+        await settled("steer:steer-cards-000001", run.id)
+        await routes_runs._steer_run(ctx, run.id, SteerRequest(text="Blue", key="steer-cards-000001"))
+        await settled("queue:queue-cards-000001", f"steered:{run.id}")
+        await routes_queue._place_message(
+            ctx, thread.id, QueueMessageRequest(text="Green", key="queue-cards-000001", steer=True)
+        )
+        # The bare run id a sending that failed before it was settled leaves.
+        await settled("queue:queue-cards-000003", run.id)
+        await routes_queue._place_message(
+            ctx, thread.id, QueueMessageRequest(text="Red", key="queue-cards-000003", steer=True)
+        )
+        await settled("queue:queue-cards-000002", "que_waiting")
+        await routes_queue._place_message(ctx, thread.id, QueueMessageRequest(text="Later", key="queue-cards-000002"))
+        assert answered == [(thread.id, text, first_sent) for text in ("Blue", "Green", "Red")]
     finally:
         await store.close()

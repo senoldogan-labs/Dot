@@ -1,5 +1,6 @@
 {
   "Pick the actions it may use, or All actions for every one.": "Kullanabileceği eylemleri seç ya da hepsi için Tüm eylemler'i aç.",
+  "Nothing is picked. Pick at least one action, or All actions.": "Hiçbir eylem seçili değil. En az bir eylem seç ya da Tüm eylemler'i aç.",
   "Every action, and any added later": "Her eylem ve sonradan eklenenler",
   "No longer offered": "Artık sunulmuyor",
   "No longer offered. Your Mac refuses it: it does not exist there. Untick it to save.": "Artık sunulmuyor. Mac'in bunu reddediyor, çünkü orada yok. Kaydetmek için kapat.",

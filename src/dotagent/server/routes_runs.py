@@ -79,7 +79,7 @@ from dotagent.server.changes import ChangesView, chat_changes, chat_runs
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import local_hosts
 from dotagent.server.routine_results import routine_results, usage_results
-from dotagent.server.sending import accepted_send_error, send_once, settled_target
+from dotagent.server.sending import accepted_send_error, send_once, settled_receipt
 from dotagent.server.stop_events import stop_channel
 from dotagent.server.stream import (
     UNREAD_BY_PAGES,
@@ -144,6 +144,7 @@ from dotagent.store.models import (
     ScheduleOptions,
     ScheduleRecord,
     SentClaim,
+    SentMessage,
     TeamRecord,
     ThreadRecord,
     chat_team,
@@ -372,12 +373,12 @@ async def _after_run_admission(ctx: ServerContext, run: RunRecord, request: Star
 
 async def _taken_before(ctx: ServerContext, sent: StartRunRequest, making_loops: asyncio.Lock) -> RunRecord | None:
     """The run ``sent`` started when it came before with its key, and its loop, which may not have been made then."""
-    settled: str | None = await settled_target(ctx.runtime.store, "run", sent.key)
-    if settled is None:
+    settled: SentMessage | None = await settled_receipt(ctx.runtime.store, "run", sent.key)
+    if settled is None or settled.target is None:
         return None
     if sent.loop is not None:
-        await _make_loop(ctx, making_loops, settled, sent.loop, sent.goal)
-    return await ctx.runtime.store.get_run(settled)
+        await _make_loop(ctx, making_loops, settled.target, sent.loop, sent.goal)
+    return await ctx.runtime.store.get_run(settled.target)
 
 
 async def _start_run(ctx: ServerContext, sent: StartRunRequest, making_loops: asyncio.Lock) -> RunRecord:
@@ -606,9 +607,12 @@ async def _steer_run(ctx: ServerContext, run_id: str, request: SteerRequest) -> 
     choice cards of the run's chat (item 2683)."""
     store: Store = ctx.runtime.store
     run: RunRecord = await store.get_run(run_id)
-    settled: str | None = await settled_target(store, "steer", request.key)
-    if settled is not None:
-        return await run_detail(ctx, settled)
+    settled: SentMessage | None = await settled_receipt(store, "steer", request.key)
+    if settled is not None and settled.target is not None:
+        # Sent again: the cards its words answered close now, as of the first sending (item 3996), whose later
+        # write may have failed after the steer was placed and before they closed.
+        await close_answered_cards(ctx.manager, run.thread_id, request.text, settled.sent_at, UI_SOURCE)
+        return await run_detail(ctx, settled.target)
     files: tuple[StoredAttachment, ...] = await load_attachments(ctx.runtime.workspace, request.attachments)
 
     sent_at: float = time.time()
