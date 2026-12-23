@@ -1,9 +1,9 @@
 """The chat's own choices for a message that leaves them out (item 2071).
 
 A chat keeps what its composer shows for its next message (``ChatChoices``, item 199): the model the owner picked, its
-reasoning level, the speed, the approval mode and goal mode. The web composer sends them with every message; the
-iPhone's follow-up sends none of them, and a message that named no model started on the daemon's default model, not the
-one the chat showed (a chat on Claude Haiku 5.5 ran three times on DeepSeek). So a message to a chat takes each choice
+reasoning level, the speed, the approval mode and goal mode. The iPhone's follow-up sends none of them, and a message
+that named no model started on the daemon's default model, not the one the chat showed (a chat on Claude Haiku 5.5 ran
+three times on DeepSeek). So a message to a chat takes each choice
 it leaves out from the chat, and a choice it names, ``null`` too (the daemon's default), stays its own. A resume starts
 on the chat's model as well, when the chat names another model than the run it resumes: the owner picked it since.
 """

@@ -27,8 +27,6 @@ MACOS_IMPORTS: dict[str, str] = {
     "test_desktop.py": "AppKit (pasteboard and real desktop input)",
     "test_desktop_background.py": "AppKit (desktop session and windows)",
     "test_desktop_speed.py": "AppKit (desktop session and input)",
-    "test_file_panel.py": "AppKit (Mac applications in the file panel)",
-    "test_snapshots.py": "AppKit/Quartz (snapshot service and keyboard tap)",
     "test_watch_quality.py": "CoreMedia (capture stream)",
 }
 
@@ -87,17 +85,6 @@ class _UnavailableDesktop:
         pass
 
 
-class _UnavailableSnapshots:
-    def __init__(self, _config: object, _bus: object) -> None:
-        pass
-
-    async def start(self, *_: object) -> None:
-        pass
-
-    async def stop(self) -> None:
-        pass
-
-
 def _linux_folder_path(folder: str) -> Path | None:
     """Resolve the opened directory with procfs in place of macOS F_GETPATH; do not follow the final symlink."""
     try:
@@ -136,10 +123,7 @@ def install_linux_smoke_stand_ins(patch: pytest.MonkeyPatch) -> None:
 
     desktop = ModuleType("dotagent.desktop.session")
     desktop.__dict__["DesktopSession"] = _UnavailableDesktop
-    snapshots = ModuleType("dotagent.desktop.snapshots")
-    snapshots.__dict__["SnapshotService"] = _UnavailableSnapshots
     patch.setitem(sys.modules, desktop.__name__, desktop)
-    patch.setitem(sys.modules, snapshots.__name__, snapshots)
     patch.setattr(paths, "_folder_path", _linux_folder_path)
     patch.setattr(pictures, "_opened_path", _linux_opened_path)
     patch.setattr(runtime, "check_sandbox", _no_seatbelt_preflight)

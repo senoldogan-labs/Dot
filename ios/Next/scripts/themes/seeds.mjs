@@ -1,5 +1,4 @@
 // The seed colours of the phone's generated themes in hex. Graphite is authored in Swift instead.
-// Keep the shared seeds in parity with the web while both surfaces ship (tests/js/phonethemes.test.js).
 // Columns, in each row: the three surfaces, the four inks, action/label, and warning/failure.
 const ROLES = [
   "--bg", "--surface", "--surface-2",

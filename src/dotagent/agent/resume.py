@@ -374,8 +374,8 @@ def held_back(call: InterruptedCall) -> bool:
 
 
 def resumes_on_start(run: RunRecord, newest_run_id: str | None, calls: Sequence[InterruptedCall]) -> bool:
-    """Whether the daemon resumes ``run`` on its own when it starts: a run of the web UI that may be resumed and that
-    no cut call holds back (:func:`held_back`, item 1854). A call that finished is reported with its result and one
+    """Whether the daemon resumes ``run`` on its own when it starts: a run the owner started that may be resumed and
+    that no cut call holds back (:func:`held_back`, item 1854). A call that finished is reported with its result and one
     that had not started did nothing, so neither counts. A run that the command line, a schedule or an evaluation
     started waits for the owner, and so does a resumed run: a run that brings the daemon down is not resumed again and
     again."""

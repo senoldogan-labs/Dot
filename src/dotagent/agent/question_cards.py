@@ -1,7 +1,7 @@
 """The life of a question card (item 2683): a question ``ask_user`` (or a ``finish``) left on the chat, from open to how
 it ended. The card is an approval record (``ApprovalStatus``); how a card that is no longer open ended is read from its
-status and who decided it, so the states live here, in one place, and the page mirrors them
-(``static/js/cardstate.js``):
+status and who decided it, so the states live here, in one place, and the phone mirrors them
+(``QuestionCards.swift``):
 
 - ``open``: it waits for the owner (``pending`` or ``left``);
 - ``answered``: the owner tapped an option or wrote an answer on the card, or wrote in the chat instead of pressing it

@@ -145,8 +145,8 @@ def grant_hint(pane: Pane) -> str:
         who = "the app that runs Dot"
     return (
         f"Open System Settings > Privacy & Security > {PANE_TITLES[pane]} and switch on "
-        f"{who}, then start it again. Settings › System › Permissions in the web UI "
-        "asks macOS, opens the pane and starts the service again; `dotx desktop setup` opens the pane in a terminal, "
+        f"{who}, then start it again. Dot Pair asks macOS, opens the "
+        "pane and starts the service again; `dotx desktop setup` opens the pane in a terminal, "
         "`dotx service permissions` for the service."
     )
 

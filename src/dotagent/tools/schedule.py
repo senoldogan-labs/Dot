@@ -194,7 +194,7 @@ def chat_options(run: RunRecord, choices: ChatChoices | None, made_by_run: RunMa
     ``choices`` (those its first run started with, until the owner picked others), else as ``run`` started, its chat's
     runs being older than kept choices; and in that chat, as its agent (item 463), within that agent's bounds, or as
     Dot. They are the owner's choices, never the model's: the model names no agent. ``made_by_run`` says who wrote its
-    goal (item 2611): ``None`` for the owner's (a loop, a taught task), the owner's words of the run for a run's."""
+    goal (item 2611): ``None`` for the owner's (such as a loop), the owner's words of the run for a run's."""
     if choices is None:
         return ScheduleOptions(
             model=run.model,

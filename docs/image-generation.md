@@ -10,15 +10,14 @@ until you turn it on in `config.toml` (read when the daemon starts):
 enabled = true
 ```
 
-Pictures already made still show in the conversation and on the phone either way.
+Pictures already made still show in the conversation either way.
 
 Dot makes a picture with the tool `generate_image` (item 1969, in the tool group `images`): a logo, a diagram, a social
 card, a cover, an icon, a simple illustration, a chart, or a photo-like image. The PNG is saved in the run's workspace
-at the path the run gives, and it shows in the conversation where it was made, at the conversation's width; a press
-opens it full size; the tool's row above it keeps no thumbnail of its own. In Dot Next the picture stands in the tool's
-row, among the steps a finished run folds. Once the run ended, every picture it made (and the runs it delegated to, as
-far as the chat shows them) stands again in one strip of thumbnails under its answer, on the web and in Dot Next alike
-(item 2432): in the order they were made, each once, swiped or scrolled sideways, each opening full size. A picture
+at the path the run gives. In the conversation the picture stands in the tool's row, among the steps a finished run
+folds. Once the run ended, every picture it made (and the runs it delegated to, as
+far as the chat shows them) stands again in one strip of thumbnails under its answer (item 2432): in the order they were
+made, each once, swiped sideways, each opening full size. A picture
 the run only read or a screenshot is not in it. It takes **no key of its own**: a picture is drawn by Dot's own browser,
 and a photo uses a key you already have.
 
@@ -72,7 +71,7 @@ picture model, so no dollars are estimated).
 
 ## Editing a picture you attached
 
-Attach a picture to a message, on the web or in Dot Next, and ask for a change ("remove the background", "make it
+Attach a picture to a message and ask for a change ("remove the background", "make it
 brighter", "put a hat on him"): the run calls `generate_image` with `photo` (the change asked) and `image` (the
 attachment), the same tool, model and key as a photo (item 2911). The picture and the words go to Gemini in one
 `generateContent` call: the words are the first part of the request and the picture the second, as `inlineData`. The

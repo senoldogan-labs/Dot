@@ -1,39 +1,28 @@
 # Apps, MCP servers, skills and plugins
 
-## Settings › Plugins and Connectors
+## Plugins and connected apps
 
 **Experimental (Deneysel).** The unproven connectors below are labelled in [Maturity](maturity.md).
 
-**Plugins** and **Connectors** (items 278, 289, 316, 401, 542, 545 and 1336; before item 1336 the three tabs of
-a page called **Customize**) are pages of the settings, under **Connections** in their nav: **Plugins**, the gallery of the
-plugins Dot installs ([Settings › Plugins](#settings--plugins)); and **Connectors**, the services Dot works with ([Settings ›
-Connect apps](#settings--connectors)), which [Connect apps](#connect-apps) in the sidebar's foot opens. Each opens with the
-same head (items 545, 946 and 1336): a line on what the page holds, then its search with its controls beside it on one row;
-its name is the breadcrumb in the bar. The addresses are `#/settings/plugins` and
-`#/settings/connectors`, and a plugin's or a service's own page is under them (`#/settings/plugins/<id>`,
-`#/settings/connectors/<id>`). The old addresses lead there: `#/customize` and `#/customize/plugins` to Plugins, `#/connect`
-to Connectors, old Skills bookmarks to Plugins, and a service's page at the address it had before item 542, `#/customize/plugins/<service>`, to
-Connectors too, since the gallery's plugins took that name; but for the four services whose gallery plugin has the same
-name (Cloudflare, Supabase, MongoDB and Hugging Face), where that address opens the plugin's page.
+**Plugins** (items 278, 289, 316, 401, 542, 545 and 1336) is the gallery of the plugins Dot installs
+([below](#settings--plugins)), and **Connect apps** holds the services Dot works with
+([below](#settings--connectors)). In Dot Next, Connect apps opens from Settings, and **Manage plugins** in it, or
+**Plugins** under Settings › Access, opens the gallery.
 
 <a id="settings--plugins"></a>
 
-## Settings › Plugins
+## Settings › Access › Plugins
 
 **Experimental (Deneysel).** See [Maturity](maturity.md).
 
-**Plugins** (item 542) is the gallery of the plugins Dot installs, after Qoder's page: a head that says what a plugin
-is, with the search (it reads the names, the publishers, the kinds and the names of the skills); **New & noteworthy**,
-the plugins the gallery features; and **All plugins**, with **All**, **Featured** and **Installed** (each with its
-count) and an order, **Popular** (the stars its repository had when it was pinned) or **Newest** (when the gallery took
-it). A plugin's card has its mark, its name with a check when its publisher makes what its skills are about, who
-publishes it, its kind and how many skills it brings, what it does, and **Install**, or **Installed** with a Remove. A
-card opens the plugin's own page: the skills it brings, the repository and the commit Dot pins, its licence, its stars
-and since when the gallery has it. A plugin with no logo wears a skill's puzzle piece (item 537), in the theme's ink on
-the quiet tile every mark stands on (item 946). On a phone New & noteworthy is a row that scrolls sideways, and the
-plugins of **All plugins** (Installed's among them, "Not from the gallery" a row of the list) stand as one list in one
-frame, a hairline between the rows, as Connectors' services do (items 1266 and 1269). `GET
-/api/plugin-gallery` lists the plugins with where each stands (`available`, `installed`, or `taken` when a plugin of
+**Plugins** (item 542) is the gallery of the plugins Dot installs. Dot Next lists them by popularity (the stars a
+repository had when it was pinned), with a search and **Featured**, **All** and **Installed** chips (item 3614). Each
+row
+names the publisher and marks where the plugin stands, with **Install** or **Remove**, and opens the plugin's own page:
+its marks, stars, category, what it does, the skills it brings, the installed commit and the gallery's, and its
+homepage.
+`GET /api/plugin-gallery` lists the plugins with where each stands (`available`, `installed`, or `taken` when a plugin
+of
 Dot's has its name) and the plugins Dot reads that are not the gallery's, which **Installed** lists under "Not from the
 gallery", with a Remove for one in Dot's own plugins folder.
 
@@ -64,9 +53,9 @@ that cannot be downloaded and a name Dot has a plugin of already are refused (40
 reads its plugins again: the runs that start after are offered the new skills, with no restart. **Remove** moves the
 plugin's folder to the Trash (item 497) and Dot reads its plugins again, so its skills leave the runs that start after.
 When a newer Dot moves the pin of a plugin you installed, the runs keep reading the skills of the commit installed, and
-the card's badge reads **Older version** in place of Installed (the state `outdated`, with `installed_commit`; the
-plugin's page says which commit its files are from): Install is refused while the folder is there, so Remove it and
-Install it again to take the new pin (item 558).
+the plugin is marked **Older version** (the state `outdated`, with `installed_commit`; its page says which commit its
+files are from): Install is refused while the folder is there, so Remove it and Install it again to take the new pin
+(item 558).
 Two plugins may bring a skill of the same name (UI/UX Pro Max and Product Design a `design-system`, Product Management
 and Marketing a `competitive-brief`): the first read keeps its name, and the other is offered as `<plugin>-<skill>`
 (`ui-ux-pro-max-design-system`), as a plugin's MCP server is named (item 817; it was left out before). So is a plugin's
@@ -79,18 +68,17 @@ same asks as anything else the run does ([Safety](safety.md)).
 
 ### Plugins proposed for you
 
-**Proposed for you** (items 710-712) stands at the top of Settings › Plugins. By default Dot checks for new plugins
-and updates on Mondays at 03:30 in `[scheduler] timezone`. Set `[scout] time` to a weekday and time such as
-`"Fri 03:30"` for a different weekly schedule, a time such as `"03:30"` for a daily look, or `"off"` to stop
-scheduled looks. Existing time settings still apply. A scheduled look whose time passed while Dot was off is
-caught up once when Dot starts again (item 3286); older looks that collapse into that one are logged as missed.
+A scout proposes new plugins and updates (items 710-712). Dot Next lists them under **Plugins** on the Activity screen
+(Dot's profile › Activity). By default Dot checks on Mondays at 03:30 in `[scheduler] timezone`. Set `[scout] time` to a
+weekday and time such as `"Fri 03:30"` for a different weekly schedule, a time such as `"03:30"` for a daily look, or
+`"off"` to stop scheduled looks. Existing time settings still apply. A scheduled look whose time passed while Dot was
+off
+is caught up once when Dot starts again (item 3286); older looks that collapse into that one are logged as missed.
 
-Each proposal waits for your Install, Update or Skip. **Look now** starts a look immediately. The line under the
-title shows the last look and its outcome. Proposals the scan or the review refused appear under the cards with the
-reason.
-When GitHub refuses a saved token with a 401, Dot ends the look and asks you to renew the token in Settings ›
-Connect apps. Dot also tells you when GitHub answered none of the requests in a look (item 1215). The notification's
-title is localized and its text is in English.
+Each proposal waits for your Install, Update or Skip. When GitHub refuses a saved token with a 401, Dot ends the look
+and
+asks you to renew the token (in Dot Pair, **Set up on this Mac** › **Connected apps**). Dot also tells you when GitHub
+answered none of the requests in a look (item 1215). The notification's title is localized and its text is in English.
 
 A plugin whose archive GitHub will never hand over under that commit (larger than 100 MB, or an answer 404 or 410
 for it), or whose archive breaks the caps Install checks, is counted "unusable" and written to what the look has seen,
@@ -152,24 +140,27 @@ work.
 5. **The fit**: how near the plugin's skills are to the goals you gave Dot lately (by meaning with the memory's
    embeddings on, by shared words otherwise), shown as "Fits your work".
 
-**A proposal's card** shows whether it is new or an update, who publishes it and how far that source is trusted, its
-risk (its reason on the badge) and what it does; under **Details** (item 1136) stand why in the review's words, what it
-**Needs:**, its fit, where it comes from (the repository at the commit checked), its licence and stars, its skills, the files an update changes and
-everything the scan found. **Install** (`POST /api/plugin-scout/{id}/install`) installs exactly the commit and the files
-that were checked, through the gallery's own install: files that differ install nothing. The plugin then joins the
-gallery's list, and one you remove there installs again from it, at the same commit and files. **Skip** (`POST
-/api/plugin-scout/{id}/skip`) takes it away, and the look does not propose that plugin again, whichever source names it
-(a plugin is its repository and its folder there; a skipped update: not that commit). An Install under way holds the
-proposal, so a Skip or an Install of another tab meanwhile finds none waiting.
+**A proposal** opens as a sheet with its publisher and how far that source is trusted, what it does, why it fits, what
+it
+**needs** and its skills; **Install** asks first when the review rates its risk medium or high, and **Skip** takes it
+away. `GET /api/plugin-scout` also carries the review's reason, the repository at the commit checked, its licence and
+stars, the files an update changes and everything the scan found. **Install** (`POST /api/plugin-scout/{id}/install`)
+installs exactly the commit and the files that were checked, through the gallery's own install: files that differ
+install
+nothing. The plugin then joins the gallery's list, and one you remove there installs again from it, at the same commit
+and files. After **Skip** (`POST /api/plugin-scout/{id}/skip`) the look does not propose that plugin again, whichever
+source names it (a plugin is its repository and its folder there; a skipped update: not that commit). An Install under
+way holds the proposal, so a Skip or an Install of another device meanwhile finds none waiting.
 
 **Updates**: at each look Dot also looks at the newest commit of the plugins it installed from the gallery or from a
 proposal, those looked at longest ago first (at most `updates_per_night`). When the files of its skills changed there,
-the new files are scanned and reviewed as above, and the card says which files change; an update passes the rules a new
+the new files are scanned and reviewed as above, and the proposal names the files that change; an update passes the
+rules a new
 plugin passes, of the tier it was installed from (a repository whose licence changed, that was archived, or a community
 one under 200 stars has none proposed), and one whose review did not come is looked at again the next look. **Update**
 (`?kind=update`) keeps the version it replaces in `<home>/plugins/.previous/<id>`, which Dot does not read as a plugin,
-and is refused when the installed version is no longer the one the update was found against. The plugin's card then
-reads **Updated**, with **Revert** (`POST /api/plugin-gallery/{id}/revert`), which puts the earlier version back and
+and is refused when the installed version is no longer the one the update was found against. The plugin then offers
+**Revert** (`POST /api/plugin-gallery/{id}/revert`), which puts the earlier version back and
 moves the updated one to the Trash; only while the version installed is the update Dot took (a plugin removed and
 installed again has none, and Revert answers 409). An update whose plugin is no longer installed at the version it was
 found against (reverted, removed, or installed again at another) can no longer be taken: it is not shown or counted, the
@@ -177,7 +168,7 @@ scout marks it failed and checks the installed version on its next look.
 
 **The morning brief** says how many proposals wait (only the numbers: a plugin's name is a stranger's words, which the
 brief does not quote). `GET /api/plugin-scout` lists the proposals, the refused ones, the last look and whether one is
-under way; `POST /api/plugin-scout/look` starts one.
+under way.
 
 **Limits** (`[scout]`): `leads_per_night` (25) plugins and `updates_per_night` (20) updates per look, `minutes` (30) for
 the whole look, `review_timeout_s` (120) for each review. Without the GitHub token of Settings › Connect apps, GitHub
@@ -186,7 +177,7 @@ look of five took 17 requests and 10 seconds), so a look with many plugins insta
 are left from each answer and ends when two are, before GitHub refuses one (its summary says "out of GitHub's
 requests"): what it did not reach comes first the next look. With the token, 5,000 an hour. A plugin a catalogue pins
 at a commit already looked at is left out before any request, and the scout checks the others in order of oldest look first. A look runs one at a time. The emergency stop
-ends one under way at its next plugin, keeps the next from starting and refuses Look now (409), and a look that was cut
+ends one under way at its next plugin, keeps the next from starting, and a look that was cut
 off stores nothing, so the next one looks at the same plugins again. A look stores what it found over the proposals as
 they are when it ends: an Install, Skip or Revert you made while it looked stays as you made it. One plugin whose files
 cannot be read is counted as failed, and the others go on.
@@ -198,38 +189,22 @@ installed without you.
 
 ## Settings › Connect apps
 
-**Connectors** lists 156 services with a search, **Connected** and **All** (each with its count) and **Check again** in
-its head, the accounts under it, and the sections as chips (item 545), one showing its section alone: Popular, Password
-managers (item 493), Code, Design, Data, Research, Communication, Productivity, Business, Support and This Mac (item
-492), each titled with its count. The page opens on the Popular chip (item 1000: every section at once ran to 43,000
-px on a phone), with a line under it that counts the rest; the chip All, another chip, a search (which looks in every
-section, and lists under the services the skills and the installed plugins it finds, with links to the plugins, item
-2473) or Connected lists them. Popular stands up as Plugins' New & noteworthy does, four cards a row (two on a
-narrower window); on a phone its cards are rows as the other sections' are, the mark beside the words (item 604), and
-since item 1266 the services stand as one list in one frame, a hairline between the rows, as Grok Bot's apps sheet: a
-mark, a name with a single line of what it does, its button at the right, and the badge of where it stands kept. Each
-card has the service's mark, what Dot does with it, how it connects (Sign in, Key, Open to all, On this Mac, On this Mac · Key; and by Connected app,
-Mac app, Dot's browser, Synced folder or 1Password), where it stands, and its first step
-in words on the line of its name (**Add**, **Allow**, **Sign in**, **Connect**); a card
-opens the service's own page: each way it connects, with where it stands and its step, the **Actions** of its connected
-app once it is ready, and **Where its data goes**. **Check again** reads them all anew. `GET /api/plugins` returns the listings
-(`connections/directory.py`).
+**Connect apps** lists 156 services with a search (which also finds skills and installed plugins, item 2473) and the
+sections as chips (item 545): Featured, Password managers (item 493), Code, Design, Data, Research, Communication,
+Productivity, Business, Support and This Mac (item 492), beside the iPhone's own permissions. With no chip chosen it
+shows the featured services, Dot's built-in web research switch and then every section. Each row has the service's mark,
+its name, a line of what Dot does with it and a button of where it stands (**Connect**, **Connecting**, **Authorize**,
+**Connected**); a row opens the service's detail: what it does, the accounts it is connected as, each way it connects,
+and Connect or Disconnect. `GET /api/plugins` returns the listings (`connections/directory.py`).
 
-Each tile's mark is the service's logo, drawn in one colour, the theme's ink, on a quiet tile a step up from the card
-(item 946): the file's shape alone, drawn inline in that ink (item 959; a mask of the file, as before, blinked in
-Dot.app whenever the page repainted, a key typed in the composer among it), so that a logo reads the same in every look
-and scheme and no brand's colours show. Each file is read once a page and every mark of it drawn from that (`inked.js`,
-which draws a model provider's mark so too, as the composer's model pill wears it), keeping only the elements that draw
-a shape. The logos are packaged in `server/assets/icons/plugins` and served at `/icons/plugins/<name>`: Simple Icons'
-symbol (version 16.36.0, CC0) for every brand it draws, and [gilbarbara/logos](https://github.com/gilbarbara/logos) (CC0)
-for the rest (Slack, Microsoft, OpenAI, AWS and twenty more); `assets/icons/plugins/LICENSE` names the files, their
-source and commit, and the brands' guidelines. A mark identifies its service and nothing more. A service with no logo (the applications of this
-Mac, DeepWiki, Context7, Jina, Mobbin, Parallel, Plain, MailerLite, Klaviyo, Honeycomb, Attio and Granola among them;
-Cal.com's symbol is its wordmark, too small to read) wears the icon of the interface it was given, else the plug, in the
-same ink on the same tile. A server added by hand wears the mark of the service it is one of, and the composer's menus
-draw a server and its tools with the same mark (item 477); a server's or an account's chip in the composer and under a
-message wears it in the chip's own colour, and an account's chip names its provider (Google, Microsoft) rather than its
-address, which its title keeps (item 946).
+Each mark is the service's logo, drawn in one colour on a quiet tile (item 946), so that no brand's colours show. The
+logos are Simple Icons' symbol (version 16.36.0, CC0) for every brand it draws, and
+[gilbarbara/logos](https://github.com/gilbarbara/logos) (CC0) for the rest (Slack, Microsoft, OpenAI, AWS and twenty
+more); `server/assets/icons/plugins/LICENSE` names the files, their source and commit, and the brands' guidelines. A
+mark
+identifies its service and nothing more. A service with no logo (the applications of this Mac, DeepWiki, Context7, Jina,
+Mobbin, Parallel, Plain, MailerLite, Klaviyo, Honeycomb, Attio and Granola among them; Cal.com's symbol is its wordmark,
+too small to read) wears a glyph.
 
 **Item 535** brought 84 MCP servers more, each tried first as Dot reaches it (`mcp/catalogue.py` says how and what was
 left out with why). Code: Vercel (whose server lets Dot register now), Sourcegraph, grep.app, Xcode (Xcode's own
@@ -245,7 +220,8 @@ Close, Customer.io, beehiiv, Mercury, Ramp and Greenhouse. Support: Help Scout. 
 this Mac has: Kubernetes your kubeconfig, Azure `az login`, AWS `~/.aws`, Xcode the Xcode that is open; a DuckDB query
 reads and writes the files it names and may attach another database, and MarkItDown reads the files you name, as any
 server you add reaches what its process reaches. Redis, ClickHouse, Neo4j and Qdrant are not in it yet: each takes an
-address and a user besides its password, and the page asks for secrets alone, which Dot keeps in its `.env` and masks
+address and a user besides its password, and a service's form asks for secrets alone, which Dot keeps in its `.env` and
+masks
 wherever their words appear (`localhost` too); they are added by hand under `[[mcp]]` until the catalogue has settings
 that are not secrets. Square waits too: its tools take payments, and only a tool whose name says it pays is read as a
 payment (item 2140, below), so a call of one named otherwise would stop for you only as far as its server declares that
@@ -271,18 +247,9 @@ same way (`args = ["-y", "some-mcp-server@1.2.3"]`).
 
 ### Connect apps
 
-**Connect apps** (items 492 and 545), at the foot of the sidebar over your account's row (item 999), on the sidebar's
-own ground, opens Settings › Connect apps, which it stands for while it is open, wearing the logos of four
-services (three until item 959): those whose servers are ready, the first by name and each service once, the same ones
-while they stay connected (item 853; item 509 turned them every few seconds), only a service's own logo, not the icon
-or the plug of a server with none, nor Dot's own; and while fewer are ready, the services most connect first (Google,
-GitHub, Slack, Notion), as what it leads to. It opened the services
-in a dialog of their own until item 545, which gave the page the dialog's chips and its steps in words, so that the
-services have one place, in the look of Plugins. On a phone the button is a round one at the foot of the list of
-chats. The services, where they stand and their steps are `static/js/catalogue.js`'s.
-
-Search Settings for "plugins" or "install extensions" to find **Connect apps** on the web or iPhone, then choose
-**Manage plugins**. Access still shows plugin status, and a web bookmark to the Plugins page still opens it directly.
+**Connect apps** (items 492 and 545) opens from Settings, the home and the composer of Dot Next. Searching Settings for
+"plugins" or "install extensions" finds it too; choose **Manage plugins** in it for the gallery. Access shows plugin
+status.
 
 ### 1Password
 
@@ -291,31 +258,30 @@ a password or a one-time code (see [Secrets](safety.md)). Dot reads 1Password th
 and through a service account, which reads only the vaults shared with it, as 1Password's own guidance has an agent
 work:
 
-Dot Pair connects it too, under **Set up on this Mac**.
+Dot Pair connects it, under **Set up on this Mac**.
 
 - **Connect 1Password** makes the vault "Shared with Dot" and a service account that only reads it, with your own
   `op` signed in through the 1Password app (Settings › Developer › Integrate with 1Password CLI), which asks you first.
-  Without the app (`op` alone, as Homebrew installs it, signs in to no account) Connect cannot work, and the page and
-  Connect say so (item 791): 1Password is not needed then, since Dot's own vault (Settings › Vault) keeps your logins in
-  the Mac's Keychain and fills them; a service account key still connects.
-- **Use a service account key instead** takes one you made at 1password.com, asked for in a dialog (item 615).
+  Without the app (`op` alone, as Homebrew installs it, signs in to no account) Connect cannot work, and says so
+  (item 791): 1Password is not needed then, since Dot's own vault (Settings › Access › Vault) keeps your logins in the
+  Mac's Keychain and fills them; a service account key still connects.
+- Or paste a service account key that you made at 1password.com (item 615).
 
-Either way Dot keeps the token in its `.env` (`DOT_ONEPASSWORD_TOKEN`), and the page says how many logins the vaults
-hold. Move the logins a run may use into the vault; your other vaults stay out of its reach. **Disconnect** forgets the
-token; the vault and the service account stay in 1Password, whose page removes them.
+Either way Dot keeps the token in its `.env` (`DOT_ONEPASSWORD_TOKEN`). Move the logins a run may use into the vault;
+your other vaults stay out of its reach. **Disconnect**, in Connect apps, forgets the token; the vault and the service
+account stay in 1Password, whose page removes them.
 
 While it is connected, a run that may act gets `browser_logins`, the logins' titles and websites, and
 `browser_fill_login`, which fills one into the current page. Dot fills only on the login's own site (a sign-in host of its
 domain too, item 2318), asks you before each fill in every mode but `yolo`, and masks the values in everything the
 browser and web tools give back.
 
-Dot keeps logins, cards and contact details of its own too, in Settings › Vault (item 621, see [Dot's own
+Dot keeps logins, cards and contact details of its own too, in Settings › Access › Vault (item 621, see [Dot's own
 vault](daemon.md#settings--vault)); its logins are listed and filled by the same tools, beside 1Password's.
 
 A service Dot has no way to reach is not listed: Canva (its MCP server lets in approved clients only, and its page told
-Dot's "Unsupported client" on 2026-10-22), Asana and Box (clients registered by hand) left Connectors with item 542,
-where they said **Not tried yet** and offered nothing to do. Vercel's server, which let in approved clients only, lets
-Dot register since item 535. Figma reads through Framelink's server with your access token instead of Figma's own,
+Dot's "Unsupported client" on 2026-10-22), Asana and Box (clients registered by hand). Vercel's server lets Dot register
+(item 535). Figma reads through Framelink's server with your access token instead of Figma's own,
 which refused Dot's registration, and Atlassian either through its own server, signed in (your organization's admin may
 have to let it in), or through `mcp-atlassian` with an API token (item 413). Google's Workspace servers register no
 client either: Gmail, Google Drive and Google Calendar are listed since item 2112, each signed in to with an OAuth client
@@ -327,23 +293,23 @@ The ways a service connects:
 
 - **Mac app** (This Mac): Mail, Calendar, Notes, Reminders, Messages, Contacts, Excel, Word, PowerPoint and Outlook.
   macOS lets an app send Apple events to another only once you have said yes to its question (Privacy & Security ›
-  Automation), so a tile says **Allowed**, **Not asked yet**, **Refused**, **Not checked** or **Not installed**. macOS
-  tells about an application only while it runs: while one is closed, its tile keeps the last answer macOS gave about
-  it (item 288), kept for the program macOS asks for Dot, and says **Not checked** only when there is none. **Allow**
-  asks macOS, which shows its question on the Mac; an application that is not open is opened hidden first, without
-  coming to the front. The page waits a minute for your answer, then says that the question waits on the Mac. After a
-  no macOS does not ask again: **Open System Settings** opens the Automation pane, and the service's page says what to
-  switch on there, under the program macOS asks for Dot: Dot for the service, else the app Dot was started from
-  (Terminal, iTerm, Claude).
+  Automation), so each application is allowed, not asked yet, refused, not checked or not installed. macOS tells about
+  an application only while it runs: while one is closed, Dot keeps the last answer macOS gave about it (item 288), kept
+  for the program macOS asks for Dot, and it is not checked only when there is none. **Connect** asks macOS, which shows
+  its question on the Mac; an application that is not open is opened hidden first, without coming to the front, and
+  Connect apps says to finish on your Mac until you answer. After a no macOS does not ask again: switch it on in the
+  Automation pane of System Settings, under the program macOS asks for Dot: Dot for the service, else the app Dot was
+  started from (Terminal, iTerm, Claude).
 - **Synced folder**: OneDrive, whose folders (`~/Library/CloudStorage/OneDrive-*`) Dot's `onedrive` skill works in. It
-  says **Syncing** once a folder of it is there; else **Open** opens OneDrive to sign in.
-- **Dot's browser**: Google, Microsoft 365, GitHub, Slack, Notion, LinkedIn, X and Instagram. A tile says **Signed in**
+  is syncing once a folder of it is there; else connecting it opens OneDrive to sign in.
+- **Dot's browser**: Google, Microsoft 365, GitHub, Slack, Notion, LinkedIn, X and Instagram. A service is signed in
   when that browser holds a cookie the site keeps only for a signed-in visitor, read by host and name and never by
-  value: from Chrome while it runs, else from a copy of its profile's cookie file. **Sign in** opens the sign-in page in
-  a tab of Dot's browser on the Mac. With My Chrome (Settings › Browser) Dot works in your own Chrome, where you are
-  signed in as you always are; a browser without a window (`headless = true` under `[browser]`) has none to sign in
-  in, which the service's page says. A sign-in is told by its cookie alone: a session the site ended stays **Signed
-  in** until its cookie expires.
+  value: from Chrome while it runs, else from a copy of its profile's cookie file. **Connect** opens the sign-in page in
+  a tab of Dot's browser on the Mac. With My Chrome (Settings › Access › Browser) Dot works in your own Chrome, where
+  you
+  are signed in as you always are; a browser without a window (`headless = true` under `[browser]`) has none to sign in
+  in, and Dot says so. A sign-in is told by its cookie alone: a session the site ended stays signed in until its cookie
+  expires.
 - **Connected app** (item 279): Notion, Linear, Sentry, Cloudflare, Stripe and Todoist, which sign in with your account,
   Supabase and monday.com too (item 408), and GitLab, PostHog, Zapier, Webflow, ClickUp, Postman, Netlify, Apify, Miro,
   Heroku and Atlassian (item 413: Dot's own client registered with each and each opened its sign-in page to it on
@@ -363,26 +329,25 @@ The ways a service connects:
   crawls and maps from this Mac with no key and needs Node.js 22 for that package; `FIRECRAWL_CLOUD=search` sends only its
   search to Firecrawl's cloud, never a page that refuses this Mac, which Firecrawl's default would fetch there), and with a key (**On this Mac · Key**) Brave
   Search, Figma (Framelink), Perplexity, ElevenLabs, Mapbox, Grafana and Atlassian (with a key); a value the owner
-  knows, such as a site's address, is asked for with the keys, without a link. A service that takes a key asks for it in
-  a dialog (item 615) that its tile's **Add** and its page's open, with where to get one; a key typed and then dropped
-  is gone when the dialog opens again (item 559), and the daemon's refusal is said inside it, with the key still typed;
+  knows, such as a site's address, is asked for with the keys, without a link. A service that takes a key is added on
+  the
+  Mac: its view in Dot Pair asks for it in a secure field, and the daemon's refusal is said there;
   Dot keeps each in its `.env` (mode 0600) under `MCP_<SERVICE>_<NAME>`, written once the add is accepted, and the
   server's headers or environment refer to it as `${...}`, so the value is in no record and leaves the daemon only to
   the service; **Remove** takes the key out of `.env` with the service's own server, and nothing else does (`keep` in
   `routes_mcp.py` says so): a try that fails leaves the key for **Try again**, an add after a failed one writes it
   anew, and a daemon's restart forgets a failed try but not its key. The addresses, keys and commands are as the
-  services' own docs read on 2026-10-19, and item 505's on 2026-10-21 (`mcp/catalogue.py`). **Connect** (Add before item
+  services' own docs read on 2026-10-19, and item 505's on 2026-10-21 (`mcp/catalogue.py`). **Connect** (item
   2460) tries the server first and keeps it only once it answered with its tools, which go to the runs that start next,
-  without a restart. A server that asks for a sign-in gets one in the browser you are using: its tile says **Waiting for
-  your sign-in**, and its page has **Open the sign-in page**, the service's own page, which sends you back to Dot's
+  without a restart. A server that asks for a sign-in gets one in the service's own page, which sends you back to Dot's
   `/oauth/callback` on the address you added it from (the Mac's, or your phone's through `[server] reach`), to a page
   that names the service and its mark and says Dot is finishing the sign-in, because the service's code is traded for
-  its tokens after that page; then the tile turns **Ready**. A service of the list that signs in gets its sign-in even
+  its tokens after that page; then the service is connected. A service of the list that signs in gets its sign-in even
   when its server answers the first request without a token and asks for one only when a tool is called, as Clerk's
   does (item 3490: the answer is taken as the 401 the MCP library signs in on; a server added by its address is signed in
-  to when it asks), and Heroku's sign-in page is sent without the `prompt=consent` it refuses. A tile's button says
-  **Connect**, **Connecting…** while Dot adds or tries the server, and **Authorize** once the server's sign-in ran out
-  and it was left out (item 2460), as the phone's sheet does.
+  to when it asks), and Heroku's sign-in page is sent without the `prompt=consent` it refuses. A service's button says
+  **Connect**, **Connecting** while Dot adds or tries the server, and **Authorize** once the server's sign-in ran out
+  and it was left out (item 2460).
 
   From the phone (item 2459) a service of the list that signs in with Dot's own client and takes no key, no client of
   yours and no address (`phone` in `GET /api/mcp/servers`) is added too, but never one that moves money (Stripe, PayPal,
@@ -406,19 +371,22 @@ The ways a service connects:
   sign-in made before keeps asking once more), and renews them before they run out, after a restart too; a run never signs in, so a server whose sign-in is gone is left out with words that bring
   you back here (**Authorize**). **Remove** takes a server added here out, with its tools and its sign-in, and takes
   one added from another agent of this Mac back from Dot, stopped at once (item 497; the agent keeps it). A server of a
-  plugin goes with its plugin: **Remove plugin** stops the plugin's servers now, its skills leave the runs that start
+  plugin goes with its plugin: **Remove** of the plugin stops the plugin's servers now, its skills leave the runs that
+  start
   after, and its folder in Dot's plugins goes to the Trash, from which it can be put back
   (`DELETE /api/installed-plugins/{name}`), and the approvals of its servers are forgotten; a plugin read from a folder of `[plugins] dirs` is refused (409), and is
   yours to take out of `[plugins] dirs` in `config.toml`. A plugin whose folder went without Dot still lists the servers Dot runs for it until Dot starts again, and
-  Remove plugin then stops them; a server of the same name added since is the owner's, not the plugin's. A server of
+  removing the plugin then stops them; a server of the same name added since is the owner's, not the plugin's. A server
+  of
   Dot's config is the owner's to take out of `config.toml` (its `[[mcp]]` block). The server that comes with Dot
-  (item 583, [below](#mcp-servers)) is listed with a **Built in** chip and a switch on its tile, and **Try again**
-  when it was left out: the switch stops it at once, or starts it and offers its tools to the runs that start
+  (item 583, [below](#mcp-servers)) is listed under **Built in** with a switch: it stops it at once, or starts it and
+  offers its tools to the runs that start
   after, and writes `[builtin_mcp] web_research` to `config.toml` (`PUT /api/mcp/servers/{name}/switch`); it
   has no **Remove**, since the switch is how it goes, and it is listed switched off too.
   The sign-in file is named for the server, so a server added again under the name of one that is connected, at
   another address or by another command, forgets the sign-in of the old one first (item 558): its tokens were issued
-  for the old address and are not sent to the new, and an address left as it was keeps them. The address the page and
+  for the old address and are not sent to the new, and an address left as it was keeps them. The address Connect apps
+  and
   the API show for a server, and what `GET /api/status`, the log and the terminal say of why it was left out, leave a
   key out: the user and password of a URL, its query, a segment of its path that reads as a key, and an argument
   that follows an option naming a secret (`--api-key`, `--token`) or has a known form of a key are masked, as is what
@@ -428,18 +396,18 @@ The ways a service connects:
   server offers by default, are that page's words and code, and stay out of a run's tools; a server added before keeps
   the arguments it was added with.
 
-**Choose actions** (items 426 and 524): a server offers a run every tool it lists, however many. With `[agent]
+**Choose its actions** (items 426 and 524): a server offers a run every tool it lists, however many. With `[agent]
 tool_surface = "full"` each step of a run carries the definition of every one of them, so a server of many tools makes
 every request longer; `tool_surface = "grouped"`, the default since item 1280, keeps a server's tools out of a run until
 it turns the server's group on. A run of more than 128 tools starts grouped whatever the setting, as some providers refuse more in one request
 ([runs](runs.md)). The groups a grouped run has on (those its chat used before, the servers picked for its message, and
 those it turns on) may still bring a request past what its provider takes, and the request then fails with the
-provider's error, so cut a big server down here. **Choose actions**, on the row of a server added here that runs, opens
-the list of every tool it offers with what each says it does, all of them ticked until you choose, and **All actions**
-ticks or unticks them at once. **Save** connects the server with the ticked ones and keeps the choice with it, so a
-restart offers the same ones; with every one ticked it keeps no list, and the tools the server adds later are offered
-too. A server left out with a list of tools keeps the button, to choose the list again (it may name a tool the server no
-longer offers). A server that does not answer leaves the choice unwritten and the button stays. A server you signed in
+provider's error, so cut a big server down here. **Choose its actions**, in the detail of a server added here that runs,
+lists every tool it offers with what each says it does, all of them on until you choose, and **All actions** switches
+them all at once. **Save** connects the server with the ones that are on and keeps the choice with it, so a restart
+offers the same ones; with every one on it keeps no list, and the tools the server adds later are offered too. A server
+left out with a list of tools can still have it chosen again (the list may name a tool the server no longer offers). A
+server that does not answer leaves the choice unwritten. A server you signed in
 to (Linear, Postman) lists and connects its tools with that sign-in, so the choice asks for none again (item 499).
 
 **Google's Workspace servers** (item 2112): `gmailmcp`, `drivemcp` and `calendarmcp.googleapis.com/mcp/v1`, as
@@ -454,9 +422,9 @@ of a person's own client used by their own agent; Dot reads them as covering it.
 servers register no client, so each asks, as a key is asked, for the client ID and secret of an OAuth client you make:
 in the Google Cloud console, in a project of yours, turn on the product's API and its MCP API (Gmail API and Gmail MCP
 API, and so on), set up the consent screen under Google Auth Platform (an External app in Testing, with your own
-address as a test user), and under Clients create a client of type Web application with the redirect address the
-dialog shows (this page's own `/oauth/callback`) as an authorized redirect URI and **Use this client for an AI-powered
-agent** ticked. One client serves the three servers; the dialog asks for it with each. In Testing, Google ends a sign-in
+address as a test user), and under Clients create a client of type Web application with the redirect address Dot Pair
+shows (`http://127.0.0.1:<port>/oauth/callback`) as an authorized redirect URI and **Use this client for an AI-powered
+agent** ticked. One client serves the three servers; Dot Pair asks for it with each. In Testing, Google ends a sign-in
 after 7 days, and the server is then left out with **Authorize**. The scopes Dot asks for are the fewest with which
 the server's tools work, as its own metadata lists the scopes of each tool: Gmail `gmail.modify` alone (it reads,
 writes drafts, sends, labels and trashes), which every Gmail tool takes but `create_filter`, which needs
@@ -466,11 +434,11 @@ Gmail's server has tools that send (`send_message`, `reply`, `forward`): their c
 the mode asks about as it asks about any ([Safety](safety.md)); a draft is not one.
 
 **With your own OAuth client** (item 2111): a server whose authorization server registers no client (Google's, Slack's,
-Zoom's) signs in with one you register with the service. A service of the list that takes one says how to make it and
-asks for its client ID and secret in its dialog; **Add connected app** has **Sign in with an app you registered with the service**,
-which asks for them, and for the scopes (separated by spaces; empty asks for every scope the server's metadata lists, as
-MCP's authorization says), beside the server's address. Either dialog shows the redirect address to register with the
-client: this page's own `/oauth/callback`, exactly. Dot keeps the ID and the secret in its `.env` (mode 0600) as
+Zoom's) signs in with one you register with the service, typed in Dot Pair. A service of the list that takes one says
+how to make it and asks for its client ID and secret; **Add another** takes them, and the scopes (separated by spaces;
+empty asks for every scope the server's metadata lists, as MCP's authorization says), beside the server's address. Dot
+Pair shows the redirect address to register with the client, `http://127.0.0.1:<port>/oauth/callback`, exactly. Dot
+keeps the ID and the secret in its `.env` (mode 0600) as
 `MCP_<NAME>_CLIENT_ID` and `MCP_<NAME>_CLIENT_SECRET`, and the server's record refers to them as `${...}`
 (`owner_client`, [below](#mcp-servers)); a phone cannot add one (item 678). Dot signs in before it tries the server, not
 when the server answers 401 (Google's answer `initialize` and list their tools without a token): it reads the server's
@@ -488,18 +456,17 @@ whatever set the server up (the catalogue, a server added before, `[[mcp]]`, a p
 themselves (`X-MCP-Lockdown = "false"` keeps it off). On a public repository, GitHub then hides the details of issues,
 pull requests and comments written by someone without push access, so a stranger's words planted there do not reach the
 model; GitHub calls it a best-effort filter, not a boundary, and what a tool returns is still fenced as outside content
-(github/github-mcp-server's `docs/remote-server.md`, read on 2026-11-28). **Read only**, a switch on the row of GitHub's
-server added here, sends `X-MCP-Readonly: true`, and the server offers its read tools alone to the runs that start after
+(github/github-mcp-server's `docs/remote-server.md`, read on 2026-11-28). **Read only**, a switch in the detail of
+GitHub's server added here, sends `X-MCP-Readonly: true`, and the server offers its read tools alone to the runs that
+start after
 (`PUT /api/mcp/servers/{name}/read-only`); a phone can switch it on, not off (item 678). While it is on, Dot takes
 those tools as reads ([Which tools only read](#mcp-servers)). The token in the server's record is not read or shown by
 either.
 
-**Add connected app** is at the top of **Settings › Connect apps**. Use **Connection address** to add an
-[MCP server](#mcp-servers) from the address the app gave you, or enter its Mac command in the same field.
-The dialog also asks for a name and keeps what you typed if Dot refuses it. On iPhone, **Add an app by address** asks for a name and an https address and adds it after Face ID (item 3511); an address that is not https or names no server is said before Face ID; a command, a typed key and a local address stay on the Mac.
-Connected lists, besides the services, every server Dot
-has from its config, a plugin or another agent, with **Ready** and its tools,
-**Left out** and why, or **Off**.
+**Add an app by address**, in Connect apps, adds an [MCP server](#mcp-servers) from the https address the app gave you:
+it asks for a name and the address and adds it after Face ID (item 3511). An address that is not https or names no
+server is said before Face ID; a command, a typed key and a local address stay on the Mac. Connect apps lists, besides
+the services, every server Dot has from its config, a plugin or another agent.
 
 Dot Pair connects what a phone cannot, under **Set up on this Mac** › **Connected apps**
 ([Dot Pair](phone.md#dot-pair-the-macs-pairing-window-item-3137), item 3881): a service's key goes into its secure
@@ -508,38 +475,37 @@ The redirect address to register with that client is the one Dot Pair shows, `ht
 
 ## Accounts: Google's and Microsoft's own sign-in
 
-Dot Pair signs accounts in too, under **Set up on this Mac**
-([Dot Pair](phone.md#dot-pair-the-macs-pairing-window-item-3137)). On the web,
-Settings › Connect apps opens on **Accounts** (item 422), above the list and not on a service's own page: Google (Gmail,
-Google Calendar) and Microsoft (Outlook, Microsoft 365), each with its own mark, through their official sign-ins, with
-the client you register with each, as each asks of an app that runs on a computer. **Sign in** opens the provider's page
-in a new tab; you say yes there, the provider sends the browser back to the daemon's `/oauth/callback` on this Mac's own
-address with a code, which Dot trades for tokens with PKCE, and the card follows until the account is there, named by
-its address; **Sign out** takes it away, and gives Google the refresh token back, which ends the grant there (item
-558; Microsoft has no such call for a client like Dot's: take Dot's access away at your Microsoft account, under the
-apps that may use it). Signing out always works on the Mac. When Google did not take the token back (it could not be
-reached, or it refused: the log says its status and error code, never the token), the card says "Signed out here;
-Google may still list Dot: remove it at myaccount.google.com/permissions" (Microsoft's says the same, with
+Dot Pair signs accounts in, under **Set up on this Mac**
+([Dot Pair](phone.md#dot-pair-the-macs-pairing-window-item-3137)): Google (Gmail, Google Calendar) and Microsoft
+(Outlook, Microsoft 365), through their official sign-ins, with the client you register with each, as each asks of an
+app
+that runs on a computer (item 422). **Sign in** opens the provider's page in your browser; you say yes there, the
+provider
+sends the browser back to the daemon's `/oauth/callback` on this Mac's own address with a code, which Dot trades for
+tokens with PKCE, and the account appears, named by its address. **Disconnect** in Dot Next's Connect apps signs it out,
+and gives Google the refresh token back, which ends the grant there (item 558; Microsoft has no such call for a client
+like Dot's: take Dot's access away at your Microsoft account, under the apps that may use it). Signing out always works
+on
+the Mac. When Google did not take the token back (it could not be reached, or it refused: the log says its status and
+error code, never the token), the answer says "Signed out here; Google may still list Dot: remove it at
+myaccount.google.com/permissions" (Microsoft's says the same, with
 `account.live.com/consent/Manage`), and Dot keeps the token in the Keychain, under a place of its own with a record in
 the store, and asks again as the daemon starts and every hour for a week, then lets it go (item 1312). A token Google
 calls invalid has been revoked already and is not asked about again. A refresh under way ends first, so that no token it
 fetched is written back after the sign-out. When the Keychain stops answering halfway through a sign-out, the tokens can
 no longer be read but some of their pieces stay: the error says to sign out again, which removes every piece left, and
-the copy kept for Google's revoke stays until Google takes it (item 2506).
-The list below the card is drawn once the card has read the accounts (item 511), so the tiles do not move down under a
-finger as its rows come. A sign-in starts only from a page on this Mac (the
+the copy kept for Google's revoke stays until Google takes it (item 2506). A sign-in starts only on this Mac (the
 provider comes back to the Mac's loopback address, which a phone does not reach). An account's access token is refreshed
 with its refresh token once it is about to run out.
 
-The tab the provider sends you back to is a page of Dot's own look (item 437), light or dark as the Mac is: it names the
+The page the provider sends you back to is a page of Dot's own look (item 437), light or dark as the Mac is: it names
+the
 account with its address and says how the sign-in came out, signed in, or not signed in because you said no, the
 provider refused (with the provider's own words, such as `invalid_client`), or the browser came back after more than 10
-minutes. The tab opens where the link opens: in the browser macOS hands it
-to, which may be Dot's own Chrome when that is the one running; the page carries its look (the interface's
-sheets in its one style, under a policy that names their hash, and its pictures as `data:` addresses) and asks the
-daemon for nothing but its faces, so it is drawn there as anywhere (item 448). It has no link into the interface, which
-Dot's own Chrome never opens; Dot's own window on this Mac already shows the account. A page that is loaded again after
-its sign-in was used says that the sign-in has ended, and shows nothing the address carried.
+minutes. It opens where the link opens: in the browser macOS hands it to, which may be Dot's own Chrome when that is the
+one running; the page carries its look (its one style, under a policy that names its hash, and its pictures as `data:`
+addresses) and asks the daemon for nothing but its faces, so it is drawn there as anywhere (item 448). A page that is
+loaded again after its sign-in was used says that the sign-in has ended, and shows nothing the address carried.
 
 The clients, once: at Google, enable the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com)
 and the [Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com), name the app **Dot**
@@ -570,7 +536,8 @@ A sign-in asks Google for `gmail.readonly` and `calendar.readonly` (and who you 
 `gmail.modify` and `calendar` and Microsoft for `Mail.ReadWrite`, `Mail.Send` and `Calendars.ReadWrite`). Drafts are
 asked apart, for one account (item 2047): **Allow drafts and sending** beside it signs it in again, naming it to the
 provider (`login_hint`), with Gmail's `gmail.compose` or Graph's `Mail.ReadWrite` and `Mail.Send` added, and the account
-shows "Drafts and sending allowed" once the token holds them (Google's page lets you untick one: then it does not).
+shows that drafts and sending are allowed once the token holds them (Google's page lets you untick one: then it does
+not).
 Neither provider has a scope for drafts alone: `gmail.compose` makes, changes and sends drafts (it cannot delete or
 change the mailbox's other mail), and Graph makes a draft only with `Mail.ReadWrite`, which may change and delete any
 mail of the account. So such an account's token, read out of the Keychain, could send mail as you, and at Microsoft
@@ -618,7 +585,7 @@ headers = { Authorization = "Bearer ${DOCS_TOKEN}" }  # ${NAME} as above; header
 [[mcp]]
 name = "slack"
 url = "https://mcp.slack.com/mcp"
-oauth = true                                # signed in to on Settings › Connect apps
+oauth = true                                # signed in to in Connect apps
 # client_metadata_url = "https://example.com/dot-client.json"  # optional CIMD URL (item 2929)
 [mcp.owner_client]                          # an OAuth client you registered with the service (item 2111)
 client_id = "${SLACK_CLIENT_ID}"            # references to secrets, never the values
@@ -639,8 +606,8 @@ A server at the address of a service of the list, saved with your client but wit
 `access_type = "offline"` and `prompt = "consent"` at Google alone, as the service of the list does, so Google gives
 it a refresh token and it keeps going past the hour.
 
-**Resources and prompts.** Settings › Connect apps on the web and Settings › Connect apps on the phone list the
-resources and prompts each connected server advertised. Dot discovers these lists when the server connects. A run
+**Resources and prompts.** Connect apps lists, under **What connected services offer**, the resources and prompts each
+connected server advertised. Dot discovers these lists when the server connects. A run
 has no tool that reads a resource: the list is for you to see what a server offers, and resource contents stay out
 of the prompt.
 
@@ -650,7 +617,7 @@ resources can be inserted. A starter with images, audio, or other non-text conte
 (a key it gave the server) shows as `***` in it.
 
 When an MCP call fails, Dot masks its error message and context before showing them to the model or recording
-connection diagnostics. The server address uses the same display form as Connectors, with the query and
+connection diagnostics. The server address uses the same display form as Connect apps, with the query and
 credentials removed.
 
 A successful result is masked too, in every part that is shown: the text blocks and embedded resources, the names and
@@ -736,7 +703,7 @@ these too:
   web-research rung sends the server that query and the number of results, and nothing else.
 - *The addresses*, which are the `url` or `urls` of `web_scrape` and the `url` of `web_extract`, `web_map` and
   `web_crawl_start`, as the address of `web_fetch` and `web_crawl` is: checked against `[browser] allowed_hosts` and
-  `blocked_hosts` and the places Dot refuses (this Mac, Dot's own interface), and refused with the same words. The
+  `blocked_hosts` and the places Dot refuses (this Mac, the daemon's own address), and refused with the same words. The
   server is handed the address as it was checked, with its scheme, and an address of more than 2,000 characters, or
   one with a key in it (in its query string, say), earns `exfiltration`.
 - *A search that reads the pages it found* (the server's `read`) cannot be asked: the rung sends no `read`, so the
@@ -766,8 +733,8 @@ It starts when its package can be imported (a checkout that did not install it h
 switch on [Settings › Connect apps](#settings--connectors), which stops it at once and writes the setting, or write
 `[builtin_mcp] web_research = false`: the table is not `[mcp]`, which TOML cannot have beside the `[[mcp]]` tables.
 To use your own checkout of the server instead, add a `[[mcp]]` table named `web-research`: a server of that name from
-any place (a plugin's, one added from another agent, one added on Connectors before) replaces it, and the built-in
-stays out. Connectors refuses a new server of that name while the built-in is there: name yours otherwise and switch
+any place (a plugin's, one added from another agent, one added in Connect apps before) replaces it, and the built-in
+stays out. Connect apps refuses a new server of that name while the built-in is there: name yours otherwise and switch
 the built-in off. `dotx doctor` has a row for it, and [What leaves this Mac](safety.md#what-leaves-this-mac) says
 what it sends.
 
@@ -796,22 +763,22 @@ little, so the line says what the server is for, from the first of these that ha
    [Safety](safety.md)).
 
 A server with neither a description nor words of its own keeps the line it had: its name and its tools. What a server
-said is read once, when it connects (and when one is added or removed on Connectors, for the runs that start after); a
+said is read once, when it connects (and when one is added or removed in Connect apps, for the runs that start after); a
 run asks no server anything to write its instructions. The lines cost about 50 to 150 tokens a server in the
-instructions of each run. A server added on Connectors, from another agent or by a plugin has no description of yours,
+instructions of each run. A server added in Connect apps, from another agent or by a plugin has no description of yours,
 so it speaks for itself. `[agent] mcp_purposes = false` leaves every line as it was, with no word of a server in it; the
 evals use that to measure what the words change
 ([Measuring the agent](operations.md#the-choice-of-help-and-what-the-purpose-lines-change)).
 
 `dotx mcp list` starts the servers of `[[mcp]]` tables, those of plugins and the one that comes with Dot, which it
-marks `built-in` (not the ones added on Connectors), and shows the tools each offers, or why one does not start.
-Tools and prompts are used (no sampling): the resources a server lists are shown on Connect apps, and a prompt it
+marks `built-in` (not the ones added in Connect apps), and shows the tools each offers, or why one does not start.
+Tools and prompts are used (no sampling): the resources a server lists are shown in Connect apps, and a prompt it
 lists is a starter in the composer, expanded into editable text without starting a run.
 A server at a URL may
 sign in as MCP's authorization asks (OAuth): `oauth = true` has
 Dot send the token it keeps for it, which **Authorize** on [Settings › Connect apps](#settings--connectors) gets, and the servers added
 there sign in by themselves. The tool list is read when Dot starts and when a server is added, removed or has its tools
-chosen on Connectors, for the runs that start after; a server that dies is started again by the next call. A
+chosen in Connect apps, for the runs that start after; a server that dies is started again by the next call. A
 server reached at a URL whose session of the older protocol (one with a ping; the modern protocol holds no session to go
 stale and has none, so its call that fails reconnects, item 795) was quiet for a minute is pinged before it is used,
 and connected again when the ping finds it gone (its connection closed, its server ended the session or failed; a server that answers that it
@@ -828,9 +795,10 @@ never use costs its start (1.4 to 2.8 s for Playwright's, in parallel with the o
 starts) in each such process; switch it off on Settings › Connect apps if Dot's own browser tools do the work. A server
 that is enabled but cannot start (its command, a secret or its working directory is missing, it
 quits or does not answer in time, its `allow` list names a tool it does not offer, or two of its tools would share a
-name) is left out, and Dot starts without its tools: Settings › System, under **Details**,
+name) is left out, and Dot starts without its tools: `GET /api/status`
 names it with the reason, `dotx run`, `dotx resume` and `dotx chat` say so before they begin when they start their own
-servers (a `dotx run` handed to the daemon, item 1203, uses the daemon's, which Settings names), and `dotx doctor` warns of a
+servers (a `dotx run` handed to the daemon, item 1203, uses the daemon's, which the status names), and `dotx doctor`
+warns of a
 missing command or secret. It is tried again when Dot starts again; `enabled = false` stops trying it. A tool's input
 schema is handed to the model flattened (item 671): a part that refers again to a definition its own path already went
 through (a tree whose nodes hold nodes, a filter of and, or and not), that nests deeper than twelve levels (a feature
@@ -840,8 +808,8 @@ whose description says that its parts nest deeper than shown, and the service ch
 tool's other parameters stay whole. A schema that grows past 5,000 parts as it is written out, or past 32,000
 characters once flattened, is refused, as one whose arguments are no object at all: such a tool is left out alone, with
 `mcp_tool_left_out` in the log, and the server's other tools serve. The same name and reason are a warn row of `dotx
-doctor` when the running daemon's doctor is asked (`GET /api/doctor`, Settings › System), and a row on the connector's
-page (Not offered). The tool is not registered for the model. A server that fails as a whole still shows Left out for
+doctor` when the running daemon's doctor is asked (`GET /api/doctor`), and `GET /api/mcp/servers` lists it with its
+server. The tool is not registered for the model. A server that fails as a whole still shows Left out for
 the server, not for one tool. A tool the server's `allow` list names, which the
 owner asked for, leaves the server out with the reason instead, and so does a server none of whose tools can be used.
 Before, any of these left the whole server out. Plugins add their
@@ -917,8 +885,7 @@ as an `[[mcp]]` table to name its reads.
 Use `dotx skills list` on your Mac to see the skills Dot reads and why a skill was left out.
 
 A skill is a folder of instructions for one kind of work, in the Agent Skills layout: `<name>/SKILL.md` with a YAML
-frontmatter (`name`, `description`, and Dot's own `icon`, the name of one of the interface's icons, item 408: a skill
-without one, or with one the interface lacks, shows the icon its words choose, else a spark; and Dot's own `example`, a
+frontmatter (`name`, `description`, and Dot's own `example`, a
 prompt that shows the skill at work, at most 1,000 characters, item 2863) and optional `scripts/`,
 `references/` and `assets/`. Every model is given, in its instructions, the `name: description` line of each skill its
 run is offered, and reads the rest with the `skill` tool when a task matches; instructions longer than one tool result
@@ -949,7 +916,8 @@ goes on, as it recalls its notes by words then. A skill that shares only some of
 ask for more than one kind of work. A skill the goal names outright, as `$name` or its bare name (a one-letter name
 and one past the sixty names said included), is listed first and heads `find_help`'s results (item 3650). Dot always looks in `<home>/skills` and in the `skills/` folder of every plugin;
 `[skills] dirs` lists more directories (each holds skill folders; `~` expands). Skills written for Claude Code load
-unchanged: Dot reads only `name`, `description` and its own `icon` and `example` of the frontmatter, so other keys (a date or a nested
+unchanged: Dot reads only `name`, `description` and its own `example` of the frontmatter, so other keys (a date or a
+nested
 map under `metadata`, a list of `allowed-tools`) do not leave a skill out, and neither does a `name` other than
 its folder's (a plugin's `canva-brand-check` in `brand-check`: the skill goes by its frontmatter's name, as Claude Code
 takes it) nor a description past the specification's 1,024 characters (cut there with an ellipsis; item 948). Dot's
@@ -1187,14 +1155,13 @@ carries the skill's name, a hash of its text, the total length and the range it 
 and a result shortened with the old output leave ranges missing, and those ranges are read again before the step that
 needs them (a picked skill, a same-goal skill, or one the run itself read). Only Dot's own loop does
 this; a run on the Claude plan or on OpenCode's agent reads a skill when its model calls for it. A skill is put aside (moved under
-`<home>/playbooks/.retired`, no longer offered) only by you, with **Drop** or `dotx playbooks drop`.
+`<home>/playbooks/.retired`, no longer offered) only by you, with **Delete** in Settings › Skills or
+`dotx playbooks drop`.
 
-A skill whose name starts with `taught-` is one the owner showed Dot once (item 423, Teach a task in the composer):
-they did the task in a tab, the main model wrote its steps from what they did and from their words, and they read
-the draft and saved it or threw it away. It stands behind no run, so its record says `taught` and no failure retires
-it: whether it still fits is the owner's to say, and saving a run of its kind through the API writes a `learned-` skill
-of its own rather than rewriting theirs. One can be said instead of shown (item 893, after a guide to Grok's bots the owner sent: "tell
-your bots to create skills for itself as you give it instructions"): told in a chat how a kind of work is done, a run
+A skill whose name starts with `taught-` is one the owner taught Dot. It stands behind no run, so its record says
+`taught` and no failure retires it: whether it still fits is the owner's to say, and saving a run of its kind through
+the API writes a `learned-` skill of its own rather than rewriting theirs. It is taught in words (item 893; one shown
+in the browser to an older Dot, item 423, is read as before): told in a chat how a kind of work is done, a run
 saves it with `skill_save` (in the tool group `skills`): its kind, a sentence of what it is for, the owner's steps in
 order, with the values that change as `<name>`. Its header says it was taught "in their own words in a chat" and its
 record `said`; it is the agent's whose run saved it, or Dot's. Told otherwise later, the run rewrites it (`replace`, a
@@ -1202,11 +1169,7 @@ skill saved so, of its own agent): a new version, the one before kept, its note 
 the run. A run in a chat where any run has read content third parties can author saves none, nor a run in a chat Dot
 opened on its own initiative (a skill is the owner's instruction to every later run), and the secrets Dot holds are
 masked in it. On the Mac, the owner can list it with `dotx playbooks list`. Its trust is the owner's words in a chat none of whose runs has read anything others can write (the owner's "go
-on" after a page clears a run's taint, not the page's words, which the chat's history keeps). A skill shown in the
-browser trusts the owner's reading of its draft and nothing else: the steps a page put in front
-of them (a link's text, a label, a page's own call of the recorder's binding) are in the draft they approved, so a page
-that lies reads as a strange step in the panel, not as something withheld later. It holds no value typed into a field,
-and no secret field's name, which the recorder leaves out before the draft is written. A main model that
+on" after a page clears a run's taint, not the page's words, which the chat's history keeps). A main model that
 fails, or a folder that cannot be written, fails the save with why; a written or updated skill leaves a
 `playbook_written` event on the run. A run that read content third parties can author
 (a web page, a message, a result of an MCP server), or whose chat holds such content an earlier run of it read (the
@@ -1218,7 +1181,9 @@ one-time code, an e-mail address or a home path in a skill, but only secrets are
 values Dot holds, the value of a key that names a secret and the keys and tokens of known forms are masked before the
 skill is written, and an e-mail address or a home path the model writes anyway is kept as written (a skill from a clean
 run is offered whole; one from a run that read outside content has such lines withheld, found by the one gate for
-learned texts, [Safety](safety.md#safety)). A bot’s web profile still shows the skills it learned, with its existing controls. `dotx playbooks list` shows saved skills with
+learned texts, [Safety](safety.md#safety)). Dot Next shows the learned skills under **Learned by Dot** in Settings ›
+Skills, where you share one with every bot, take up a resting one or delete it. `dotx playbooks list` shows saved
+skills with
 the uses and failures an older Dot counted (no run's end counts them since item 2726), `dotx playbooks show NAME` prints one and `dotx playbooks drop NAME` removes one, active or retired. A run is
 offered a skill learned from third-party content, or of unknown origin, with its lines that name an address (a step
 that names a host bare too; the description of a skill may name a site), hold a character that does not print, run a
@@ -1264,10 +1229,10 @@ prompt, the `skill` tool, `find_help` and the composer's picks leave it out), no
 reads the skill with the `skill` tool, or starts with it picked in the composer, the skill's `last_read_at` is written
 then, whatever the run is (a chat, a helper's run, a run that is stopped afterwards) and however it ends, at most once
 an hour for a skill, under the lock of the playbooks, and a date that cannot be written is logged and never fails the
-read. **Wake** (`POST /api/skills/learned/{name}/wake`, `dotx skills wake NAME`) offers it again; **Pin**
+read. **Use again** (`POST /api/skills/learned/{name}/wake`, `dotx skills wake NAME`) offers it again; **Pin**
 (`PUT /api/skills/learned/{name}/pin`, `dotx skills pin NAME`) keeps it from resting, and a skill can be put to rest by
-hand (`POST /api/skills/learned/{name}/rest`, `dotx skills rest NAME`). Only you delete a skill: **Drop** stays yours,
-on the bot’s web profile for its skills, or with `dotx playbooks drop`. `dotx playbooks list` says which skills rest, which are pinned and which
+hand (`POST /api/skills/learned/{name}/rest`, `dotx skills rest NAME`). Only you delete a skill, with **Delete** in
+Settings › Skills or `dotx playbooks drop`. `dotx playbooks list` says which skills rest, which are pinned and which
 were rewritten.
 
 A run that reads, with the `skill` tool, a learned skill that may carry outside content (its record says so, or is

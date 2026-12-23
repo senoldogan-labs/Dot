@@ -1,5 +1,5 @@
 """Access (items 2622 and 2623): ``GET /api/access`` says where every row of the page that says what Dot can reach
-stands, for the web and Dot Next alike; ``PUT /api/phone/access`` is where Dot Next tells what iOS lets it reach. Only
+stands; ``PUT /api/phone/access`` is where Dot Next tells what iOS lets it reach. Only
 a paired phone's own key tells (:func:`dotagent.server.routes_phone.asking_phone`), and only for itself. The answer of
 the read is states and counts: no account, address, contact or phone id. :mod:`dotagent.phone.access` holds the rules.
 """

@@ -4,13 +4,9 @@ from dotagent.notify.health import NotifyHealth
 
 
 def test_a_dead_push_watch_is_down_while_a_process_with_no_watch_is_off() -> None:
-    quiet: NotifyHealth = NotifyHealth()
-    assert quiet.summary() == "off"
-    quiet.mark_live("push")
-    assert quiet.summary() == "ok"
-    quiet.mark_live("apns")
-    quiet.mark_down("push")
-    assert quiet.summary() == "down"
-    healed: NotifyHealth = NotifyHealth()
-    healed.mark_live("apns")
-    assert healed.summary() == "ok"
+    watch: NotifyHealth = NotifyHealth()
+    assert watch.summary() == "off"
+    watch.mark_live()
+    assert watch.summary() == "ok"
+    watch.mark_down()
+    assert watch.summary() == "down"

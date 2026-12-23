@@ -1,8 +1,7 @@
 """The tools of an MCP server that offers many (items 426 and 524), for real: a server of 32 tools, served in this
-process over streamable HTTP and added from the Connectors page. It is ready with every one of them; the page lists
-what it offers, all of it ticked, and the server comes back with just the tools the owner ticks for the runs that
-start next, or with all of them and no list when every one is ticked. A server set up in Dot's config, or one that
-is not there, is refused."""
+process over streamable HTTP and added by its address. It is ready with every one of them, and the server comes back
+with just the tools the owner ticks for the runs that start next, or with all of them and no list when every one is
+ticked. A server set up in Dot's config, or one that is not there, is refused."""
 
 import asyncio
 import json
@@ -18,7 +17,6 @@ import pytest
 import pytest_asyncio
 import uvicorn
 from mcp.server.mcpserver import MCPServer
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 from starlette.types import ASGIApp
 
 from dotagent.agent.manager import RunManager
@@ -32,9 +30,8 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 
-pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
+pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 TOKEN: str = "tool-choice-token"
 FIXTURE: Path = Path(__file__).resolve().parent.parent / "fixtures" / "mcp_fixture_server.py"
@@ -242,77 +239,3 @@ async def test_a_choice_that_cannot_connect_is_not_kept_and_the_owner_may_choose
         retry: httpx.Response = await client.put("/api/mcp/servers/many/allow", json={"tools": ["tool_02"]})
         assert retry.status_code == 200 and retry.json()["tools"] == ["tool_02"], retry.text
         await client.delete("/api/mcp/servers/many")
-
-
-def _row(page: Page, name: str) -> Locator:
-    return page.locator(f".plugin-server[data-server='{name}']")
-
-
-async def test_the_plugins_page_lists_the_tools_all_ticked_and_connects_the_chosen(
-    world: _World, tmp_path: Path
-) -> None:
-    port: int = int(world.dot.rpartition(":")[2])
-    async with _client(world) as client:
-        ready: dict[str, object] = await _added(world, client, "many")
-        assert (ready["state"], ready["picks_tools"]) == ("ready", True), ready
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=world.runtime.config.browser.channel, headless=True)
-        try:
-            # The phone only looks and cancels; the wide page then saves, which leaves the server with the chosen two.
-            for width, scheme in ((390, "dark"), (1280, "light")):
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": 860}, color_scheme=scheme, reduced_motion="reduce"
-                )
-                await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                await page.goto(f"{world.dot}/#/customize/connectors")
-                row: Locator = _row(page, "many")
-                await expect(row.locator(".badge:not([data-experimental])")).to_have_text("Ready")
-                await expect(row).to_contain_text(f"{_TOOLS} actions: tool_00")
-                # Only a server the page added offers the choice.
-                await expect(_row(page, "fixture").get_by_role("button", name="Choose actions")).to_have_count(0)
-                await row.get_by_role("button", name="Choose actions").click()
-                dialog: Locator = page.locator("dialog[open]")
-                await expect(dialog.get_by_role("heading")).to_have_text("Choose the actions of many")
-                every: Locator = dialog.get_by_role("checkbox", name="All actions")
-                boxes: Locator = dialog.locator(".import-list").get_by_role("checkbox")
-                await expect(boxes).to_have_count(_TOOLS)
-                # With no list yet, every tool is ticked, and so is All tools.
-                await expect(every).to_be_checked()
-                await expect(dialog).to_contain_text(f"{_TOOLS} of {_TOOLS}")
-                await expect(dialog.get_by_role("button", name=f"Save {_TOOLS}")).to_be_enabled()
-                await expect(dialog).to_contain_text("tool_03")
-                await expect(dialog).to_contain_text("Does the 03th thing of the many.")
-                # All tools unticks them all, and nothing ticked cannot be saved.
-                await every.uncheck()
-                await expect(dialog).to_contain_text(f"0 of {_TOOLS}")
-                save: Locator = dialog.get_by_role("button", name="Save")
-                await expect(save).to_be_disabled()
-                await boxes.nth(5).check()
-                await boxes.nth(_TOOLS - 1).check()
-                await expect(every).not_to_be_checked()
-                await expect(dialog.get_by_role("button", name="Save 2")).to_be_enabled()
-                await page.screenshot(path=str(tmp_path / f"choose-tools-{width}-{scheme}.png"))
-                # Cancelled, nothing is kept; saved, the server comes back with the two.
-                await dialog.get_by_role("button", name="Cancel").click()
-                await expect(page.locator("dialog[open]")).to_have_count(0)
-                await expect(row).to_contain_text(f"{_TOOLS} actions: tool_00")
-                if width == 390:
-                    await page.close()
-                    continue
-                await row.get_by_role("button", name="Choose actions").click()
-                await every.uncheck()
-                await boxes.nth(5).check()
-                await boxes.nth(_TOOLS - 1).check()
-                await dialog.get_by_role("button", name="Save 2").click()
-                await expect(row).to_contain_text("2 actions: tool_05, tool_31", timeout=READY_WITHIN_S * 1000)
-                await expect(row.locator(".badge:not([data-experimental])")).to_have_text("Ready")
-                # A server that runs keeps the choice, to cut its tools down or take them all again.
-                await expect(row.get_by_role("button", name="Choose actions")).to_have_count(1)
-                await page.close()
-        finally:
-            await browser.close()
-    assert sorted(tool.remote_name for tool in world.runtime.mcp.tools if tool.server == "many") == [
-        "tool_05",
-        "tool_31",
-    ]

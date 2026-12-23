@@ -19,7 +19,6 @@ from dotagent.core.errors import InvalidValueError, NotFoundError
 from dotagent.core.images import JpegPreview
 from dotagent.llm.types import ImageData
 from dotagent.previews import delivery
-from dotagent.previews.quicklook import open_quick_look
 from dotagent.server.context import ServerContext
 from dotagent.server.gallery import chat_gallery_router
 from dotagent.server.guard import LocalGuard
@@ -80,7 +79,7 @@ async def test_gallery_pages_are_scoped_and_gallery_save_uses_saved_outputs(
         app = FastAPI()
         app.include_router(chat_gallery_router(ctx))
         app.include_router(saved_router(ctx))
-        app.include_router(files_router(ctx, open_quick_look(tmp_path / "looks")))
+        app.include_router(files_router(ctx))
 
         @app.exception_handler(NotFoundError)
         async def not_found(_: Request, error: NotFoundError) -> JSONResponse:
@@ -178,7 +177,7 @@ def _plain_app(store: Store, workspace: Path, tmp_path: Path) -> FastAPI:
     app = FastAPI()
     app.include_router(chat_gallery_router(ctx))
     app.include_router(saved_router(ctx))
-    app.include_router(files_router(ctx, open_quick_look(tmp_path / "looks")))
+    app.include_router(files_router(ctx))
 
     @app.exception_handler(NotFoundError)
     async def not_found(_: Request, error: NotFoundError) -> JSONResponse:
@@ -346,7 +345,7 @@ async def test_a_file_named_by_its_bare_name_opens_from_the_chat_that_wrote_it(
         )
         ctx = cast(ServerContext, SimpleNamespace(runtime=SimpleNamespace(store=store, workspace=workspace)))
         app = FastAPI()
-        app.include_router(files_router(ctx, open_quick_look(tmp_path / "looks")))
+        app.include_router(files_router(ctx))
 
         @app.exception_handler(NotFoundError)
         async def not_found(_: Request, error: NotFoundError) -> JSONResponse:

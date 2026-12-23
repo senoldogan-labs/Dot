@@ -127,7 +127,6 @@ from dotagent.llm.types import (
     answers_single_question,
 )
 from dotagent.notify.health import NotifyHealth
-from dotagent.notify.hosts import endpoint_host, push_host_problem
 from dotagent.opencode.server import learns_from_data
 from dotagent.platform.capabilities import HostCapabilities, detect_capabilities
 from dotagent.restart_flag import RestartFlag
@@ -169,8 +168,6 @@ from dotagent.server.views import (
     ProofView,
     ProviderModels,
     ProviderProblem,
-    PushKeyView,
-    PushSubscribeRequest,
     RestartPending,
     RestartView,
     ResumeRequest,
@@ -190,7 +187,7 @@ from dotagent.server.views import (
 )
 from dotagent.skills.catalog import SkillRoot, load_catalog, load_skills, skill_roots
 from dotagent.skills.types import SkillCatalog
-from dotagent.store.models import ApprovalRecord, PushSubscription
+from dotagent.store.models import ApprovalRecord
 
 log = get_logger(__name__)
 
@@ -542,40 +539,12 @@ def _resume_now(ctx: ServerContext, config: AppConfig) -> ResumeView:
     return ResumeView(resume=ctx.manager.resume_mode(), resume_within_s=config.agent.resume_within_s)
 
 
-def _key_phone(http: Request) -> str | None:
-    """The phone whose key the request came with, ``None`` for the installation's token."""
-    phone: object = getattr(http.state, PHONE_STATE, None)
-    return phone if isinstance(phone, str) else None
-
-
-async def _push_subscribe(
-    ctx: ServerContext, config: AppConfig, phones: PairedPhones, request: PushSubscribeRequest, http: Request
-) -> PushSubscription:
-    problem: str | None = push_host_problem(request.endpoint, config.notify.push_hosts)
-    if problem is not None:
-        raise InvalidValueError(
-            f"that push address is refused: {problem}; a browser's own push service is taken, and another one is "
-            "added to [notify] push_hosts in config.toml",
-            {"host": endpoint_host(request.endpoint)},
-        )
-    phone_id: str | None = _key_phone(http)
-    record: PushSubscription = await ctx.runtime.store.add_push_subscription(
-        request.endpoint, request.keys.p256dh, request.keys.auth, phone_id
-    )
-    # The phone may have been removed while this request was on its way: its subscription must not outlive it.
-    if phone_id is not None and all(paired.id != phone_id for paired in phones.listed()):
-        await ctx.runtime.store.delete_phone_push_subscriptions(phone_id)
-        raise NotFoundError("that phone is not paired", {})
-    return record
-
-
-async def _status(ctx: ServerContext, config: AppConfig, pages: str) -> StatusView:
+async def _status(ctx: ServerContext, config: AppConfig) -> StatusView:
     pending: list[ApprovalRecord] = await ctx.runtime.store.list_approvals("pending", _PENDING_LIMIT)
     now: float = time.time()
     return StatusView(
         version=__version__,
         store_id=await ctx.runtime.store.store_id(),
-        pages=pages,
         pid=os.getpid(),
         started_at=ctx.started_at,
         uptime_s=now - ctx.started_at,
@@ -720,15 +689,6 @@ async def _switch_free_locked(
         return await _switch_free_now(ctx, phones, request, http)
 
 
-def _push_key(ctx: ServerContext) -> PushKeyView:
-    return PushKeyView(public_key=ctx.runtime.push_keys.public_key)
-
-
-async def _push_unsubscribe(ctx: ServerContext, endpoint: str, http: Request) -> None:
-    if not await ctx.runtime.store.delete_own_push_subscription(endpoint, _key_phone(http)):
-        raise NotFoundError("no push subscription of yours is at that address", {"host": endpoint_host(endpoint)})
-
-
 def _ollama_pulls(pulls: OllamaPulls) -> list[PullState]:
     return list(pulls.all())
 
@@ -851,32 +811,10 @@ async def _choose_judge(ctx: ServerContext, config: AppConfig, request: JudgeReq
     return _judge_now(ctx, config)
 
 
-def _register_push_model_routes(
-    router: APIRouter, ctx: ServerContext, config: AppConfig, phones: PairedPhones, pages: str
-) -> None:
-    @router.get("/push/key")
-    async def push_key() -> PushKeyView:
-        """The key a page gives ``PushManager.subscribe``; the daemon signs its pushes with the private half."""
-        return _push_key(ctx)
-
-    @router.post("/push/subscriptions", status_code=201)
-    async def push_subscribe(request: PushSubscribeRequest, http: Request) -> PushSubscription:
-        """Keep a browser's subscription (item 1311): its endpoint must be on a push service of ``[notify] push_hosts``,
-        or Dot would post its pushes, signed, to any host the caller names. A phone's key ties the subscription to that
-        phone, so that removing the phone removes it; the installation's token ties it to none. An endpoint another of
-        the two holds is refused with 409 and keeps what it has (item 3727)."""
-        return await _push_subscribe(ctx, config, phones, request, http)
-
-    @router.delete("/push/subscriptions", status_code=204)
-    async def push_unsubscribe(endpoint: str, http: Request) -> None:
-        """Drop the subscription at ``endpoint`` (a query parameter: a DELETE carries no body) that the asking key
-        holds: a phone's key its phone's, the installation's token one of no phone. Any other is answered 404, as an
-        endpoint nothing holds is (item 3727)."""
-        await _push_unsubscribe(ctx, endpoint, http)
-
+def _register_model_routes(router: APIRouter, ctx: ServerContext, config: AppConfig) -> None:
     @router.get("/status")
     async def status() -> StatusView:
-        return await _status(ctx, config, pages)
+        return await _status(ctx, config)
 
     @router.get("/models")
     async def models() -> list[ProviderModels]:
@@ -1116,16 +1054,15 @@ def _register_failsafe_image_routes(router: APIRouter, ctx: ServerContext) -> No
         return await _image_file(name)
 
 
-def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRouter:
-    """The daemon's own routes; ``pages`` is what the pages it serves are
-    (``dotagent.server.kept_pages.pages_build``). The handlers register in the order below, which is the order
+def system_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
+    """The daemon's own routes. The handlers register in the order below, which is the order
     the route table has always had (item 3366)."""
     router: APIRouter = APIRouter(prefix="/api")
     config: AppConfig = ctx.runtime.config
     # One switch of free mode at a time (item 2125's security review): the one asked last is the one that holds, and a
     # phone removed while its switch waited on the Mac's notification switches nothing.
     switching_free: asyncio.Lock = asyncio.Lock()
-    _register_push_model_routes(router, ctx, config, phones, pages)
+    _register_model_routes(router, ctx, config)
     _register_judge_free_routes(router, ctx, config, phones, switching_free)
     _register_recon_sandbox_skill_routes(router, ctx, config)
     _register_learned_elsewhere_routes(router, ctx, config)

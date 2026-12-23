@@ -1,12 +1,9 @@
-"""Agents (item 86) through the API and the real loop: an agent is made, a run is started for it on the scripted
-model, the run wears the agent (its id, its prompt, its bounds), the Agents page and the agent's page show it, and the
-agent's end leaves its chats to Dot. An agent keeps its own notes and skills (item 94): its note and its skill reach its
-own run and not Dot's, its page lists the skill, and the agent's end leaves them to Dot. No network and no model
-service: the scripted model answers.
-"""
+"""Agents (item 86) through the API and the real loop: an agent runs in its own voice, within its own tools, with the
+notes and skills it learned (item 94), and its chats stay when it goes; a run makes a lasting teammate; an agent may be
+given a tool that joined the registry after the daemon started, and meets the owner once, in its first chat, on its own
+reasoning level too. The scripted model answers."""
 
 import asyncio
-import re
 import secrets
 import time
 from collections.abc import AsyncIterator
@@ -15,7 +12,6 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, BrowserContext, FloatRect, Locator, Page, Route, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.agent.playbooks import Playbook, playbook_name, read_meta, write_playbook
@@ -32,7 +28,6 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.team import CREATE_AGENT_TOOL, MESSAGE_AGENT_TOOL
 
@@ -40,17 +35,13 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _RUN_WAIT_S: float = 60.0
-_SETTLE_MS: int = 700
-# How far down the page the agent's editor may start, in a window 860 px tall: at the top, under the bar and the way
-# back, and not where the greeting stands in the middle (item 437).
-_EDITOR_TOP_MAX_PX: int = 300
 TOKEN: str = f"MARKER-{secrets.token_hex(8)}"
-NOTE: str = "Primary sources on the matter are listed in the ministry's own register first."
-SKILL_KIND: str = "Check a claim against the ministry register"
-SKILL_NAME: str = playbook_name(SKILL_KIND)
 FINISH: ScriptedTurn = ScriptedTurn(
     text="", calls=(ScriptedCall(tool=FINISH_TOOL, arguments={"answer": "Two sources.", "success": True}),)
 )
+NOTE: str = "Primary sources on the matter are listed in the ministry's own register first."
+SKILL_KIND: str = "source check"
+SKILL_NAME: str = playbook_name(SKILL_KIND)
 
 
 class _Recorder:
@@ -144,6 +135,17 @@ async def client(runtime: Runtime, manager: RunManager) -> AsyncIterator[httpx.A
         await serving
 
 
+def _agent(tools: list[str] | None) -> dict[str, object]:
+    return {
+        "name": "Scout",
+        "role": "Finds and checks sources",
+        "instructions": "Prefer primary sources. Say what you could not confirm.",
+        "effort": None,
+        "approvals": "yolo",
+        "tools": tools,
+    }
+
+
 def _skill(agent_id: str) -> Playbook:
     """A learned skill of the agent, as a run of its would have written it."""
     return Playbook(
@@ -166,14 +168,14 @@ def _skill(agent_id: str) -> Playbook:
     )
 
 
-def _system_prompt(request: ChatRequest) -> str:
-    return next(message.content for message in request.messages if message.role == "system")
-
-
 def _handed(request: ChatRequest) -> str:
     """Everything the model was handed: the instructions and the messages. A note recalled for a goal stands under
     the goal, not in the instructions (item 404), so a test of what a run was told reads both."""
     return "\n".join(message.content for message in request.messages)
+
+
+def _system_prompt(request: ChatRequest) -> str:
+    return next(message.content for message in request.messages if message.role == "system")
 
 
 async def _finished(client: httpx.AsyncClient, manager: RunManager, body: dict[str, object]) -> str:
@@ -186,93 +188,8 @@ async def _finished(client: httpx.AsyncClient, manager: RunManager, body: dict[s
     return run_id
 
 
-async def _agent_menu(page: Page, item: str) -> None:
-    """Choose ``item`` of the "…" of an agent's page, which holds Edit, Export, Pause and Delete (item 993)."""
-    await page.locator(".stage-tools").get_by_role("button", name=re.compile(r"^More for ")).click()
-    await page.get_by_role("menuitem", name=item).click()
-
-
-def _agent(tools: list[str] | None) -> dict[str, object]:
-    return {
-        "name": "Scout",
-        "role": "Finds and checks sources",
-        "instructions": "Prefer primary sources. Say what you could not confirm.",
-        "effort": None,
-        "approvals": "yolo",
-        "tools": tools,
-    }
-
-
-@pytest.mark.browser
-async def test_a_run_makes_a_lasting_teammate_and_learns_of_it_at_its_next_step(
-    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, tmp_path: Path
-) -> None:
-    make: ScriptedTurn = ScriptedTurn(
-        text="",
-        calls=(
-            ScriptedCall(
-                tool=CREATE_AGENT_TOOL,
-                arguments={"name": "Pilot", "role": "Writes copy", "instructions": "Be brief.", "tools": ["shell"]},
-            ),
-        ),
-    )
-    MODEL.script = ScriptedProvider(_PROVIDER, [make, FINISH])
-    run_id: str = await _finished(
-        client, manager, {"goal": "Set up a copywriter for the recurring newsletter", "approvals": "yolo"}
-    )
-    detail = await client.get(f"/api/runs/{run_id}")
-    assert detail.json()["run"]["status"] == "done", detail.text
-    agents = (await client.get("/api/agents")).json()
-    pilot = next(row["record"] for row in agents if row["record"]["name"] == "Pilot")
-    assert (pilot["role"], pilot["tools"], pilot["made_by"]) == ("Writes copy", ["shell"], run_id)
-    # The first step offered message_agent though the run could make a teammate before it had one; create_agent is in
-    # the team's group, off until the task needs it ([agent] tool_surface "grouped"), and the call of it ran all the
-    # same and turned the group on for the second step, whose request carries the note of the newcomer.
-    first, second = MODEL.requests[-2], MODEL.requests[-1]
-    offered: set[str] = {spec.name for spec in first.tools}
-    assert MESSAGE_AGENT_TOOL in offered and CREATE_AGENT_TOOL not in offered, offered
-    assert CREATE_AGENT_TOOL in {spec.name for spec in second.tools}
-    notes: list[str] = [
-        message.content
-        for message in second.messages
-        if isinstance(message.content, str) and "joined the team" in message.content
-    ]
-    assert notes and "- Pilot: Writes copy" in notes[0], [m.content for m in second.messages][-3:]
-    # A second run with the same name is refused and told whom to message instead.
-    MODEL.script = ScriptedProvider(_PROVIDER, [make, FINISH])
-    again: str = await _finished(client, manager, {"goal": "Set up a copywriter again", "approvals": "yolo"})
-    refused = [
-        message.content
-        for message in MODEL.requests[-1].messages
-        if isinstance(message.content, str) and "an agent has that name already" in message.content
-    ]
-    assert refused, again
-    assert len([row for row in (await client.get("/api/agents")).json() if row["record"]["name"] == "Pilot"]) == 1
-
-    host: str = client.base_url.host
-    port: int | None = client.base_url.port
-    assert port is not None
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            context: BrowserContext = await browser.new_context(viewport={"width": 1280, "height": 860})
-            page_ui: Page = await context.new_page()
-            await page_ui.goto(ui_url(host, port, TOKEN))
-            await page_ui.wait_for_timeout(_SETTLE_MS)
-            await page_ui.goto(f"http://{host}:{port}/#/agents")
-            await page_ui.wait_for_timeout(_SETTLE_MS)
-            row = page_ui.locator(f".agent-card[data-agent='{pilot['id']}']")
-            assert await row.locator(".agent-made").inner_text() == "Made by Dot"
-            await page_ui.screenshot(path=str(tmp_path / "agents-made-by-dot.png"))
-        finally:
-            await browser.close()
-    # The teammate goes the way any agent goes, so the next test starts with Dot alone.
-    assert (await client.delete(f"/api/agents/{pilot['id']}")).status_code == 204
-
-
-@pytest.mark.browser
 async def test_an_agent_is_made_runs_in_its_own_voice_and_bounds_and_leaves_its_chats_to_dot(
-    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, tmp_path: Path
+    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient
 ) -> None:
     refused = await client.post("/api/agents", json=_agent(["no_such_tool"]))
     assert refused.status_code == 422, refused.text
@@ -346,143 +263,6 @@ async def test_an_agent_is_made_runs_in_its_own_voice_and_bounds_and_leaves_its_
     await _finished(client, manager, {"goal": "Find two sources on the matter"})
     assert SKILL_NAME in _system_prompt(MODEL.requests[-1]) and NOTE not in _handed(MODEL.requests[-1])
 
-    host: str = client.base_url.host
-    port: int | None = client.base_url.port
-    assert port is not None
-    out: Path = tmp_path / "agents"
-    await asyncio.to_thread(out.mkdir)
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            context: BrowserContext = await browser.new_context(
-                viewport={"width": 1280, "height": 860}, device_scale_factor=1
-            )
-            page_ui: Page = await context.new_page()
-            await page_ui.goto(ui_url(host, port, TOKEN))
-            await page_ui.wait_for_timeout(_SETTLE_MS)
-            # The composer offers the agent, and the Agents page lists Dot and the agent with its newest chat.
-            await page_ui.goto(f"http://{host}:{port}/#/runs")
-            await page_ui.wait_for_timeout(_SETTLE_MS)
-            await page_ui.locator(".composer-pill[data-pill='agent']").click()
-            choices: Locator = page_ui.locator(
-                ".composer-popover [role=listbox][aria-label='Bot'] .pop-option-text > span:first-child"
-            )
-            # The list is read once it is drawn: a fixed pause read it empty on a busy Mac.
-            await expect(choices).to_have_count(2)
-            options: list[str] = await choices.all_inner_texts()
-            assert options == ["Dot", "Scout"], options
-            await page_ui.keyboard.press("Escape")
-            await page_ui.goto(f"http://{host}:{port}/#/agents")
-            await page_ui.wait_for_timeout(_SETTLE_MS)
-            # The cards are read once both are drawn: a fixed pause read none on a busy Mac.
-            await expect(page_ui.locator(".agent-card")).to_have_count(2)
-            rows_text: list[str] = await page_ui.locator(".agent-card").all_inner_texts()
-            assert len(rows_text) == 2 and "Scout" in rows_text[1] and "Find two sources" in rows_text[1], rows_text
-            # Dot's card names its own newest chat, as an agent's does (item 633): it said "No chats yet" always.
-            assert "Find two sources" in rows_text[0] and "No chats yet" not in rows_text[0], rows_text
-            # The templates under them say nothing of a tool list that loaded, and no empty part is written as "null".
-            templates = page_ui.locator("section[aria-label='Templates']")
-            await expect(templates).to_contain_text("Single bots")
-            await expect(templates).not_to_contain_text("null")
-            await page_ui.screenshot(path=str(out / "agents.png"))
-            # Left open, the cards' ages keep up with the clock (item 633): they were written once, when read.
-            clocked: Page = await context.new_page()
-            await clocked.clock.install()
-            await clocked.goto(f"http://{host}:{port}/#/agents")
-            when: Locator = clocked.locator(".agent-card[data-agent='dot'] .agent-when")
-            await expect(when).to_have_text(re.compile(r"^(just now|\d+m ago)$"))
-            before: str = await when.inner_text()
-            # The list read again would write them anew: it is read no more, so that only the clock moves them.
-            await clocked.route("**/api/agents", lambda route: None)
-            await clocked.clock.fast_forward("10:00")
-            await expect(when).not_to_have_text(before)
-            await expect(when).to_have_text(re.compile(r"^\d+m ago$"))
-            await clocked.close()
-            await page_ui.goto(f"http://{host}:{port}/#/agents/{agent_id}")
-            await page_ui.wait_for_timeout(_SETTLE_MS)
-            assert await page_ui.locator(".agent-who .home-name").inner_text() == "Scout"
-            assert await page_ui.locator("textarea[aria-label='Message']").get_attribute("placeholder") == "Ask Scout"
-            # The box starts on Auto, as the home's does (item 513): no mode pill until /task, /chat or /research names
-            # one, and /auto goes back.
-            message: Locator = page_ui.locator("textarea[aria-label='Message']")
-            mode_pill: Locator = page_ui.locator(".composer-pill[data-pill='mode']")
-            await expect(mode_pill).to_be_hidden()
-            await message.type("/chat")
-            await message.press("Tab")
-            await expect(mode_pill).to_contain_text("Chat")
-            await message.type("/auto")
-            await message.press("Tab")
-            await expect(mode_pill).to_be_hidden()
-            await expect(message).to_have_value("")
-            # The tab names the agent and the bar's name is the page's one heading (item 437).
-            await expect(page_ui).to_have_title("Scout · Bots · Dot")
-            await expect(page_ui.get_by_role("heading", level=1)).to_have_text("Scout")
-            await expect(page_ui.locator(".stage-title h1.stage-name")).to_have_count(1)
-            await expect(page_ui.locator("[data-bot-profile-status]")).to_have_text("Connected")
-            await expect(page_ui.get_by_role("region", name="What it can do")).to_contain_text("Connected apps")
-            recent_chats = page_ui.get_by_role("region", name="Recent chats")
-            await expect(recent_chats.locator(f'a[href="#/runs/{second_id}"]')).to_be_visible()
-            await expect(recent_chats.locator(f'a[href="#/runs/{dots_id}"]')).to_have_count(0)
-            await expect(page_ui.locator(".agent-profile-advanced").get_by_text("Advanced")).to_be_visible()
-            # The page lists no run (item 1266): its chats' runs are the API's.
-            assert await page_ui.locator(".list-row[data-run]").count() == 0
-            # What it learned: the skill with Share.
-            learned_text: str = await page_ui.locator(".agent-learned").inner_text()
-            assert SKILL_NAME in learned_text
-            await page_ui.screenshot(path=str(out / "agent.png"))
-            # The run's page wears the agent's face and name in the bar.
-            await page_ui.goto(f"http://{host}:{port}/#/runs/{run_id}")
-            await page_ui.wait_for_timeout(_SETTLE_MS)
-            assert await page_ui.locator(".stage-title .stage-name").inner_text() == "Scout"
-            assert await page_ui.locator(".stage-title .avatar[data-hue][data-shape]").count() == 1
-            # The agent is a fact of the panel's Details, a link to its page; the bar has no chips (item 120).
-            await expect(page_ui.locator(f"#panel-run-details a[href='#/agents/{agent_id}']")).to_have_text("Scout")
-            await expect(page_ui.locator(".stagebar .chip")).to_have_count(0)
-            # A look given to the agent (item 102) is worn in the bar, in its row and on its page.
-            dressed = await client.put(
-                f"/api/agents/{agent_id}/look", json={"shape": "droplet", "expression": "curious", "colour": "violet"}
-            )
-            assert dressed.status_code == 200, dressed.text
-            assert dressed.json()["look"] == {"shape": "droplet", "expression": "curious", "colour": "violet"}
-            await page_ui.goto(f"http://{host}:{port}/#/agents")
-            await page_ui.wait_for_timeout(_SETTLE_MS)
-            worn = page_ui.locator(f".agent-card[data-agent='{agent_id}'] .avatar")
-            assert await worn.get_attribute("data-colour") == "violet"
-            assert await worn.get_attribute("data-shape") == "droplet"
-            assert await worn.get_attribute("data-hue") is None
-            await page_ui.goto(f"http://{host}:{port}/#/runs/{run_id}")
-            await page_ui.wait_for_timeout(_SETTLE_MS)
-            assert await page_ui.locator(".stage-title .avatar[data-colour='violet']").count() == 1
-            # The editor's Look field: a moving preview and the shapes, expressions and colours as faces.
-            await page_ui.goto(f"http://{host}:{port}/#/agents/{agent_id}")
-            await page_ui.wait_for_timeout(_SETTLE_MS)
-            await _agent_menu(page_ui, "Edit")
-            # The editor opens at the top of the page, not down where the greeting stood (item 437); Cancel puts the
-            # greeting back in the middle.
-            editor_box: FloatRect | None = await page_ui.locator(".agent-editor").bounding_box()
-            assert editor_box is not None and editor_box["y"] < _EDITOR_TOP_MAX_PX, editor_box
-            await expect(page_ui.locator(".look-picker .look-option")).to_have_count(8 + 16 + 12)
-            await expect(
-                page_ui.locator(".look-preview .character[data-still='false'][data-shape='droplet']")
-            ).to_have_count(1)
-            assert await page_ui.locator(".look-picker input[value='violet']").is_checked()
-            await page_ui.screenshot(path=str(out / "editor.png"), full_page=True)
-            await page_ui.get_by_role("button", name="Cancel").click()
-            await expect(page_ui.locator(".agent-home")).not_to_have_attribute("data-editing", "")
-            # Dot's own look is a card of Settings › General.
-            await page_ui.goto(f"http://{host}:{port}/#/settings/general")
-            await page_ui.wait_for_timeout(_SETTLE_MS)
-            dot_look = page_ui.locator('section[aria-label="Dot\'s look"]')
-            await dot_look.scroll_into_view_if_needed()
-            # Its face and Change, which opens the picker (item 1136).
-            await dot_look.get_by_role("button", name="Change").click()
-            await expect(dot_look.locator(".look-preview .character[data-colour='amber']")).to_have_count(1)
-            await dot_look.screenshot(path=str(out / "dot-look.png"))
-            await page_ui.screenshot(path=str(out / "run.png"))
-            await context.close()
-        finally:
-            await browser.close()
-
     gone = await client.delete(f"/api/agents/{agent_id}")
     assert gone.status_code == 204, gone.text
     assert (await client.get(f"/api/runs/{run_id}")).json()["run"]["agent_id"] is None
@@ -492,128 +272,52 @@ async def test_an_agent_is_made_runs_in_its_own_voice_and_bounds_and_leaves_its_
     assert read_meta(playbooks_dir() / SKILL_NAME).agent_id is None
 
 
-@pytest.mark.browser
-async def test_an_agent_edited_before_its_lists_load_keeps_its_tools_and_its_level(
-    runtime: Runtime, client: httpx.AsyncClient
+async def test_a_run_makes_a_lasting_teammate_and_learns_of_it_at_its_next_step(
+    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient
 ) -> None:
-    """The code review's Y5: the editor sent the tools it had listed, none while the list loaded or when it failed,
-    and the server took none for every tool; the level of a model the page could not list was dropped too. Save waits
-    for the tools, a level the page cannot show is kept, and the server takes every tool only for tools null: an empty
-    list keeps the tools an agent has, and a new agent has none to keep."""
-    unsaid = await client.post("/api/agents", json=_agent([]))
-    assert unsaid.status_code == 422, unsaid.text
-    bounded: dict[str, object] = {**_agent(["shell"]), "effort": "high"}
-    made = await client.post("/api/agents", json=bounded)
-    assert made.status_code == 201, made.text
-    agent_id: str = made.json()["id"]
-    unlisted = await client.put(f"/api/agents/{agent_id}", json={**bounded, "tools": []})
-    assert unlisted.status_code == 200, unlisted.text
-    assert unlisted.json()["tools"] == ["shell"]
-    host: str = client.base_url.host
-    port: int | None = client.base_url.port
-    assert port is not None
-    listed: asyncio.Event = asyncio.Event()
-
-    async def held(route: Route) -> None:
-        await listed.wait()
-        await route.continue_()
-
-    async def failed(route: Route) -> None:
-        await route.fulfill(status=500, content_type="application/json", body='{"detail": "the tools broke"}')
-
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            context: BrowserContext = await browser.new_context(viewport={"width": 1280, "height": 860})
-            page: Page = await context.new_page()
-            await page.route("**/api/tools", held)
-            await page.goto(ui_url(host, port, TOKEN))
-            await page.goto(f"http://{host}:{port}/#/agents/{agent_id}")
-            await _agent_menu(page, "Edit")
-            save = page.get_by_role("button", name="Save changes")
-            await expect(save).to_be_disabled()
-            listed.set()
-            await expect(save).to_be_enabled()
-            # An agent has no model of its own (item 2734): the form has no model picker.
-            await expect(page.get_by_role("group", name="Model")).to_have_count(0)
-            await expect(page.locator(".tool-pick input[value='shell']")).to_be_checked()
-            await save.click()
-            await expect(page.get_by_text("Bot saved.")).to_be_visible()
-            # A list that failed keeps Save off: the form cannot say which tools the agent keeps.
-            await page.unroute("**/api/tools")
-            await page.route("**/api/tools", failed)
-            await page.reload()
-            await _agent_menu(page, "Edit")
-            await expect(page.get_by_text("The actions could not be listed")).to_be_visible()
-            await expect(page.get_by_role("button", name="Save changes")).to_be_disabled()
-            await context.close()
-        finally:
-            await browser.close()
-    kept = (await client.get(f"/api/agents/{agent_id}")).json()["record"]
-    assert (kept["tools"], kept["effort"]) == (["shell"], "high")
-    assert (await client.delete(f"/api/agents/{agent_id}")).status_code == 204
-
-
-@pytest.mark.browser
-async def test_all_tools_ticks_every_tool_of_an_agent_and_saves_it_with_every_tool(
-    runtime: Runtime, client: httpx.AsyncClient
-) -> None:
-    """Item 512: the editor's tools have All tools, which ticks every box; all ticked saves the agent with every tool,
-    such an agent opens with every box ticked, and a form with none ticked saves nothing. An agent that names every
-    tool listed keeps them named through a save that changed nothing, no save lifting its bounds by itself, until the
-    owner ticks All tools."""
-    made = await client.post("/api/agents", json=_agent(["shell"]))
-    assert made.status_code == 201, made.text
-    agent_id: str = made.json()["id"]
-    host: str = client.base_url.host
-    port: int | None = client.base_url.port
-    assert port is not None
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            page: Page = await browser.new_page(viewport={"width": 1280, "height": 860})
-            await page.goto(ui_url(host, port, TOKEN))
-            await page.goto(f"http://{host}:{port}/#/agents/{agent_id}")
-            await _agent_menu(page, "Edit")
-            every: Locator = page.get_by_role("checkbox", name="All actions")
-            boxes: Locator = page.locator(".tool-picks input")
-            await expect(every).not_to_be_checked()
-            assert await every.evaluate("(box) => box.indeterminate")
-            await every.check()
-            assert await boxes.evaluate_all("(all) => all.length > 1 && all.every((box) => box.checked)")
-            await page.get_by_role("button", name="Save changes").click()
-            await expect(page.get_by_text("Bot saved.")).to_be_visible()
-            assert (await client.get(f"/api/agents/{agent_id}")).json()["record"]["tools"] == []
-            # Opened again, the agent with every tool has every box ticked; none ticked is refused, and nothing changes.
-            await page.reload()
-            await _agent_menu(page, "Edit")
-            await expect(every).to_be_checked()
-            await every.uncheck()
-            await page.get_by_role("button", name="Save changes").click()
-            await expect(page.get_by_text("Pick the actions it may use, or All actions for every one.")).to_be_visible()
-            assert (await client.get(f"/api/agents/{agent_id}")).json()["record"]["tools"] == []
-            listed: list[str] = (await client.get("/api/tools")).json()
-            named = await client.put(f"/api/agents/{agent_id}", json=_agent(listed))
-            assert named.status_code == 200, named.text
-            await page.reload()
-            await _agent_menu(page, "Edit")
-            await expect(every).to_be_checked()
-            await expect(page.locator(".tool-picks-count")).to_have_text(f"{len(listed)} of {len(listed)}")
-            await page.get_by_role("button", name="Save changes").click()
-            await expect(page.get_by_text("Bot saved.")).to_be_visible()
-            assert (await client.get(f"/api/agents/{agent_id}")).json()["record"]["tools"] == listed
-            # Ticked by the owner, All tools gives that agent every tool, any added later too.
-            await page.reload()
-            await _agent_menu(page, "Edit")
-            await every.uncheck()
-            await every.check()
-            await expect(page.locator(".tool-picks-count")).to_have_text("every action, and any added later")
-            await page.get_by_role("button", name="Save changes").click()
-            await expect(page.get_by_text("Bot saved.")).to_be_visible()
-            assert (await client.get(f"/api/agents/{agent_id}")).json()["record"]["tools"] == []
-        finally:
-            await browser.close()
-    assert (await client.delete(f"/api/agents/{agent_id}")).status_code == 204
+    make: ScriptedTurn = ScriptedTurn(
+        text="",
+        calls=(
+            ScriptedCall(
+                tool=CREATE_AGENT_TOOL,
+                arguments={"name": "Pilot", "role": "Writes copy", "instructions": "Be brief.", "tools": ["shell"]},
+            ),
+        ),
+    )
+    MODEL.script = ScriptedProvider(_PROVIDER, [make, FINISH])
+    run_id: str = await _finished(
+        client, manager, {"goal": "Set up a copywriter for the recurring newsletter", "approvals": "yolo"}
+    )
+    detail = await client.get(f"/api/runs/{run_id}")
+    assert detail.json()["run"]["status"] == "done", detail.text
+    agents = (await client.get("/api/agents")).json()
+    pilot = next(row["record"] for row in agents if row["record"]["name"] == "Pilot")
+    assert (pilot["role"], pilot["tools"], pilot["made_by"]) == ("Writes copy", ["shell"], run_id)
+    # The first step offered message_agent though the run could make a teammate before it had one; create_agent is in
+    # the team's group, off until the task needs it ([agent] tool_surface "grouped"), and the call of it ran all the
+    # same and turned the group on for the second step, whose request carries the note of the newcomer.
+    first, second = MODEL.requests[-2], MODEL.requests[-1]
+    offered: set[str] = {spec.name for spec in first.tools}
+    assert MESSAGE_AGENT_TOOL in offered and CREATE_AGENT_TOOL not in offered, offered
+    assert CREATE_AGENT_TOOL in {spec.name for spec in second.tools}
+    notes: list[str] = [
+        message.content
+        for message in second.messages
+        if isinstance(message.content, str) and "joined the team" in message.content
+    ]
+    assert notes and "- Pilot: Writes copy" in notes[0], [m.content for m in second.messages][-3:]
+    # A second run with the same name is refused and told whom to message instead.
+    MODEL.script = ScriptedProvider(_PROVIDER, [make, FINISH])
+    again: str = await _finished(client, manager, {"goal": "Set up a copywriter again", "approvals": "yolo"})
+    refused = [
+        message.content
+        for message in MODEL.requests[-1].messages
+        if isinstance(message.content, str) and "an agent has that name already" in message.content
+    ]
+    assert refused, again
+    assert len([row for row in (await client.get("/api/agents")).json() if row["record"]["name"] == "Pilot"]) == 1
+    # The teammate goes the way any agent goes, so the next test starts with Dot alone.
+    assert (await client.delete(f"/api/agents/{pilot['id']}")).status_code == 204
 
 
 async def test_an_agent_may_be_given_a_tool_that_joined_the_registry_after_the_daemon_started(
@@ -680,38 +384,3 @@ async def test_the_first_meeting_of_an_agent_with_its_own_reasoning_level_still_
     async with asyncio.timeout(_RUN_WAIT_S):
         await manager.wait(met.json()["id"])
     assert (await client.delete(f"/api/agents/{agent.id}")).status_code == 204
-
-
-@pytest.mark.browser
-async def test_an_agent_made_on_the_page_opens_its_first_chat_where_it_speaks_first(
-    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient
-) -> None:
-    """Item 993: Create agent opens the agent's first chat, where it greets the owner; the goal Dot gave that meeting is
-    not drawn as a message of the owner's, which they never wrote."""
-    host: str = client.base_url.host
-    port: int | None = client.base_url.port
-    assert port is not None
-    # A chat's answer is its text; the run may also name a title for its chat first.
-    greeting: ScriptedTurn = ScriptedTurn(text="Merhaba, ben Reklamcı!", calls=())
-    MODEL.script = ScriptedProvider(_PROVIDER, [greeting, greeting, greeting])
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            page: Page = await browser.new_page(viewport={"width": 390, "height": 844}, locale="tr-TR")
-            await page.goto(ui_url(host, port, TOKEN))
-            await page.goto(f"http://{host}:{port}/#/agents")
-            await page.get_by_role("button", name="New bot").first.click()
-            await page.get_by_role("textbox", name="Name").fill("Reklamcı")
-            # Instructions written by hand: Create writes them only when the box is empty (item 2150).
-            await page.get_by_role("textbox", name="Instructions").fill("Reklam metinleri yaz.")
-            await page.get_by_role("button", name="Create bot").click()
-            await expect(page).to_have_url(re.compile(r"#/runs/run_"))
-            await expect(page.locator(".timeline")).to_contain_text("Merhaba, ben Reklamcı!")
-            await expect(page.locator(".bubble.user")).to_have_count(0)
-            run_id: str = page.url.rpartition("/")[2]
-            run = await runtime.store.get_run(run_id)
-            assert run.source == "welcome" and "in Turkish" in run.goal
-        finally:
-            await browser.close()
-    made = [agent for agent in await runtime.store.list_agents() if agent.name == "Reklamcı"]
-    assert (await client.delete(f"/api/agents/{made[0].id}")).status_code == 204

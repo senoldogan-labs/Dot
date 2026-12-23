@@ -2,9 +2,7 @@
 once, and Dot's browser raises no window under a live hold. Inert: stand-in facts, clocks and pages."""
 
 import asyncio
-import contextlib
 import time
-from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -178,48 +176,20 @@ def _session(tmp_path: Path) -> BrowserSession:
     return session
 
 
-async def test_take_over_and_showing_a_task_raise_no_window_under_a_hold(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_take_over_raises_no_window_under_a_hold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     raised = AsyncMock()
     monkeypatch.setattr(browser, "bring_to_front", raised)
     session = _session(tmp_path)
-    page = SimpleNamespace(url="about:blank", goto=AsyncMock())
+    page = SimpleNamespace(url="about:blank")
     tab = SimpleNamespace(page=page)
 
-    @contextlib.asynccontextmanager
-    async def locked(_thread_id: str, *, opens: bool) -> AsyncIterator[SimpleNamespace]:
-        yield SimpleNamespace(active=0)
-
     monkeypatch.setattr(session, "_tab_of", lambda _thread_id: tab)
-    monkeypatch.setattr(session, "_locked", locked)
-    monkeypatch.setattr(session, "_current_tab", AsyncMock(return_value=tab))
-    monkeypatch.setattr(session, "_arm_teaching", AsyncMock())
     now = time.clock_gettime(time.CLOCK_MONOTONIC_RAW)
     lease = _started(session._owner_hold, now=now)
     async with asyncio.timeout(5):
         with pytest.raises(DesktopInputPaused, match="owner control"):
             await session.focus("fixture")
-        with pytest.raises(DesktopInputPaused, match="owner control"):
-            await session.start_teaching("fixture")
         raised.assert_not_awaited()
-        page.goto.assert_not_awaited()
-        assert session.teaching is None
         session._owner_hold.end("phone-a", lease.hold_id, now, "drop")
         await session.focus("fixture")
     raised.assert_awaited_once_with(page)
-
-
-async def test_teach_a_task_neither_connects_to_chrome_nor_opens_a_tab_under_a_hold(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    session = _session(tmp_path)
-    connected, opened = AsyncMock(), AsyncMock()
-    monkeypatch.setattr(session, "_ensure_context", connected)
-    monkeypatch.setattr(session, "_create_tab", opened)
-    _started(session._owner_hold, now=time.clock_gettime(time.CLOCK_MONOTONIC_RAW))
-    with pytest.raises(DesktopInputPaused, match="owner control"):
-        await session.start_teaching("fixture")
-    connected.assert_not_awaited()
-    opened.assert_not_awaited()
-    assert session.teaching is None

@@ -1,8 +1,7 @@
 // Build Dot Next's light, dark and Increase Contrast palettes from its own seed colours (items 2282 and 3404).
-// The script and its inputs under themes/ do not read the web interface. Graphite remains hand-made in Swift.
-// While both interfaces exist, tests/js/phonethemes.test.js checks the seed colours against the web.
+// Graphite remains hand-made in Swift.
 //
-// A hue the web names (the page, the cards, the inks, the action, the warning and the failure) is kept; only its
+// A hue the seeds name (the page, the cards, the inks, the action, the warning and the failure) is kept; only its
 // lightness moves, and only where a phone rule needs it: a card that is not lighter than the page in light, a nested
 // fill too close to the page, an ink under its contrast minimum on one of the five surfaces (4.5:1 for words, 3:1 for
 // glyphs, the rule `ContrastAudit` holds every palette to). Every role so moved is named in the palette's comment.

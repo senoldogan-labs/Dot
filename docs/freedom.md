@@ -17,7 +17,7 @@ voice, a message, a post, a release or a deletion), and every other tool action 
   or a post in the owner's name, a release, the preset's and the owner's `ask` rules', and the refusal of a read of
   their secrets or of data sent out; all but the asks of the table below. The step runs and its record says what it
   would have asked.
-- **Free mode** (`[policy] free = true`, Settings › Rules › How Dot asks, `PUT /api/policy/free`, item 922): the same
+- **Free mode** (`[policy] free = true`, Settings › Access › How Dot asks, `PUT /api/policy/free`, item 922): the same
   for every run of every chat, whatever its own approval mode, from its next step on (a run reads the switch for its
   own questions when it starts), the message or mail sent for the owner, the public post and the release too. The
   payment asks in free mode as everywhere (item 2140).
@@ -223,9 +223,9 @@ is told so. A run that did what the policy would have asked about can always be 
 
 ## Who may change it
 
-- **The owner**, and only them: the approval mode in the chat's composer and `[policy] approvals`, free mode in Settings or
-  `[policy] free` in their own `config.toml`. A paired phone may switch free mode off, and on only with its
-  app's confirmation (a sheet and Face ID in Dot Next, a dialog in the web UI, item 2126), with the Mac told first (item
+- **The owner**, and only them: the approval mode in the chat's settings and `[policy] approvals`, free mode in Settings
+  or `[policy] free` in their own `config.toml`. A paired phone may switch free mode off, and on only with its
+  app's confirmation (a sheet and Face ID in Dot Next, item 2126), with the Mac told first (item
   2125, [Phone](phone.md)).
 - The code that decides, and the gate that waives, are under what the review guide says always needs a human:
   `src/dotagent/policy/`, `src/dotagent/agent/approvals.py`, `src/dotagent/agent/review.py` and

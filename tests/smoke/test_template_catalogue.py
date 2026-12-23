@@ -280,7 +280,7 @@ async def test_every_template_of_dots_own_becomes_a_bot_with_every_tool(login_en
             assert (made.json()["name"], made.json()["tools"]) == (template.name, []), template.id
 
 
-async def test_a_bot_exported_as_a_file_is_the_same_bot_when_imported_and_dot_is_not_exported(
+async def test_a_bot_is_exported_as_a_file_that_holds_all_of_it_and_dot_is_not(
     login_env: dict[str, str],
 ) -> None:
     async with _client(login_env, False) as (_, client):
@@ -299,11 +299,8 @@ async def test_a_bot_exported_as_a_file_is_the_same_bot_when_imported_and_dot_is
         path: str = f"/api/agents/{made.json()['id']}"
         file: httpx.Response = await client.get(f"{path}/export")
         assert file.status_code == 200, file.text
+        assert {key: file.json()[key] for key in body} == body
         assert (await client.delete(path)).status_code == 204
-        imported: httpx.Response = await client.post("/api/agents/import", json=file.json())
-        assert imported.status_code == 201, imported.text
-        assert {key: imported.json()[key] for key in body} == body
-        assert imported.json()["source"] == "import:file"
         assert (await client.get("/api/agents/dot/export")).status_code == 422
 
 

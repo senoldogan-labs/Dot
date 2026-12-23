@@ -1,7 +1,7 @@
 """The pages a run shows the user in the conversation (``show_page``): a chart, a table, a diagram, a 3D view or a
 mockup, written in HTML. What a page may load, and the CSS variables through which it takes on the conversation's
 theme; the tool (``dotagent.tools.pages``), the daemon that serves the pages (``dotagent.server.routes_pages``) and the
-frame that shows them (``static/js/pageframe.js``) all follow what is here."""
+phone that shows them (``ios/Next/Design/ShownPageStyle.swift``) all follow what is here."""
 
 # The event of a run that showed a page: ``{"page_id", "title"}``.
 PAGE_EVENT: str = "page_shown"

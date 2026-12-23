@@ -1,14 +1,11 @@
-"""The runs of ``dotx`` commands on the pages of the daemon (item 188). The daemon relays what the run of a command
-stores, so the run works on the pages (the sidebar, its own page) and its page follows it live, in one stream, to its
-end; its Stop asks the command to stop it, which it does; a question of it answered on the pages reaches the command at
-once rather than at the end of its wait, and ends the prompt at the command's terminal; the queue of its chat moves on
-in the daemon once it ends, not in the command, which ends with it; and a new run on a chat closes first the run that a
-command that died left at work there.
+"""The runs of ``dotx`` commands as the daemon tells them (item 188). The daemon relays what the run of a command
+stores, so a client follows it live, in one stream, to its end; its Stop asks the command to stop it, which it does; a
+question of it answered through the API reaches the command at once rather than at the end of its wait, and ends the
+prompt at the command's terminal; the queue of its chat moves on in the daemon once it ends, not in the command, which
+ends with it; and a new run on a chat closes first the run that a command that died left at work there.
 
 No network and no model service is used: the scripted model plays each run, the command's in a child process that goes
-through ``follow_run`` as ``dotx run`` does (``tests/fixtures/dot_cli_steps.py``), the daemon's in the test's own,
-served by a real server; the page is opened in Chrome, wide and on a phone, light and dark.
-"""
+through ``follow_run`` as ``dotx run`` does (``tests/fixtures/dot_cli_steps.py``), the daemon's in the test's own."""
 
 # Test-change: The composer's send names its press "Queue: starts after this task" (item 2664), as Dot Next does.
 
@@ -21,12 +18,10 @@ import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
 
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import EMERGENCY_ASKS_KEY, QUEUE_CHANGED_EVENT, RunManager, _emergency_marks
 from dotagent.config import load_default_config
@@ -43,7 +38,6 @@ from dotagent.server import UI_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.db import Store
 from dotagent.store.endings import classify_ending
 from dotagent.store.models import NO_PICKS, ApprovalRecord, EventRecord, RunRecord, ThreadRecord, WorkingRun
@@ -64,7 +58,6 @@ _WAITING: ScriptedTurn = ScriptedTurn(
     text="", calls=(ScriptedCall(tool="shell", arguments={"command": _WAIT_COMMAND}),)
 )
 ANSWER: str = "The nightly one."
-ELSEWHERE_HINT: str = "This task was started from Terminal, whose browser is not shown here."
 _ASKING: ScriptedTurn = ScriptedTurn(
     text="", calls=(ScriptedCall(tool=ASK_USER_TOOL, arguments={"question": "Which build?"}),)
 )
@@ -73,14 +66,6 @@ _FINISH: ScriptedTurn = ScriptedTurn(
 )
 # More replies than any test asks of the daemon's model.
 _TURNS: int = 8
-# The longest transition of a button (320 ms) and a breath: a shot shows where the colours settle.
-_SETTLE_MS: int = 400
-_SHOTS: tuple[tuple[int, Literal["light", "dark"]], ...] = (
-    (1280, "light"),
-    (1280, "dark"),
-    (390, "light"),
-    (390, "dark"),
-)
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
@@ -223,8 +208,8 @@ async def test_a_command_run_works_on_the_pages_and_its_page_follows_it_live_to_
                 run_id: str = await _working(child, relayed)
                 detail: httpx.Response = await api.get(f"/api/runs/{run_id}")
                 assert (detail.json()["active"], detail.json()["elsewhere"]) == (False, True)
-                count: httpx.Response = await api.get("/api/activity/count")
-                assert (count.json()["working"], count.json()["state"]) == (1, "working")
+                activity: httpx.Response = await api.get("/api/activity")
+                assert [row["id"] for row in activity.json()["working"]] == [run_id]
                 kinds: list[str] = []
                 async with (
                     asyncio.timeout(WAIT_S),
@@ -241,8 +226,8 @@ async def test_a_command_run_works_on_the_pages_and_its_page_follows_it_live_to_
             assert kinds[-1] == "run_finished"
             assert kinds.count("run_finished") == 1
             assert kinds.index("tool_result") > kinds.index("tool_call")
-            count = await api.get("/api/activity/count")
-            assert count.json()["working"] == 0
+            activity = await api.get("/api/activity")
+            assert activity.json()["working"] == []
 
 
 async def test_the_stop_of_a_command_run_on_its_page_stops_it_in_the_command(login_env: dict[str, str]) -> None:
@@ -434,72 +419,3 @@ async def test_a_new_run_on_a_chat_closes_first_the_run_a_dead_command_left_at_w
             assert (await runtime.store.get_run(left.id)).status == "failed"
             async with asyncio.timeout(WAIT_S):
                 assert (await manager.wait(run.id)).status == "done"
-
-
-async def _held(runtime: Runtime, thread_id: str) -> None:
-    """Wait until the queue of the chat ``thread_id`` is held: the daemon holds it as it relays the end of the run."""
-    async with asyncio.timeout(WAIT_S):
-        while True:
-            if await runtime.store.queue_held(thread_id):
-                return
-            await asyncio.sleep(0.1)
-
-
-async def _shot(page: Page, path: Path) -> None:
-    await page.mouse.move(0, 0)
-    await page.wait_for_timeout(_SETTLE_MS)
-    await page.screenshot(path=str(path))
-
-
-@pytest.mark.browser
-async def test_the_page_of_a_command_run_shows_it_at_work_queues_a_message_and_stops_it(
-    login_env: dict[str, str], tmp_path: Path
-) -> None:
-    """The page of a command's run follows it as the daemon's own runs: its Stop is offered, a message waits in the
-    queue (it takes no steer), and the Stop ends the run in the command, which the page shows."""
-    with scratch_home() as home, eval_environment(home, {}):
-        async with _daemon(login_env) as (runtime, _manager, address), async_playwright() as playwright:
-            host, port = "127.0.0.1", int(address.rpartition(":")[2])
-            browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-            try:
-                for width, scheme in _SHOTS:
-                    async with (
-                        runtime.bus.subscribe(None) as relayed,
-                        _command(home, "yolo", "", [_WAITING, _FINISH]) as child,
-                    ):
-                        run_id: str = await _working(child, relayed)
-                        page: Page = await browser.new_page(
-                            viewport={"width": width, "height": 800}, color_scheme=scheme, reduced_motion="reduce"
-                        )
-                        await page.goto(ui_url(host, port, TOKEN))
-                        await page.goto(f"{address}/#/runs/{run_id}")
-                        box: Locator = page.locator(".dock textarea")
-                        send: Locator = page.locator(".dock .btn.send")
-                        await expect(send).to_have_attribute("aria-label", "Stop")
-                        await box.fill(SUMMARY)
-                        await expect(send).to_have_attribute("aria-label", "Queue: starts after this task")
-                        await box.press("Enter")
-                        await expect(box).to_have_value("")
-                        await expect(page.locator(".dock .queue .queue-text")).to_have_text([SUMMARY])
-                        await expect(page.locator(".dock .queue .queue-steer")).to_be_disabled()
-                        await _shot(page, tmp_path / f"command-run-{width}-{scheme}.png")
-                        # Its computer says where its browser is, and offers no takeover.
-                        side: Page = await browser.new_page(
-                            viewport={"width": width, "height": 800}, color_scheme=scheme, reduced_motion="reduce"
-                        )
-                        await side.goto(ui_url(host, port, TOKEN))
-                        await side.goto(f"{address}/#/runs/{run_id}")
-                        await side.get_by_role("button", name="Task details").click()
-                        card: Locator = side.locator("section.computer")
-                        await expect(card.locator(".computer-screen .hint")).to_have_text(ELSEWHERE_HINT)
-                        await expect(card.locator(".computer-pill")).to_be_hidden()
-                        await _shot(side, tmp_path / f"command-computer-{width}-{scheme}.png")
-                        await side.close()
-                        await send.click()
-                        assert await _said(child, "ended") == "cancelled"
-                        await expect(send).not_to_have_attribute("aria-label", "Stop")
-                        await page.close()
-                    # The stop holds the chat's queue, as a stop of a run of the daemon does.
-                    await _held(runtime, (await runtime.store.get_run(run_id)).thread_id)
-            finally:
-                await browser.close()

@@ -1,13 +1,8 @@
-"""What the tasks used, made visible (item 1403), on a scripted model, a real server and a real headless Chrome. The
-owner sets no ceiling on a task, so what is spent is what there is to read: ``GET /api/usage`` sums the runs of the
-last days, a row for each day with the tokens in and out, the steps and the minutes, and the last window of the Claude
-plan each kind of window was seen in; Settings › Agents draws it as a Usage section, readable on a phone 390 px wide
-and wide; and the Cost card of a task that is still at work says first what it has used so far, with the plan's window
-its newest step saw, with an estimate in dollars beside the tokens (item 1856), and the costliest tasks of the period
-(item 1731)."""
+"""What the tasks used (item 1403): ``GET /api/usage`` sums the runs of the last days, a row for each day with the
+tokens in and out, the steps and the minutes, and gives the last window of the Claude plan each kind of window was seen
+in. A scripted model plays the runs."""
 
 import asyncio
-import re
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -15,8 +10,6 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
-from test_side_panel import TOKEN, _open_panel, _tool_calls
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -28,12 +21,12 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import RunRecord
 from dotagent.tools.meta import UPDATE_PLAN_TOOL
 
-pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
+pytestmark = pytest.mark.asyncio(loop_scope="module")
 
+TOKEN: str = "usage-token"
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _RESET_IN_S: float = 4800.0
 # Long enough for every look below; the task is stopped at the end of the test that starts it.
@@ -161,109 +154,3 @@ async def test_the_api_sums_the_runs_by_day_and_gives_the_last_window_of_each_ki
         (first.id, 1_200, "Write the weekly report"),
         (second.id, 550, "Check the build"),
     ]
-
-
-async def test_settings_agents_draws_the_usage_wide_and_on_a_phone_with_the_plans_window(
-    runtime: Runtime, served: tuple[RunManager, str], tmp_path: Path
-) -> None:
-    _, address = served
-    first: RunRecord = await _finished(runtime, "Write the weekly report", 12, 1_000, 200)
-    await _plan_step(runtime, first, "five_hour", 0.62)
-    await _finished(runtime, "Check the build", 3, 500, 50)
-    port: int = int(address.rpartition(":")[2])
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width in (1280, 390):
-                page: Page = await browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
-                await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                await page.goto(f"{address}/#/settings/agents")
-                usage: Locator = page.locator("section[data-section='usage']")
-                await expect(usage.locator(".set-section-title")).to_have_text("Usage")
-                # Seven days, the newest first, each with its bar; today's two tasks added up.
-                days: Locator = usage.locator("[data-usage-day]")
-                await expect(days).to_have_count(7)
-                await expect(days.first.locator(".set-row-title")).to_have_text("Today")
-                await expect(days.first.locator(".set-row-lead")).to_contain_text(
-                    re.compile(r"^2 tasks · 1\.5k in · 250 out · ")
-                )
-                await expect(days.nth(1).locator(".set-row-title")).to_have_text("Yesterday")
-                await expect(days.nth(1).locator(".set-row-lead")).to_have_text("No tasks")
-                await expect(days.first.locator(".usage-bar-fill")).to_have_count(1)
-                await expect(usage.locator("[data-usage-total]")).to_contain_text("Last 7 days")
-                # The plan's window as the last step saw it.
-                window: Locator = usage.locator("[data-usage-window='five_hour']")
-                await expect(window.locator(".set-row-title")).to_have_text("Claude plan · 5-hour window")
-                await expect(window.locator(".set-row-lead")).to_contain_text(
-                    re.compile(r"^62% used · resets in 1h (?:19|20)m · seen ")
-                )
-                # Tasks on the Claude plan have no price.
-                assert "$" not in await usage.inner_text()
-                # The costliest tasks, each opening its task, .
-                costliest: Locator = page.locator("section[data-section='usage-top'] [data-usage-top]")
-                await expect(costliest.first).to_contain_text("Write the weekly report")
-                await expect(costliest.first.locator("a")).to_have_attribute("href", f"#/runs/{first.id}")
-                client_width: int = await page.evaluate("document.documentElement.clientWidth")
-                assert await page.evaluate("document.documentElement.scrollWidth") <= client_width
-                box = await usage.bounding_box()
-                assert box is not None and box["x"] >= 0 and box["x"] + box["width"] <= client_width + 1, box
-                await usage.scroll_into_view_if_needed()
-                await page.screenshot(path=str(tmp_path / f"usage-{width}.png"), animations="disabled")
-                await page.close()
-        finally:
-            await browser.close()
-
-
-async def test_the_cost_card_of_a_task_at_work_says_what_it_has_used_so_far_with_the_plans_window(
-    runtime: Runtime, served: tuple[RunManager, str], tmp_path: Path
-) -> None:
-    manager, address = served
-    run: RunRecord = await manager.start(
-        "Summarise the brief", "task", SCRIPTED_MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
-    )
-    await _tool_calls(runtime, run.id, 2)
-    await _plan_step(runtime, run, "five_hour", 0.62)
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width in (1280, 390):
-                page: Page = await _open_panel(browser, address, run.id, width, "light")
-                shown: Locator = page.locator(".inspector .inspector-list")
-                more: Locator = shown.get_by_role("button", name="More")
-                if await more.get_attribute("aria-expanded") == "false":
-                    await more.click()
-                bill: Locator = shown.get_by_label("Cost of this task")
-                sofar: Locator = bill.locator(".cost-so-far")
-                await expect(sofar).to_be_visible()
-                await expect(sofar.locator(".cost-so-far-label")).to_have_text("Used so far")
-                await expect(sofar.locator(".cost-so-far-line")).to_contain_text(
-                    re.compile(r" · [\d.]+[kM]? in · [\d.]+[kM]? out · \d+ steps?$")
-                )
-                await expect(sofar.locator(".cost-so-far-window")).to_contain_text(
-                    re.compile(r"^5-hour window: 62% used · resets in 1h (?:19|20)m$")
-                )
-                # The details stay under it, as before.
-                await expect(bill).to_contain_text("Usage in")
-                await bill.scroll_into_view_if_needed()
-                await page.screenshot(path=str(tmp_path / f"cost-{width}.png"), animations="disabled")
-                await page.close()
-        finally:
-            manager.cancel(run.id)
-            async with asyncio.timeout(30):
-                assert (await manager.wait(run.id)).status == "cancelled"
-            await browser.close()
-    # Once the task has ended there is no "so far": the card says what it cost, as it did.
-    async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            page = await _open_panel(browser, address, run.id, 1280, "light")
-            shown = page.locator(".inspector .inspector-list")
-            more = shown.get_by_role("button", name="More")
-            if await more.get_attribute("aria-expanded") == "false":
-                await more.click()
-            bill = shown.get_by_label("Cost of this task")
-            await expect(bill).to_contain_text("Usage in")
-            await expect(bill.locator(".cost-so-far")).to_have_count(0)
-        finally:
-            await browser.close()

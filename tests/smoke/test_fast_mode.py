@@ -1,7 +1,6 @@
 """Fast mode (item 223): the Claude models that have it offer it as a switch in the chat's settings, off at first; a
 chat keeps it with its choices, and the run it starts asks the model for it at every step, with the beta Anthropic
-names. A model without it refuses it. A stand-in of Anthropic's API for the request, and a real server over a stand-in
-of the provider in a browser, wide and on a phone, light and dark."""
+names. A model without it refuses it. A stand-in of Anthropic's API takes the request."""
 
 import asyncio
 import json
@@ -16,7 +15,6 @@ import pytest_asyncio
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 from test_wire_codecs import claude_entry
 
 from dotagent.agent.manager import RunManager
@@ -30,8 +28,7 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
-from dotagent.store.models import ChatChoices, RunRecord, ThreadRecord
+from dotagent.store.models import ThreadRecord
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
@@ -40,8 +37,6 @@ OPUS: str = "anthropic:claude-opus-5-5"
 HAIKU: str = "anthropic:claude-haiku-5-5"
 _BETAS: str = "thinking-binding-controls-2026-08-01"
 _FAST_BETA: str = "fast-mode-2026-02-01"
-_RUN_WAIT_S: float = 30.0
-_SHOTS: tuple[tuple[int, Literal["light", "dark"]], ...] = ((1280, "light"), (1280, "dark"), (390, "light"))
 # A reply of Anthropic's Messages API, streamed: one line of text, at the speed the request asked.
 _EVENTS: tuple[tuple[str, JsonObject], ...] = (
     (
@@ -231,76 +226,6 @@ async def served(runtime: Runtime) -> AsyncIterator[tuple[RunManager, str]]:
             await serving
     finally:
         await manager.shutdown()
-
-
-async def _ended(manager: RunManager, run_id: str) -> RunRecord:
-    async with asyncio.timeout(_RUN_WAIT_S):
-        return await manager.wait(run_id)
-
-
-@pytest.mark.browser
-async def test_the_chat_settings_offer_fast_mode_and_the_chats_next_run_asks_for_it(
-    runtime: Runtime, served: tuple[RunManager, str], claude: Claude, tmp_path: Path
-) -> None:
-    manager, address = served
-    first: RunRecord = await manager.start(
-        "Say hi.", "chat", OPUS, None, "test", None, None, "standard", None, "yolo", None, ()
-    )
-    ended: RunRecord = await _ended(manager, first.id)
-    assert ended.status == "done", ended.result
-    assert claude.asked == [("claude-opus-5-5", "standard")]
-    host, port = "127.0.0.1", int(address.rpartition(":")[2])
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for index, (width, scheme) in enumerate(_SHOTS):
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": 800}, color_scheme=scheme, reduced_motion="reduce"
-                )
-                await page.goto(ui_url(host, port, TOKEN))
-                await page.goto(f"{address}/#/runs/{first.id}")
-                # The model's pill opens the chat's settings on every width (items 1202 and 2015), whose Options hold
-                # Fast mode as a switch, as the phone's (item 2023).
-                pill: Locator = page.locator(".dock .composer-pill[data-pill='model']")
-                await expect(pill).to_be_visible()
-                await pill.click()
-                menu: Locator = page.get_by_role("dialog", name="Chat settings")
-                fast: Locator = menu.get_by_role("switch", name="Fast mode")
-                await expect(fast).to_have_count(1)
-                await expect(
-                    menu.locator(".sheet-switch").filter(has=page.get_by_role("switch", name="Fast mode"))
-                ).to_contain_text("twice the price")
-                if index == 0:
-                    await expect(fast).to_have_attribute("aria-checked", "false")
-                    await fast.click()
-                    await expect(pill).to_contain_text("Fast")
-                    # The page tells the daemon, which keeps it with the chat's choices.
-                    await _kept_fast(runtime, first.thread_id)
-                await expect(fast).to_have_attribute("aria-checked", "true")
-                await page.screenshot(path=str(tmp_path / f"fast-{width}-{scheme}.png"), animations="disabled")
-                await page.keyboard.press("Escape")
-                await page.close()
-        finally:
-            await browser.close()
-    # The chat's next run starts in fast mode, and its step asks the model for it.
-    async with httpx.AsyncClient(base_url=address, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
-        started: httpx.Response = await client.post(
-            "/api/runs", json={"goal": "Say hi again.", "mode": "chat", "thread_id": first.thread_id, "speed": "fast"}
-        )
-    assert started.status_code == 201, started.text
-    second: RunRecord = await _ended(manager, started.json()["id"])
-    assert (second.status, second.speed) == ("done", "fast")
-    assert claude.asked[-1] == ("claude-opus-5-5", "fast")
-
-
-async def _kept_fast(runtime: Runtime, thread_id: str) -> None:
-    """Wait until the chat keeps fast mode with its choices."""
-    async with asyncio.timeout(10):
-        while True:
-            choices: ChatChoices | None = await runtime.store.chat_choices(thread_id)
-            if choices is not None and choices.speed == "fast":
-                return
-            await asyncio.sleep(0.05)
 
 
 async def test_a_model_without_fast_mode_refuses_it(runtime: Runtime, served: tuple[RunManager, str]) -> None:

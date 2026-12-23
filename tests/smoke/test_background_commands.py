@@ -3,14 +3,10 @@ long and ends by itself, and ends; the command outlives it. When it ends, its ch
 of its queue (item 437): the run at work there is told at its next step, in a system note, and when no run works there,
 a run is started that opens with it, with the chat's choices. The notice says which command ended, with its exit status
 and how long it ran, and nothing the command printed, which the run reads with ``terminal_read``, as untrusted. A stop
-leaves it to the next run of the chat. The pages hear of every change of a chat's sessions.
-``GET /api/threads/{id}/terminals`` lists a chat's sessions, and ``DELETE`` stops one, which tells the chat nothing. The
-chat's page shows its commands at work right above the composer: a dot that pulses for one whose end wakes Dot, the
-command, the time it has run and a Stop; the run that the end of a command started opens with Dot's note, not with a
-message of the owner. Served by a real server, wide and on a phone, light and dark.
+leaves it to the next run of the chat. The pages hear of every change of a chat's sessions. ``GET
+/api/threads/{id}/terminals`` lists a chat's sessions, and ``DELETE`` stops one, which tells the chat nothing.
 
-No network and no model service is used: the scripted model plays each run.
-"""
+No network and no model service is used: the scripted model plays each run."""
 
 import asyncio
 import re
@@ -19,13 +15,11 @@ import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import httpx
 import pytest
 import pytest_asyncio
-from dock_scenario import is_phone, open_sheet
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import BACKGROUND_SOURCE, QUEUE_CHANGED_EVENT, TERMINALS_CHANGED_EVENT, RunManager
 from dotagent.config import load_default_config
@@ -41,7 +35,6 @@ from dotagent.server import UI_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import EventRecord, QueuedMessage, RunRecord
 from dotagent.terminal.session import TerminalSession
 from dotagent.tools.shell import read_login_env
@@ -66,12 +59,6 @@ _NOTE_OF_AN_END: str = f"{_SYSTEM_NOTE}The command in the background"
 # The first line of the notice that tells a chat that the command ``_SHORT`` ended.
 _TOLD: re.Pattern[str] = re.compile(
     rf"The command in the background (t\d+) ended with exit 0 after \d+ s: {re.escape(_SHORT)}"
-)
-_SHOTS: tuple[tuple[int, Literal["light", "dark"]], ...] = (
-    (1280, "light"),
-    (1280, "dark"),
-    (390, "light"),
-    (390, "dark"),
 )
 
 
@@ -589,83 +576,3 @@ async def test_a_chats_sessions_are_listed_and_one_stopped_by_hand_tells_nothing
         await asyncio.sleep(0.5)
         assert [run.id for run in await runtime.store.list_runs(10, first.thread_id)] == [first.id]
         assert await runtime.store.list_queued(first.thread_id) == []
-
-
-async def _page(browser: Browser, address: str, run_id: str, width: int, scheme: Literal["light", "dark"]) -> Page:
-    page: Page = await browser.new_page(
-        viewport={"width": width, "height": 800}, color_scheme=scheme, reduced_motion="reduce"
-    )
-    host, port = "127.0.0.1", int(address.rpartition(":")[2])
-    await page.goto(ui_url(host, port, TOKEN))
-    await page.goto(f"{address}/#/runs/{run_id}")
-    await expect(page.locator(".composer")).to_be_visible()
-    return page
-
-
-@pytest.mark.browser
-async def test_the_chats_page_shows_its_commands_at_work_and_the_note_of_one_that_ended(
-    login_env: dict[str, str], tmp_path: Path
-) -> None:
-    model: ScriptedProvider = ScriptedProvider(_PROVIDER, [_open(_LONG), _FINISH, _open(_SHORT), _FINISH, _FINISH])
-    async with (
-        _served(login_env, model) as (runtime, manager, address),
-        _heard(runtime, QUEUE_CHANGED_EVENT) as changes,
-        async_playwright() as playwright,
-    ):
-        working: RunRecord = await _start(manager)
-        assert (await _ended(manager, working.id)).status == "done"
-        [long_session] = runtime.terminals.sessions(working.thread_id)
-        other: RunRecord = await _start(manager)
-        assert (await _ended(manager, other.id)).status == "done"
-        told: RunRecord = await _started(changes, runtime, other)
-        assert (await _ended(manager, told.id)).status == "done"
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for index, (width, scheme) in enumerate(_SHOTS):
-                page: Page = await _page(browser, address, working.id, width, scheme)
-                line: Locator = page.locator(".background-work")
-                row: Locator = line.locator(".background-row")
-                # A phone draws no pane over the composer (item 1383): the capsule says "1 running", and its segment
-                # opens the commands in a sheet.
-                phone: bool = is_phone(page)
-                if phone:
-                    await expect(page.locator('[data-segment="running"]')).to_have_attribute("aria-label", "1 running")
-                    await open_sheet(page, "running")
-                await expect(row).to_have_count(1)
-                # Its end wakes Dot: the dot pulses, and a screen reader hears it.
-                await expect(row).to_have_attribute("data-wakes", "true")
-                await expect(row.locator(".background-label")).to_have_text(
-                    f"Running: {_LONG}. Dot is told when it ends"
-                )
-                await expect(row.locator(".background-time")).to_have_text(re.compile(r"^\d+(\.\d)? s$"))
-                # Right above the composer, which is drawn over its lower edge; on a phone the line stands in the sheet.
-                composer: Locator = page.locator(".composer")
-                above = await line.bounding_box()
-                frame = await composer.bounding_box()
-                assert above is not None and frame is not None
-                if phone:
-                    assert await line.evaluate("(line) => line.closest('.dock-sheet') !== null")
-                else:
-                    assert above["y"] < frame["y"] < above["y"] + above["height"], (above, frame)
-                await page.screenshot(path=str(tmp_path / f"commands-{width}-{scheme}.png"), animations="disabled")
-                if index == len(_SHOTS) - 1:
-                    # Stop asks first, then ends the command; the line goes.
-                    await row.get_by_role("button", name=f"Stop {_LONG}").click()
-                    dialog: Locator = page.locator("dialog.modal")
-                    await expect(dialog.get_by_role("heading")).to_have_text("Stop this command?")
-                    await dialog.get_by_role("button", name="Stop", exact=True).click()
-                    await expect(line).to_be_hidden()
-                    assert long_session.closing
-                await page.close()
-            # The run that the end of the other chat's command started opens with Dot's note, not a message of the
-            # owner, and that command is no longer at work.
-            page = await _page(browser, address, told.id, 1280, "light")
-            note: Locator = page.locator(".background-note")
-            await expect(note).to_have_text(_TOLD)
-            await expect(page.locator(".run-thread .bubble.user")).to_have_text([GOAL])
-            await expect(page.locator(".background-work")).to_be_hidden()
-            await page.screenshot(path=str(tmp_path / "commands-note.png"), animations="disabled")
-            await page.close()
-        finally:
-            await browser.close()
-        assert runtime.terminals.sessions(working.thread_id) == []

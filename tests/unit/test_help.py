@@ -212,7 +212,7 @@ async def test_a_turkish_need_is_close_to_the_skill_whose_index_carries_its_turk
     """Item 3650, second slice, by meaning: the index text a skill is embedded by holds its Turkish words, so a
     Turkish need the fake embedder puts with them finds that skill; an unrelated need finds none."""
     skills: list[Skill] = [
-        Skill(name=name, description=description, root=Path("/tmp"), body="x", source="home", icon="sparkle")
+        Skill(name=name, description=description, root=Path("/tmp"), body="x", source="home")
         for name, description in (
             ("excel", "Read, make or change Excel workbooks (.xlsx) on this Mac."),
             ("word", "Read, make or change Word documents (.docx) on this Mac."),

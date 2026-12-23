@@ -2,17 +2,9 @@
 
 ```bash
 uv sync
-npm ci
 uv run playwright install chromium chromium-headless-shell webkit   # the browser tests' Chromium, `dotx doctor`, Safari's engine
 scripts/check.sh                   # the gate's checks that run on this machine
 ```
-
-The web app runs directly from its source modules in a clean checkout. For the packaged interface, run
-`npm run build:web` and restart the daemon. The entry and its versioned pieces are kept at startup along with the
-other pages. To read and debug the original modules when the bundle is present, start with `DOT_WEB_SOURCE=1`.
-Use that setting for existing browser tests that import an original module by name after a local build.
-The browser smoke compares cold source and bundled openings on localhost; run it with
-`uv run pytest -s tests/smoke/test_web_bundle.py` after installing the browser tools above.
 
 A guard that fails says what to do; its message is the rule. What no check holds:
 - A batch of items is one pull request, opened from the items' records: `gh pr create --title "$(uv run python
@@ -110,7 +102,7 @@ A guard that fails says what to do; its message is the rule. What no check holds
   function, lower its score or remove its entry from `scripts/complexity_baseline.tsv`. To see the current scores,
   add `--snapshot`; the guard refuses new entries and higher scores even if the snapshot contains them.
 - `scripts/check_function_size.py` (run by `scripts/check.sh` and the gate) holds every Python function under `src/` at
-  150 lines and 100 statements, and every JavaScript one at Biome's cognitive complexity of 50; a function already over
+  150 lines and 100 statements; a function already over
   is on `scripts/function_size_baseline.json` and can only shrink. When one is under every limit, delete its entry, or
   write the baseline again with `--write-baseline` (item 3081).
 - Both ratchets also run on main's push: `checks` runs the function size check and, on a push, the complexity check
@@ -134,12 +126,10 @@ A guard that fails says what to do; its message is the rule. What no check holds
 
 ## Browser tests on the Mac
 
-The owner's decision of 2026-12-09 (item 3040) ran the browser suite on the owner's Mac before each merge; since item 3190
-(2026-12-17) no browser test runs before a merge, and the Mac runs the whole suite by hand (`full`, below).
-Night-only runs on GitHub let merges break `main` for days, and the Mac is faster: measured on it that day (10 cores,
-16 GB), the whole suite (1,176 tests, `browser and not live and not internet and not hosted and not desktop`) took 23
-minutes with `-n 6`, load average peaking near 18, memory fine, against about 39 minutes of wall clock over four macOS
-runners. The iPhone UI tests are not part of this: they run in the full iPhone workflow on GitHub.
+No browser test runs before a merge (item 3190, the owner's decision of 2026-12-17); the Mac runs the whole suite by
+hand
+(`full`, below), and GitHub runs it every night. The iPhone UI tests are not part of it: they run in the full iPhone
+workflow on GitHub.
 
 Every command runs in the repository's root. The first one makes what a fresh clone lacks and every other command does
 the same first (`--no-prepare` skips it):
@@ -148,28 +138,20 @@ the same first (`--no-prepare` skips it):
 uv sync && uv run python scripts/browser_local.py prepare
 ```
 
-`prepare` runs `npm ci --ignore-scripts` when `node_modules` has no esbuild, and `playwright install chromium
-chromium-headless-shell webkit` (what `.github/actions/prepare` installs; a no-op when they are there). Without the
-first, `tests/smoke/test_web_bundle.py` errors at setup with `Cannot find package 'acorn'`: it builds the web bundle
-with esbuild (reproduced). A bump of Playwright in `uv.lock` moves the browser revisions it looks for, and the tests
-that launch the headless shell, as `tests/smoke/test_plain_words.py` does, error at setup until the second is run. The
-six setup errors of `tests/smoke/test_plain_words.py` on the Mac on 2026-12-09 were not reproduced (it needs macOS and the
-sandbox this was written in has none), so that the cause is the browsers is likely, not measured: a run prints the first line
-of the message of each test that failed or errored, so the next one says exactly what is missing. A bundle built by
-`npm run build:web` into the checkout is not needed, and one that is there changes what the other tests load: they run
-on the source modules, or with `DOT_WEB_SOURCE=1`.
+`prepare` runs `playwright install chromium chromium-headless-shell webkit` (what `.github/actions/prepare` installs; a
+no-op when they are there). A bump of Playwright in `uv.lock` moves the browser revisions it looks for, and the tests
+that launch one, the headless shell among them, error at setup until it is run again. A run prints the first line of the
+message of each test that failed or errored, so it says what is missing.
 
 **Before a merge.** Nothing (item 3190). `uv run python scripts/browser_local.py plan --base origin/main` still prints
 the browser test files a branch can reach, to run them by hand when a change needs it.
 
 **What a change runs.** The selection reuses the gate's (`scripts/test_impact.py`): the test files whose tests ran code
-of, or read, a changed file, which for a web file under `src/dotagent/server/static/` is the files that loaded it and
-for a server route the files that ran its code. The map is recorded by the full run below (with the gate's own
-recorder, `tests/impact_plugin.py`) and kept in the clone's git directory (a file named `browser-impact-map`). With no map,
-or one older than three days, a guess that errs toward more: a web file runs every browser test that opens the app, a
-Python module the tests that reach it through any chain of imports and the ones that start `dotx`. What nothing
-places, a change to what every test sees (a conftest, `pyproject.toml`, `uv.lock`) and a module nothing imports run
-the whole suite.
+of, or read, a changed file, which for a server route is the files that ran its code. The map is recorded by the full
+run below (with the gate's own recorder, `tests/impact_plugin.py`) and kept in the clone's git directory (a file named
+`browser-impact-map`). With no map, or one older than three days, a guess that errs toward more: a Python module
+runs the tests that reach it through any chain of imports and the ones that start `dotx`. What nothing places, a change
+to what every test sees (a conftest, `pyproject.toml`, `uv.lock`) and a module nothing imports run the whole suite.
 
 **At night.** The nightly QA job runs
 
@@ -182,15 +164,11 @@ which runs every browser test, the longest files first (from the seconds of its 
 average and each test that failed, exits 1 on a failure, and records the map above and the seconds of each file. Choose
 the worker count of a Mac with `uv run python scripts/browser_local.py bench --workers 6 8`: the whole suite once for
 each, with no map recorded, and a table of wall time and peak load. A part of the suite: `uv run python
-scripts/browser_local.py files tests/smoke/test_tour.py -n 2`.
+scripts/browser_local.py files tests/smoke/test_chrome_speed.py -n 2`.
 
-Tests that dominated a worker on 2026-12-09 and what became of them (a test file is one worker's unit, `--dist=loadfile`):
-`test_evals_runner::test_every_task_of_the_catalog_is_sound` (150 s) is `dotx eval check` in one test, which plays
-every task of the catalog (the form task and a few more drive a headless Chrome; the rest need none) and is now a test
-for each task, one for the catalog's and the rule cases', and one for the command's own assembly; they keep the
-`browser` mark, so `-m "not browser"` starts no Chrome. `test_tour::test_every_page_in_both_schemes_at_both_widths`
-(134 s) is a case for each scheme and width over one shared scene. `test_phone_all_pages::test_the_pages_fit_a_phone...`
-(101 s) is a case for each width over one shared daemon.
+A test file is one worker's unit (`--dist=loadfile`). `tests/smoke/test_evals_runner.py` plays `dotx eval check` as one
+test for each task of the catalog, one for the catalog's and the rule cases', and one for the command's own assembly;
+those keep the `browser` mark, so `-m "not browser"` starts no Chrome.
 
 ## Repeatable browser timing without a model
 

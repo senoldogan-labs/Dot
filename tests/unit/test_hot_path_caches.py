@@ -107,10 +107,6 @@ async def test_store_list_rules_caches_and_invalidates_on_mutations(tmp_path: Pa
             assert first == second
             assert spy_all.call_count == 1
 
-        await store.move_rule(r2.id, -1)
-        moved = await store.list_rules()
-        assert [r.id for r in moved] == [r2.id, r1.id]
-
         await store.set_rule_enabled(r1.id, False)
         toggled = await store.list_rules()
         assert next(r for r in toggled if r.id == r1.id).enabled is False

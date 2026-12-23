@@ -21,19 +21,12 @@ from dotagent.events import SYSTEM_RUN_ID
 from dotagent.llm.pricing import PriceBook, tier_sizes
 from dotagent.memory.document import memory_section
 from dotagent.memory.lifecycle import (
-    Decided,
-    ForgetProposal,
-    Unmerged,
     delete_for_good,
-    forget_proposals,
-    forget_proposed,
-    keep_proposed,
     pin_memory,
     rested_since,
     restore_note,
     trash_of,
     trash_total,
-    undo_merge,
     unpin_memory,
 )
 from dotagent.memory.service import (
@@ -89,21 +82,16 @@ from dotagent.server.rule_replay import candidate_rule, preview_rule, rules_usag
 from dotagent.server.rule_shadow import rule_views
 from dotagent.server.views import (
     FiringsQuery,
-    ForgetProposalsView,
-    ForgetProposalView,
     MemoriesQuery,
     MemoryEmbeddingsRequest,
     MemoryEmbeddingsView,
     MemoryPage,
     MemoryRequest,
-    NoteIdsRequest,
     OwnerLinesRequest,
     PinRequest,
-    ProposalOutcome,
     ProposalRequest,
     RuleDraftRequest,
     RuleEnabledRequest,
-    RuleMoveRequest,
     RulePreview,
     RulePreviewRequest,
     RuleRequest,
@@ -118,7 +106,6 @@ from dotagent.server.views import (
     ThreadAutomation,
     TrashedNote,
     TrashView,
-    UnmergeView,
     UsageQuery,
     VouchRequest,
 )
@@ -288,16 +275,6 @@ async def _set_rule_enabled(ctx: ServerContext, rule_id: str, request: RuleEnabl
     return await _rule(store, rule_id)
 
 
-async def _move_rule(ctx: ServerContext, rule_id: str, request: RuleMoveRequest, http: Request) -> list[RuleView]:
-    """Move a rule one place up or down the order the policy reads the rules in (item 449)."""
-    store: Store = ctx.runtime.store
-    # Not from a phone (item 678): a rule that lets steps through moved above one that asks widens what runs do.
-    refuse_from_a_phone(http.scope, "change the order of the rules")
-    await store.move_rule(rule_id, -1 if request.direction == "up" else 1)
-    await _tell_rules_changed(ctx)
-    return rule_views(await store.list_rules())
-
-
 async def _delete_rule(ctx: ServerContext, rule_id: str, http: Request) -> RuleRecord:
     """Delete a rule; deleting one that asks, or one shielding a preapproved rule, is done on the Mac."""
     store: Store = ctx.runtime.store
@@ -366,16 +343,6 @@ def _add_set_rule_enabled(router: APIRouter, ctx: ServerContext) -> None:
         return await _set_rule_enabled(ctx, rule_id, request, http)
 
 
-def _add_move_rule(router: APIRouter, ctx: ServerContext) -> None:
-    """Register moving a rule in the order."""
-
-    @router.post("/rules/{rule_id}/move")
-    async def move_rule(rule_id: str, request: RuleMoveRequest, http: Request) -> list[RuleView]:
-        """Move a rule one place up or down the order the policy reads the rules in (item 449); 422 past either end.
-        Not from a phone (item 678): a rule that lets steps through moved above one that asks widens what runs do."""
-        return await _move_rule(ctx, rule_id, request, http)
-
-
 def _add_delete_rule(router: APIRouter, ctx: ServerContext) -> None:
     """Register deleting a rule."""
 
@@ -392,7 +359,6 @@ def rules_router(ctx: ServerContext) -> APIRouter:
     _add_preview_rule(router, ctx)
     _add_draft_rule(router, ctx)
     _add_set_rule_enabled(router, ctx)
-    _add_move_rule(router, ctx)
     _add_delete_rule(router, ctx)
     return router
 
@@ -425,15 +391,6 @@ async def _memory_page(index: MemoryIndex, query: MemoriesQuery) -> MemoryPage:
         scores=await index.store.memory_scores(ids, 0.0),
         agents={agent.id: agent.name for agent in await index.store.list_agents()},
         to_check=await notes_to_check(index.store),
-    )
-
-
-async def _forget_proposals_view(index: MemoryIndex) -> ForgetProposalsView:
-    found: list[ForgetProposal] = await forget_proposals(index, time.time())
-    return ForgetProposalsView(
-        items=[ForgetProposalView(record=proposal.record, rested_since=proposal.rested_since) for proposal in found],
-        forget_after_days=index.config.forget_after_days,
-        trash_days=index.config.trash_days,
     )
 
 
@@ -501,26 +458,6 @@ def _memory_collection_routes(router: APIRouter, index: MemoryIndex) -> None:
     @router.get("/memories")
     async def list_memories(query: Annotated[MemoriesQuery, Query()]) -> MemoryPage:
         return await _memory_page(index, query)
-
-    @router.get("/memories/proposals")
-    async def memory_proposals() -> ForgetProposalsView:
-        """The notes that have rested for ``[memory] forget_after_days``, the longest first (item 584).
-        This read changes nothing; ``POST /memories/proposals/forget`` acts on the notes the owner chose."""
-        return await _forget_proposals_view(index)
-
-    @router.post("/memories/proposals/forget")
-    async def forget_proposed_notes(request: NoteIdsRequest) -> ProposalOutcome:
-        """Forget the notes of ``ids`` that are still proposed: they go to the trash, where they wait ``[memory]
-        trash_days`` and can be restored; the others are left alone and named in ``skipped``."""
-        decided: Decided = await forget_proposed(index, request.ids, time.time())
-        return ProposalOutcome(done=list(decided.done), skipped=list(decided.skipped))
-
-    @router.post("/memories/proposals/keep")
-    async def keep_proposed_notes(request: NoteIdsRequest) -> ProposalOutcome:
-        """Keep the still-proposed notes of ``ids``. Ordinary notes wake, retired notes stay retired, and other IDs
-        are returned in ``skipped``."""
-        decided: Decided = await keep_proposed(index, request.ids, time.time())
-        return ProposalOutcome(done=list(decided.done), skipped=list(decided.skipped))
 
     @router.get("/memories/trash")
     async def memory_trash() -> TrashView:
@@ -634,13 +571,6 @@ def _memory_note_routes(router: APIRouter, index: MemoryIndex) -> None:
         """Pin a note, so that it never rests (a resting note wakes), or take the pin off (item 584)."""
         return await _pin_or_unpin(index, memory_id, request.pinned)
 
-    @router.post("/memories/{memory_id}/unmerge")
-    async def unmerge_memory_note(memory_id: str) -> UnmergeView:
-        """Take back the merge that made a note: its sources wake and it goes to the trash (item 584; 422 for a note no
-        merge made)."""
-        undone: Unmerged = await undo_merge(index, memory_id, time.time())
-        return UnmergeView(merged=undone.merged, woken=list(undone.woken))
-
 
 async def thread_automations(ctx: ServerContext, thread_id: str) -> list[ThreadAutomation]:
     """The schedules of the chat (item 1333), switched-on ones first and soonest first, each with whether it is the
@@ -699,12 +629,6 @@ async def _list_schedules(store: Store, zone: ZoneInfo) -> list[ScheduleView]:
         )
         for record in sorted(await store.list_schedules(), key=schedule_order)
     ]
-
-
-async def _list_thread_automations(ctx: ServerContext, thread_id: str) -> list[ThreadAutomation]:
-    """The schedules of the chat; 404 for no chat."""
-    await ctx.runtime.store.get_thread(thread_id)
-    return await thread_automations(ctx, thread_id)
 
 
 async def _schedules_results(ctx: ServerContext, query: UsageQuery) -> tuple[RoutineResults, ...]:
@@ -867,11 +791,6 @@ def _register_schedule_read_and_offer_routes(
     async def list_schedules() -> list[ScheduleView]:
         """Every schedule, switched-on ones first and soonest first."""
         return await _list_schedules(store, ctx.runtime.schedule_zone)
-
-    @router.get("/threads/{thread_id}/automations")
-    async def list_thread_automations(thread_id: str) -> list[ThreadAutomation]:
-        """The schedules of the chat (item 1333), the side panel's Automations; 404 for no chat."""
-        return await _list_thread_automations(ctx, thread_id)
 
     @router.get("/schedules/results")
     async def schedules_results(query: Annotated[UsageQuery, Query()]) -> tuple[RoutineResults, ...]:

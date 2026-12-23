@@ -2,7 +2,6 @@
 through the real daemon's routes and a real scheduler, with a stand-in model whose runs end done or failed as asked."""
 
 import asyncio
-import re
 import time
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
@@ -11,7 +10,6 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -27,7 +25,6 @@ from dotagent.scheduler.runner import Scheduler
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import EventRecord, RunRecord, ScheduleRecord
 
 pytestmark = [pytest.mark.asyncio(loop_scope="module")]
@@ -285,52 +282,6 @@ async def test_by_default_the_fifth_failure_in_a_row_switches_it_off_and_tells_o
     assert (ran.enabled, ran.runs_failed_in_row) == (True, 6)
 
 
-@pytest.mark.browser
-async def test_the_row_says_how_many_runs_failed_in_a_row_and_the_form_offers_the_limit(
-    runtime: Runtime, manager: RunManager, scheduler: Scheduler, client: httpx.AsyncClient, tmp_path: Path
-) -> None:
-    created: ScheduleRecord = await _schedule(
-        client, {"name": "watched", "goal": "Try.", "cron": "0 9 * * *", "stop_after_failures": 5}
-    )
-    await _ran(runtime, manager, scheduler, client, created.id, False)
-    await _ran(runtime, manager, scheduler, client, created.id, False)
-    port: int | None = client.base_url.port
-    assert port is not None
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, height, scheme in ((1280, 900, "light"), (390, 844, "dark")):
-                phone: bool = width < 720
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": height},
-                    color_scheme=scheme,
-                    is_mobile=phone,
-                    has_touch=phone,
-                    reduced_motion="reduce",
-                )
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                await page.goto(f"http://127.0.0.1:{port}/#/settings/schedules")
-                row: Locator = page.locator(f'[data-schedule="{created.id}"]')
-                badge: Locator = row.locator(".badge", has_text="2 failed in a row")
-                await expect(badge).to_be_visible()
-                await expect(badge).to_have_attribute("title", "It switches itself off at 5 failed tasks in a row")
-                assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                await page.screenshot(path=str(tmp_path / f"stop-{width}-{scheme}.png"), full_page=True)
-                await (
-                    page.locator("[data-schedule]", has_text="watched")
-                    .first.get_by_role("link", name=re.compile("^Edit "))
-                    .click()
-                )
-                limit: Locator = page.get_by_role("combobox", name="Switch off after")
-                await expect(limit).to_have_value("5")
-                await expect(limit.locator("option")).to_contain_text(
-                    ["Default (After 5 failed tasks in a row)", "Never"]
-                )
-                await page.close()
-        finally:
-            await browser.close()
-
-
 async def test_an_edit_that_leaves_the_switch_alone_keeps_the_schedule_on_or_off_as_it_is(
     runtime: Runtime, client: httpx.AsyncClient
 ) -> None:
@@ -378,39 +329,6 @@ async def test_a_one_time_schedule_due_and_waiting_can_have_its_goal_edited(
         created.next_run_at + 60,
     )
     assert (edited.enabled, edited.next_run_at, edited.goal) == (True, created.next_run_at, "Once, said better.")
-
-
-@pytest.mark.browser
-async def test_a_one_time_schedule_that_ran_reads_ran_once_not_switched_off(
-    runtime: Runtime, client: httpx.AsyncClient, tmp_path: Path
-) -> None:
-    """Item 723: a one-time schedule that fired read "switched off", as one the owner had switched off, and its switch,
-    pressed, was refused ("no run left"). It reads "ran once" and has no switch to press; one switched off by hand
-    before its time still reads "switched off"."""
-    at: datetime = datetime.now(runtime.schedule_zone).replace(microsecond=0) + timedelta(hours=1)
-    when: str = at.strftime("%Y-%m-%dT%H:%M")
-    ran: ScheduleRecord = await _schedule(client, {"name": "ran", "goal": "Once.", "at": when})
-    held: ScheduleRecord = await _schedule(client, {"name": "held", "goal": "Once.", "at": when})
-    assert ran.next_run_at is not None
-    await runtime.store.record_schedule_fire(ran.id, ran.next_run_at, None, "thr_ran", "done")
-    assert (await client.post(f"/api/schedules/{held.id}/disable")).status_code == 200
-    port: int | None = client.base_url.port
-    assert port is not None
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            page: Page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
-            await page.goto(ui_url("127.0.0.1", port, TOKEN))
-            await page.goto(f"http://127.0.0.1:{port}/#/settings/schedules")
-            done: Locator = page.locator(f'[data-schedule="{ran.id}"]')
-            await expect(done.locator(".badge", has_text="ran once")).to_be_visible()
-            await expect(done.get_by_role("switch")).to_be_disabled()
-            off: Locator = page.locator(f'[data-schedule="{held.id}"]')
-            await expect(off.locator(".badge", has_text="paused")).to_be_visible()
-            await expect(off.get_by_role("switch")).to_be_enabled()
-            await page.screenshot(path=str(tmp_path / "ran-once-390.png"), full_page=True)
-        finally:
-            await browser.close()
 
 
 async def test_only_a_one_time_schedule_that_ran_at_its_moment_reads_ran_once(

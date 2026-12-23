@@ -33,8 +33,6 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
   once each passed the limit before any was counted (item 2054's review).
 - `tests/smoke/test_phone_keys.py::test_a_check_that_began_before_a_change_records_nothing` — a check of the old key that
   ended after a new key was saved showed its verdict against the new one (item 2054's security review).
-- `tests/smoke/test_page_guards.py::test_settings_general_lets_go_of_its_listeners_when_it_is_left` — Settings › General's
-  notifications card kept its window and document listeners after the page was left (item 2094's review).
 - `tests/smoke/test_browser_tabs_tidy.py::test_the_end_of_a_run_leaves_the_tab_the_owner_is_showing_a_task_in` — a run's
   end closed every tab of its chat, the one the owner was recording a task in too, and lost the steps shown (item 2152's
   review).
@@ -64,13 +62,13 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
 - `tests/unit/test_owner_sources.py::test_no_source_is_compared_with_a_parameter_but_where_this_test_says_why` — a
   source compared through a parameter (`source == ui_source`) hid the spoken source from the tree scan, which is how
   the title check was missed (item 2652's review, fixed in item 2675).
-- `tests/unit/test_goal_check_causes.py::test_the_web_and_the_phone_tell_the_same_causes_in_the_same_words` — the
+- `tests/unit/test_goal_check_causes.py::test_the_phone_tells_the_same_causes_as_the_daemon` — the
   web named each cause of an end the goal check did not accept, and the phone said "Dot could not confirm all of it"
   for every one (item 2502's review).
 - `tests/unit/test_goal_check_causes.py::test_a_claimed_success_with_a_pending_question_waits_and_one_with_no_card_does_not` — a
   check that found the evidence short was turned into a wait, stored done, when a question of the finish was still
   open (item 2502's review).
-- `tests/unit/test_goal_check_mark.py::test_the_web_and_the_phone_read_the_mark_the_daemon_writes` — the goal check's
+- `tests/unit/test_goal_check_mark.py::test_the_phone_reads_the_mark_the_daemon_writes` — the goal check's
   mark the web and the phone cut a run's answer at was a copy of the daemon's, which nothing kept equal (item 2130's
   review).
 - `tests/unit/test_skill_lint.py::test_a_skill_that_comes_with_dot_is_found_as_a_run_finds_it_and_a_gone_one_is_named` — `dotx
@@ -80,7 +78,6 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
   move (item 2012's review).
 - `tests/smoke/test_chat_routing.py::test_a_move_that_fails_loses_nothing` — a move that failed after the message was
   taken out lost it, and a run was stopped before its move was checked (item 2012's review).
-- `tests/smoke/test_stopped_run_text.py::test_an_emergency_stop_keeps_the_words_too_and_says_stopped_in_turkish` — a run the emergency stop ended kept the daemon's English sentence and lost its streamed words (item 1980's review).
 - `tests/smoke/test_scheduler.py::test_the_emergency_stop_cancels_the_kind_pass_under_way_and_starts_none` — the
   hourly pass that asks the fast model the kind of a note went on under the emergency stop (item 1975's review).
 - `tests/unit/test_first_words.py::test_a_fault_of_the_first_words_is_logged_not_lost` — the first words are a task
@@ -88,48 +85,10 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
 - `tests/smoke/test_agents.py::test_the_first_meeting_of_an_agent_with_its_own_reasoning_level_still_starts` — the welcome ran
   on the fast model with the agent's own reasoning level, which that model need not offer: the meeting was refused and the
   chat deleted (item 1962's review).
-- `tests/unit/test_css_tokens.py::test_the_ink_on_dots_warm_backdrop_reads_on_every_stop_of_it_in_both_looks_and_both_schemes` — the
-  hint and the title on Dot's computer's amber backdrop took the page's ink, light in dark: 1.37:1 (item 1324's review).
-- `tests/unit/test_css_tokens.py::test_no_text_is_set_in_the_accent_which_is_a_fill_colour` — six rules still set text in
-  `--accent` after it became a fill colour: 4.06:1 on the dark surfaces (item 1325's review).
-- `tests/unit/test_css_tokens.py::test_the_focus_ring_is_the_solid_accent_and_reads_at_3_to_1_on_every_surface` — the
-  focus ring was the accent at 60 %, 2.2:1 in dark, under the 3:1 of a focus indicator (item 1325's review).
-- `tests/unit/test_css_tokens.py::test_the_docs_name_the_easing_the_sheets_use_and_not_an_older_one` — `docs/daemon.md` still
-  told the springy easing, a 96 % menu and a 260 ms sheet after the look changed them (item 1326's review).
-- `tests/unit/test_css_tokens.py::test_a_phone_draws_no_text_token_under_13_px` — the phone's two metadata sizes were 11 and
-  12 px under the 13 px the sheet and the docs promise there (item 1324's review).
-- `tests/unit/test_css_tokens.py::test_no_sheet_comment_or_doc_lists_what_is_round` — the token's comment, the design
-  page, the daemon page and the item's record each listed the round things and no two agreed (item 1324's review).
-- `tests/unit/test_css_tokens.py::test_the_daemon_page_tells_the_conversation_once_and_dots_one_bubble` — a
-  rebase left `docs/daemon.md` with two copies of the conversation paragraph, one from before the new look (an 18 px
-  corner, a quiet ring) and one that still said Dot's words sit in a soft bubble on a phone (item 1335's review); since
-  item 2122 the page says Dot's one bubble, the same on every width.
 - `tests/smoke/test_work_awake.py::test_a_work_check_that_keeps_failing_lets_a_hold_run_out` — a work check that raised kept the Mac awake with no end, and logged a traceback every tick
-- `tests/unit/test_css_tokens.py::test_every_comment_of_a_sheet_closes_where_it_opens` — a merge left a line of a comment under one that had closed it, so the browser read the words as a selector and dropped the rule after it (item 1335).
-- `tests/smoke/test_panel_automations.py::test_the_task_tab_lists_the_chats_schedules_and_loops_and_switches_and_runs_them` — the
-  pencil of a chat's Automations linked to `#/settings/schedules/<id>`, which no route matches, so a press dropped the
-  owner on New chat while the docs said the editor opened; the test follows the pencil to the open editor (item 1334; the
-  address is a route since item 1337, and the test reads the editor's Name field).
-- `tests/smoke/test_browser_chat_cards.py::test_the_daemon_shows_cards_at_desktop_and_phone_widths_and_replays_them` — a
-  choice card sent its words as the owner's message on one tap, so a run that had read a hostile page could word an
-  option that started a run unmarked; a tap now only writes the words into the composer, as a page's choice does, and the
-  test checks that no run starts until the owner sends (item 1967's review).
-- `tests/smoke/test_schedule_agent.py::test_every_way_out_of_the_editor_asks_not_the_links_alone_and_the_browsers_back_is_put_back` — the
-  editor's "Discard your changes?" guard listened for clicks on links, so the nav search's Enter, the shortcuts and
-  the browser's own Back dropped what was typed silently; the router now asks the page before any page swap, and puts
-  a refused change back (item 1337).
-- `tests/smoke/test_schedule_agent.py::test_the_phones_back_button_and_connect_apps_ask_before_the_editor_drops_what_was_typed` — the same
-  guard missed the phone's Back button in the bar (`history.back()` and `location.replace`) and Connect apps, so a
-  phone dropped the form on almost every way out of the editor (item 1337).
 - `tests/smoke/test_oauth_accounts.py::test_a_refused_revoke_keeps_the_token_to_ask_again_and_the_sign_out_stands` — a
   sign-out forgot the tokens before the provider's revoke, and a refusal was only logged (its error dropped), so the
   provider kept listing Dot and the page said "signed out" (item 1312).
-- `tests/smoke/test_phone_limits.py::test_a_foreign_push_host_is_refused_and_a_removed_phone_takes_its_subscriptions` — a web
-  push subscription took any https address, so Dot posted every push, signed, to a host the caller named, and it
-  belonged to no phone, so removing the phone left it (item 1311).
-- `tests/unit/test_push_hosts.py::test_no_packaged_entry_takes_a_domain_that_serves_what_anyone_hosts` — the first list
-  took `*.googleapis.com/fcm/`, which `<bucket>.storage.googleapis.com/fcm/...` matches, so a caller still named where
-  Dot posts a push (item 1311).
 - `tests/smoke/test_stream_reread.py::test_events_of_a_run_that_reach_the_bus_late_are_read_from_its_own_cursor_not_the_newest_id_of_another_run` — a
   stream re-read from one cursor for every run, so the events of a `dotx` run, relayed late, were skipped for good
   (item 1313).
@@ -149,8 +108,6 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
   token endpoint was reported as a refused login (item 1228).
 - `tests/unit/test_doctor_rows.py::test_a_models_row_is_named_for_its_own_provider` — Google's models row in the checks
   was called "openai api" (item 1228).
-- `tests/smoke/test_work_status.py::test_the_line_says_the_run_waits_for_you_only_until_the_step_is_answered` — the
-  line of the work kept saying "Waiting for you" after the owner's yes, while the step's command ran (item 1148).
 - `tests/unit/test_continuity.py::test_the_note_names_a_command_the_owner_never_wrote` — a compaction's note carried a
   command a page put there into the run as its own task, and nothing read the note once it existed (item 1219).
 - `tests/unit/test_continuity.py::test_a_command_sharing_only_a_tool_word_with_the_task_is_still_named` — the first cut
@@ -212,9 +169,6 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
   schedule's goal cut in the middle, and an MCP call's arguments cut at 300 characters (K3-02, item 1251).
 - `tests/unit/test_pixel_click.py::test_a_part_of_a_button_presses_the_button` — a click at a pixel was judged by no
   element, so a payment button held back by its ref was pressed by its pixel (B2-01, item 1252).
-- `tests/unit/test_css_tokens.py::test_no_font_size_multiplies_a_token_by_a_number` — the sidebar badge's letters were
-  `calc(var(--text-xs) * 0.75)`, 9 px on a Mac and under the phone's 13 px floor, a size no token names that the
-  literal-size rule did not see (item 1327's review).
 - `tests/unit/test_check_item_records.py::test_a_commit_that_writes_another_items_records_is_an_offence` — a branch
   renumbered to the number main had just taken wrote over that item's changelog and roadmap, twice in one pull request
   (item 1265, the gate's `scripts/check_item_records.py`).
@@ -259,7 +213,6 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
 - `tests/unit/test_freedom_contract.py::test_the_taint_check_reads_what_the_owner_typed_and_picked_never_dots_question_nor_a_runs_schedule_goal` — the yolo and free taint check took a waiting question's text and the goal a run wrote for its schedule as the
   owner's words (findings 1 and 2 of #1673's security review); items 2610 and 2611 narrowed it, and the pre-push
   review asked that the narrowing be pinned so that it cannot widen again unnoticed.
-- `tests/smoke/test_thread_turns.py::test_an_earlier_turn_says_what_failed_and_shows_a_finish_that_was_refused` — an earlier turn displays a refusal separately from a failure (item 2658).
 - `tests/unit/test_close_question.py::test_the_hop_limits_card_cannot_be_closed_and_the_refusal_does_not_name_it` — a
   run could close the hop limit's card, which the daemon leaves under `ask_user`, with `close_question`, and the refusal
   handed it the card's words (finding I1 of #1828's security review, item 2683).

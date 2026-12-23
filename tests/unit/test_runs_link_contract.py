@@ -1,7 +1,7 @@
 """Contract between the engine's `#/runs` writers and DotEngine's link decoders (item 3396).
 
 Push payloads, owner tells and `/api/activity` rows use `#/runs/<id>` (and `#/runs` on a daemon restart) as the
-daemon-to-phone wire contract that opens a run's chat in Dot Next, independent of the web interface.
+daemon-to-phone wire contract that opens a run's chat in Dot Next.
 """
 
 import ast
@@ -14,7 +14,6 @@ from dotagent.notify.apns import alert_payload, approval_payload, localized_aler
 from dotagent.notify.owner import OWNER_TOLD_EVENT, told
 from dotagent.notify.private_preview import TaskPreview, private_alert
 from dotagent.notify.push import DRAFT_CREATED_EVENT, finished_message, notice_message, push_message, task_notice
-from dotagent.notify.tells import run_of_route
 from dotagent.server.activity import _approval_row, _run_row, _working_row
 from dotagent.store.models import ApprovalRecord, DraftRecord, EventRecord, RunRecord
 
@@ -75,8 +74,6 @@ def _emitted_shapes_by_file() -> dict[str, set[str]]:
     by_file: dict[str, set[str]] = {}
     for path in sorted(_SRC_ROOT.rglob("*.py")):
         rel: str = path.relative_to(_ROOT).as_posix()
-        if rel.startswith("src/dotagent/server/static/"):
-            continue
         shapes: set[str] = _file_runs_shapes(rel, ast.parse(path.read_text(encoding="utf-8"), filename=rel))
         if shapes:
             by_file[rel] = shapes
@@ -186,9 +183,6 @@ def test_push_tell_and_activity_builders_emit_the_pinned_routes() -> None:
         sealed,
     ):
         assert payload["route"] == route
-
-    assert run_of_route(route) == run_id
-    assert run_of_route("#/runs") is None
 
     approval: ApprovalRecord = ApprovalRecord(
         id="apr_1",

@@ -96,7 +96,6 @@ from dotagent.store.models import (
     RunPicks,
     ScheduleCommand,
 )
-from dotagent.themes import ThemeFile
 from dotagent.undo.journal import JournalEntry
 from dotagent.updates.state import UpdatesState
 from dotagent.watchdog import WatchdogState
@@ -248,7 +247,6 @@ STORED: tuple[Stored, ...] = (
     Stored("kept_reports", "KeptReports", "the `phone_access.json` file in Dot's home", KeptReports),
     Stored("review_state", "ReviewState", "the `pr_review/state.json` file in Dot's home", ReviewState),
     Stored("gallery_marker", "GalleryMarker", "a plugin's `gallery.json` marker", GalleryMarker),
-    Stored("theme_file", "ThemeFile", "a JSON file under the themes folder", ThemeFile),
 )
 
 

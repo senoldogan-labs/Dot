@@ -382,7 +382,7 @@ ENGLISH: Words = Words(
         "schedule_watch": "set what a schedule runs first",
         "notify": "notified you",
         "show_page": "showed a page",
-        "show_cards": "showed cards in the web view",
+        "show_cards": "showed cards in the chat",
         "draft_message": "drafted a message",
         "mail_draft": "drafted an email in your mailbox",
         "consult": "asked a helper",

@@ -1,11 +1,9 @@
-"""Trying a rule on past steps (item 469), through the daemon's route and the Rules page on a seeded store: the store
-finds where a day starts without reading the whole table, the route counts what the rule fits and would decide (a yolo
-run's steps, a step the gate did not let through and one from before item 468 apart) and writes nothing, a pattern
-that is not one is refused, a rule drafted on the page is tried at once and said in a line (item 622), and its Details'
-Test shows what the rule would have done, each step leading to its run."""
+"""Trying a rule on past steps (item 469), through the daemon's route on a seeded store: the store finds where a day
+starts without reading the whole table, the route counts what the rule fits and would decide (a yolo run's steps, a step
+the gate did not let through and one from before item 468 apart) and writes nothing, a pattern that is not one is
+refused."""
 
 import asyncio
-import re
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -13,7 +11,6 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.authorization import StepDecision
 from dotagent.agent.gate import TAINT_EVENTS
@@ -29,7 +26,6 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import EventRecord, RunRecord, StepRow, ThreadRecord
 
 pytestmark = [pytest.mark.asyncio(loop_scope="module")]
@@ -239,73 +235,6 @@ async def test_the_route_tries_a_rule_on_past_steps_and_writes_nothing(
         "/api/rules/preview", json={"behavior": "ask", "tool_glob": "shell", "match_regex": "", "days": 0}
     )
     assert no_days.status_code == 422, no_days.text
-
-
-@pytest.mark.browser
-async def test_the_rules_page_tests_a_rule_before_it_is_added(
-    runtime: Runtime, client: httpx.AsyncClient, seeded: list[EventRecord], tmp_path: Path
-) -> None:
-    port: int | None = client.base_url.port
-    assert port is not None
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, height, scheme in ((1280, 900, "light"), (390, 844, "dark")):
-                phone: bool = width < 720
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": height},
-                    color_scheme=scheme,
-                    is_mobile=phone,
-                    has_touch=phone,
-                    reduced_motion="reduce",
-                )
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                await page.goto(f"http://127.0.0.1:{port}/#/settings/rules")
-                # A rule drafted from the words is tried at once, and a line says what it would have done lately.
-                await page.get_by_role("textbox", name="When Dot wants to", exact=True).fill("run git push")
-                await page.get_by_role("combobox", name="It should", exact=True).select_option("allow")
-                await page.get_by_role("button", name="Add rule", exact=True).click()
-                pending: Locator = page.locator(".rule-pending")
-                await expect(pending.locator(".rule-lately")).to_have_text(
-                    "It would have applied to 6 of the 8 things Dot did in the last 30 days."
-                )
-                # The whole of it is under Details, with the button that tries the rule again once a part is changed.
-                await pending.get_by_role("button", name="Details", exact=True).click()
-                test: Locator = page.get_by_role("button", name="Test on the last 30 days")
-                tried: Locator = page.locator(".rule-tryout")
-                await expect(tried).to_contain_text("Would have matched 6 of 8 steps in the last 30 days.")
-                await page.get_by_role("textbox", name="Tool").fill("shell")
-                await page.get_by_role("textbox", name="Pattern").fill("git push")
-                await expect(tried).to_be_hidden()
-                await test.click()
-                await expect(pending.locator(".rule-lately")).to_have_text(
-                    "It would have applied to 6 of the 8 things Dot did in the last 30 days."
-                )
-                await expect(tried).to_contain_text("Would have matched 6 of 8 steps in the last 30 days.")
-                await expect(tried).to_contain_text(
-                    "1 ran in the mode that asks only to pay, where no rule decides them."
-                )
-                await expect(tried).to_contain_text("1 is settled before any rule, by checks no rule changes")
-                await expect(tried).to_contain_text(
-                    "It would decide 4 of them: 1 would ask less, 1 the same, 2 with no decision on record."
-                )
-                await expect(tried.locator(".firing-title")).to_have_count(6)
-                await expect(tried.locator(".firing-title").first).to_have_text("shell: Run: git push")
-                await expect(tried.locator(".firing").nth(1)).to_contain_text("did not run")
-                await expect(tried).not_to_contain_text("null")
-                assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                await page.screenshot(path=str(tmp_path / f"tryout-{width}-{scheme}.png"), full_page=True)
-                # A change of the rule puts what it would have done away.
-                await page.get_by_role("textbox", name="Pattern").fill("git pull")
-                await expect(tried).to_be_hidden()
-                # Tried again, a step leads to its run.
-                await page.get_by_role("textbox", name="Pattern").fill("git push")
-                await test.click()
-                await tried.locator(".firing-title").first.click()
-                await expect(page).to_have_url(re.compile(f"#/runs/{seeded[8].run_id}$"))
-                await page.close()
-        finally:
-            await browser.close()
 
 
 async def test_the_store_gives_a_stopped_step_the_taint_its_policy_event_kept(runtime: Runtime) -> None:

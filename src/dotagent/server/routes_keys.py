@@ -32,7 +32,7 @@ log = get_logger(__name__)
 PHONE_CHANGES: int = 5
 PHONE_CHANGES_WINDOW_S: float = 600.0
 PHONE_CHECK_EVERY_S: float = 10.0
-# The route of the web's page of the keys, which the tell of a phone's change opens.
+# The route of the page of the keys, which the tell of a phone's change opens.
 KEYS_ROUTE: str = "#/settings/keys"
 _LABELS: dict[str, str] = {
     "openai": "OpenAI",
@@ -96,7 +96,6 @@ class _KeysState:
 
 
 def _providers(ctx: ServerContext, state: _KeysState) -> dict[str, str]:
-    # Read at each request: Settings adds and removes custom providers while the daemon runs (item 1949).
     return providers_by_key(state.config, ctx.runtime.router.custom)
 
 

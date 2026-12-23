@@ -1,6 +1,6 @@
 """What waits on the owner, in one list (item 1422): every approval a run asks, every question (``ask_user``), every
 request for a secret (``ask_secret``) and every hand-off, newest first, for the iPhone app's list and its badge. The
-web UI's asks read the same records the same way (:func:`open_asks`); the decision routes are the ones they were.
+asks of a chat read the same records the same way (:func:`open_asks`); the decision routes are the ones they were.
 
 An item carries who asks (the agent), which run and chat, what it is called and since when, the route that opens it,
 and for a question the options it offers and, when the run recommended one, which. It never carries what a secret is: a

@@ -456,7 +456,7 @@ verify_answer_paths = false
 # A run that a restart, a crash or a shutdown of the daemon cut off, or whose dotx command (run, resume, chat) lost its
 # terminal, was told to end or died, can go on as a new run on the same thread, which is told what the run did, how
 # each call of its last step ended, and its plan. By hand: `dotx resume RUN_ID`, or Continue on the run's page. "safe"
-# also resumes on its own, when the daemon starts, a run of the web UI that a restart, a shutdown or a crash cut off at
+# also resumes on its own, when the daemon starts, a run of the phone that a restart, a shutdown or a crash cut off at
 # most resume_within_s seconds before, told to check the state of what was in progress before it repeats any of it;
 # unless a call that reaches beyond the Mac (pays, sends, posts, uploads, releases), or one whose kind cannot be
 # told (a click on the screen or in the browser), was cut while it ran (item
@@ -502,7 +502,7 @@ work_order_review_timeout_hours = 24.0
 preset = "aggressive"
 # Who answers a question the policy raises (item 398): "supervised" = you, and you are also asked before every change
 # the preset lets through (a file, a command that does more than read, an entry or a click in a page or an app); "ask"
-# = you, while edits and routine work run (the web UI calls it Auto-accept edits); "auto" = the main model decides
+# = you, while edits and routine work run (the phone calls it Auto-accept edits); "auto" = the main model decides
 # and passes on what it cannot decide; "yolo" = nobody is asked, the action is allowed and recorded. In every mode but
 # yolo a change of Dot's own files (its code, plugins, skills, playbooks, emergency stop) asks you, never the review
 # model, and secrets and exfiltration are refused (yolo lets them through without asking, item 433). In every mode
@@ -907,34 +907,13 @@ osascript_timeout_s = 30.0
 
 [assistant]
 # Who Dot is to you (item 420): the name you call it by (1 to 24 characters) and your own name (at most 40; empty: the
-# first name of your account on this Mac). The web UI changes them live and writes them here.
+# first name of your account on this Mac). The phone changes them live and writes them here.
 name = "Dot"
 owner = ""
 # Developer mode (item 3020): off, Settings, a chat's details and its settings show only what an ordinary owner uses;
 # on, they also show the technical controls (System, Problems, Diagnostics, Speed, a run's cost and model, the
-# chat's mode, goal mode, plan first, reasoning and fast mode). Settings › General switches it, on the web and the phone.
+# chat's mode, goal mode, plan first, reasoning and fast mode). Settings › General switches it.
 developer_mode = false
-
-[snapshots]
-# Snapshots (item 405): both Command keys pressed together (or, with double_tap, the Command key tapped twice), in any
-# application, captures the window in front and puts it in the open chat's composer as a picture (and, with app_text,
-# the window's text as a Markdown file, when the application shows it to accessibility). Dot's own window and a password
-# manager's are never captured. The keys are watched by a listen-only event tap once Accessibility is granted to the app
-# that runs Dot; it reads only whether a Command key went down or up, and whether another key was pressed meanwhile
-# (⌘C ⌘V is not a capture), never which. Settings › Snapshots changes these. sound: "click", "pop", "glass" or "off".
-# animations: the capture's card flies to Dot's window and springs into the box (item 414); flash: a soft flash over the
-# window as it is captured; open_dot: Dot's window, or its tab in the browser, comes to the front with the capture
-# (macOS asks once whether Dot may choose a browser's tab). double_tap: a double tap of one Command key captures too
-# (item 814: off, both keys together alone capture, so that a Command key pressed twice for shortcuts takes nothing).
-# double_tap_ms: the most between the two taps.
-enabled = true
-app_text = true
-sound = "click"
-animations = true
-flash = true
-open_dot = true
-double_tap = false
-double_tap_ms = 400
 
 [channels]
 # The owner's own messaging apps as ways to reach Dot (item 572); off until Settings › Channels pairs and switches it.
@@ -1227,23 +1206,6 @@ key_id = ""
 team_id = ""
 topic = "dev.dotagent.phone.next"
 
-[notify]
-# The push services a phone's web push subscription may name (item 1311): Dot posts a signed message that carries up to
-# 140 characters of a question, a draft's subject or a result to the address of a subscription, so an address is taken
-# only on the services of a browser's maker. A host, or *. and a domain for every host under it (never one whose domain
-# also serves what anyone may host, as googleapis.com does: its buckets are named by the caller), or a host with a path
-# the address must begin with. Your list replaces this one: add a new service as
-# one more line beside these.
-push_hosts = [
-  "web.push.apple.com",
-  "*.push.apple.com",
-  "fcm.googleapis.com",
-  "android.googleapis.com",
-  "updates.push.services.mozilla.com",
-  "*.push.services.mozilla.com",
-  "*.notify.windows.com",
-]
-
 [scout]
 # The plugin scout (docs/extending.md) looks for plugins and updates at time in [scheduler] timezone.
 # "Mon 03:30" is weekly, "03:30" is daily, and "off" disables scheduled looks. Each proposal is checked and waits for
@@ -1292,7 +1254,7 @@ scope_platforms = [
 
 
 [voice]
-# Talk to Dot (item 2652, docs/dot-ui.md): the owner talks, Dot answers by voice, and what needs work becomes a run of
+# Talk to Dot (item 2652, docs/voice.md): the owner talks, Dot answers by voice, and what needs work becomes a run of
 # the chat. live is the owner's switch, off by default: while Talk is on, the microphone's audio goes to Google's Gemini
 # Live (on the free tier Google may use it to improve its products), and Dot's status lines and each answer's speakable
 # form go there as text. language is the voice's, "tr" or "en"; model the Gemini Live model (the key is

@@ -3491,17 +3491,6 @@
         }
       }
     },
-    "Animations": {
-      "comment": "Snapshots: the capture's animations",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Animasyonlar"
-          }
-        }
-      }
-    },
     "Answer": {
       "comment": "Agents: answer a work order",
       "localizations": {
@@ -4773,28 +4762,6 @@
         }
       }
     },
-    "Capture": {
-      "comment": "Snapshots section: how a capture is taken",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yakalama"
-          }
-        }
-      }
-    },
-    "Captures the window in front on your Mac with %@ and attaches it to your next message.": {
-      "comment": "Snapshots: what it does; the argument is the shortcut",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'inde öndeki pencereyi %@ ile yakalar ve bir sonraki mesajına ekler."
-          }
-        }
-      }
-    },
     "CarPlay": {
       "comment": "Settings › Voice: the car's microphone through CarPlay",
       "localizations": {
@@ -5486,17 +5453,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aramayı temizle"
-          }
-        }
-      }
-    },
-    "Click": {
-      "comment": "Snapshots: a sound",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tık"
           }
         }
       }
@@ -8870,17 +8826,6 @@
         }
       }
     },
-    "Double tap of ⌘ too": {
-      "comment": "Snapshots: a double tap of Command also captures",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "⌘ tuşuna çift dokunuş da"
-          }
-        }
-      }
-    },
     "Down": {
       "comment": "System: a service is down",
       "localizations": {
@@ -9988,17 +9933,6 @@
         }
       }
     },
-    "Feedback": {
-      "comment": "Snapshots section: what a capture shows and plays",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Geri bildirim"
-          }
-        }
-      }
-    },
     "Feel": {
       "comment": "Chat settings section: haptics",
       "localizations": {
@@ -10347,17 +10281,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Giriş testini düzelt"
-          }
-        }
-      }
-    },
-    "Flash the screen": {
-      "comment": "Snapshots: the screen flashes on a capture",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ekranı parlat"
           }
         }
       }
@@ -10805,17 +10728,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ona her eylemi ver"
-          }
-        }
-      }
-    },
-    "Glass": {
-      "comment": "Snapshots: a sound",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cam"
           }
         }
       }
@@ -11732,17 +11644,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'inin saat diliminde: %@."
-          }
-        }
-      }
-    },
-    "Include the app's text": {
-      "comment": "Snapshots: the window's text and buttons go with the picture",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uygulamanın metnini ekle"
           }
         }
       }
@@ -17112,17 +17013,6 @@
         }
       }
     },
-    "Open Dot after a capture": {
-      "comment": "Snapshots: Dot comes forward after a capture",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yakalamadan sonra Dot'u aç"
-          }
-        }
-      }
-    },
     "Open Dot to see it.": {
       "comment": "Approval notification: opens the chat\nRemote notification: fixed words shown by iOS",
       "extractionState": "manual",
@@ -17454,17 +17344,6 @@
         }
       }
     },
-    "Opens the web page": {
-      "comment": "VoiceOver: the Web mark of a settings row",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Web sayfasını açar"
-          }
-        }
-      }
-    },
     "Opens what this chat changed": {
       "comment": "VoiceOver hint of the pill in a task chat's header",
       "localizations": {
@@ -17759,17 +17638,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu telefonu Ayarlar'dan yeniden eşleştir."
-          }
-        }
-      }
-    },
-    "Pair this phone first.": {
-      "comment": "Web settings page: no Mac to open",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Önce bu telefonu eşleştir."
           }
         }
       }
@@ -18503,17 +18371,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kutup gecesi"
-          }
-        }
-      }
-    },
-    "Pop": {
-      "comment": "Snapshots: a sound",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pop"
           }
         }
       }
@@ -22773,17 +22630,6 @@
         }
       }
     },
-    "Snapshots": {
-      "comment": "Settings: capturing a Mac window for a message (item 2213)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ekran görüntüleri"
-          }
-        }
-      }
-    },
     "Some steps lack a check or the failures table is missing: edit them or write again.": {
       "comment": "New bot: the check of the written instructions found a part missing",
       "localizations": {
@@ -22824,17 +22670,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yaptığın bir şey Mac'e ulaşmadı. Göndermek ya da neden gitmediğini görmek için Dot'u aç."
-          }
-        }
-      }
-    },
-    "Sound": {
-      "comment": "Snapshots: the sound of a capture",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ses"
           }
         }
       }
@@ -25435,17 +25270,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Birkaçı birden geçerliyse sıra önceliği gösterir."
-          }
-        }
-      }
-    },
-    "The page did not open": {
-      "comment": "Web settings page: the load failed",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sayfa açılmadı"
           }
         }
       }
@@ -28204,17 +28028,6 @@
         }
       }
     },
-    "Web": {
-      "comment": "Settings: the mark of a row that opens the web page in the app",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Web"
-          }
-        }
-      }
-    },
     "Web research": {
       "comment": "Connect apps: switch for the built-in web research connection",
       "localizations": {
@@ -29570,17 +29383,6 @@
         }
       }
     },
-    "Your Mac is starting to watch the ⌘ key.": {
-      "comment": "Snapshots: on but not listening yet",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'in ⌘ tuşunu izlemeye başlıyor."
-          }
-        }
-      }
-    },
     "Your Mac no longer knows of the pull of %@. Pull it again.": {
       "comment": "Pull sheet: the Mac's Dot restarted and lost the pull; the argument is the model",
       "localizations": {
@@ -30781,17 +30583,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "atlandı"
-          }
-        }
-      }
-    },
-    "snapshots capture screenshot window shortcut": {
-      "comment": "Settings search synonyms of Snapshots (space separated)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "anlık görüntü yakala ekran görüntüsü pencere kısayol"
           }
         }
       }

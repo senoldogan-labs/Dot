@@ -1,6 +1,6 @@
 """Which files Dependabot's pull request may change and still merge by itself (dependabot-merge.yml, item 2554).
 
-A version bump writes the locks and manifests of its ecosystems and the workflows of the actions it raises. Some of
+A version bump writes the lock and the workflows of the actions it raises. Some of
 those workflows are not a bump's to change:
 
 - one that asks for a token that publishes or writes: `release.yml` and `docs.yml` (identity tokens), and
@@ -8,8 +8,8 @@ those workflows are not a bump's to change:
   workflows' own permissions, so a new one is held too.
 
 Neither is a shared action under `.github/actions/`: every job that names one runs it with that job's permissions, the
-gate a release calls included, so a person reads a change to one before it runs there. Everything beyond the locks and
-manifests waits too: `pyproject.toml` first, whose dependencies are under "Always needs a human" in REVIEW.md, and a
+gate a release calls included, so a person reads a change to one before it runs there. Everything beyond the lock
+waits too: `pyproject.toml` first, whose dependencies are under "Always needs a human" in REVIEW.md, and a
 security update can move a requirement there.
 
 Reads the pull request's changed paths on stdin, one per line. Prints nothing and exits 0 when every one may merge by
@@ -21,14 +21,8 @@ import re
 import sys
 from pathlib import Path
 
-# The locks and manifests a version bump writes.
-_MANIFESTS: frozenset[str] = frozenset(
-    {
-        "uv.lock",
-        "package.json",
-        "package-lock.json",
-    }
-)
+# The lock a version bump writes.
+_MANIFESTS: frozenset[str] = frozenset({"uv.lock"})
 # An action's workflow: a bump of an action rewrites the workflows that name it.
 _WORKFLOW: re.Pattern[str] = re.compile(r"^\.github/workflows/[^/]+\.yml$")
 # The workflows a bump may not touch: those that ask for a token that publishes or writes, read from the workflows

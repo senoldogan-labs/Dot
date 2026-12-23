@@ -13,7 +13,6 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.context_parts import tokens_of
 from dotagent.agent.instructions_writer import WRITER_PROMPT_VERSION
@@ -29,7 +28,6 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
@@ -244,46 +242,3 @@ async def test_the_writer_is_the_default_model_and_the_next_draft_goes_to_the_on
     finally:
         back: httpx.Response = await client.post("/api/models/main", json={"model": SCRIPTED_MODEL})
         assert back.status_code == 200, back.text
-
-
-@pytest.mark.browser
-@pytest.mark.parametrize(("width", "height"), [(1440, 900), (390, 844)])
-async def test_the_new_bot_dialog_writes_the_instructions_shows_them_and_saves_the_edit(
-    client: httpx.AsyncClient, width: int, height: int
-) -> None:
-    """The sidebar's New bot: Create with the instructions empty writes them from the name and the job and shows them;
-    the owner edits them and the next Create saves the bot with the edited text."""
-    port: int | None = client.base_url.port
-    assert port is not None
-    MODEL.answer(_GOOD)
-    name: str = f"Scout {width}"
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(headless=True)
-        try:
-            page: Page = await browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
-            await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
-            await page.goto(ui_url("127.0.0.1", port, TOKEN))
-            if width < 600:
-                await page.get_by_role("button", name="Show sidebar").click()
-            await page.get_by_role("button", name="New bot").first.click()
-            dialog: Locator = page.get_by_role("dialog", name="New bot")
-            await dialog.get_by_role("textbox", name="Name").fill(name)
-            await dialog.get_by_role("textbox", name="What should it do?").fill("Watch my inbox each morning")
-            instructions: Locator = dialog.get_by_role("textbox", name="Instructions")
-            await dialog.get_by_role("button", name="Create").click()
-            await expect(instructions).to_have_value(_GOOD.strip())
-            await expect(dialog.get_by_role("button", name="Write again")).to_be_visible()
-            await expect(dialog.get_by_text("Read and edit them, then save.")).to_be_visible()
-            _, user = _texts(MODEL.requests[0])
-            assert name in user and "Watch my inbox each morning" in user
-            await instructions.fill(f"{_GOOD.strip()}\n- Only work mail.")
-            await dialog.get_by_role("button", name="Create").click()
-            await page.wait_for_url("**/#/agents/agt_*")
-            agent_id: str = page.url.rsplit("/", 1)[1]
-            await page.close()
-        finally:
-            await browser.close()
-    saved = (await client.get(f"/api/agents/{agent_id}")).json()["record"]
-    assert saved["instructions"] == f"{_GOOD.strip()}\n- Only work mail."
-    assert saved["role"] == "Watch my inbox each morning"
-    assert len(MODEL.requests) == 1, "the second Create saves without writing again"

@@ -1,5 +1,5 @@
 """An alert that surely did not reach the phone is sent again, one that may have is not, and a raw error of the
-database ends neither watch of the pushes (item 3880)."""
+database does not end the watch of the pushes (item 3880)."""
 
 import asyncio
 import json
@@ -15,10 +15,9 @@ from dotagent.config import ApnsConfig
 from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import JsonObject
 from dotagent.events import SYSTEM_RUN_ID, Subscription
-from dotagent.notify import apns_watch, push
+from dotagent.notify import apns_watch
 from dotagent.notify.apns import ApnsError, ApnsNotSent, ApnsReply, ApnsSender, HttpTransport
 from dotagent.notify.apns_watch import ApnsWatch, watch_apns
-from dotagent.notify.push import PushKeys, PushTotals, watch_pushes
 from dotagent.store.db import Store
 from dotagent.store.models import EventRecord, RunRecord
 
@@ -138,31 +137,6 @@ async def test_only_a_failure_to_connect_is_surely_not_sent(
 
 def _notice(number: int) -> EventRecord:
     return EventRecord(id=number, run_id=SYSTEM_RUN_ID, ts=_NOW, kind="daemon_restarted", data={"runs_cut_off": 0})
-
-
-async def test_a_database_error_leaves_the_web_push_watch_going(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pushed: list[int] = []
-    stopping: asyncio.Event = asyncio.Event()
-
-    async def push_event(store: Store, keys: PushKeys, event: EventRecord, hosts: tuple[str, ...]) -> PushTotals:
-        if event.id == 1:
-            raise sqlite3.OperationalError("database is locked")
-        pushed.append(event.id)
-        stopping.set()
-        return PushTotals(sent=1, failed=0, removed=0)
-
-    monkeypatch.setattr(push, "push_event", push_event)
-    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    feed: Subscription = Subscription(None, None)
-    feed.queue.put_nowait(_notice(1))
-    feed.queue.put_nowait(_notice(2))
-    try:
-        await asyncio.wait_for(watch_pushes(store, feed, PushKeys(private_pem="", public_key=""), stopping, ()), 10.0)
-        assert pushed == [2]
-    finally:
-        await store.close()
 
 
 async def test_a_database_error_leaves_the_apns_watch_going(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

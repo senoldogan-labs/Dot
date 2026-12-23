@@ -1,24 +1,19 @@
-"""A message the pages send once (item 189). Each new message of the pages carries a key of its own; the message sent
-again with it, after an answer that was lost, gets what its first sending made (the run it started with its chat, its
-place in a queue, its steer) instead of a second one. A key whose sending failed is free again, and one whose sending is
-under way is refused. The page itself sends the same key again after an answer that was lost, wide and on a phone,
-light and dark.
+"""A message sent once (item 189). Each new message carries a key of its own; the message sent again with it, after an
+answer that was lost, gets what its first sending made (the run it started with its chat, its place in a queue, its
+steer) instead of a second one. A key whose sending failed is free again, and one whose sending is under way is refused.
 
-No network and no model service is used: the scripted model plays the runs of a daemon served by a real server.
-"""
+No network and no model service is used: the scripted model plays the runs of a daemon served by a real server."""
 
 import asyncio
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
 
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import APIResponse, Browser, Locator, Page, Route, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_default_config
@@ -31,7 +26,6 @@ from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import RunRecord
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.shell import read_login_env
@@ -43,7 +37,6 @@ SUMMARY: str = "Then write the summary."
 NUDGE: str = "Use the nightly build."
 TOKEN: str = "sent-once-test-token"
 WAIT_S: float = 30.0
-GOAL_BOX: str = "textarea[aria-label='Goal']"
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 # Runs until the test creates the file ``stop`` in the workspace, at most 30 seconds.
 _WAIT_COMMAND: str = "for i in $(seq 300); do [ -e stop ] && break; sleep 0.1; done"
@@ -52,12 +45,6 @@ _WAITING: ScriptedTurn = ScriptedTurn(
 )
 _FINISH: ScriptedTurn = ScriptedTurn(
     text="", calls=(ScriptedCall(tool=FINISH_TOOL, arguments={"answer": "The build is done.", "success": True}),)
-)
-_SHOTS: tuple[tuple[int, Literal["light", "dark"]], ...] = (
-    (1280, "light"),
-    (1280, "dark"),
-    (390, "light"),
-    (390, "dark"),
 )
 
 
@@ -146,22 +133,6 @@ async def _until_the_queue_started(runtime: Runtime, thread_id: str) -> list[Run
     return runs
 
 
-def _losing_the_first_answer(lost: list[str]) -> Callable[[Route], Awaitable[None]]:
-    """A handler of the page's requests to ``/api/runs`` that lets the daemon start the first run and loses the answer
-    on its way back, as a gateway between them that timed out does (the run's id goes to ``lost``); the requests after
-    it go through. A connection reset instead is not lost for sure: the browser may send the request again itself."""
-
-    async def handle(route: Route) -> None:
-        if route.request.method != "POST" or lost:
-            await route.continue_()
-            return
-        answer: APIResponse = await route.fetch()
-        lost.append(str((await answer.json())["id"]))
-        await route.fulfill(status=504, content_type="text/plain", body="The gateway timed out.")
-
-    return handle
-
-
 async def test_a_new_chat_sent_again_with_its_key_is_the_one_the_first_sending_started(
     login_env: dict[str, str],
 ) -> None:
@@ -237,44 +208,3 @@ async def test_a_message_whose_sending_failed_is_sent_anew_and_one_under_way_is_
             assert refused.status_code == 409, refused.text
             assert "being sent already" in refused.text
             assert len(await runtime.store.list_runs(10, None)) == 1
-
-
-@pytest.mark.browser
-async def test_the_page_sends_a_message_again_with_its_key_after_an_answer_that_was_lost(
-    login_env: dict[str, str], tmp_path: Path
-) -> None:
-    """The first answer to the new chat is lost on its way to the page (a gateway timed out after the daemon started the
-    run): the page says so and keeps the message; sent again, it opens the run that the first sending started. Before,
-    a second run started in a second chat."""
-    with scratch_home() as home, eval_environment(home, {}):
-        async with _daemon(login_env, [_FINISH] * 8) as (runtime, manager, address), async_playwright() as playwright:
-            host, port = "127.0.0.1", int(address.rpartition(":")[2])
-            browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-            try:
-                for width, scheme in _SHOTS:
-                    lost: list[str] = []
-                    # Without the service worker: once it controls the page, the page's requests pass through it and
-                    # the answer this test loses is not the one the page gets.
-                    page: Page = await browser.new_page(
-                        viewport={"width": width, "height": 800},
-                        color_scheme=scheme,
-                        reduced_motion="reduce",
-                        service_workers="block",
-                    )
-                    await page.goto(ui_url(host, port, TOKEN))
-                    await page.goto(f"{address}/#/runs")
-                    await page.route("**/api/runs", _losing_the_first_answer(lost))
-                    goal: Locator = page.locator(GOAL_BOX)
-                    text: str = f"{GOAL} ({width}, {scheme})"
-                    await goal.fill(text)
-                    await goal.press("Enter")
-                    await expect(page.locator(".toast.error")).to_be_visible()
-                    await expect(goal).to_have_value(text)
-                    await page.screenshot(path=str(tmp_path / f"sent-again-{width}-{scheme}.png"))
-                    await goal.press("Enter")
-                    await expect(page).to_have_url(f"{address}/#/runs/{lost[0]}")
-                    await _ended(manager, lost[0])
-                    assert [run.id for run in await runtime.store.list_runs(10, None) if run.goal == text] == lost
-                    await page.close()
-            finally:
-                await browser.close()

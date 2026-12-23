@@ -126,7 +126,7 @@ def test_a_file_no_test_reads_runs_none_and_a_new_file_no_test_can_find_runs_eve
     chosen = _select(["ios/App/Chat.swift", "roadmap/1.md"])
     assert not chosen.full and chosen.files == {"tests/unit/test_records.py"}
     assert _select(["ios/App/New.swift"], tree=_TREE | {"ios/App/New.swift"}).files == frozenset()
-    assert _select(["src/dotagent/server/static/new.js"], tree=_TREE | {"src/dotagent/server/static/new.js"}).full
+    assert _select(["src/dotagent/server/new.css"], tree=_TREE | {"src/dotagent/server/new.css"}).full
     # A new module with no importer cannot be reached by any record.
     assert _select(["src/dotagent/lonely.py"], tree=_TREE | {"src/dotagent/lonely.py"}).full
 

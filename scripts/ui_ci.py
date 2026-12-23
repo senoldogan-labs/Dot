@@ -78,19 +78,17 @@ SETTINGS_PAGES: dict[str, tuple[str, ...]] = {
     "UnscheduledPage.swift": _SETTINGS_PAGE,
     "VaultPages.swift": _SETTINGS_PAGE,
     "VoicePage.swift": _SETTINGS_PAGE,
-    "WebSettingsPage.swift": _SETTINGS_PAGE,
     # A page `controls` walks, and no class of `settings-detail` opens.
     "AccessPage.swift": _SETTINGS_PAGE_WALKED,
     "KeysPages.swift": _SETTINGS_PAGE_WALKED,
     "SystemPages.swift": _SETTINGS_PAGE_WALKED,
     # A page a class of `settings-detail` opens (its scenes: channels, web search, maintenance, skills elsewhere,
-    # saved pages, snapshots, the speed and licences), and `controls` does not walk.
+    # saved pages, the speed and licences), and `controls` does not walk.
     "AboutPages.swift": _SETTINGS_PAGE_DETAIL,
     "ChannelsPage.swift": _SETTINGS_PAGE_DETAIL,
     "MaintenancePage.swift": _SETTINGS_PAGE_DETAIL,
     "SavedPages.swift": _SETTINGS_PAGE_DETAIL,
     "SkillsElsewherePage.swift": _SETTINGS_PAGE_DETAIL,
-    "SnapshotsPage.swift": _SETTINGS_PAGE_DETAIL,
     "WebSearchPage.swift": _SETTINGS_PAGE_DETAIL,
 }
 # `DotNextTests` (the unit tests) run in the part `settings`; the others hold the UI test classes the workflow's `case`

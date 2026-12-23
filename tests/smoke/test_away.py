@@ -1,10 +1,9 @@
-"""While you were away (items 466 and 1424), through the daemon's routes on a store seeded as schedules, the
-other starts of Dot's own (a reply's, an agent's work, a command in the background) and the owner's own chats leave it:
-the runs Dot did on its own that ended or work since the moment, counted and listed with their names and their source;
-the approvals answered for the owner in them and their helpers, not the owner's own, nor one from before the moment, nor
-one of another chat; the drafts they wrote that wait; nothing of an approval's summary or arguments; an answer's secret
-masked; the moment kept within the week. And the Home's card: nothing on a first visit, then the news, Show more, and
-Mark as read for good."""
+"""While you were away (items 466 and 1424), through the daemon's routes on a store seeded as schedules, the other
+starts of Dot's own (a reply's, an agent's work, a command in the background) and the owner's own chats leave it: the
+runs Dot did on its own that ended or work since the moment, counted and listed with their names and their source; the
+approvals answered for the owner in them and their helpers, not the owner's own, nor one from before the moment, nor one
+of another chat; the drafts they wrote that wait; nothing of an approval's summary or arguments; an answer's secret
+masked; the moment kept within the week."""
 
 import asyncio
 import time
@@ -14,7 +13,6 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -25,7 +23,6 @@ from dotagent.server.app import create_app
 from dotagent.server.away import AWAY_WINDOW_S
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.db import Store
 from dotagent.store.models import ApprovalRecord, RunRecord, ScheduleRecord, ThreadRecord
 
@@ -209,88 +206,6 @@ async def test_the_route_lists_what_dot_did_under_every_source_the_card_names_an
         "watcher": "Deploy the site",
     }
     assert view["done"] == 5 and mine.id not in rows and owners_work.id not in rows
-
-
-async def _scheduled_runs(store: Store, count: int) -> None:
-    """``count`` runs of a schedule, each with an approval YOLO answered."""
-    chat: ThreadRecord = await _schedule_chat(store, "news")
-    for number in range(count):
-        ran: RunRecord = await _run(store, chat.id, "Read the news.", "schedule", None)
-        await _decided(store, ran.id, "yolo", "approved")
-        await store.finish_run(ran.id, "done", f"Read {number + 1} papers.")
-
-
-async def _moment_kept(client: httpx.AsyncClient) -> None:
-    """Wait until Dot keeps the moment the home's card reads from (the page's first visit marks it)."""
-    deadline: float = time.monotonic() + 10
-    while (await client.get("/api/away/read")).json()["read_at"] is None:
-        assert time.monotonic() < deadline, "the page kept no moment for the home's card in 10 s"
-        await asyncio.sleep(0.05)
-
-
-@pytest.mark.browser
-async def test_the_home_shows_the_news_once_then_mark_as_read_puts_it_away(
-    runtime: Runtime, client: httpx.AsyncClient, tmp_path: Path
-) -> None:
-    port: int | None = client.base_url.port
-    assert port is not None
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, height, scheme in ((1280, 900, "light"), (390, 844, "dark")):
-                phone: bool = width < 720
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": height},
-                    color_scheme=scheme,
-                    is_mobile=phone,
-                    has_touch=phone,
-                    reduced_motion="reduce",
-                )
-                # A new chat shows the day under its composer only when asked to (Settings › General › Chat).
-                await page.add_init_script("localStorage.setItem('dot.homeDay', 'shown')")
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                card: Locator = page.locator(".home-away")
-                # The first visit marks the moment: what came before it is not news here.
-                await expect(page.locator(".home-today")).to_be_attached()
-                await expect(card).to_be_hidden()
-                # The page marks the moment with a request of its own, after it read that none was kept: on a slow
-                # runner it came after the first run's decision, which was then not news (2 decisions of 3).
-                await _moment_kept(client)
-                await asyncio.sleep(0.05)
-                await _scheduled_runs(runtime.store, 3)
-                await page.reload()
-                await expect(card.locator(".away-line")).to_have_text(
-                    "3 tasks: 3 done · 3 decisions made for you (3 without asking)"
-                )
-                for rows, more in (
-                    ("[data-away-run]", '[data-away-more="runs"]'),
-                    ("[data-away-decided]", '[data-away-more="decisions"]'),
-                ):
-                    await expect(card.locator(rows)).to_have_count(2)
-                    await card.locator(more).click()
-                    await expect(card.locator(rows)).to_have_count(3)
-                assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                await page.screenshot(path=str(tmp_path / f"away-{width}-{scheme}.png"), full_page=True)
-                # Another device (a browser of its own, with no storage of this one) sees the same news, since Dot
-                # keeps the moment (item 1356), and none once this one marks it read.
-                other: Page = await browser.new_page(viewport={"width": width, "height": height})
-                await other.add_init_script("localStorage.setItem('dot.homeDay', 'shown')")
-                await other.goto(ui_url("127.0.0.1", port, TOKEN))
-                await expect(other.locator(".home-away .away-line")).to_have_text(
-                    "3 tasks: 3 done · 3 decisions made for you (3 without asking)"
-                )
-                await card.get_by_role("button", name="Mark as read").click()
-                await expect(card).to_be_hidden()
-                await page.reload()
-                await expect(page.locator(".home-today")).to_be_attached()
-                await expect(card).to_be_hidden()
-                await other.reload()
-                await expect(other.locator(".home-today")).to_be_attached()
-                await expect(other.locator(".home-away")).to_be_hidden()
-                await other.close()
-                await page.close()
-        finally:
-            await browser.close()
 
 
 async def test_the_moment_marked_read_is_dots_not_a_browsers_and_only_moves_on(client: httpx.AsyncClient) -> None:

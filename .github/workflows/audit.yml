@@ -1,9 +1,9 @@
-# Every week the dependencies as locked (uv.lock, package-lock.json) are checked against the public advisories:
-# pip-audit asks PyPI's database, npm audit the npm registry's. A known vulnerability fails the job, so GitHub says so;
-# nothing is changed or opened here. It runs on demand too, and on a pull request that changes a lockfile (or this
-# file), so a vulnerable version is named before it lands rather than the week after (item 3464). No pull request
-# waits on it: the gate's `ci` is the required check, so the path filter leaves nothing pending on a pull request
-# that changes no lockfile, and a fork's pull request gets the same read-only token as any other.
+# Every week the dependencies as locked (uv.lock) are checked against the public advisories in PyPI's database. A known
+# vulnerability fails the job, so GitHub says so; nothing is changed or opened here. It runs on demand too, and on a
+# pull request that changes the lockfile (or this file), so a vulnerable version is named before it lands rather than
+# the week after (item 3464). No pull request waits on it: the gate's `ci` is the required check, so the path filter
+# leaves nothing pending on a pull request that changes no lockfile, and a fork's pull request gets the same read-only
+# token as any other.
 name: audit
 
 on:
@@ -13,7 +13,6 @@ on:
   pull_request:
     paths:
       - uv.lock
-      - package-lock.json
       - .github/workflows/audit.yml
 
 # The jobs only read the code: the token GitHub hands them can do nothing more.
@@ -59,21 +58,3 @@ jobs:
           uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/requirements.txt" --disable-pip --progress-spinner off
           --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405
           --ignore-vuln PYSEC-2026-4406 --ignore-vuln CVE-2026-137940
-
-  npm:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The job pushes nothing: the checkout's token is not left in .git/config (item 487).
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-      # As locked, installing nothing: --package-lock-only audits the lockfile itself. It holds only development
-      # dependencies (the interface checks), and those are what is audited: nothing is omitted. A high or critical
-      # advisory fails; a low or moderate one in a build tool is reported in the log without turning every lockfile
-      # change red.
-      - name: npm audit
-        run: npm audit --package-lock-only --audit-level=high

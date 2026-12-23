@@ -1,19 +1,8 @@
 import Foundation
 
-// The routes of items 2211-2214 (`routes_data.py`, `routes_system.py`, `routes_snapshots.py`,
-// `routes_about.py`).
+// The routes of items 2211-2214 (`routes_data.py`, `routes_system.py`, `routes_about.py`).
 
 private struct OwnerLinesBody: Encodable { let lines: [String] }
-
-private struct SnapshotSwitchBody: Encodable {
-    let key: String
-    let value: Bool
-}
-
-private struct SnapshotSoundBody: Encodable {
-    let key: String
-    let value: String
-}
 
 extension DaemonAPI {
     public func ownerSection() async throws(DaemonRequestError) -> OwnerSection { try await get("/api/memories/owner", query: []) }
@@ -54,17 +43,6 @@ extension DaemonAPI {
     /// Deletes a skill out of use; one in use under the same name stays (item 3929).
     public func deleteRetiredSkill(_ name: String) async throws(DaemonRequestError) -> LearnedSkills {
         try await send("DELETE", "/api/skills/learned/\(name)/retired", body: nil)
-    }
-
-    public func snapshots() async throws(DaemonRequestError) -> SnapshotsView { try await get("/api/snapshots", query: []) }
-
-    public func setSnapshotSwitch(_ key: SnapshotSwitch, on: Bool) async throws(DaemonRequestError) -> SnapshotsView {
-        try await send("POST", "/api/snapshots/settings", body: Self.json(SnapshotSwitchBody(key: key.rawValue, value: on)))
-    }
-
-    /// The sound of a capture: one of `SnapshotsView.sounds`.
-    public func setSnapshotSound(_ sound: String) async throws(DaemonRequestError) -> SnapshotsView {
-        try await send("POST", "/api/snapshots/settings", body: Self.json(SnapshotSoundBody(key: "sound", value: sound)))
     }
 
     /// `GET /api/diagnostics/speed`: `window` is `24h` or `7d`.

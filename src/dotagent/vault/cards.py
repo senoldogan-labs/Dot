@@ -1,7 +1,6 @@
 """A card's number, expiry and security code, checked as Dot's vault keeps them (item 621): the number's digits and
-check digit (Luhn), the brand its first digits name, the expiry as ``MM/YY`` and whether it is still good. The page
-checks the same things as the owner types (``static/js/vaultcard.js``); the daemon is the authority and checks again
-when a card is saved. Nothing here reads or writes a Keychain or a file."""
+check digit (Luhn), the brand its first digits name, the expiry as ``MM/YY`` and whether it is still good. They are
+checked when a card is saved. Nothing here reads or writes a Keychain or a file."""
 
 import re
 from datetime import date

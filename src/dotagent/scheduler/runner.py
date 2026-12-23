@@ -1605,7 +1605,7 @@ class Scheduler:
             "A schedule's task was not tried again",
             f"{name}: {status}",
             f"#/runs/{run_id}",
-            "schedule_end",
+            "system",
             schedule_id,
         )
 

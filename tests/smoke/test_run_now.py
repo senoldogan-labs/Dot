@@ -5,7 +5,6 @@ nor while the emergency stop is engaged; one that cannot start leaves nothing be
 schedule's Firings list it, at work and ended, beside the runs that fired at their time."""
 
 import asyncio
-import re
 import time
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
@@ -15,7 +14,6 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -32,7 +30,6 @@ from dotagent.scheduler.runner import Scheduler
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import RunRecord, ScheduleRecord
 
 pytestmark = [pytest.mark.asyncio(loop_scope="module")]
@@ -317,106 +314,6 @@ async def test_a_yolo_schedule_runs_by_hand_as_yolo(manager: RunManager, client:
     run: RunRecord = await _run_by_hand(client, created.id)
     assert run.approvals == "yolo", run
     assert (await _ended(manager, run)).status == "done"
-
-
-@pytest.mark.browser
-async def test_run_now_starts_the_run_its_page_opens_and_the_firings_list_it(
-    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, tmp_path: Path
-) -> None:
-    """Item 455, on a wide window and a phone (a touch screen), in light and dark: the button says what it starts and
-    with which approvals, a click opens the run's page at once, and the schedule's Firings list the run."""
-    created: ScheduleRecord = await _schedule(
-        client, {"name": "page check", "goal": "Look at the page.", "cron": "0 9 * * *", "approvals": "yolo"}
-    )
-    port: int | None = client.base_url.port
-    assert port is not None
-    address: str = f"http://127.0.0.1:{port}"
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, height, scheme in ((1280, 900, "light"), (390, 844, "dark")):
-                phone: bool = width < 720
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": height},
-                    color_scheme=scheme,
-                    is_mobile=phone,
-                    has_touch=phone,
-                    reduced_motion="reduce",
-                )
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                await page.goto(f"{address}/#/settings/schedules")
-                # Run now is a button of the row (item 1337), its words saying it does real work and asks nothing.
-                assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                await page.screenshot(path=str(tmp_path / f"schedules-{width}-{scheme}.png"), full_page=True)
-                button: Locator = page.locator("[data-schedule]", has_text="page check").first.get_by_role(
-                    "button", name=re.compile("^Run now ")
-                )
-                await expect(button).to_be_visible()
-                await expect(button).to_have_attribute(
-                    "title", re.compile(r"approvals: Ask only to pay.*asking only to pay", re.I)
-                )
-                await button.click()
-                await expect(page).to_have_url(re.compile(r"#/runs/run_"))
-                run_id: str = page.url.rsplit("/", 1)[-1]
-                await _ended(manager, await runtime.store.get_run(run_id))
-                await page.goto(f"{address}/#/settings/schedules")
-                # Its history stands under the row's Details (item 1136).
-                toggle: Locator = page.get_by_role("button", name="Details of page check")
-                await toggle.click()
-                await expect(toggle).to_have_attribute("aria-expanded", "true")
-                listed: Locator = page.locator(f'[data-firings="{created.id}"] .firing-title').first
-                await expect(listed).to_have_attribute("href", f"#/runs/{run_id}")
-                await expect(listed).to_have_text(re.compile(r"page check · .* · by hand"))
-                await page.close()
-        finally:
-            await browser.close()
-
-
-@pytest.mark.browser
-async def test_a_long_list_of_schedules_is_the_pages_own_and_keeps_its_place_when_painted_again(
-    runtime: Runtime, client: httpx.AsyncClient, tmp_path: Path
-) -> None:
-    """Items 634 and 1337: the schedules of Settings › Scheduled tasks are rows of the page, however many (the box that
-    scrolled inside past the third row is gone), on a wide window and on a phone. A list painted again, as a switch or
-    the end of a run paints it, keeps where the page was scrolled to."""
-    for listed in (await client.get("/api/schedules")).json():
-        assert (await client.delete(f"/api/schedules/{listed['record']['id']}")).status_code == 200
-    for number in range(1, 7):
-        await _schedule(client, {"name": f"list check {number}", "goal": "Look at the list.", "cron": "0 9 * * *"})
-    port: int | None = client.base_url.port
-    assert port is not None
-    address: str = f"http://127.0.0.1:{port}"
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, height, scheme in ((1280, 900, "light"), (390, 844, "dark")):
-                phone: bool = width < 720
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": height},
-                    color_scheme=scheme,
-                    is_mobile=phone,
-                    has_touch=phone,
-                    reduced_motion="reduce",
-                )
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                await page.goto(f"{address}/#/settings/schedules")
-                rows: Locator = page.locator("[data-schedule]")
-                await expect(rows).to_have_count(6)
-                # The list is the page's own (item 1337): no box of its own that scrolls inside, every row in the flow.
-                assert await page.locator(".settings-pane .set-card").first.evaluate(
-                    "(card) => card.scrollHeight <= card.clientHeight + 1"
-                )
-                await page.screenshot(path=str(tmp_path / f"schedule-list-{width}-{scheme}.png"), full_page=True)
-                await rows.last.scroll_into_view_if_needed()
-                scrolled: float = await page.evaluate("window.scrollY")
-                await page.get_by_role("switch", name="Switch off list check 6").click()
-                await expect(page.get_by_role("switch", name="Switch on list check 6")).to_be_visible()
-                assert abs(await page.evaluate("window.scrollY") - scrolled) <= 40
-                await page.get_by_role("switch", name="Switch on list check 6").click()
-                await expect(page.get_by_role("switch", name="Switch off list check 6")).to_be_visible()
-                await page.close()
-        finally:
-            await browser.close()
 
 
 async def test_the_pages_read_and_plan_in_the_zone_the_mac_is_in_now(

@@ -267,8 +267,8 @@ class PhoneError(DotError):
 
 
 class PaymentNotProven(DotError):
-    """A payment's yes came without the owner's own proof (item 2339): Face ID in Dot Next or a passkey in the web
-    UI, which no tap, click, key or token gives."""
+    """A payment's yes came without the owner's own proof (item 2339): Face ID in Dot Next, which no tap,
+    click, key or token gives."""
 
 
 class DesktopStepNotSent(DesktopError):
@@ -396,14 +396,6 @@ class ClaudePlanLimitError(ClaudeCodeError):
         self.resets_at: float | None = resets_at
 
 
-class PreviewError(DotError):
-    """macOS's Quick Look could not draw a file for the panel beside a chat (item 268)."""
-
-
-class PreviewTimedOut(PreviewError):
-    """Quick Look did not end within its time: a hang, which a second try may not meet (item 1084)."""
-
-
 class SkillError(DotError):
     """A skill folder does not follow the Agent Skills layout, so it is left out."""
 
@@ -491,10 +483,6 @@ class HopLimitReached(RunConflict):
 class SavedOutputConflict(DotError):
     """A saved output was changed since the caller read it: a restore named a current revision that is no longer the
     current one (item 2858)."""
-
-
-class PushSubscriptionHeld(DotError):
-    """A web push subscription's address is kept for another key, which alone may change it (item 3727)."""
 
 
 class RegistrationOutrun(DotError):

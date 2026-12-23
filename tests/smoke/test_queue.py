@@ -1,17 +1,15 @@
 """The queue of a chat (item 148): a message sent while a run works waits, and starts as the chat's next run, with the
-choices it was sent with, once that run has ended done or failed, one message after the other; a stopped run, a
-model refusal or a limit holds the queue until the owner resumes it (item 3129), as the start of the daemon does
-when a run works on the chat or a crash cut it; a queue whose run the daemon's stop cut goes on once that run,
-continued, ends done (item 161); a queued message steered
-reaches the run at work and leaves the queue; the queue keeps the order and the text the owner gives it; the thread of
-a delegated run takes no queue, as it is no chat (item 170). A message is claimed in the store before its run starts,
-so a removal or an edit in that moment is refused; it starts after the run at work on the chat in any process, two
-processes that move the queue at once start it once, the claim of a process that died holds the queue, a message
-steered as its run ends goes back and starts after it, and a claim the store refused to end is ended by the next start
-(item 184). The chat's page shows it all above the composer, served by a real server, wide and on a phone, light and
-dark. Settings › General chooses the key that sends, Enter or ⌘Enter; a message sent while a run works always steers it
-(item 2772), so the queue holds only what cannot: a message for a run another process drives, one that waits for a free
-task, one that reached a run too late (item 2737).
+choices it was sent with, once that run has ended done or failed, one message after the other; a stopped run, a model
+refusal or a limit holds the queue until the owner resumes it (item 3129), as the start of the daemon does when a run
+works on the chat or a crash cut it; a queue whose run the daemon's stop cut goes on once that run, continued, ends done
+(item 161); a queued message steered reaches the run at work and leaves the queue; the queue keeps the order and the
+text the owner gives it; the thread of a delegated run takes no queue, as it is no chat (item 170). A message is claimed
+in the store before its run starts, so a removal or an edit in that moment is refused; it starts after the run at work
+on the chat in any process, two processes that move the queue at once start it once, the claim of a process that died
+holds the queue, a message steered as its run ends goes back and starts after it, and a claim the store refused to end
+is ended by the next start (item 184). A message sent while a run works always steers it (item 2772), so the queue holds
+only what cannot: a message for a run another process drives, one that waits for a free task, one that reached a run too
+late (item 2737).
 
 No network and no model service is used: the scripted model ends each run with its first reply, which the test lets go.
 """
@@ -27,7 +25,6 @@ No network and no model service is used: the scripted model ends each run with i
 # sending it now put it in the queue as the server does for what cannot steer.
 
 import asyncio
-import re
 import shutil
 import time
 from base64 import b64decode
@@ -36,13 +33,10 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from secrets import token_hex
-from typing import Literal
 
 import httpx
 import pytest
 import pytest_asyncio
-from dock_scenario import is_phone, open_sheet
-from playwright.async_api import Browser, Locator, Page, Route, async_playwright, expect
 from structlog.testing import capture_logs
 
 from dotagent.agent import manager as manager_module
@@ -71,7 +65,6 @@ from dotagent.server import UI_SOURCE, VOICE_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.db import Store
 from dotagent.store.endings import (
     PREFIX_LIMIT,
@@ -99,19 +92,9 @@ SUMMARY: str = "Then write the summary."
 SHORT_SUMMARY: str = "Then write a short summary."
 MAIL: str = "Then mail it."
 CLOSE: str = "Then close the notes."
-FILE: str = "Then file them."
-NOW: str = "Use the short form."
 WAIT_S: float = 30.0
 _PIXEL_PNG: str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 TOKEN: str = "queue-test-token"
-# The longest transition of a button (320 ms) and a breath: a shot shows where the colours settle.
-_SETTLE_MS: int = 400
-_SHOTS: tuple[tuple[int, Literal["light", "dark"]], ...] = (
-    (1280, "light"),
-    (1280, "dark"),
-    (390, "light"),
-    (390, "dark"),
-)
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _FINISH: ScriptedTurn = ScriptedTurn(
     text="", calls=(ScriptedCall(tool="finish", arguments={"answer": "Done.", "success": True}),)
@@ -270,15 +253,6 @@ async def _changes(runtime: Runtime) -> AsyncIterator[asyncio.Queue[EventRecord]
     """The changes of every chat's queue from now on, as the pages hear of them."""
     async with runtime.bus.subscribe_kinds(frozenset({QUEUE_CHANGED_EVENT})) as feed:
         yield feed.queue
-
-
-_A_RUN: re.Pattern[str] = re.compile(r"/api/runs/run_[a-z0-9_]+$")
-
-
-async def _late(route: Route) -> None:
-    """Answer a run's read two seconds late."""
-    await asyncio.sleep(2)
-    await route.continue_()
 
 
 async def _started(changes: asyncio.Queue[EventRecord], runtime: Runtime, run: RunRecord) -> RunRecord:
@@ -884,82 +858,6 @@ async def test_editing_a_queued_message_names_its_files_and_changes_them(login_e
         await model.release()
 
 
-@pytest.mark.browser
-async def test_the_box_that_edits_a_queued_message_shows_its_files_small_and_they_leave_with_the_edit(
-    login_env: dict[str, str], tmp_path: Path
-) -> None:
-    """The box puts the files of the queued message it edits back (item 376): small, the photo's own picture and the
-    text file's icon, no words, each with its ×; a file added to the edit goes with it once uploaded, Save waiting for
-    it as a send does; the message the box holds is not kept as the chat's draft; and the files leave with the edit,
-    the draft's own photo coming back as it was."""
-    model: _GatedModel = _GatedModel()
-    async with _served(login_env, model) as (runtime, manager, address):
-        first, message, photo, note = await _queued_with_photo(runtime, manager)
-        await manager.edit_queued_with_files(message.id, SUMMARY, (note, photo))
-        async with async_playwright() as playwright:
-            browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-            try:
-                page: Page = await browser.new_page(viewport={"width": 1280, "height": 900})
-                await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
-                await page.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), TOKEN))
-                await page.goto(f"{address}/#/runs/{first.id}")
-                # The chat's draft holds a photo of its own, which waits aside while the edit lasts.
-                await page.locator(".dock input[type=file]").set_input_files(
-                    {"name": "draft.png", "mimeType": "image/png", "buffer": b64decode(_PIXEL_PNG)}
-                )
-                await expect(page.locator(".dock .attach-chip.ready")).to_have_count(1)
-                row: Locator = page.locator(".dock .queue .queue-row").first
-                await row.get_by_role("button", name="Edit queued message").click()
-                chips: Locator = page.locator(".dock .attach-chip.small")
-                await expect(chips).to_have_count(2)
-                await expect(chips.first).to_have_attribute("title", "notes.txt")
-                await expect(chips.nth(1)).to_have_attribute("title", "IMG_1.png")
-                # The photo shows its own picture, read from the daemon.
-                picture: Locator = chips.nth(1).locator("img.attach-thumb")
-                await expect(picture).to_have_attribute("src", re.compile(r"^blob:"))
-                assert await picture.evaluate("(image) => image.decode().then(() => image.naturalWidth > 0)")
-                # No words on a chip: its name is the tooltip, its × removes it.
-                await expect(chips.first.locator(".attach-remove")).to_be_visible()
-                assert (await chips.first.text_content() or "").strip() == ""
-                await page.locator(".dock").screenshot(path=str(tmp_path / "queue-edit-files.png"))
-                # A file added while its upload is held: Save says to wait, and the edit and its files stay.
-                uploaded: asyncio.Event = asyncio.Event()
-
-                async def held(route: Route) -> None:
-                    await uploaded.wait()
-                    await route.continue_()
-
-                await page.route("**/api/attachments", held)
-                await page.locator(".dock input[type=file]").set_input_files(
-                    {"name": "more.txt", "mimeType": "text/plain", "buffer": b"one more line\n"}
-                )
-                await page.locator(".dock textarea").fill(SHORT_SUMMARY)
-                every_chip: Locator = page.locator(".dock .attach-chip")
-                await expect(every_chip).to_have_count(3)
-                await page.locator(".dock .btn.send").click()
-                await expect(page.get_by_text("Wait until the files are uploaded")).to_be_visible()
-                await expect(every_chip).to_have_count(3)
-                kept: list[str] = await page.evaluate(
-                    "Object.keys(localStorage).filter((key) => key.startsWith('dot.draft.'))"
-                    ".map((key) => localStorage.getItem(key))"
-                )
-                assert not any(SHORT_SUMMARY in draft or "notes.txt" in draft for draft in kept), kept
-                uploaded.set()
-                await expect(page.locator(".dock .attach-chip.ready")).to_have_count(3)
-                await page.unroute_all(behavior="ignoreErrors")
-                await page.locator(".dock .btn.send").click()
-                await expect(chips).to_have_count(0)
-                await expect(row).to_have_count(1)
-                # The draft's photo is back as it was, its own picture on its chip.
-                await expect(every_chip).to_have_count(1)
-                await expect(every_chip.locator("img.attach-thumb")).to_have_attribute("src", re.compile(r"^blob:"))
-                saved: QueuedMessage = (await runtime.store.list_queued(first.thread_id))[0]
-                assert (saved.text, len(saved.attachments)) == (SHORT_SUMMARY, 3)
-            finally:
-                await browser.close()
-        await model.release()
-
-
 async def test_a_queue_the_daemons_stop_left_goes_on_once_the_chats_run_continued_ends_done(
     login_env: dict[str, str],
 ) -> None:
@@ -1162,298 +1060,6 @@ async def test_a_run_a_crash_left_active_holds_its_chats_queue_when_the_daemon_s
         assert await manager.recover() == 1
         assert (await runtime.store.get_run(run.id)).result == RESULT_RESTARTED
         assert await runtime.store.queue_held(thread.id)
-
-
-async def _texts(runtime: Runtime, run: RunRecord) -> list[str]:
-    return [text for _, text in await _queued(runtime, run)]
-
-
-async def _shot(page: Page, path: Path) -> None:
-    """A screenshot with nothing under the pointer, once the colours have settled."""
-    await page.mouse.move(0, 0)
-    await page.wait_for_timeout(_SETTLE_MS)
-    await page.screenshot(path=str(path))
-
-
-@pytest.mark.browser
-async def test_the_chats_page_shows_moves_edits_steers_sends_now_and_resumes_messages_waiting_above_the_composer(
-    login_env: dict[str, str], tmp_path: Path
-) -> None:
-    model: _GatedModel = _GatedModel()
-    async with _served(login_env, model) as (runtime, manager, address), async_playwright() as playwright:
-        host, port = "127.0.0.1", int(address.rpartition(":")[2])
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, scheme in _SHOTS:
-                async with _changes(runtime) as changes:
-                    first: RunRecord = await _start(manager)
-                    # The run waits at its first step from here on: what is steered cuts that step short (item 509).
-                    await model.asked()
-                    page: Page = await browser.new_page(
-                        viewport={"width": width, "height": 800}, color_scheme=scheme, reduced_motion="reduce"
-                    )
-                    await page.goto(ui_url(host, port, TOKEN))
-                    await page.goto(f"{address}/#/runs/{first.id}")
-                    # The box of the page in front: the page the chat went on from stands, inert, until it is drawn
-                    # over (item 454).
-                    box: Locator = page.locator(".dock textarea:not([inert] *)")
-                    send: Locator = page.locator(".dock .btn.send")
-                    # Over the composer on a computer's window; on a phone (item 1383) the capsule says "3 queued"
-                    # and the queue stands in the sheet its segment opens, which covers the composer while it is open.
-                    queue: Locator = page.locator(".dock .queue, .dock-sheet .queue")
-                    phone: bool = is_phone(page)
-                    rows: Locator = queue.locator(".queue-row")
-                    texts: Locator = queue.locator(".queue-text")
-                    ups: Locator = queue.locator(".queue-up")
-                    downs: Locator = queue.locator(".queue-down")
-                    await expect(send).to_have_attribute("aria-label", "Stop")
-                    await expect(queue).to_be_hidden()
-
-                    # What cannot steer the run waits in the queue (the owner's message steers it, item 2772): these
-                    # three come as they do from a chat that holds tasks, a late steer or a Terminal command.
-                    for text in (SUMMARY, MAIL, CLOSE):
-                        await _queue(manager, first, text, "yolo")
-                    await expect(texts).to_have_text([SUMMARY, MAIL, CLOSE])
-                    await expect(queue.locator(".queue-count")).to_have_text("3")
-                    await expect(texts.nth(0)).to_have_attribute("title", SUMMARY)
-                    assert await _texts(runtime, first) == [SUMMARY, MAIL, CLOSE]
-
-                    # Each row has an up and a down arrow (item 1348), disabled at the ends of the queue, named for a
-                    # screen reader, and 32 px square with a pointer and 44 px on a phone. There is no drag.
-                    if phone:
-                        await expect(page.locator('[data-segment="queue"]')).to_have_attribute("aria-label", "3 queued")
-                        await open_sheet(page, "queue")
-                    await expect(ups).to_have_count(3)
-                    await expect(downs).to_have_count(3)
-                    await expect(ups.first).to_have_attribute("aria-label", "Move queued message up")
-                    await expect(downs.first).to_have_attribute("aria-label", "Move queued message down")
-                    await expect(ups.nth(0)).to_be_disabled()
-                    await expect(downs.nth(2)).to_be_disabled()
-                    await expect(ups.nth(1)).to_be_enabled()
-                    await expect(downs.nth(0)).to_be_enabled()
-                    assert await rows.evaluate_all("(rows) => rows.every((row) => !row.draggable)")
-                    side: float = 44 if width <= 720 else 32
-                    box_up = await ups.nth(1).bounding_box()
-                    assert box_up is not None and box_up["width"] == box_up["height"] == side, box_up
-                    # Pressed from the keyboard, an arrow moves the message and keeps the focus on the same message.
-                    await ups.nth(2).focus()
-                    await ups.nth(2).press("Enter")
-                    await expect(texts).to_have_text([SUMMARY, CLOSE, MAIL])
-                    await expect(ups.nth(1)).to_be_focused()
-                    await downs.nth(0).press("Space")
-                    await expect(texts).to_have_text([CLOSE, SUMMARY, MAIL])
-                    assert await _texts(runtime, first) == [CLOSE, SUMMARY, MAIL]
-                    # A press at the end the message reaches hands the focus to the row's other arrow.
-                    await ups.nth(1).click()
-                    await expect(texts).to_have_text([SUMMARY, CLOSE, MAIL])
-                    await ups.nth(1).click()
-                    await expect(texts).to_have_text([CLOSE, SUMMARY, MAIL])
-                    await expect(ups.nth(0)).to_be_disabled()
-                    await expect(downs.nth(0)).to_be_focused()
-                    await downs.nth(0).click()
-                    await expect(texts).to_have_text([SUMMARY, CLOSE, MAIL])
-                    await downs.nth(1).click()
-                    await expect(texts).to_have_text([SUMMARY, MAIL, CLOSE])
-                    await ups.nth(2).click()
-                    await ups.nth(0).dispatch_event("click")  # disabled: it moves nothing
-                    await expect(texts).to_have_text([SUMMARY, CLOSE, MAIL])
-                    await ups.nth(2).click()
-                    await expect(texts).to_have_text([SUMMARY, MAIL, CLOSE])
-                    await ups.nth(1).click()
-                    await expect(texts).to_have_text([MAIL, SUMMARY, CLOSE])
-                    assert await _texts(runtime, first) == [MAIL, SUMMARY, CLOSE]
-
-                    # The pencil edits a message in the composer, whose draft comes back when the edit ends.
-                    await box.fill("Half a thought")
-                    await rows.nth(1).get_by_role("button", name="Edit queued message").click()
-                    if phone:
-                        # The edit is made in the composer, which the sheet covers: it gives way.
-                        await expect(page.locator(".dock-sheet:not([hidden])")).to_have_count(0)
-                    await expect(box).to_have_value(SUMMARY)
-                    await expect(box).to_be_focused()
-                    await expect(send).to_have_attribute("aria-label", "Save the queued message")
-                    await expect(rows.nth(1)).to_have_attribute("aria-current", "true")
-                    # Its Cancel keeps its word in the row, on a phone too.
-                    assert await queue.locator(".queue-list").evaluate("(list) => list.scrollWidth <= list.clientWidth")
-                    await _shot(page, tmp_path / f"queue-edit-{width}-{scheme}.png")
-                    await box.press("Escape")
-                    await expect(box).to_have_value("Half a thought")
-                    await expect(send).to_have_attribute("aria-label", "Send")
-                    await expect(rows.nth(1)).not_to_have_attribute("aria-current", "true")
-                    if phone:
-                        await open_sheet(page, "queue")
-                    await rows.nth(1).get_by_role("button", name="Edit queued message").click()
-                    await box.fill(SHORT_SUMMARY)
-                    await box.press("Enter")
-                    await expect(texts).to_have_text([MAIL, SHORT_SUMMARY, CLOSE])
-                    await expect(box).to_have_value("Half a thought")
-                    assert await _texts(runtime, first) == [MAIL, SHORT_SUMMARY, CLOSE]
-                    await box.fill("")
-                    await expect(send).to_have_attribute("aria-label", "Stop")
-                    await _shot(page, tmp_path / f"queue-{width}-{scheme}.png")
-
-                    # The head folds the list away and back (a phone's sheet has no head: its title is the sheet's).
-                    if not phone:
-                        head: Locator = queue.locator(".queue-head")
-                        await head.click()
-                        await expect(head).to_have_attribute("aria-expanded", "false")
-                        await expect(queue.locator(".queue-list")).to_be_hidden()
-                        await _shot(page, tmp_path / f"queue-folded-{width}-{scheme}.png")
-                        await head.click()
-                        await expect(queue.locator(".queue-list")).to_be_visible()
-
-                    # With the box empty, the key steers the queue's first message into the run now: the step at
-                    # work is cut short and asked again with it (item 509).
-                    await box.press("ControlOrMeta+Shift+Enter")
-                    await expect(texts).to_have_text([SHORT_SUMMARY, CLOSE])
-                    await model.asked()
-
-                    # Send now (item 2106) stops the run at work and starts the message in its place, with the choices
-                    # it was sent with; the rest of the queue waits after it, and the page follows the chat there.
-                    if phone:
-                        await open_sheet(page, "queue")
-                    await rows.nth(1).get_by_role("button", name="Send now").click()
-                    assert (await _ended(manager, first.id)).status == "cancelled"
-                    second: RunRecord = await _started(changes, runtime, first)
-                    assert (second.goal, second.model, second.approvals, second.source) == (
-                        CLOSE,
-                        SCRIPTED_MODEL,
-                        "yolo",
-                        UI_SOURCE,
-                    )
-                    await expect(page).to_have_url(f"{address}/#/runs/{second.id}")
-                    assert not await runtime.store.queue_held(first.thread_id)
-                    assert await _texts(runtime, first) == [SHORT_SUMMARY]
-                    if phone:
-                        await expect(page.locator('[data-segment="queue"]')).to_have_attribute("aria-label", "1 queued")
-                    else:
-                        await expect(texts).to_have_text([SHORT_SUMMARY])
-                    steers: list[EventRecord] = await runtime.store.events_of_kind(first.id, "steer", 10)
-                    assert [event.data["text"] for event in steers] == [MAIL]
-
-                    # With text in the box, Enter steers it past the queue; a Stop holds the queue until Resume.
-                    await model.asked()
-                    await _queue(manager, second, FILE, "yolo")
-                    await expect(box).to_have_value("")
-                    assert await _texts(runtime, first) == [SHORT_SUMMARY, FILE]
-                    await box.fill(NOW)
-                    await box.press("Enter")
-                    await model.asked()
-                    await expect(box).to_have_value("")
-                    assert await _texts(runtime, first) == [SHORT_SUMMARY, FILE]
-                    await send.click()
-                    assert (await _ended(manager, second.id)).status == "cancelled"
-                    if phone:
-                        # A held queue says so in the capsule, and the sheet has the Resume.
-                        await expect(page.locator('[data-segment="queue"]')).to_have_attribute("aria-label", "2 paused")
-                        await open_sheet(page, "queue")
-                    await expect(queue.locator(".queue-paused")).to_be_visible()
-                    await expect(send).to_have_attribute("aria-label", "Send")
-                    # With no run at work, Send now starts a message at once; Resume lets the whole queue go on.
-                    await expect(rows.nth(0).get_by_role("button", name="Send now")).to_be_enabled()
-                    await _shot(page, tmp_path / f"queue-paused-{width}-{scheme}.png")
-                    # The next run's page reads its run late, as a slow runner's does: the run after it, started
-                    # meanwhile, still moves the page on (the page of a run the queue starts is the chat's newest).
-                    await page.route(_A_RUN, _late)
-                    await queue.get_by_role("button", name="Resume").click()
-                    third: RunRecord = await _started(changes, runtime, second)
-                    assert third.goal == SHORT_SUMMARY
-                    await expect(page).to_have_url(f"{address}/#/runs/{third.id}")
-                    await model.release()
-                    # The read held at this moment ends before the route goes: a plain unroute leaves Playwright to
-                    # continue that read itself, and `_late`'s own continue then raises "Route is already handled!".
-                    await page.unroute_all(behavior="wait")
-                    assert (await _ended(manager, third.id)).status == "done"
-                    fourth: RunRecord = await _started(changes, runtime, third)
-                    assert fourth.goal == FILE
-                    await expect(page).to_have_url(f"{address}/#/runs/{fourth.id}")
-                    await expect(queue).to_be_hidden()
-                    if phone:
-                        # With the last message gone the segment goes, and the sheet with it.
-                        await expect(page.locator('[data-segment="queue"]')).to_be_hidden()
-                        await expect(page.locator(".dock-sheet:not([hidden])")).to_have_count(0)
-                    await model.release()
-                    assert (await _ended(manager, fourth.id)).status == "done"
-                    await page.close()
-        finally:
-            await browser.close()
-
-
-@pytest.mark.browser
-async def test_the_settings_choose_the_key_that_sends_and_a_message_to_a_run_at_work_always_steers_it(
-    login_env: dict[str, str], tmp_path: Path
-) -> None:
-    model: _GatedModel = _GatedModel()
-    async with _served(login_env, model) as (runtime, manager, address), async_playwright() as playwright:
-        host, port = "127.0.0.1", int(address.rpartition(":")[2])
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, scheme in _SHOTS:
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": 800}, color_scheme=scheme, reduced_motion="reduce"
-                )
-                await page.goto(ui_url(host, port, TOKEN))
-
-                # Settings › General: Enter sends, until the owner chooses otherwise. It has no choice of what a message
-                # does while a task works (item 2772): it steers the run.
-                await page.goto(f"{address}/#/settings/general")
-                card: Locator = page.locator("section.card").filter(has=page.locator(".card-head", has_text="Messages"))
-                send_with: Locator = card.get_by_role("group", name="Send with")
-                await expect(card.get_by_role("group", name="While a task works")).to_have_count(0)
-                await expect(send_with.get_by_role("button", name="Enter", exact=True)).to_have_attribute(
-                    "aria-pressed", "true"
-                )
-                await send_with.get_by_role("button", name="⌘Enter").click()
-                await expect(send_with.get_by_role("button", name="⌘Enter")).to_have_attribute("aria-pressed", "true")
-                kept: str | None = await page.evaluate("() => localStorage.getItem('dot.sendKey')")
-                assert kept == "mod-enter"
-                assert await card.evaluate("(card) => card.scrollWidth <= card.clientWidth")
-                await card.scroll_into_view_if_needed()
-                await _shot(page, tmp_path / f"composer-keys-{width}-{scheme}.png")
-
-                # Where ⌘Enter sends, Enter breaks the line, in the new chat's composer as in the run's.
-                await page.goto(f"{address}/#/")
-                home: Locator = page.locator(".home .composer textarea")
-                await home.fill(GOAL)
-                at: str = page.url
-                await home.press("Enter")
-                await expect(home).to_have_value(f"{GOAL}\n")
-                await expect(page).to_have_url(at)
-                await home.fill("")
-
-                async with _changes(runtime):
-                    first: RunRecord = await _start(manager)
-                    # The run waits at its first step from here on: what is steered cuts that step short (item 509).
-                    waiting: _Reply = await model.asked()
-                    await page.goto(f"{address}/#/runs/{first.id}")
-                    # The box of the page in front: the page the chat went on from stands, inert, until it is drawn
-                    # over (item 454).
-                    box: Locator = page.locator(".dock textarea:not([inert] *)")
-                    send: Locator = page.locator(".dock .btn.send")
-                    queue: Locator = page.locator(".dock .queue")
-                    await expect(send).to_have_attribute("aria-label", "Stop")
-                    # The box keeps its own words while the run works (item 2950), on every width.
-                    await expect(box).to_have_attribute("placeholder", re.compile(r"^Message "))
-
-                    # A message steers the run at work, sent with ⌘Enter.
-                    await box.fill(NOW)
-                    await expect(send).to_have_attribute("aria-label", "Send")
-                    await box.press("Enter")
-                    await expect(box).to_have_value(f"{NOW}\n")
-                    await box.press("ControlOrMeta+Enter")
-                    await expect(box).to_have_value("")
-                    waiting = await model.asked()
-                    await expect(queue).to_be_hidden()
-
-                    # The run read the steered message at once and ends done, and nothing waits after it.
-                    waiting.go.set()
-                    assert (await _ended(manager, first.id)).status == "done"
-                    steers: list[EventRecord] = await runtime.store.events_of_kind(first.id, "steer", 10)
-                    assert [event.data["text"] for event in steers] == [NOW]
-                    assert await _texts(runtime, first) == []
-                await page.close()
-        finally:
-            await browser.close()
 
 
 def _held_back(

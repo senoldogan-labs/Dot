@@ -131,10 +131,6 @@ def _bot(name: str) -> dict[str, object]:
     }
 
 
-def _file(name: str) -> dict[str, object]:
-    return {**_bot(name), "format": "dot-agent", "version": 1, "tools": [], "look": None}
-
-
 async def _made(client: httpx.AsyncClient, name: str) -> str:
     made = await client.post("/api/agents", json=_bot(name))
     assert made.status_code == 201, made.text
@@ -150,18 +146,16 @@ async def _forget(runtime: Runtime, client: httpx.AsyncClient) -> None:
         assert (await client.delete(f"/api/agents/{agent.id}")).status_code == 204
 
 
-async def test_a_bots_name_is_one_of_a_kind_when_it_is_made_renamed_imported_or_made_by_a_run(
+async def test_a_bots_name_is_one_of_a_kind_when_it_is_made_renamed_or_made_by_a_run(
     runtime: Runtime, manager: RunManager, client: httpx.AsyncClient
 ) -> None:
     scout: str = await _made(client, "Scout")
     other: str = await _made(client, "Writer")
-    # A second Scout is refused whatever its case or spacing, on the page's route and on import.
+    # A second Scout is refused whatever its case or spacing, on the page's route.
     for name in ("Scout", "  scout ", "SCOUT"):
         refused = await client.post("/api/agents", json=_bot(name))
         assert refused.status_code == 422, refused.text
         assert "already" in refused.text and "choose another name" in refused.text, refused.text
-    imported = await client.post("/api/agents/import", json=_file("scout"))
-    assert imported.status_code == 422, imported.text
     # A rename takes another bot's name or the lead's as little as a new bot does.
     for name in ("scout", "Dot", "dot"):
         renamed = await client.put(f"/api/agents/{other}", json=_bot(name))

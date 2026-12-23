@@ -60,7 +60,8 @@ def phone_access_path() -> Path:
 
 
 def vapid_path() -> Path:
-    """The daemon's web push key pair (PEM), made on first start."""
+    """The private key an older Dot signed web pushes with (item 3853 removed them): kept out of a run's reach while the
+    file is there."""
     return dot_home() / "vapid-key.pem"
 
 
@@ -240,11 +241,6 @@ def opencode_dir() -> Path:
     """The home of the OpenCode server Dot starts (item 283): its config, its data (the sessions of the runs on Zen's
     free models), its state and cache, the chats' sessions and the list of free models; none of the owner's own."""
     return dot_home() / "opencode"
-
-
-def looks_dir() -> Path:
-    """The drawings Quick Look made of the Office files the panel showed (item 268), emptied at the daemon's start."""
-    return dot_home() / "looks"
 
 
 def connected_servers_path() -> Path:

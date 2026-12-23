@@ -216,14 +216,6 @@ class DaemonCommand(FrozenModel):
     name: Literal["daemon"]
 
 
-class OpenCommand(FrozenModel):
-    name: Literal["open"]
-
-
-class UrlCommand(FrozenModel):
-    name: Literal["url"]
-
-
 class ServiceInstallCommand(FrozenModel):
     name: Literal["service-install"]
 
@@ -676,8 +668,6 @@ type Command = Annotated[
     | PerfCommand
     | BenchCommand
     | DaemonCommand
-    | OpenCommand
-    | UrlCommand
     | ServiceInstallCommand
     | ServiceUninstallCommand
     | ServiceStatusCommand

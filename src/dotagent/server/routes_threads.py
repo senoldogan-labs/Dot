@@ -18,7 +18,6 @@ from dotagent.core.errors import ConfigError, NotFoundError
 from dotagent.core.text import redact_known
 from dotagent.llm.router import ModelRef, offers_fast_mode, parse_model_ref
 from dotagent.memory.words import search_terms
-from dotagent.notify.tell_ledger import mark_opened
 from dotagent.secrets import known_secrets
 from dotagent.server.context import ServerContext
 from dotagent.server.diagnostics import shown_path
@@ -29,7 +28,6 @@ from dotagent.server.thread_sync import (
     HEARTBEAT_S,
     QUIET_HEARTBEAT_S,
     STREAM_HEARTBEAT_HEADER,
-    ThreadDockView,
     ThreadStreamQuery,
     ThreadsView,
     ThreadsViewQuery,
@@ -38,7 +36,6 @@ from dotagent.server.thread_sync import (
     check_cursors,
     follow_thread,
     follow_threads,
-    helper_title,
     parse_cursors,
     requested_thread_view,
     tasks_view,
@@ -51,8 +48,6 @@ from dotagent.server.views import (
     ChatStopped,
     DeletedThreads,
     DeleteThreadsRequest,
-    HelperRun,
-    HelpersQuery,
     MentionChatsQuery,
     StopRequest,
     TasksView,
@@ -134,16 +129,6 @@ async def _one_thread_stream(
     )
 
 
-async def _helpers(store: Store, thread_id: str, query: HelpersQuery) -> list[HelperRun]:
-    await store.get_thread(thread_id)
-    records: list[RunRecord] = await store.list_thread_helpers(thread_id, query.limit)
-    names: dict[str, str] = await store.queued_agent_names([record.id for record in records])
-    return [
-        HelperRun(**record.model_dump(), agent_name=names.get(record.id), title=helper_title(record.goal))
-        for record in records
-    ]
-
-
 async def _close_terminal(ctx: ServerContext, thread_id: str, session_id: str) -> None:
     if session_id not in {session.id for session in ctx.runtime.terminals.sessions(thread_id)}:
         raise NotFoundError("the chat has no such terminal session", {"thread_id": thread_id, "session": session_id})
@@ -174,9 +159,6 @@ async def _change_thread(ctx: ServerContext, store: Store, thread_id: str, chang
         await store.set_thread_hidden(thread_id, time.time() if change.hidden else None)
     if change.seen is not None:
         await store.see_thread(thread_id, change.seen)
-        if change.seen:
-            # The chat was opened: a tell that opens it, told within the half hour, is answered (item 1743).
-            await mark_opened(store, thread_id, time.time())
     if change.choices is not None:
         await store.set_chat_choices(thread_id, change.choices)
 
@@ -200,9 +182,9 @@ def _list_routes(router: APIRouter, ctx: ServerContext, store: Store) -> None:
 
     @router.get("/threads/search")
     async def search_threads(query: Annotated[ChatSearchQuery, Query()]) -> list[ChatSearchHit]:
-        """What the chats say that holds any of the words of ``q`` (item 1882, the search of the phone and the web),
+        """What the chats say that holds any of the words of ``q`` (item 1882, the phone's search),
         best first, at most ``limit``: a message of a chat's history or a run's answer, with the words around the match
-        (the index of item 1740) and the run whose work it belongs to, which the web opens the chat on. A secret Dot
+        (the index of item 1740) and the run whose work it belongs to. A secret Dot
         holds is masked in a snippet, as the ``search_chats`` tool masks it. Words that fold to nothing find nothing."""
         return await _search_hits(store, query)
 
@@ -222,7 +204,7 @@ def _stream_routes(router: APIRouter, ctx: ServerContext, store: Store) -> None:
         return _threads_stream(ctx, store, http)
 
     @router.get("/threads/{thread_id}/view")
-    async def view_thread(thread_id: str, query: Annotated[ThreadViewQuery, Query()]) -> ThreadView | ThreadDockView:
+    async def view_thread(thread_id: str, query: Annotated[ThreadViewQuery, Query()]) -> ThreadView:
         """A chat's state at its revision (item 1686), or only its dock and branch link; 404 for no chat."""
         return await requested_thread_view(ctx, thread_id, query)
 
@@ -258,12 +240,6 @@ def _action_routes(router: APIRouter, ctx: ServerContext, store: Store) -> None:
         next run. Sent once: again, it answers ``already_sent``. 404 for no chat, 409 while the task works, 422 for a
         chat that is no task of another, a helper's or a review's, or one with no result yet."""
         return await ctx.manager.send_task_result(thread_id)
-
-    @router.get("/threads/{thread_id}/helpers")
-    async def list_helpers(thread_id: str, query: Annotated[HelpersQuery, Query()]) -> list[HelperRun]:
-        """The runs the chat's runs started on their behalf, newest first (the side panel's Agents tab), each with the
-        name of the bot it was a message to (item 2738); 404 for no chat."""
-        return await _helpers(store, thread_id, query)
 
     @router.get("/threads/{thread_id}/terminals")
     async def list_terminals(thread_id: str) -> list[TerminalView]:

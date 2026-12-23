@@ -5,7 +5,7 @@ beside its face says the work rather than the call at hand.
 The main model is shown the run's goal, the first line of what its newest step said and its last few calls, each the
 tool and the one argument that says what it is about (:func:`~dotagent.agent.narration.call_about`, masked), all in
 fences; never a page, a mail or a tool's result. Its phrase is a ``work_words`` event, ``{"text": "...", "model":
-"..."}``, which the web's line (``workstatus.js``) and the iPhone's (``WorkLineView``) say in place of the step's own
+"..."}``, which the iPhone's line (``WorkLineView``) says in place of the step's own
 words while the run is at its own work. No prompt reads it: it is display only, so a phrase cannot carry words into a
 run.
 

@@ -20,21 +20,16 @@ from dotagent.agent.template_profile import MOST_PROFILE_CHARS
 from dotagent.agent.templates import MOST_TEMPLATE_QUESTIONS, TEMPLATE_ANSWER_CHARS
 from dotagent.agent.welcome import LANGUAGE_CHARS
 from dotagent.browser.look import PageLook
-from dotagent.browser.profiles import ProfileKind, ProfileView
+from dotagent.browser.profiles import ProfileView
 from dotagent.config import (
-    CUSTOM_MODELS_MAX,
     SHOWN_NAME,
     AfterRun,
     BrowserProfileName,
-    CustomModel,
-    CustomProtocol,
-    CustomProviderConfig,
     DebugPort,
     JudgeProvider,
     ModelReference,
     ModelsConfig,
     ResumeMode,
-    SnapshotSound,
 )
 from dotagent.config_edit import ReactionsSetting
 from dotagent.connections.catalogue import ConnectionKind
@@ -43,13 +38,11 @@ from dotagent.connections.states import ConnectionState, ConnectionStep
 from dotagent.core.errors import InvalidValueError
 from dotagent.core.types import FrozenModel
 from dotagent.desktop.perms import Pane
-from dotagent.desktop.snapshot_models import SnapshotTaken
 from dotagent.help.elsewhere import FoundElsewhere
 from dotagent.llm.types import Effort, OneMessage, Speed
 from dotagent.mcp.catalogue import ServiceKind
 from dotagent.mcp.types import McpFailure, McpPrompt, McpResource
 from dotagent.memory.document import MemorySection
-from dotagent.notify.keys import keys_problem
 from dotagent.payments.proof import PaymentProof
 from dotagent.policy.types import ApprovalMode
 from dotagent.repair.problems import ProblemKind
@@ -153,48 +146,6 @@ class PhoneView(FrozenModel):
     addresses: list[str]
     tailnet: TailnetState
     keep_awake: bool
-
-
-class SnapshotsView(FrozenModel):
-    """``GET /api/snapshots`` (item 405): the settings as they stand, how the shortcut reads, whether the Command key
-    is watched right now and, when it is not though Snapshots are on, why; the captures no composer claimed yet."""
-
-    enabled: bool
-    app_text: bool
-    sound: SnapshotSound
-    animations: bool
-    flash: bool
-    open_dot: bool
-    double_tap: bool
-    shortcut: str
-    listening: bool
-    problem: str | None
-    pending: list[SnapshotTaken]
-
-
-class SnapshotSettingRequest(FrozenModel):
-    """One setting of Snapshots to change (item 405): ``enabled``, ``app_text``, ``animations``, ``flash``, ``open_dot``
-    (item 414) and ``double_tap`` (item 814) take a bool, ``sound`` one of its choices; a value that does not fit its
-    key is refused before anything is written, since the config file would refuse it at the daemon's next start."""
-
-    key: Literal["enabled", "app_text", "sound", "animations", "flash", "open_dot", "double_tap"]
-    value: bool | SnapshotSound
-
-    @model_validator(mode="after")
-    def _value_fits_key(self) -> "SnapshotSettingRequest":
-        if self.key == "sound" and not isinstance(self.value, str):
-            raise ValueError("sound takes one of click, pop, glass or off")
-        if self.key != "sound" and not isinstance(self.value, bool):
-            raise ValueError(f"{self.key} takes true or false")
-        return self
-
-
-class SnapshotsClaimed(FrozenModel):
-    """``POST /api/snapshots/claim``: the captures the composer that asked takes into its draft, and whether they
-    animate into it."""
-
-    files: list[SnapshotTaken]
-    animations: bool
 
 
 class AgentWelcomeRequest(FrozenModel):
@@ -358,8 +309,8 @@ class ChatSearchQuery(FrozenModel):
 
 
 class ChatSearchHit(FrozenModel):
-    """A find of the chat search as the phone and the web show it (``ChatHit``, item 1882), with the run whose work the
-    message belongs to (``run_id``: the web opens the chat on it, at the message), ``None`` for a chat with no run."""
+    """A find of the chat search as the phone shows it (``ChatHit``, item 1882), with the run whose work the
+    message belongs to (``run_id``), ``None`` for a chat with no run."""
 
     thread_id: str
     seq: int
@@ -367,26 +318,6 @@ class ChatSearchHit(FrozenModel):
     ref: str
     snippet: str
     run_id: str | None
-
-
-# The most runs ``GET /threads/{id}/helpers`` gives. The web's earlier turns read this many to tell each failed or
-# stopped attempt of a bot (``HELPER_RUNS`` in static/js/history.js, which tests/unit/test_helper_limits.py ties to it).
-MOST_HELPER_RUNS: int = 200
-
-
-class HelpersQuery(FrozenModel):
-    limit: int = Field(default=50, ge=1, le=MOST_HELPER_RUNS)
-
-
-class HelperRun(RunRecord):
-    """A helper run as the side panel's Agents tab lists it (item 227): the record, and ``agent_name``, the name of the
-    bot a message started it with (item 2738, its ``run_queued``'s), which an earlier turn says a failed or stopped run
-    by; ``None`` for a helper that is no bot's message, an agent's own run's helper among them (item 553). ``title``
-    is its title as every helper row says it (``thread_sync.helper_title``; a work order's attempt by the order's title,
-    item 2760)."""
-
-    agent_name: str | None = None
-    title: str
 
 
 class TerminalView(FrozenModel):
@@ -903,7 +834,7 @@ class DecisionRequest(FrozenModel):
     # ``agent.declined.CLI_DECIDER``), which a run of its own process records. Both are the owner's; a no from ``cli``
     # carries no words of theirs to a card that asks for a secret (``tools.meta``).
     by: Literal["ui", "cli"] = "ui"
-    # A payment's yes carries the owner's own proof (item 2339): Face ID in Dot Next, a passkey in the web UI.
+    # A payment's yes carries the owner's own proof (item 2339): Face ID in Dot Next.
     proof: PaymentProof | None = None
     # With a yes to a hand-off's card of a payment, "Allow Dot to do this payment" (item 2965): the yes then needs the
     # proof, and no note.
@@ -947,12 +878,6 @@ class RuleDraftRequest(FrozenModel):
 
 class RuleEnabledRequest(FrozenModel):
     enabled: bool
-
-
-class RuleMoveRequest(FrozenModel):
-    """Which way a rule moves in the order the policy reads the rules in: one place up, toward the first, or down."""
-
-    direction: Literal["up", "down"]
 
 
 class RuleView(RuleRecord):
@@ -1244,9 +1169,9 @@ class AgentRequest(FrozenModel):
     # What it never does, a line each (item 875); None keeps what a saved agent has, and a new one has none.
     refuses: str | None = Field(default=None, max_length=REFUSES_CHARS)
     # Where a new agent came from (items 2286 and 2619): the http(s) address of a catalogue template's file or of an
-    # imported one; ``template:<id>`` for one of Dot's own templates, ``import:text`` for pasted text, ``import:file``
-    # for an agent file. Empty or left out for the owner's own, which the store keeps as ``owner``. A change of an
-    # agent keeps the one it has.
+    # imported one; ``template:<id>`` for one of Dot's own templates, ``import:text`` for pasted text (``import:file``
+    # for an agent file a web page read). Empty or left out for the owner's own, which the store keeps as ``owner``. A
+    # change of an agent keeps the one it has.
     source: str = Field(default="", max_length=SOURCE_CHARS, pattern=AGENT_SOURCE_PATTERN)
 
 
@@ -1758,39 +1683,6 @@ class MemoryPage(FrozenModel):
     to_check: int
 
 
-class ForgetProposalView(FrozenModel):
-    """A note proposed to the owner for forgetting, and since when it rests (item 584)."""
-
-    record: MemoryRecord
-    rested_since: float
-
-
-class ForgetProposalsView(FrozenModel):
-    """The notes that have rested for ``forget_after_days``, the longest first, and the days a forgotten note waits in
-    the trash (item 584): ``GET /api/memories/proposals``."""
-
-    items: list[ForgetProposalView]
-    forget_after_days: int
-    trash_days: int
-
-
-class NoteIdsRequest(FrozenModel):
-    """The notes the owner decides on, by id, as the page showed them (item 584): a note proposed since is not among
-    them."""
-
-    ids: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]] = Field(
-        min_length=1, max_length=500
-    )
-
-
-class ProposalOutcome(FrozenModel):
-    """What the owner's Forget or Keep on proposed notes did (item 584): the notes it did it to, and the ids it left
-    alone because they were not proposed any more."""
-
-    done: list[MemoryRecord]
-    skipped: list[str]
-
-
 class TrashedNote(FrozenModel):
     """A note in the trash: the note, when it went there and when it is deleted for good."""
 
@@ -1828,13 +1720,6 @@ class VouchRequest(FrozenModel):
     updated_at: float
 
 
-class UnmergeView(FrozenModel):
-    """A merge taken back (item 584): the merged note, now in the trash, and the notes that woke."""
-
-    merged: MemoryRecord
-    woken: list[MemoryRecord]
-
-
 class MemoryEmbeddingsRequest(FrozenModel):
     """Whether ``[memory] embed_enabled`` is on in ``config.toml`` (item 3398)."""
 
@@ -1860,14 +1745,6 @@ class ScheduleAgent(FrozenModel):
     look: AgentLook | None
     approvals: ApprovalMode | None
     paused_at: float | None
-
-
-class ScheduleRepeatView(FrozenModel):
-    """The schedule a taught task repeats on (item 666): its id, for the link to it, its name and its rhythm."""
-
-    id: str
-    name: str
-    cron: str
 
 
 class ScheduleView(FrozenModel):
@@ -1965,15 +1842,14 @@ class OllamaPullRequest(FrozenModel):
 
 
 class PaletteSkill(FrozenModel):
-    """A skill of the palette: its name, what it is for, where it was found (``skills/catalog.py``), its own ``icon``
-    (item 408), and whether it is ``imported``, Dot's copy of another agent's skill (item 165), which its Customize
+    """A skill of the palette: its name, what it is for, where it was found (``skills/catalog.py``), and whether it is
+    ``imported``, Dot's copy of another agent's skill (item 165), which its Customize
     card marks as such, and so does the composer's menu (item 477). ``example`` is the skill's example prompt, when it
     has one (item 2863): what Customize's Try puts in the message box."""
 
     name: str
     description: str
     source: str
-    icon: str
     imported: bool
     example: str | None = None
 
@@ -2133,61 +2009,6 @@ class BrowserView(FrozenModel):
     profiles: tuple[ProfileView, ...]
 
 
-class ChromeImportSource(FrozenModel):
-    """A profile of the owner's Chrome to import sign-ins from (item 917): its folder, the name Chrome shows for it,
-    its cookies (``None`` while Chrome is open, or when they could not be counted, ``uncounted`` saying why), and the
-    name a new profile of Dot's made for it would get."""
-
-    folder: str
-    name: str
-    cookies: int | None
-    uncounted: str | None
-    new_name: str
-
-
-class ChromeImportTarget(FrozenModel):
-    """A profile of Dot's own Chrome to import sign-ins into (item 917; Incognito keeps nothing, so it is none), and
-    whether it holds sign-ins an import would replace."""
-
-    name: str
-    kind: ProfileKind
-    signed_in: bool
-
-
-class ChromeImportOptions(FrozenModel):
-    """What Import from Chrome offers (item 917): whether the owner's Chrome is open, which an import needs closed, the
-    profiles of that Chrome that hold cookies, the profiles of Dot's own Chrome, and the one in use."""
-
-    chrome_open: bool
-    sources: tuple[ChromeImportSource, ...]
-    targets: tuple[ChromeImportTarget, ...]
-    in_use: str
-
-
-class ChromeImportRequest(FrozenModel):
-    """Import the sign-ins of the Chrome profile ``source`` (its folder) into the profile ``into`` of Dot's own Chrome,
-    or into a new one for ``None`` (item 917). ``replace`` says yes to replacing the sign-ins ``into`` holds, and
-    ``use`` makes tasks work on the profile from Chrome's next start."""
-
-    source: str = Field(min_length=1, max_length=64, pattern=r"^[\w ]+$")
-    into: BrowserProfileName | None
-    replace: bool
-    use: bool
-
-
-class ChromeImportResult(FrozenModel):
-    """What an import from Chrome did (item 917): the profile it filled, the cookies copied (``cookies`` last past a
-    restart and have not expired, ``loadable`` adds those with no expiry), the local storage, a folder it could not
-    remove, and the browser as it stands after it."""
-
-    profile: str
-    cookies: int
-    loadable: int
-    local_storage_bytes: int
-    staging_left: str | None
-    browser: BrowserView
-
-
 class ProfileCheck(FrozenModel):
     """How many cookies Chrome reads from a profile of Dot's (item 917), the check that ends an import."""
 
@@ -2232,7 +2053,7 @@ type GalleryState = Literal["available", "installed", "outdated", "updated", "ta
 
 class GalleryPluginView(FrozenModel):
     """A plugin of the gallery as Settings › Plugins shows it (item 542): ``skills`` are the names of its skill
-    folders, ``logo`` a server asset at ``/icons/plugins/<name>`` (else the page draws its plugin mark), ``repository``
+    folders, ``logo`` a mark of ``icons/plugins/<name>`` (else the page draws its plugin mark), ``repository``
     and ``commit`` the GitHub repository and the commit Install downloads, ``homepage`` that commit's page, and
     ``state`` whether Dot installed it, has a same-named plugin (``taken``), or can install it. A plugin installed
     from a commit the gallery no longer pins (a Dot that came since moved the pin) is ``outdated``, and
@@ -2574,47 +2395,6 @@ class KeysView(FrozenModel):
     keys: list[KeyView]
 
 
-class CustomProviderView(FrozenModel):
-    """A custom provider as Settings shows it (item 1949): its table of ``[providers.custom]`` and whether its
-    key is set (``key_set``; ``False`` when it takes none). The key itself never leaves the daemon."""
-
-    name: str
-    config: CustomProviderConfig
-    key_set: bool
-
-
-class CustomProvidersView(FrozenModel):
-    providers: list[CustomProviderView]
-
-
-class CustomProviderRequest(FrozenModel):
-    """A custom provider to add or change (item 1949): ``config`` as its table will be, but for its key's name,
-    which the daemon gives (``needs_key``: whether it takes a key at all)."""
-
-    base_url: str = Field(min_length=1, max_length=2000)
-    protocol: CustomProtocol
-    needs_key: StrictBool
-    headers: dict[str, str] = Field(max_length=20)
-    models: list[CustomModel] = Field(max_length=CUSTOM_MODELS_MAX)
-    list_models: StrictBool
-
-
-class CustomTestRequest(FrozenModel):
-    """One small real call to a provider as the form holds it (item 1949): ``key`` typed in the form and not yet
-    saved, or ``None`` for the one saved for ``name``; ``model`` the model to ask, ``""`` for its list of models."""
-
-    name: str = Field(min_length=1, max_length=32)
-    provider: CustomProviderRequest
-    key: str | None = Field(min_length=1, max_length=_KEY_CHARS, pattern=r"^[!-~]+$")
-    model: str = Field(max_length=200)
-
-
-class DocsRequest(FrozenModel):
-    """The address of a provider's documentation page, to propose its fields from (item 1949)."""
-
-    url: str = Field(min_length=1, max_length=2000, pattern=r"^https?://")
-
-
 class RestartPending(FrozenModel):
     """A restart of the daemon that waits for Dot to be idle (item 1310): since when (``since``, seconds since the
     epoch), the id of the run that asked for it (``asked_by``, empty when a person did), of the run it waits for now
@@ -2632,9 +2412,6 @@ class StatusView(FrozenModel):
     # The id of the daemon's database (:meth:`dotagent.store.db.Store.store_id`): the same across restarts and updates,
     # another after a reset; a phone drops its copy of the chats when it changes.
     store_id: str
-    # What the pages the daemon serves are (a digest of their files at its start): a page loaded from other pages is out
-    # of date, as after an update of Dot.
-    pages: str
     pid: int
     started_at: float
     uptime_s: float
@@ -2669,7 +2446,7 @@ class StatusView(FrozenModel):
     # ``claude_code:opus``): every page reads the status first, so a page that names one names it so before the slower
     # model listing is read.
     model_labels: dict[str, str]
-    # The phone watches (:class:`dotagent.notify.health.NotifyHealth`). ``down`` means HTTP is up and the phone is not.
+    # The phone's push watch (:class:`dotagent.notify.health.NotifyHealth`); ``down``: HTTP is up and the phone is not.
     notifications: Literal["ok", "down", "off"] = "off"
     # The restart of the daemon that waits for Dot to be idle, ``None`` when none does (item 1310).
     restart_pending: RestartPending | None = None
@@ -2685,11 +2462,11 @@ ActivityKind = Literal["run", "delegated", "approval", "question", "takeover", "
 class ActivityRow(FrozenModel):
     """One thing in motion, or ended today: ``detail`` says what it needs or where it stands, ``channel`` is where the
     run last worked (browser, files, shell, desktop, mail; empty before its first tool result), ``since`` is when it
-    started waiting, working or ended, ``href`` opens it in the web UI. A run that ended carries its ``minutes`` of
+    started waiting, working or ended, ``href`` names what a tap opens. A run that ended carries its ``minutes`` of
     wall time and its ``tokens`` (input and output together); every other row has ``None`` for both. A row for a run
     carries its ``steps`` and, for a delegated run, the ``parent_run_id`` of the run that delegated it, so the lists
     can nest it under its parent; the other rows have ``None`` for both. ``actor_id`` names the actor whose face the
-    row wears (actors.js): the delegated run's own id, the schedule's; ``None`` for Dot's own."""
+    row wears: the delegated run's own id, the schedule's; ``None`` for Dot's own."""
 
     id: str
     section: ActivitySection
@@ -2727,45 +2504,6 @@ class ActivityView(FrozenModel):
     recent: list[ActivityRow]
     due: list[ActivityRow]
     generated_at: float
-
-
-class PushKeyView(FrozenModel):
-    """``GET /push/key``: the ``applicationServerKey`` a page subscribes with."""
-
-    public_key: str
-
-
-class PushKeysPart(FrozenModel):
-    """The keys a push to the subscription is encrypted with; keys that cannot encrypt anything are refused here."""
-
-    p256dh: str = Field(min_length=1, max_length=200)
-    auth: str = Field(min_length=1, max_length=100)
-
-    @model_validator(mode="after")
-    def _usable(self) -> Self:
-        problem: str | None = keys_problem(self.p256dh, self.auth)
-        if problem is not None:
-            raise ValueError(problem)
-        return self
-
-
-class PushSubscribeRequest(FrozenModel):
-    """``POST /push/subscriptions``: ``PushSubscription.toJSON()`` of the browser. A browser's
-    ``expirationTime`` (a time in milliseconds, or null) is accepted as it sends it and kept by nothing: iOS sends it,
-    and a request that refused it left the phone unable to subscribe (item 548)."""
-
-    endpoint: str = Field(min_length=1, max_length=2000, pattern=r"^https://")
-    expiration_time: float | None = Field(default=None, alias="expirationTime")
-    keys: PushKeysPart
-
-
-class ActivityCount(FrozenModel):
-    """``GET /activity/count``: the numbers a menu bar item shows, and the state of the whole of Dot (the face of the
-    web UI shows the same: waiting when something waits for the user, working while a run is active, else idle)."""
-
-    waiting: int
-    working: int
-    state: Literal["idle", "working", "waiting"]
 
 
 class AwayRun(FrozenModel):

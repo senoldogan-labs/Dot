@@ -1,5 +1,3 @@
-// The phone-only generator checks remain when the web parity test is removed (item 3228).
-
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";

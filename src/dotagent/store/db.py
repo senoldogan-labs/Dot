@@ -34,7 +34,6 @@ from dotagent.core.errors import (
     InvalidValueError,
     JsonParseError,
     NotFoundError,
-    PushSubscriptionHeld,
     RestartingError,
     RunConflict,
     SavedOutputConflict,
@@ -50,15 +49,6 @@ from dotagent.llm.calls import CALL_EVENT, CallPurpose
 from dotagent.llm.images import recent_image_drops, with_omitted_note, without_omitted_note
 from dotagent.llm.pricing import TokenUse
 from dotagent.llm.types import INVALID_ARGUMENTS_KEY, Effort, ImageData, Message, OneMessage, Speed
-from dotagent.notify.hosts import endpoint_host
-from dotagent.notify.tells import (
-    TELL_RESPONSE_EVENT,
-    TELL_SENT_EVENT,
-    TELLS_RUN_ID,
-    OwnerAct,
-    TellResponse,
-    TellSent,
-)
 from dotagent.policy.types import ApprovalMode, PaceClass
 from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE
 from dotagent.restart_flag import FENCE_KEY, FENCE_LEASE_S, fence_active
@@ -130,7 +120,6 @@ from dotagent.store.models import (
     ModeAudit,
     OwnerWord,
     ProposedChange,
-    PushSubscription,
     QueuedMessage,
     RanStep,
     ReactionName,
@@ -166,7 +155,6 @@ from dotagent.store.models import (
     ThreadSummary,
     TodoRecord,
     TodoStatus,
-    ToolStep,
     TrashedMemory,
     UnattendedCount,
     UnattendedRun,
@@ -5514,38 +5502,6 @@ class Store:
         )
         return [_event(row) for row in reversed(rows)]
 
-    async def turn_tool_steps(self, run_ids: Sequence[str]) -> list[ToolStep]:
-        """The tool calls of the runs ``run_ids`` and their results, in the order they were stored, in one read through
-        each run's own events (item 650: what the earlier turns of a chat used and read). Only what the Run tab reads
-        is taken out of them: a call's tool and arguments, a result's tool, outcome and kind, and the text and summary
-        of a change of the memory alone, so a fetched page's text is not read."""
-        if not run_ids:
-            return []
-        marks: str = ", ".join("?" for _ in run_ids)
-        rows = await self._all(
-            "SELECT run_id, kind, json_extract(data, '$.call_id') AS call_id, json_extract(data, '$.tool') AS tool,"
-            " CASE kind WHEN 'tool_call' THEN json_extract(data, '$.args') END AS args,"
-            " json_extract(data, '$.ok') AS ok, json_extract(data, '$.kind') AS result_kind,"
-            " CASE json_extract(data, '$.kind') WHEN 'memory_write' THEN json_extract(data, '$.text') END AS text,"
-            " CASE json_extract(data, '$.kind') WHEN 'memory_write' THEN json_extract(data, '$.summary') END AS summary"
-            f" FROM events WHERE run_id IN ({marks}) AND kind IN ('tool_call', 'tool_result') ORDER BY id",
-            tuple(run_ids),
-        )
-        return [
-            ToolStep(
-                run_id=str(row["run_id"]),
-                kind=str(row["kind"]),
-                call_id=row["call_id"] if isinstance(row["call_id"], str) else "",
-                tool=row["tool"] if isinstance(row["tool"], str) else "",
-                args=_object(row["args"]),
-                ok=row["ok"] == 1,
-                result_kind=row["result_kind"] if isinstance(row["result_kind"], str) else "",
-                text=row["text"] if isinstance(row["text"], str) else "",
-                summary=row["summary"] if isinstance(row["summary"], str) else "",
-            )
-            for row in rows
-        ]
-
     async def flagged_events(self, kind: str, flag: str, from_ts: float, to_ts: float) -> list[EventRecord]:
         """The stored events of ``kind`` that came between two times (seconds since the epoch) and name ``flag`` among
         their ``flags``, of any run, oldest first (item 572: which runs had a step that sends a message, and when). A
@@ -5615,50 +5571,6 @@ class Store:
             (thread_id, run_id, CALL_EVENT),
         )
         return None if row is None or row["last"] is None else float(row["last"])
-
-    async def add_tell_event(self, kind: str, data: JsonObject) -> None:
-        """Keep a tell or the owner's answer to one (item 1743) as an event under :data:`TELLS_RUN_ID`: the events
-        table is where tells are kept, so that the store gains no table."""
-        await self.add_event(TELLS_RUN_ID, kind, data)
-
-    async def tells_since(self, since: float) -> list[TellSent]:
-        """The tells that went out since ``since``, the oldest first."""
-        rows = await self._all(
-            "SELECT ts, data FROM events WHERE run_id = ? AND kind = ? AND ts >= ? ORDER BY id",
-            (TELLS_RUN_ID, TELL_SENT_EVENT, since),
-        )
-        return [TellSent.model_validate({**parse_json_object(row["data"], "tell"), "ts": row["ts"]}) for row in rows]
-
-    async def tell_responses_since(self, since: float) -> list[TellResponse]:
-        """The owner's answers to tells made since ``since``, the oldest first."""
-        rows = await self._all(
-            "SELECT ts, data FROM events WHERE run_id = ? AND kind = ? AND ts >= ? ORDER BY id",
-            (TELLS_RUN_ID, TELL_RESPONSE_EVENT, since),
-        )
-        return [
-            TellResponse.model_validate({**parse_json_object(row["data"], "tell"), "ts": row["ts"]}) for row in rows
-        ]
-
-    async def owner_acts_since(self, since: float, sources: Sequence[str]) -> list[OwnerAct]:
-        """What the owner did in a chat since ``since``: the runs their own messages started (``sources``) and the
-        reactions they put on messages of Dot's, each with its chat."""
-        marks: str = ",".join("?" for _ in sources)
-        runs = await self._all(
-            f"SELECT thread_id, created_at AS ts FROM runs WHERE created_at >= ? AND source IN ({marks})",
-            (since, *sources),
-        )
-        reactions = await self._all("SELECT thread_id, created_at AS ts FROM reactions WHERE created_at >= ?", (since,))
-        return [OwnerAct(thread_id=str(row["thread_id"]), ts=float(row["ts"])) for row in (*runs, *reactions)]
-
-    async def threads_of_runs(self, run_ids: Sequence[str]) -> dict[str, str]:
-        """The chat of each of ``run_ids`` that is still there."""
-        found: dict[str, str] = {}
-        for start in range(0, len(run_ids), _IN_CHUNK):
-            chunk: Sequence[str] = run_ids[start : start + _IN_CHUNK]
-            marks: str = ",".join("?" for _ in chunk)
-            for row in await self._all(f"SELECT id, thread_id FROM runs WHERE id IN ({marks})", tuple(chunk)):
-                found[str(row["id"])] = str(row["thread_id"])
-        return found
 
     async def retried_goals(self, since: float, limit: int) -> list[ChatSpend]:
         """The goals since ``since`` that are :attr:`ChatSpend.retried`, the costliest first, however few tokens they
@@ -7162,33 +7074,6 @@ class Store:
             self._invalidate_rules_cache()
 
     @_writing
-    async def move_rule(self, rule_id: str, places: int) -> None:
-        """Move the rule ``rule_id`` ``places`` places along the order the policy reads the rules in (a negative number
-        toward the first), read here under the write lock, and number every rule 1 to n in that order, which also
-        closes the gaps that deleted rules left."""
-        rows = await self._all("SELECT id FROM rules ORDER BY position, created_at", ())
-        order: list[str] = [str(row["id"]) for row in rows]
-        if rule_id not in order:
-            raise NotFoundError("rule not found", {"rule_id": rule_id})
-        index: int = order.index(rule_id) + places
-        if not 0 <= index < len(order):
-            raise InvalidValueError(
-                "a rule cannot move past either end of the order",
-                {"rule_id": rule_id, "places": places, "rules": len(order)},
-            )
-        order.remove(rule_id)
-        order.insert(index, rule_id)
-        self._invalidate_rules_cache()
-        try:
-            await self._db.executemany(
-                "UPDATE rules SET position = ? WHERE id = ?",
-                [(position, moved) for position, moved in enumerate(order, 1)],
-            )
-            await self._db.commit()
-        finally:
-            self._invalidate_rules_cache()
-
-    @_writing
     async def set_rule_enabled(self, rule_id: str, enabled: bool) -> None:
         self._invalidate_rules_cache()
         try:
@@ -7945,61 +7830,7 @@ class Store:
         )
         return row is not None or await self.pruned_run_read_outside(run_id)
 
-    # ----- push subscriptions ------------------------------------------------------------------
-
-    @_writing
-    async def add_push_subscription(
-        self, endpoint: str, p256dh: str, auth: str, phone_id: str | None = None
-    ) -> PushSubscription:
-        """Keep a browser's subscription for the key that registered it (``phone_id``; None: the installation's token).
-        The same endpoint again takes the new keys from that holder alone (item 3727): another's raises
-        ``PushSubscriptionHeld`` and keeps what it has. One statement asks and writes, so that no other write comes
-        between."""
-        record: PushSubscription = PushSubscription(
-            endpoint=endpoint, p256dh=p256dh, auth=auth, created_at=time.time(), phone_id=phone_id
-        )
-        cursor = await self._db.execute(
-            "INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, phone_id) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth "
-            "WHERE push_subscriptions.phone_id IS excluded.phone_id RETURNING endpoint",
-            (record.endpoint, record.p256dh, record.auth, record.created_at, record.phone_id),
-        )
-        # Read to the end, so that the statement is over before the commit.
-        if not await cursor.fetchall():
-            raise PushSubscriptionHeld(
-                "that push address is kept for another of Dot's keys, which alone changes it",
-                {"host": endpoint_host(endpoint)},
-            )
-        await self._db.commit()
-        return record
-
-    async def list_push_subscriptions(self) -> list[PushSubscription]:
-        rows = await self._all("SELECT * FROM push_subscriptions ORDER BY created_at", ())
-        return [
-            PushSubscription(
-                endpoint=str(row["endpoint"]),
-                p256dh=str(row["p256dh"]),
-                auth=str(row["auth"]),
-                created_at=float(row["created_at"]),
-                phone_id=None if row["phone_id"] is None else str(row["phone_id"]),
-            )
-            for row in rows
-        ]
-
-    @_writing
-    async def delete_push_subscription(self, endpoint: str) -> None:
-        await self._db.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,))
-        await self._db.commit()
-
-    @_writing
-    async def delete_own_push_subscription(self, endpoint: str, phone_id: str | None) -> bool:
-        """Delete the subscription at ``endpoint`` if it is that holder's (item 3727; None: the installation's token),
-        and say whether one went."""
-        cursor = await self._db.execute(
-            "DELETE FROM push_subscriptions WHERE endpoint = ? AND phone_id IS ?", (endpoint, phone_id)
-        )
-        await self._db.commit()
-        return cursor.rowcount == 1
+    # ----- web push subscriptions an older Dot kept (item 3853 removed web push) -----------------
 
     @_writing
     async def delete_phone_push_subscriptions(self, phone_id: str) -> int:
@@ -10076,24 +9907,10 @@ class Store:
         main chat, an agent that has one by the rule of item 1233 (:meth:`_agent_home_chats`) has one."""
         return set(await self._agent_home_chats(sources, same_chat, None))
 
-    @_writing
-    async def set_agent_look(self, agent_id: str, look: AgentLook) -> AgentRecord:
-        """Give the agent a look (item 102) and nothing else."""
-        await self.get_agent(agent_id)
-        await self._db.execute(
-            "UPDATE agents SET shape = ?, expression = ?, colour = ?, updated_at = ? WHERE id = ?",
-            (look.shape, look.expression, look.colour, time.time(), agent_id),
-        )
-        await self._db.commit()
-        return await self.get_agent(agent_id)
-
     async def dot_look(self) -> AgentLook | None:
         """Dot's own look (item 102), ``None`` until the owner chooses one."""
         value: str | None = await self.kv_get(DOT_LOOK_KEY)
         return None if value is None else AgentLook.model_validate_json(value)
-
-    async def set_dot_look(self, look: AgentLook) -> None:
-        await self.kv_set(DOT_LOOK_KEY, look.model_dump_json())
 
     async def get_agent(self, agent_id: str) -> AgentRecord:
         rows = await self._all("SELECT * FROM agents WHERE id = ?", (agent_id,))

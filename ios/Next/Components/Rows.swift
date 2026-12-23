@@ -8,8 +8,6 @@ enum RowAccessory: Equatable, Sendable {
     case chevron
     case detail(String)
     case detailAndChevron(String)
-    /// The "Web" mark and a chevron: the row opens the daemon's web page in the app (PLAN §4.4).
-    case web
 }
 
 /// A list row (review S4, R-a §2): 49 pt, 63 with a description, never under the 44 pt hit floor; a leading SF Symbol
@@ -46,7 +44,6 @@ struct ListRow: View {
                         .tabularNumbers()
                 }
             }
-            if accessory == .web { WebMark() }
             if showsChevron {
                 Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph)
             }
@@ -69,13 +66,13 @@ struct ListRow: View {
     private var detail: String? {
         switch accessory {
         case .detail(let text), .detailAndChevron(let text): text
-        case .none, .chevron, .web: nil
+        case .none, .chevron: nil
         }
     }
 
     private var showsChevron: Bool {
         switch accessory {
-        case .chevron, .detailAndChevron, .web: true
+        case .chevron, .detailAndChevron: true
         case .none, .detail: false
         }
     }

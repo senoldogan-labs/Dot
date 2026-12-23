@@ -54,7 +54,6 @@ from dotagent.agent.rewind import (
 from dotagent.agent.stop_record import record_stopped
 from dotagent.autonomy.reverts import record_reverts
 from dotagent.browser.remote_input import InputBatch, InputResult
-from dotagent.coding_work import CODING_WORK_EVENT, CodingWork
 from dotagent.config import CONTEXT_TOKENS
 from dotagent.core.errors import InvalidValueError, NotFoundError, RunConflict
 from dotagent.core.jsonutil import parse_json_object
@@ -74,10 +73,9 @@ from dotagent.scheduler.told import tell_schedules_changed
 from dotagent.secrets import known_secrets
 from dotagent.server import UI_SOURCE
 from dotagent.server.actions import action_steps, file_edits, outside_steps
-from dotagent.server.activity import activity_count, current_activity
+from dotagent.server.activity import current_activity
 from dotagent.server.away import mark_read, read_away, read_mark
 from dotagent.server.changes import ChangesView, chat_changes, chat_runs
-from dotagent.server.chatcontext import ChatContext, chat_context
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import local_hosts
 from dotagent.server.routine_results import routine_results, usage_results
@@ -92,7 +90,6 @@ from dotagent.server.stream import (
     resume_after,
 )
 from dotagent.server.views import (
-    ActivityCount,
     ActivityView,
     ApprovalsQuery,
     AsideRequest,
@@ -321,14 +318,6 @@ async def _list_runs(ctx: ServerContext, query: RunsQuery) -> list[RunRecord]:
             raise InvalidValueError("before_cursor is not a cursor the daemon gave", {"thread_id": query.thread_id})
         runs = await store.list_runs_before_cursor(query.limit, query.thread_id, cursor)
     return [ctx.manager.as_shown(run) for run in runs]
-
-
-async def _coding_work(ctx: ServerContext, run_id: str) -> CodingWork | None:
-    """The coding work recorded on the run, or None."""
-    store: Store = ctx.runtime.store
-    await store.get_run(run_id)
-    records = await store.events_of_kind(run_id, CODING_WORK_EVENT, 1)
-    return None if not records else CodingWork.model_validate(records[0].data)
 
 
 async def _keep_auto(ctx: ServerContext, run: RunRecord, mode: str) -> None:
@@ -670,12 +659,6 @@ async def _ask_aside(ctx: ServerContext, run_id: str, request: AsideRequest) -> 
     return await answer_aside(ctx.runtime, run_id, request.text)
 
 
-async def _get_chat_context(ctx: ServerContext, run_id: str) -> ChatContext:
-    """What the turns of the run's chat before it used, read and remembered, for the Run tab (item 650)."""
-    store: Store = ctx.runtime.store
-    return await chat_context(store, await store.get_run(run_id))
-
-
 async def _get_recap(ctx: ServerContext, run_id: str) -> RecapView:
     """The run's newest recap and whether a new one is due (item 536, ``agent.recap``)."""
     return await recap_view(ctx.runtime, run_id)
@@ -855,11 +838,6 @@ def _register_run_reads(router: APIRouter, ctx: ServerContext) -> None:
         """List the daemon's runs, newest first."""
         return await _list_runs(ctx, query)
 
-    @router.get("/runs/{run_id}/coding-work")
-    async def coding_work(run_id: str) -> CodingWork | None:
-        """The coding work recorded on the run, or None."""
-        return await _coding_work(ctx, run_id)
-
 
 def _register_run_start(router: APIRouter, ctx: ServerContext, making_loops: asyncio.Lock) -> None:
     """Register the routes that start a run and read its skill, detail, stats and usage."""
@@ -962,11 +940,6 @@ def _register_run_notes(router: APIRouter, ctx: ServerContext) -> None:
     async def ask_aside(run_id: str, request: AsideRequest) -> AsideAnswer:
         """A side question about the run, answered without the run seeing it (see ``agent.aside``)."""
         return await _ask_aside(ctx, run_id, request)
-
-    @router.get("/runs/{run_id}/chat-context")
-    async def get_chat_context(run_id: str) -> ChatContext:
-        """What the turns of the run's chat before it used, read and remembered, for the Run tab (item 650)."""
-        return await _get_chat_context(ctx, run_id)
 
     @router.get("/runs/{run_id}/recap")
     async def get_recap(run_id: str) -> RecapView:
@@ -1113,12 +1086,6 @@ def _register_run_activity(router: APIRouter, ctx: ServerContext) -> None:
     async def away_mark(body: AwayMark) -> AwayRead:
         """Mark "while you were away" read up to ``until``, for every device (item 1356); never back, never past now."""
         return AwayRead(read_at=await mark_read(ctx.runtime.store, body.until, time.time()))
-
-    @router.get("/activity/count")
-    async def activity_numbers() -> ActivityCount:
-        """The two numbers of the sidebar's sections and the state they add up to, for the menu bar item of the desktop
-        shell, which asks every second."""
-        return await activity_count(ctx.runtime.store, ctx.manager)
 
     @router.get("/stream")
     async def lifecycle_stream() -> StreamingResponse:

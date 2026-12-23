@@ -14,10 +14,6 @@ inputs:
     description: Install Playwright's headless shell and WebKit
     required: false
     default: "false"
-  node:
-    description: Install Node and the interface tooling
-    required: false
-    default: "false"
 
 runs:
   using: composite
@@ -41,17 +37,6 @@ runs:
           export OPENSSL_DIR
         fi
         uv sync --frozen
-    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-      if: inputs.node == 'true'
-      with:
-        node-version: 22
-        cache: npm
-    # Biome and tsc need no package install script. A postinstall in a pull request's package.json must not
-    # run on the runner: one did, and it ran a script checked in beside it.
-    - name: Interface tooling
-      if: inputs.node == 'true'
-      shell: bash
-      run: npm ci --ignore-scripts
     # The archive's own checksum, from the same release. Brew is not asked: it updates itself first, which some
     # runs spent a minute on, for a binary that does not change.
     - name: Ripgrep cache

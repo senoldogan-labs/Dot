@@ -42,7 +42,7 @@ morning). Two edits at the same place conflict, and `gh pr merge` refuses the se
 baseline that still holds, and `main`'s push runs both ratchets on the merge, so a bad combination shows at once. The
 prompt surface's fixtures, `tool_budget.json` and `docs/limits.md` still count. Any other
 Markdown file counts when a test names it: its file name, quoted, in a file under `tests/` of `main` or of the pull
-request's head (`tests/unit/test_css_tokens.py` reads `docs/daemon.md` as `"daemon.md"`), so a test added tomorrow
+request's head (`tests/unit/test_tool_budget.py` reads `docs/runs.md` as `"runs.md"`), so a test added tomorrow
 counts without a list to keep. The items' records (`roadmap/<n>.md`, `changes/<n>.md`, which a test may name by number)
 and every `SKILL.md` (Dot reads them) always count; neither is a file two pull requests share in practice. A file under
 `docs/` that is not Markdown (a schema a test loads) is code. One check reads every file,
@@ -81,7 +81,7 @@ names red now, its `Local-checks:` line, fewer than 200 lines, no closed path), 
 granted at the push does not outlive the red it fixed.
 
 No browser test runs before a merge (item 3190, the owner's decision of 2026-12-17, which ends the Mac's run of
-item 3040). The phone is Dot's only surface now, and the web interface and the Mac app take no new work; the run of the
+item 3040). The phone is Dot's only surface; the run of the
 browser tests a change could reach took 27 minutes on the Mac for a pull request that changed one Mac file, at a load
 average of 32, and refused it on tests that were red on `main`. The whole browser suite still runs every night on
 GitHub (browser.yml), and a red night opens its fix item, as the iPhone's and the smoke tests' nights do. The iPhone

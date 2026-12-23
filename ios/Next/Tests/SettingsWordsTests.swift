@@ -34,28 +34,6 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(ThemePicks(lightRaw: "nord", darkRaw: "nord").dark, .nord, "a kept dark pick equal to the light one is still the dark pick")
     }
 
-    func testOnlyTheMacsOwnOriginLoadsInTheWebView() throws {
-        let origin: URL = try XCTUnwrap(URL(string: "https://mac.tail0.ts.net"))
-        XCTAssertEqual(decideWebNavigation(url: try XCTUnwrap(URL(string: "https://mac.tail0.ts.net/#/settings/vault")), origin: origin), .allow)
-        XCTAssertEqual(decideWebNavigation(url: try XCTUnwrap(URL(string: "https://evil.example/")), origin: origin), .openExternally)
-        XCTAssertEqual(decideWebNavigation(url: try XCTUnwrap(URL(string: "http://mac.tail0.ts.net/")), origin: origin), .openExternally, "not the same scheme")
-        XCTAssertEqual(decideWebNavigation(url: try XCTUnwrap(URL(string: "javascript:alert(1)")), origin: origin), .block)
-        let loopback: URL = try XCTUnwrap(URL(string: "http://127.0.0.1:18765"))
-        XCTAssertEqual(decideWebNavigation(url: try XCTUnwrap(URL(string: "http://127.0.0.1:18765/")), origin: loopback), .allow)
-        XCTAssertEqual(decideWebNavigation(url: try XCTUnwrap(URL(string: "http://127.0.0.1:9999/")), origin: loopback), .openExternally, "another port")
-    }
-
-    func testThePageGetsTheKeyOnTheMacsOriginOnly() throws {
-        let origin: URL = try XCTUnwrap(URL(string: "https://mac.tail0.ts.net"))
-        let key: String = "phone.0123456789ab." + String(repeating: "A", count: 43)
-        XCTAssertEqual(webAddress(origin: origin, route: "/settings/vault").absoluteString, "https://mac.tail0.ts.net/#/settings/vault")
-        XCTAssertNil(webAddress(origin: origin, route: "/watch").query(), "the key is never in the address")
-        let script: String = keyScript(origin: origin, key: key)
-        XCTAssertTrue(script.hasPrefix(#"if (location.origin === "https:\/\/mac.tail0.ts.net")"#) || script.hasPrefix(#"if (location.origin === "https://mac.tail0.ts.net")"#), script)
-        XCTAssertTrue(script.contains(#"localStorage.setItem("dot.token", "\#(key)")"#))
-        XCTAssertFalse(keyScript(origin: origin, key: "x\"); alert(1); (\"").contains(#"alert(1); (""#), "a quote in a key cannot end the string")
-    }
-
     func testAScheduleSaysPausedFailedOrItsNextRun() {
         let now: Date = Date(timeIntervalSince1970: 1_800_000_000)
         func schedule(enabled: Bool, status: String, failed: Int, ranOnce: Bool) -> ScheduleView {
@@ -189,7 +167,6 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(ids("imessage"), ["channels"])
         XCTAssertEqual(ids("sandbox"), ["rules"])
         XCTAssertEqual(ids("engine").first, "web-search")
-        XCTAssertEqual(ids("screenshot"), ["snapshots"])
         XCTAssertEqual(ids("licences"), ["licences"])
         XCTAssertEqual(Set(index.map(\.0.id)).count, index.count, "every entry has its own id")
         XCTAssertEqual(ids("passwords").first, "vault", "item 2118")
@@ -257,7 +234,7 @@ final class SettingsWordsTests: XCTestCase {
             sectionWord("Connections"): ["connect-apps", "channels", "keys", "web-search"],
             sectionWord("Bots"): ["schedules", "skills-elsewhere", "agents", "unscheduled"],
             sectionWord("Devices"): ["mac"],
-            sectionWord("System"): ["maintenance", "backups", "system", "problems", "snapshots", "speed", "licences"],
+            sectionWord("System"): ["maintenance", "backups", "system", "problems", "speed", "licences"],
         ]
         for developerMode in [false, true] {
             let entries = settingsIndex(developerMode: developerMode).filter { listsPage($0.1, developerMode: developerMode) }.map(\.0)

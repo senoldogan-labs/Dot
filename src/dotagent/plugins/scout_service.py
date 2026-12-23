@@ -1,6 +1,6 @@
 """The plugin scout as the daemon runs it (item 711): its state in the store, the owner's recent goals it is fitted
-to, GitHub's token from Settings › Connect apps, and one night at a time, whether the scheduler starts it at
-``[scout] time`` or the owner asks for one on Settings › Plugins."""
+to, GitHub's token from Settings › Connect apps, and one night at a time, which the scheduler starts at
+``[scout] time``."""
 
 import asyncio
 import time
@@ -32,8 +32,7 @@ _OWNERS_SOURCES: frozenset[str] = frozenset({*APP_MESSAGE_SOURCES, "imessage"})
 _GOALS: int = 20
 _RUNS_READ: int = 300
 _GOAL_CHARS: int = 300
-# One night at a time, by the runtime's store (a runtime is a frozen dataclass, not one to key by): the scheduler's and
-# the owner's "Look now" wait for each other.
+# One night at a time, by the runtime's store (a runtime is a frozen dataclass, not one to key by).
 _NIGHTS: "weakref.WeakKeyDictionary[Store, asyncio.Lock]" = weakref.WeakKeyDictionary()
 # Each change of the stored state at a time: a night's end and the owner's Install, Skip or Revert read it, change it
 # and write it back whole.

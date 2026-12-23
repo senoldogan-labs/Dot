@@ -1,7 +1,7 @@
 # Getting started
 
-Install Dot on a Mac running macOS 15.2 or later. Dot runs on the Mac and you can chat with it from your browser or
-phone.
+Install Dot on a Mac running macOS 15.2 or later. Dot runs on the Mac and you chat with it from your iPhone or the
+command line.
 
 ## Install from source
 
@@ -15,24 +15,23 @@ cd Dot
 uv run dotx setup
 ```
 
-The last command installs the project dependencies, lets you choose a model and sets up the service. Run
-`uv run dotx open` to open the web UI signed in. [Checkout setup details](overview.md#install)
+The last command installs the project dependencies, lets you choose a model and sets up the service. [Checkout setup
+details](overview.md#install)
 
 ## Connect a model
 
-Choose a provider during setup or open **Settings › AI services** to connect one, and the model picker of the message box to choose
-the model of a task. For Ollama, start its local server and install a model that supports tools. Ollama cloud
+Choose a provider during setup or open **Settings › AI services** on the phone to connect one, and the chat's settings
+to choose the model of a task. For Ollama, start its local server and install a model that supports tools. Ollama cloud
 models also require `ollama signin`. Hosted models receive the conversation and the tool results a task uses.
 [Models and providers](models.md) · [What leaves this Mac](safety.md#what-leaves-this-mac)
 
 ## Start your first chat
 
-On the home screen, choose your model and type a goal, such as “Make a checklist for packing for a weekend trip.”
-Open **Show steps** to see what Dot did. Read the [safety contract](safety.md#safety) before asking Dot to work with
-files or accounts you care about.
+In the iPhone app, or with `uv run dotx chat` on the Mac, type a goal, such as “Make a checklist for packing for a
+weekend trip.” Open **Show steps** to see what Dot did. Read the [safety contract](safety.md#safety) before asking Dot
+to work with files or accounts you care about.
 
 ## Connect your phone
 
-Open **Settings › Devices** on the Mac and follow the steps to set up Tailscale. On your iPhone, sign in to the same
-tailnet, then use the pairing QR code with Dot Next if you already have the app. You can also open Dot in Safari,
-add it to your Home Screen and sign in with the code shown on the Mac. [Phone setup and pairing](phone.md)
+Run `pair/install.sh` on the Mac and follow the steps **Dot Pair** shows to set up Tailscale. On your iPhone, sign in to
+the same tailnet, then scan Dot Pair's QR code with Dot Next. [Phone setup and pairing](phone.md)

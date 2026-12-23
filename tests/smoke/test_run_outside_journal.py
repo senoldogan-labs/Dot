@@ -1,20 +1,14 @@
-"""What a run did that no undo can take back (item 1404), end to end on a scripted model, a real server and a real
-headless Chrome. The undo journal holds `write_file`, `edit_file` and `write_notes` only, so the line at the head of
-the side panel's Changes tab says, besides the files a run changed, how many steps it ran with a command, the browser,
-the screen or a message: ``GET /api/runs/{id}/actions`` carries them in `outside`, a run that changed a file and ran a
-command shows both on one card, one that only ran commands shows the sentence alone, and one that did neither shows
-nothing. Wide and on a phone 390 px wide, light and dark."""
+"""What a run did that no undo can take back (item 1404), on a scripted model. The undo journal holds `write_file`,
+`edit_file` and `write_notes` only: ``GET /api/runs/{id}/actions`` counts in `outside` the steps a run made with a
+command, the browser, the screen or a message, and none of a run that only read."""
 
 import asyncio
 import time
 from collections.abc import AsyncIterator
-from pathlib import Path
 
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, async_playwright, expect
-from test_run_changes_card import TOKEN, _line, _open
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_default_config
@@ -31,12 +25,11 @@ from dotagent.store.models import RunRecord
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.shell import read_login_env
 
-pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
+pytestmark = pytest.mark.asyncio(loop_scope="module")
 
+TOKEN: str = "outside-journal-token"
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _TIME_LIMIT_S: float = 60.0
-_SENTENCE_TWO: str = "Dot also ran 2 commands. Undo takes back files only, so it cannot take these back."
-_SENTENCE_ONE: str = "Dot also ran 1 command. Undo takes back files only, so it cannot take this back."
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
@@ -141,38 +134,3 @@ async def test_the_api_counts_the_steps_that_ran_outside_the_journal_and_none_of
     async with httpx.AsyncClient(base_url=address, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
         detail: httpx.Response = await client.get(f"/api/runs/{commands.id}")
     assert detail.json()["account"]["commands"] == 2
-
-
-async def test_the_card_says_what_ran_outside_the_journal_beside_the_files_and_alone_at_1280_and_390(
-    served: tuple[str, RunRecord, RunRecord, RunRecord], tmp_path: Path
-) -> None:
-    address, mixed, commands, read = served
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch()
-        try:
-            for width, scheme in ((1280, "light"), (390, "dark")):
-                page, errors = await _open(browser, address, mixed.id, width, scheme)
-                card: Locator = await _line(page)
-                await expect(card.locator(".run-changes-words")).to_have_text("Created a file")
-                await expect(card.locator("[data-outside]")).to_have_text(_SENTENCE_ONE)
-                # The card stays inside the window, the sentence wrapping under the files.
-                box = await card.bounding_box()
-                assert box is not None and box["x"] >= 0 and box["x"] + box["width"] <= width + 1, box
-                await page.screenshot(path=str(tmp_path / f"outside-with-files-{width}-{scheme}.png"))
-                assert errors == []
-                await page.context.close()
-                alone, alone_errors = await _open(browser, address, commands.id, width, scheme)
-                line: Locator = await _line(alone)
-                await expect(line.locator("[data-outside]")).to_have_text(_SENTENCE_TWO)
-                await expect(line.locator(".run-changes-words")).to_have_count(0)
-                await expect(line.get_by_role("button", name="Undo")).to_have_count(0)
-                await alone.screenshot(path=str(tmp_path / f"outside-alone-{width}-{scheme}.png"))
-                assert alone_errors == []
-                await alone.context.close()
-                none, none_errors = await _open(browser, address, read.id, width, scheme)
-                await expect(none.locator(".answer").last.locator(".answer-foot")).to_be_visible()
-                await expect(none.locator(".run-changes")).to_be_hidden()
-                assert none_errors == []
-                await none.context.close()
-        finally:
-            await browser.close()

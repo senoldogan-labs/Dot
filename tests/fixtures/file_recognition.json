@@ -1,5 +1,5 @@
 {
-  "note": "Which words of a message name a file. The web's rules (static/js/filenames.js, fileParts) and Dot Next's (ios/DotEngine .../AnswerReferences.swift, fileParts) must give these parts for each text: a string is plain words, an object a file with its path, the words it shows and, for a link, the markdown it was written as (item 2847).",
+  "note": "Which words of a message name a file. Dot Next's rules (ios/DotEngine .../AnswerReferences.swift, fileParts) must give these parts for each text: a string is plain words, an object a file with its path, the words it shows and, for a link, the markdown it was written as (item 2847).",
   "cases": [
     {
       "name": "a labeled link to a path with spaces, no angle brackets",

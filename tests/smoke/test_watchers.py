@@ -23,15 +23,6 @@ from typing import Any
 import httpx
 import pytest
 import pytest_asyncio
-from form_dialogs import (
-    asks_before_dropping,
-    closes_with_escape,
-    foot_is_in_view,
-    keeps_inside_the_window,
-    open_form,
-    shows_the_failure,
-)
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 from structlog.testing import capture_logs
 
 from dotagent.agent.manager import RunManager
@@ -51,13 +42,12 @@ from dotagent.proactive import watching
 from dotagent.proactive.github import GITHUB_TOKEN_NAME
 from dotagent.proactive.judge import Verdict
 from dotagent.proactive.watchers import WATCHERS_CHAT_KEY, WATCHERS_KEY, WatcherRecord, get_watcher
-from dotagent.proactive.watching import LookOutcome, look_at, look_due, try_now
+from dotagent.proactive.watching import LookOutcome, look_at, look_due
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.scheduler.watch import Looked, items_print, look_sources
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import EventRecord, RunRecord
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -1166,32 +1156,14 @@ async def test_a_run_that_cannot_start_does_not_keep_the_tell_back_and_leaves_no
 async def test_nothing_looks_while_the_emergency_stop_is_engaged(
     runtime: Runtime, manager: RunManager, client: httpx.AsyncClient
 ) -> None:
-    watcher: JsonObject = await _make(client)
+    await _make(client)
     failsafe_path().write_text("", encoding="utf-8")
     try:
         assert await look_due(runtime, manager, NOW) == 0
-        with pytest.raises(RunConflict, match="emergency stop"):
-            await try_now(runtime, manager, str(watcher["id"]))
-        assert (await client.post(f"/api/watchers/{watcher['id']}/try")).status_code == 409
         assert WORLD.requests == []
     finally:
         failsafe_path().unlink(missing_ok=True)
     assert await look_due(runtime, manager, NOW) == 1
-
-
-async def test_check_now_is_refused_while_the_watchers_are_off_in_the_configuration(
-    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient
-) -> None:
-    watcher: JsonObject = await _make(client)
-    off: Runtime = dataclasses.replace(
-        runtime,
-        config=runtime.config.model_copy(
-            update={"watchers": runtime.config.watchers.model_copy(update={"enabled": False})}
-        ),
-    )
-    with pytest.raises(RunConflict, match="off in the configuration"):
-        await try_now(off, manager, str(watcher["id"]))
-    assert WORLD.requests == []
 
 
 # ------------------------------------------------------------------------------------------- the line it keeps
@@ -1238,7 +1210,7 @@ async def test_a_tell_that_cannot_be_kept_goes_out_and_opens_the_page_of_the_wat
 # --------------------------------------------------------------------------------------------------------- routes
 
 
-async def test_the_routes_make_list_change_delete_and_check_a_watcher_now(
+async def test_the_routes_make_list_change_and_delete_a_watcher(
     runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, told: Told
 ) -> None:
     made: JsonObject = await _make(client)
@@ -1248,10 +1220,11 @@ async def test_the_routes_make_list_change_delete_and_check_a_watcher_now(
     }  # fmt: skip
     assert (made["primed"], made["looked_at"], made["error"], made["told"]) == (False, None, None, 0)
     assert (await client.get("/api/watchers")).json() == [made]
-    # Check now: the first look, which tells nothing and says so.
-    checked: JsonObject = (await client.post(f"/api/watchers/{made['id']}/try")).json()
-    assert checked["outcome"]["first"] is True and checked["outcome"]["told"] == 0
-    assert checked["watcher"]["primed"] is True and checked["watcher"]["looked_at"] is not None
+    # The first look tells nothing and says so.
+    first: LookOutcome = await _look(runtime, manager, str(made["id"]), 0)
+    assert (first.first, first.told) == (True, 0)
+    looked: JsonObject = (await client.get("/api/watchers")).json()[0]
+    assert looked["primed"] is True and looked["looked_at"] is not None
     # Changing the words keeps what it handled; changing the account starts it afresh.
     whole: JsonObject = {k: made[k] for k in ("name", "kind", "account", "words", "minutes", "action", "goal")}
     words: httpx.Response = await client.patch(f"/api/watchers/{made['id']}", json={**whole, "words": "the visa"})
@@ -1260,11 +1233,10 @@ async def test_the_routes_make_list_change_delete_and_check_a_watcher_now(
         f"/api/watchers/{made['id']}", json={**whole, "account": "ada@outlook.com"}
     )
     assert elsewhere.json()["primed"] is False and elsewhere.json()["account"] == "ada@outlook.com"
-    # Switched off it does not look, shows no next time and refuses Check now; switched on it looks at once.
+    # Switched off it does not look and shows no next time; switched on it looks at once.
     off: httpx.Response = await client.patch(f"/api/watchers/{made['id']}", json={**whole, "enabled": False})
     assert off.json()["enabled"] is False and off.json()["next_look_at"] is None
     assert await look_due(runtime, manager, NOW + 10_000) == 0
-    assert (await client.post(f"/api/watchers/{made['id']}/try")).status_code == 409
     await client.patch(f"/api/watchers/{made['id']}", json={**whole, "enabled": True})
     assert await look_due(runtime, manager, NOW + 10_000) == 1
     # Deleted, it is gone, and the second delete and the unknown ones are 404.
@@ -1274,7 +1246,6 @@ async def test_the_routes_make_list_change_delete_and_check_a_watcher_now(
     for answer in (
         await client.delete(f"/api/watchers/{made['id']}"),
         await client.patch(f"/api/watchers/{made['id']}", json=whole),
-        await client.post(f"/api/watchers/{made['id']}/try"),
     ):
         assert answer.status_code == 404, answer.text
 
@@ -1342,325 +1313,6 @@ async def test_the_form_is_offered_the_accounts_and_whether_github_is_kept_but_n
 
 
 # ------------------------------------------------------------------------------------------------------- the panel
-
-
-@pytest.mark.browser
-async def test_the_panel_makes_a_watcher_checks_it_now_shows_a_failure_and_changes_it(
-    runtime: Runtime, client: httpx.AsyncClient, tmp_path: Path
-) -> None:
-    port: int | None = client.base_url.port
-    assert port is not None
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, height, scheme in ((1280, 900, "light"), (390, 844, "dark")):
-                await runtime.store.kv_set(WATCHERS_KEY, '{"items":[]}')
-                WORLD.reset()
-                phone: bool = width < 720
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": height},
-                    color_scheme=scheme,
-                    is_mobile=phone,
-                    has_touch=phone,
-                    reduced_motion="reduce",
-                )
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                await page.goto(f"http://127.0.0.1:{port}/#/schedules")
-                panel: Locator = page.locator("[data-watchers]")
-                await expect(panel.get_by_role("heading", name="Watchers")).to_be_visible()
-                # With none, the head says so and nothing stands for an empty list (item 609).
-                await expect(panel.get_by_text("None yet")).to_be_visible()
-                # Make a mail watcher with the owner's words, in a dialog (item 615).
-                await panel.get_by_role("button", name="New watcher").click()
-                form: Locator = page.get_by_role("dialog", name="New watcher")
-                await expect(form).to_be_visible()
-                await expect(form.get_by_role("combobox", name="Account")).to_have_text(re.compile("ada@gmail.com"))
-                await expect(form.get_by_label("Minutes")).to_have_value("5")
-                await form.get_by_label("Name", exact=True).fill("Landlord")
-                await form.get_by_role("button", name="Add watcher").click()
-                # Words are what a mail watcher is for: without them nothing is made, and the dialog stays.
-                await expect(panel.locator("[data-watcher]")).to_have_count(0)
-                await expect(form).to_be_visible()
-                await expect(form.get_by_label("What you want to hear of")).to_be_focused()
-                await form.get_by_label("What you want to hear of").fill("my landlord, anything about the rent")
-                await form.get_by_role("button", name="Add watcher").click()
-                await expect(form).to_have_count(0)
-                made: Locator = panel.locator("[data-watcher]", has_text="Landlord")
-                await expect(made).to_be_visible()
-                # By its id from here on: the one made later has the same words.
-                row: Locator = panel.locator(f'[data-watcher="{await made.get_attribute("data-watcher")}"]')
-                await expect(row.locator(".chip", has_text="New mail")).to_be_visible()
-                await expect(row.locator(".chip", has_text="ada@gmail.com")).to_be_visible()
-                await expect(row.locator(".chip", has_text="every 5 minutes")).to_be_visible()
-                await expect(row.locator(".chip", has_text="Tells you")).to_be_visible()
-                await expect(row.get_by_text("my landlord, anything about the rent")).to_be_visible()
-                await expect(row.get_by_text("Has not looked yet")).to_be_visible()
-                # Check now: the first look, which tells nothing and says so; then a mail that fits is told.
-                await row.get_by_role("button", name="Check Landlord now").click()
-                await expect(page.locator(".toast", has_text="First look made")).to_be_visible()
-                await expect(row.get_by_text("First look made")).to_be_visible()
-                WORLD.gmail = [_mail("new-1", _LANDLORD, "Rent for November", time.time() + 5)]
-                await row.get_by_role("button", name="Check Landlord now").click()
-                await expect(page.locator(".toast", has_text="1 new, 1 told")).to_be_visible()
-                await expect(row.get_by_text("1 told this hour")).to_be_visible()
-                # A watcher whose account is gone says why on its row.
-                lost: JsonObject = await _make(client, name="Lost", account="nobody@example.com")
-                await page.reload()
-                lost_row: Locator = panel.locator(f'[data-watcher="{lost["id"]}"]')
-                await lost_row.get_by_role("button", name="Check Lost now").click()
-                await expect(page.locator(".toast", has_text="could not look")).to_be_visible()
-                await expect(lost_row.locator(".note.bad")).to_contain_text("nobody@example.com")
-                assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                await page.screenshot(path=str(tmp_path / f"watchers-{width}-{scheme}.png"), full_page=True)
-                # Switched off it does not look: its switch says so and Check now is not offered.
-                await row.get_by_role("switch", name="Switch off Landlord").click()
-                await expect(row.get_by_role("switch", name="Switch on Landlord")).to_have_attribute(
-                    "aria-checked", "false"
-                )
-                await expect(row.get_by_role("button", name="Check Landlord now")).to_be_disabled()
-                # Edit opens the dialog with what the watcher has; the kind brings the fields it needs.
-                await row.get_by_role("button", name="Edit Landlord").click()
-                edit: Locator = page.get_by_role("dialog", name="Edit watcher")
-                await expect(edit).to_be_visible()
-                await expect(edit.get_by_label("What you want to hear of")).to_have_value(
-                    "my landlord, anything about the rent"
-                )
-                await edit.get_by_role("button", name="GitHub").click()
-                await expect(edit.get_by_role("combobox", name="Account")).to_be_hidden()
-                await expect(edit.get_by_text("GitHub is not connected")).to_be_visible()
-                await edit.get_by_role("button", name="Tell me and start a task").click()
-                await expect(edit.get_by_label("Goal of the task")).to_be_visible()
-                await expect(edit.get_by_text("Dot starts the task with extra safeguards")).to_be_visible()
-                # Changed, so Cancel asks first; dropped, the watcher is as it was.
-                await edit.get_by_role("button", name="Cancel").click()
-                await page.get_by_role("button", name="Discard").click()
-                await expect(edit).to_have_count(0)
-                await expect(row).to_be_visible()
-                await expect(row.locator(".chip", has_text="New mail")).to_be_visible()
-                # Delete asks first.
-                await row.get_by_role("button", name="Delete Landlord").click()
-                await page.get_by_role("button", name="Delete", exact=True).click()
-                await expect(row).to_have_count(0)
-                await page.close()
-        finally:
-            await browser.close()
-
-
-@pytest.mark.browser
-async def test_new_watcher_and_edit_are_a_dialog_that_fits_asks_before_it_drops_and_says_why_it_failed(
-    runtime: Runtime, client: httpx.AsyncClient, tmp_path: Path
-) -> None:
-    """Item 615: New watcher and a watcher's Edit open the form in a dialog over the page, which does not grow; the
-    caret is in the name; Escape closes it, asking first when something was typed, and the focus goes back to the button
-    that opened it; the daemon's refusal (the twenty watchers there may be) is shown inside it with what was typed still
-    there; on a phone it is a sheet whose foot is in view."""
-    port: int | None = client.base_url.port
-    assert port is not None
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, height, scheme in ((1280, 900, "light"), (390, 844, "dark")):
-                await runtime.store.kv_set(WATCHERS_KEY, '{"items":[]}')
-                WORLD.reset()
-                phone: bool = width < 720
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": height},
-                    color_scheme=scheme,
-                    is_mobile=phone,
-                    has_touch=phone,
-                    reduced_motion="reduce",
-                )
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                await page.goto(f"http://127.0.0.1:{port}/#/schedules")
-                panel: Locator = page.locator("[data-watchers]")
-                opener: Locator = panel.get_by_role("button", name="New watcher")
-                await expect(opener).to_have_attribute("aria-haspopup", "dialog")
-                # No form stands in the page: it comes with the button.
-                await expect(page.get_by_label("What you want to hear of")).to_have_count(0)
-                dialog: Locator = await open_form(page, opener, "New watcher")
-                name: Locator = dialog.get_by_label("Name", exact=True)
-                await expect(name).to_be_focused()
-                await keeps_inside_the_window(page)
-                await foot_is_in_view(page, dialog)
-                await page.screenshot(path=str(tmp_path / f"new-watcher-{width}-{scheme}.png"))
-                await closes_with_escape(page, dialog, opener)
-                dialog = await open_form(page, opener, "New watcher")
-                await asks_before_dropping(page, dialog, name, "Bank")
-                await expect(opener).to_be_focused()
-                # Twenty watchers are the most there may be: the next is refused, and the dialog says so with what was
-                # typed still in it.
-                for number in range(20):
-                    await _make(client, name=f"Watcher {number}")
-                dialog = await open_form(page, opener, "New watcher")
-                await name.fill("One more")
-                await dialog.get_by_label("What you want to hear of").fill("the bank")
-                await dialog.get_by_role("button", name="Add watcher").click()
-                await shows_the_failure(dialog, "At most 20 watchers")
-                await page.screenshot(path=str(tmp_path / f"new-watcher-refused-{width}-{scheme}.png"))
-                await expect(name).to_have_value("One more")
-                await expect(dialog.get_by_label("What you want to hear of")).to_have_value("the bank")
-                assert len((await client.get("/api/watchers")).json()) == 20
-                await dialog.get_by_role("button", name="Cancel").click()
-                await page.get_by_role("button", name="Discard").click()
-                await expect(dialog).to_have_count(0)
-                # Edit opens the same dialog filled, and Escape gives the focus back to that Edit button.
-                await page.reload()
-                edit: Locator = panel.get_by_role("button", name="Edit Watcher 0")
-                dialog = await open_form(page, edit, "Edit watcher")
-                await expect(dialog.get_by_label("Name", exact=True)).to_have_value("Watcher 0")
-                await expect(dialog.get_by_label("What you want to hear of")).to_have_value(
-                    "my landlord, anything about the rent"
-                )
-                await foot_is_in_view(page, dialog)
-                await closes_with_escape(page, dialog, edit)
-                await page.close()
-        finally:
-            await browser.close()
-    await runtime.store.kv_set(WATCHERS_KEY, '{"items":[]}')
-
-
-# What the row of a watcher measures: the page's slide, the row, the name, the address chip and whether its text is cut
-# short, and the buttons, each as a rectangle of the window.
-_ROW_BOXES: str = """(id) => {
-  const row = document.querySelector(`[data-watcher="${id}"]`);
-  const box = (node) => node.getBoundingClientRect().toJSON();
-  const address = row.querySelector(".chip-text") ?? row.querySelector(".row-meta .chip");
-  return {
-    slid: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    row: box(row),
-    name: box(row.querySelector(".row-title")),
-    chip: box(address.closest(".chip")),
-    cut: address.scrollWidth > address.clientWidth,
-    buttons: [...row.querySelectorAll(".row-actions button")].map(box),
-  };
-}"""
-_LONG_NAME: str = "The landlord of the flat on Elm Street and the rent for the whole year"
-_LONG_ADDRESS: str = f"{'a' * 60}.{'b' * 60}@{'c' * 60}.example.com"
-# The windows the row is measured in: a desk, an iPhone and the narrowest iPhone.
-_SIZES: tuple[tuple[int, int], ...] = ((1280, 900), (390, 844), (320, 640))
-
-
-@pytest.mark.browser
-async def test_a_long_account_address_gives_way_and_the_name_keeps_its_width_on_a_phone(
-    runtime: Runtime, client: httpx.AsyncClient
-) -> None:
-    """Item 612 (the final review): an address of 130 characters ran out of the row, its chip not wrapping, and a long
-    name was left a column of 80 pixels (a character or two a line) beside the switch, the kind chip and the three
-    buttons. The address ends in an ellipsis inside the row; the name has the row's width, its kind chip under it when
-    it needs the room, and the buttons stand at the end of the row's last line."""
-    port: int | None = client.base_url.port
-    assert port is not None
-    made: JsonObject = await _make(client, name=_LONG_NAME, account=_LONG_ADDRESS)
-    lost: JsonObject = await _make(client, name="Lost", account="nobody@example.com")
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, height in _SIZES:
-                phone: bool = width < 720
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": height},
-                    is_mobile=phone,
-                    has_touch=phone,
-                    reduced_motion="reduce",
-                )
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                await page.goto(f"http://127.0.0.1:{port}/#/schedules")
-                row: Locator = page.locator(f'[data-watcher="{made["id"]}"]')
-                await expect(row).to_be_visible()
-                found: dict[str, Any] = await page.evaluate(_ROW_BOXES, made["id"])
-                where: str = f"at {width} px"
-                assert found["slid"] <= 1, f"the page slides {found['slid']} px {where}"
-                # The address is cut inside the row, and the buttons are in it.
-                assert found["cut"], f"the address is not cut short {where}"
-                assert found["chip"]["right"] <= found["row"]["right"] + 1, f"the address runs out of the row {where}"
-                assert all(
-                    button["right"] <= found["row"]["right"] + 1 and button["left"] >= found["row"]["left"]
-                    for button in found["buttons"]
-                ), f"a button is out of the row {where}"
-                # The name keeps the row's width: on a desk it is one line, on a phone it is not squeezed to a sliver.
-                if phone:
-                    assert found["name"]["width"] >= 0.6 * found["row"]["width"], (
-                        f"the name is {found['name']['width']:.0f} px wide in a row of {found['row']['width']:.0f} "
-                        f"{where}"
-                    )
-                else:
-                    assert found["name"]["height"] < 30, f"the name wraps {where}"
-                # The buttons work from where they stand: a trial press checks that each takes the click, that nothing
-                # covers it.
-                for label in ("Check", "Edit", "Delete"):
-                    await row.get_by_role("button", name=re.compile(f"^{label} ")).click(trial=True)
-                # A look that failed adds its note to the row: the buttons are still in it.
-                bad: Locator = page.locator(f'[data-watcher="{lost["id"]}"]')
-                await bad.get_by_role("button", name="Check Lost now").click()
-                await expect(bad.locator(".note.bad")).to_contain_text("nobody@example.com")
-                shut: dict[str, Any] = await page.evaluate(_ROW_BOXES, lost["id"])
-                assert shut["slid"] <= 1 and all(
-                    button["right"] <= shut["row"]["right"] + 1 for button in shut["buttons"]
-                ), f"the row of a failed look is wider than the page {where}"
-                await page.close()
-        finally:
-            await browser.close()
-
-
-@pytest.mark.browser
-async def test_check_now_shows_that_it_is_looking_and_takes_no_second_press(
-    runtime: Runtime, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Item 612 (the final review): Check now had no busy state, so the button stayed pressable while a look of up to
-    three minutes ran, and each press queued another whole look behind it."""
-    port: int | None = client.base_url.port
-    assert port is not None
-    made: JsonObject = await _make(client)
-    other: JsonObject = await _make(client, name="Other")
-    # The first look, which asks the model nothing; then a mail that fits, whose question the model does not answer
-    # until the test lets it.
-    assert (await client.post(f"/api/watchers/{made['id']}/try")).json()["outcome"]["first"] is True
-    WORLD.gmail = [_mail("new-1", _LANDLORD, "Rent for November", time.time() + 5)]
-    gate: asyncio.Event = _slow_model(monkeypatch, lambda number: number == 1)
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            page: Page = await browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
-            looks: list[str] = []
-            page.on(
-                "request",
-                lambda request: (
-                    looks.append(request.url) if request.method == "POST" and "/try" in request.url else None
-                ),
-            )
-            await page.goto(ui_url("127.0.0.1", port, TOKEN))
-            await page.goto(f"http://127.0.0.1:{port}/#/schedules")
-            check: Locator = page.locator(f'[data-watcher="{made["id"]}"]').get_by_role(
-                "button", name="Check Landlord now"
-            )
-            await expect(check).to_be_enabled()
-            await check.click()
-            await expect(check).to_be_disabled()
-            await expect(check).to_have_attribute("aria-busy", "true")
-            await expect(check).to_have_attribute("title", re.compile("Looking now"))
-            await expect(check.locator(".spinner")).to_be_visible()
-            # The page draws the list again meanwhile (here, as another watcher is switched off): the row stays busy,
-            # and a press does nothing.
-            other_row: Locator = page.locator(f'[data-watcher="{other["id"]}"]')
-            await other_row.get_by_role("switch", name="Switch off Other").click()
-            await expect(other_row.get_by_role("switch", name="Switch on Other")).to_have_attribute(
-                "aria-checked", "false"
-            )
-            await expect(check).to_be_disabled()
-            await expect(check.locator(".spinner")).to_be_visible()
-            await check.dispatch_event("click")
-            await asyncio.sleep(0.3)
-            assert len(looks) == 1
-            # The look ends when the model answers: the toast says what it did and the button is pressable again.
-            gate.set()
-            await expect(page.locator(".toast", has_text="1 new, 1 told")).to_be_visible()
-            await expect(check).to_be_enabled()
-            await expect(check).not_to_have_attribute("aria-busy", "true")
-            await expect(check.locator(".spinner")).to_have_count(0)
-            assert len(looks) == 1
-            await page.close()
-        finally:
-            await browser.close()
 
 
 async def test_schedule_mail_watch_uses_primary_and_focused_inboxes(runtime: Runtime) -> None:

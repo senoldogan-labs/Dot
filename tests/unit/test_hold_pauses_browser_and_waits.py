@@ -57,7 +57,6 @@ _UNPAUSED: frozenset[str] = frozenset(
         "read_text",
         "screenshot",
         "snapshot",
-        "start_teaching",
         "wait_text",
     }
 )

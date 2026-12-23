@@ -246,7 +246,6 @@ struct SettingsDestination: View {
         case .channels: ChannelsPage()
         case .webSearch: WebSearchPage()
         case .skillsElsewhere: SkillsElsewherePage(opensFirstFold: start.opensSkillFold)
-        case .snapshots: SnapshotsPage()
         case .speed: SpeedPage()
         case .licences: LicencesPage()
         case .connectApps: EmptyView()
@@ -418,10 +417,6 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
             "skills other agents claude code codex import found elsewhere",
             String(localized: "skills other ai apps import", comment: "Settings search synonyms of From other agents (space separated)"), .skillsElsewhere),
         entry("problems", ProblemsPage.title, .system, "repair failures errors", "", .problems),
-        entry(
-            "snapshots", String(localized: "Snapshots", comment: "Settings: capturing a Mac window for a message (item 2213)"), .system,
-            "snapshots capture screenshot window command double tap shortcut",
-            String(localized: "snapshots capture screenshot window shortcut", comment: "Settings search synonyms of Snapshots (space separated)"), .snapshots),
         entry(
             "speed", String(localized: "Speed", comment: "Settings: how long Dot's work takes (item 2214)"), .system, "speed slow latency seconds performance stages",
             String(localized: "speed slow seconds", comment: "Settings search synonyms of Speed (space separated)"), .speed),

@@ -1,5 +1,5 @@
 """The run told as a conversation (item 1976): a short line when a run turns to another kind of work, for a chat whose
-steps are hidden ("Show steps" off on the phone, "Messages only" on the web), as Grok Bot tells its work.
+steps are hidden ("Show steps" off on the phone), as Grok Bot tells its work.
 
 A call that says what the run does (:func:`~dotagent.notify.live_now.tool_now`) is told by a ``narration`` event beside
 its ``tool_call``: the call it tells and the one argument that says what it is about. The clients draw it as one of

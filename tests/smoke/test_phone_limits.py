@@ -7,7 +7,6 @@ narrows stays open to it, and so does yolo, the owner's to use from wherever the
 kept in yolo. The Mac's token does it all. No network and no model service is used."""
 
 import asyncio
-import base64
 import dataclasses
 import time
 from collections.abc import AsyncIterator
@@ -16,8 +15,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from structlog.testing import capture_logs
 
 from dotagent.agent.manager import RunManager
@@ -31,7 +28,7 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.store.models import EventRecord, PushSubscription
+from dotagent.store.models import EventRecord
 
 pytestmark = pytest.mark.asyncio
 
@@ -204,7 +201,6 @@ async def test_a_phone_key_cannot_loosen_the_rules_but_keeps_yolo_in_reach(own_h
         refused: list[httpx.Response] = [
             await client.patch(f"/rules/{rule_id}", json={"enabled": False}, headers=phone),
             await client.delete(f"/rules/{rule_id}", headers=phone),
-            await client.post(f"/rules/{rule_id}/move", json={"direction": "down"}, headers=phone),
             await client.put(
                 "/skills/elsewhere",
                 json={"kind": "server", "agent": "claude", "name": "x", "added": True},
@@ -216,7 +212,7 @@ async def test_a_phone_key_cannot_loosen_the_rules_but_keeps_yolo_in_reach(own_h
                 headers=phone,
             ),
         ]
-        assert [answer.status_code for answer in refused] == [403] * 5, [answer.text for answer in refused]
+        assert [answer.status_code for answer in refused] == [403] * 4, [answer.text for answer in refused]
         # yolo is the owner's to use from wherever they are (the owner's word on item 678): from the phone, a schedule
         # runs as an agent kept in yolo, one kept in yolo is switched on again, and an agent kept in yolo goes on.
         agent: httpx.Response = await client.post(
@@ -247,18 +243,17 @@ async def test_a_phone_key_cannot_loosen_the_rules_but_keeps_yolo_in_reach(own_h
         # An allow rule above a preapproved one asks of a run that read a page where the preapproved one does not: a
         # phone may not take it away (item 981, the security audit of 2026-11-05), and may take away one with none
         # after it.
-        preapproved: httpx.Response = await client.post(
-            "/rules",
-            json={"behavior": "preapproved", "tool_glob": "shell", "match_regex": "git", "description": ""},
-            headers=mac,
-        )
         narrow: httpx.Response = await client.post(
             "/rules",
             json={"behavior": "allow", "tool_glob": "shell", "match_regex": "git push", "description": ""},
             headers=mac,
         )
+        preapproved: httpx.Response = await client.post(
+            "/rules",
+            json={"behavior": "preapproved", "tool_glob": "shell", "match_regex": "git", "description": ""},
+            headers=mac,
+        )
         narrow_id: str = narrow.json()["id"]
-        assert (await client.post(f"/rules/{narrow_id}/move", json={"direction": "up"}, headers=mac)).status_code == 200
         uncovering: list[httpx.Response] = [
             await client.patch(f"/rules/{narrow_id}", json={"enabled": False}, headers=phone),
             await client.delete(f"/rules/{narrow_id}", headers=phone),
@@ -339,113 +334,6 @@ async def test_only_a_phones_own_key_registers_its_app_for_apns_and_its_removal_
         assert (await client.delete(f"/phone/phones/{device.phone_id}", headers=mac)).status_code == 204
         assert await runtime.store.list_apns_devices() == []
         assert await runtime.store.live_activities_of(FLEET_ID) == []
-
-
-async def test_a_foreign_push_host_is_refused_and_a_removed_phone_takes_its_subscriptions(
-    own_home: Path,
-) -> None:
-    """Item 1311: Dot posts a signed push to a subscription's address, so a foreign host is refused with why, for a
-    phone's key as for the Mac's token; a phone's own subscriptions go when it is removed, and the others stay."""
-    async with _served(own_home, _untold) as (client, _, runtime):
-        first: str = await _phone_key(client)
-        second: str = await _phone_key(client)
-        mac: dict[str, str] = {"Authorization": f"Bearer {TOKEN}"}
-        phones: dict[str, str] = {"first": f"Bearer {first}", "second": f"Bearer {second}"}
-        keys: dict[str, str] = {
-            "p256dh": base64.urlsafe_b64encode(
-                ec.generate_private_key(ec.SECP256R1())
-                .public_key()
-                .public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
-            ).decode("ascii"),
-            "auth": base64.urlsafe_b64encode(b"0123456789abcdef").decode("ascii"),
-        }
-
-        async def subscribe(endpoint: str, authorization: str) -> httpx.Response:
-            return await client.post(
-                "/push/subscriptions",
-                json={"endpoint": endpoint, "expirationTime": None, "keys": keys},
-                headers={"Authorization": authorization},
-            )
-
-        for who in (f"Bearer {TOKEN}", phones["first"]):
-            refused: httpx.Response = await subscribe("https://attacker.example/x", who)
-            assert refused.status_code == 422, refused.text
-            assert "attacker.example is not a push service" in refused.json()["message"]
-            assert "push_hosts" in refused.json()["message"]
-        assert await runtime.store.list_push_subscriptions() == []
-        apple: str = "https://web.push.apple.com/"
-        for endpoint, who in (
-            (apple + "mac", f"Bearer {TOKEN}"),
-            (apple + "first", phones["first"]),
-            ("https://fcm.googleapis.com/fcm/send/first-too", phones["first"]),
-            ("https://updates.push.services.mozilla.com/wpush/v2/second", phones["second"]),
-        ):
-            assert (await subscribe(endpoint, who)).status_code == 201, endpoint
-        owned: dict[str, str | None] = {s.endpoint: s.phone_id for s in await runtime.store.list_push_subscriptions()}
-        first_id: str | None = owned[apple + "first"]
-        assert first_id is not None and owned[apple + "mac"] is None
-        assert owned["https://fcm.googleapis.com/fcm/send/first-too"] == first_id
-        assert (await client.delete(f"/phone/phones/{first_id}", headers=mac)).status_code == 204
-        assert sorted(s.endpoint for s in await runtime.store.list_push_subscriptions()) == [
-            "https://updates.push.services.mozilla.com/wpush/v2/second",
-            apple + "mac",
-        ]
-
-
-def _browser_keys() -> dict[str, str]:
-    """The keys of a new subscription, as ``PushSubscription.toJSON()`` gives them."""
-    point: bytes = (
-        ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
-    )
-    return {
-        "p256dh": base64.urlsafe_b64encode(point).decode("ascii"),
-        "auth": base64.urlsafe_b64encode(b"0123456789abcdef").decode("ascii"),
-    }
-
-
-async def test_a_key_changes_only_its_own_push_subscriptions(own_home: Path) -> None:
-    """Item 3727: a phone's key deleted or took over any subscription by its endpoint. It changes only those it
-    registered, the installation's token those of no phone, and another's is answered as one that is not there."""
-    async with _served(own_home, _untold) as (client, _, runtime):
-        first: dict[str, str] = {"Authorization": f"Bearer {await _phone_key(client)}"}
-        second: dict[str, str] = {"Authorization": f"Bearer {await _phone_key(client)}"}
-        mac: dict[str, str] = {"Authorization": f"Bearer {TOKEN}"}
-        of_first: str = "https://web.push.apple.com/SECRET-of-first"
-        of_mac: str = "https://web.push.apple.com/SECRET-of-mac"
-        of_none: str = "https://web.push.apple.com/SECRET-of-none"
-
-        async def subscribe(endpoint: str, who: dict[str, str]) -> httpx.Response:
-            return await client.post(
-                "/push/subscriptions", json={"endpoint": endpoint, "keys": _browser_keys()}, headers=who
-            )
-
-        async def unsubscribe(endpoint: str, who: dict[str, str]) -> httpx.Response:
-            return await client.delete("/push/subscriptions", params={"endpoint": endpoint}, headers=who)
-
-        assert (await subscribe(of_first, first)).status_code == 201
-        assert (await subscribe(of_mac, mac)).status_code == 201
-        kept: list[PushSubscription] = await runtime.store.list_push_subscriptions()
-        absent: httpx.Response = await unsubscribe(of_none, second)
-        assert absent.status_code == 404, absent.text
-        for endpoint, who in ((of_first, second), (of_mac, second), (of_first, mac)):
-            refused: httpx.Response = await unsubscribe(endpoint, who)
-            assert (refused.status_code, refused.json()) == (404, absent.json()), refused.text
-            taken: httpx.Response = await subscribe(endpoint, who)
-            assert taken.status_code == 409, taken.text
-            assert "SECRET" not in taken.text
-        assert await runtime.store.list_push_subscriptions() == kept
-        foreign: httpx.Response = await subscribe("https://attacker.example/SECRET-of-first", second)
-        assert foreign.status_code == 422 and "SECRET" not in foreign.text, foreign.text
-        for endpoint, who in ((of_first, first), (of_mac, mac)):
-            assert (await subscribe(endpoint, who)).status_code == 201
-        renewed: list[PushSubscription] = await runtime.store.list_push_subscriptions()
-        assert [(s.endpoint, s.phone_id, s.created_at) for s in renewed] == [
-            (s.endpoint, s.phone_id, s.created_at) for s in kept
-        ]
-        assert all(new.p256dh != old.p256dh for new, old in zip(renewed, kept, strict=True))
-        for endpoint, who in ((of_first, first), (of_mac, mac)):
-            assert (await unsubscribe(endpoint, who)).status_code == 204
-        assert await runtime.store.list_push_subscriptions() == []
 
 
 async def test_a_phone_switches_free_mode_on_only_confirmed_and_the_mac_is_told(own_home: Path) -> None:

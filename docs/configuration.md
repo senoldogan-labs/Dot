@@ -26,10 +26,10 @@ logs), `DOT_CHROME_DIR` (where your own Chrome keeps its profiles, which Dot rea
 | `config.toml`                                    | your settings                                                        |
 | `.env`                                           | API keys (mode 0600)                                                 |
 | `dot.sqlite3`                                    | runs, events, conversations, notes, schedules, rules, approvals      |
-| `api-token`                                      | the bearer token of the web UI and the API (mode 0600)               |
+| `api-token`                                      | the bearer token of the API (mode 0600)                              |
 | `hooks.json`                                     | left by the removed webhook routines (item 3260): nothing reads it now; delete it by hand when you no longer want the secrets it holds |
 | `phones.json`                                    | the phones paired with a code: names, dates and the SHA-256 of each one's key, never the key (mode 0600, item 670) |
-| `vapid-key.pem`                                  | the daemon's web push key pair, made on its first start (see [Dot on the phone](phone.md#dot-on-the-phone)) |
+| `vapid-key.pem`                                  | left by the removed web push (item 3853): nothing reads it; delete it by hand |
 | `workspace/`                                     | the working directory of the shell and the file tools                |
 | `skills/`, `plugins/`                            | skills and plugins Dot always reads (more via `[skills]`/`[plugins]` dirs) |
 | `plugins-data/`                                  | each plugin's own files, its `${CLAUDE_PLUGIN_DATA}` (`plugins-data/<name>`) |
@@ -41,12 +41,11 @@ logs), `DOT_CHROME_DIR` (where your own Chrome keeps its profiles, which Dot rea
 | `connected-servers.json`                         | the MCP servers you added in Settings › Connect apps, by address or command |
 | `mcp-sign-ins/`                                  | what signing in to those servers gave: tokens and client (mode 0600) |
 | `opencode/`                                      | the OpenCode server Dot starts, the chats' sessions, the free models |
-| `themes/`                                        | your own themes, one theme file each (Settings › Appearance)         |
+| `themes/`                                        | left by the removed web interface (item 3853): nothing reads it; delete it by hand |
 | `browser-profile/`                               | the Default profile of Dot's Chrome, the browser tools' own          |
 | `browser-incognito/`                             | the Incognito profile of Dot's Chrome, emptied as Chrome starts and closes |
 | `browser-profiles/`                              | the profiles of Dot's Chrome added in Settings › Browser, one folder each |
 | `meetings-profile/`                              | left by an older Dot that joined calls: Dot no longer opens it and runs cannot read it; delete it: Dot's own Google account may still be signed in there (item 2712) |
-| `looks/`                                         | Quick Look's drawings of the Office files the panel showed, and copies of the web pages it showed (item 1077) |
 | `screenshots/`, `downloads/`                     | what the tools capture and download                                  |
 | `undo/`                                          | journals of the file changes of runs, for `dotx undo`                |
 | `daemon.pid`                                     | held while a daemon runs; a second daemon is refused                 |
@@ -202,7 +201,7 @@ The version 11 upgrade (item 2988) adds indexes so Dot spends less time looking 
 It keeps every row; the first start makes the usual copy before building the indexes.
 
 Logs are structured and go to `~/Library/Logs/Dot/dotx.log` (another folder with `DOT_LOG_DIR`: `dotx service status`
-names the one in use, and the sign-in screen of a daemon that could not answer points to it); at 10 MB it is moved to
+names the one in use); at 10 MB it is moved to
 `dotx.log.1` (the one before is dropped) and a new one is started (two processes that find it full together take
 turns). A thread of the process writes the lines, in the order they were logged, so a disk slow to take one holds no
 run and no screen; the lines still waiting are written before the process exits (a process killed outright loses them).

@@ -1,6 +1,6 @@
 """The questions a run asks the user (``ask_user``): the options a question offers, as it stores them, and the one text
 that answers it. Choosing options is a way of writing that text: the labels chosen, joined, then what the user wrote on
-a line of its own. The page composes it the same way (``static/js/approvals.js``)."""
+a line of its own. The phone composes it the same way."""
 
 from collections.abc import Sequence
 from typing import Annotated

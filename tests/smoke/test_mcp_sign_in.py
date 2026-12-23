@@ -1,17 +1,13 @@
-"""MCP servers on Settings › Connect apps (items 279 and 316), for real: an MCP server that is its own authorization
-server, served in this process (the MCP library's own, with a provider that says yes to every sign-in), and Dot's own
-server in front of a runtime. Added by its address, the server asks for a sign-in: the page the add answers with is
-followed as a browser would, to Dot's ``/oauth/callback``, and the server is then offered to runs with its tool, kept
-with its sign-in (readable by the owner alone) and connected again at the next start, its token renewed once it ran out.
-A server whose sign-in is gone is left out with words that send the owner to Settings › Connect apps; Remove forgets the
-server and its sign-in. A server open to all is added without a sign-in, and a bad name, a page of another address and a
-stray callback are refused. The Connectors page itself, in a real headless Chrome, wide and light and on a phone and
-dark: the server of Dot's config with its tools and where it is set up, one added by its address, signed in to on the
-page that opens, and removed.
+"""The connected MCP servers (items 279 and 316), for real: an MCP server that is its own authorization server, served
+in this process (the MCP library's own, with a provider that says yes to every sign-in), and Dot's own server in front
+of a runtime. Added by its address, the server asks for a sign-in: the page the add answers with is followed as a
+browser would, to Dot's ``/oauth/callback``, and the server is then offered to runs with its tool, kept with its sign-in
+(readable by the owner alone) and connected again at the next start, its token renewed once it ran out. A server whose
+sign-in is gone is left out with words that send the owner to Settings › Connect apps; Remove forgets the server and its
+sign-in. A server open to all is added without a sign-in, and a bad name, a page of another address and a stray callback
+are refused.
 
-Nothing is mocked but macOS's answers on the page's other sections: real HTTP servers on free ports and the real client
-library.
-"""
+Nothing is mocked but macOS's answers: real HTTP servers on free ports and the real client library."""
 
 import asyncio
 import json
@@ -41,13 +37,11 @@ from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
 from mcp.server.mcpserver import MCPServer
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from mcp.types import CallToolResult, TextContent
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 from pydantic import AnyUrl
 from starlette.types import ASGIApp
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
-from dotagent.connections import mac
 from dotagent.core.paths import connected_servers_path, env_file_path
 from dotagent.evals import EVAL_SOURCE
 from dotagent.evals.runner import SCRIPTED_MODEL
@@ -61,11 +55,10 @@ from dotagent.mcp.signin import SIGN_IN_AGAIN, kept_sign_in, read_sign_in, sign_
 from dotagent.mcp.types import McpTool
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.secrets import parse_env_file
-from dotagent.server import routes_connections, routes_mcp
+from dotagent.server import routes_mcp
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import EventRecord, RunRecord
 from dotagent.tools.meta import FINISH_TOOL
 
@@ -827,108 +820,3 @@ async def test_a_phone_adds_a_service_of_the_list_signs_in_on_its_own_and_is_sen
         assert stored.redirect_uri == f"{PHONE_ORIGIN}/oauth/callback"
         removed: httpx.Response = await client.delete("/api/mcp/servers/phoned", headers=phone)
         assert removed.status_code == 200, removed.text
-
-
-def _server_row(page: Page, name: str) -> Locator:
-    return page.locator(f".plugin-server[data-server='{name}']")
-
-
-async def _added_open(world: _World) -> None:
-    """The server open to all, added from the Connectors page's API, as the test that adds it leaves it: main's macOS
-    jobs run this browser test without that one (``--macos-smoke-only``, item 2714), so it adds the server itself when
-    it is not there."""
-    async with _client(world) as client:
-        listed: httpx.Response = await client.get("/api/mcp/servers")
-        if "open" in [view["name"] for view in listed.json()["servers"]]:
-            return
-        added: httpx.Response = await client.post(
-            "/api/mcp/servers",
-            json={"service": None, "name": "open", "address": f"{world.open}/mcp", "origin": world.dot},
-        )
-        assert added.status_code == 200, added.text
-        await _ready(client, "open")
-
-
-@pytest.mark.browser
-async def test_plugins_lists_adds_signs_in_to_and_removes_mcp_servers(
-    world: _World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # The page's other sections ask macOS about its applications: here every one is allowed, and none is asked.
-    monkeypatch.setattr(mac, "automation_state", lambda bundle_id: "allowed")
-    monkeypatch.setattr(mac, "installed_app", lambda bundle_id: Path("/Applications") / bundle_id)
-    monkeypatch.setattr(routes_connections, "CLOUD_STORAGE", tmp_path / "CloudStorage")
-    port: int = int(world.dot.rpartition(":")[2])
-    await _added_open(world)
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=world.runtime.config.browser.channel, headless=True)
-        try:
-            page: Page = await browser.new_page(
-                viewport={"width": 1280, "height": 860}, color_scheme="light", reduced_motion="reduce"
-            )
-            await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
-            await page.goto(ui_url("127.0.0.1", port, TOKEN))
-            await page.goto(f"{world.dot}/#/customize/connectors")
-            # The page opens on Popular (item 1000); All lists every service.
-            await page.locator("[data-chip='all']").click()
-            fixture: Locator = _server_row(page, "fixture")
-            # The fixture server is a Python process of its own, which a busy runner may take longer than 5 s to start.
-            await expect(fixture.locator(".badge:not([data-experimental])")).to_have_text("Ready", timeout=30_000)
-            await expect(fixture).to_contain_text("Set up in Dot's settings file; remove it there.")
-            await expect(fixture).to_contain_text("10 actions: ")
-            await expect(fixture.get_by_role("button")).to_have_count(0)
-            # The server added by the API before is the Connectors page's own: it can be removed.
-            await expect(_server_row(page, "open").get_by_role("button", name="Remove")).to_be_visible()
-            await expect(page.locator(".plugin-tile[data-plugin='notion'] .chip")).to_have_text("Sign in")
-            await expect(page.locator(".plugin-tile[data-plugin='deepwiki'] .chip")).to_have_text("Open to all")
-            # Added by its address, from the dialog of Add server (item 615): it asks for a sign-in, which happens on
-            # the page that opens, and comes back here.
-            await page.locator(".customize-hero").get_by_role("button", name="Add connected app").click()
-            adding: Locator = page.get_by_role("dialog", name="Add your own connected app")
-            await adding.get_by_label("Name of the connected app").fill("signed")
-            await adding.get_by_label("Address or command").fill(f"{world.signed}/mcp")
-            await adding.get_by_role("button", name="Add", exact=True).click()
-            await expect(adding).to_have_count(0)
-            signed: Locator = _server_row(page, "signed")
-            await expect(signed.locator(".badge:not([data-experimental])")).to_have_text("Waiting for your sign-in")
-            # The page asks every 2 s how the server stands; a dialog opened meanwhile keeps its field, its focus and
-            # its words (review A3: each asking drew the page anew and took the focus from a field in it).
-            await page.locator(".customize-hero").get_by_role("button", name="Add connected app").click()
-            typing: Locator = adding.get_by_label("Name of the connected app")
-            await typing.fill("typing")
-            await page.wait_for_timeout(2600)
-            await expect(typing).to_be_focused()
-            await expect(typing).to_have_value("typing")
-            await page.keyboard.press("Escape")
-            await page.get_by_role("button", name="Discard").click()
-            await expect(adding).to_have_count(0)
-            async with page.context.expect_page() as opened:
-                await signed.get_by_role("link", name="Open the sign-in page").click()
-            sign_in: Page = await opened.value
-            await sign_in.wait_for_load_state()
-            await expect(sign_in.locator("h1")).to_have_text("Back from signed")
-            await sign_in.close()
-            await expect(signed.locator(".badge:not([data-experimental])")).to_have_text(
-                "Ready", timeout=READY_WITHIN_S * 1000
-            )
-            await expect(signed).to_contain_text("1 action: whoami")
-            await expect(signed.get_by_role("button", name="Authorize")).to_be_visible()
-            await expect(page.get_by_label("Name of the connected app")).to_have_count(0)
-            await page.screenshot(path=str(tmp_path / "connect-mcp-1280-light.png"), full_page=True)
-            # Removed, after a yes.
-            await _server_row(page, "open").get_by_role("button", name="Remove").click()
-            await page.get_by_role("button", name="Remove", exact=True).last.click()
-            await expect(_server_row(page, "open")).to_have_count(0)
-            assert "open" not in world.runtime.mcp.connected()
-            # On a phone, a long address breaks rather than widen the page.
-            phone: Page = await browser.new_page(
-                viewport={"width": 390, "height": 860}, color_scheme="dark", reduced_motion="reduce"
-            )
-            await phone.add_init_script("sessionStorage.setItem('dot.opened', '1')")
-            await phone.goto(ui_url("127.0.0.1", port, TOKEN))
-            await phone.goto(f"{world.dot}/#/customize/connectors")
-            await expect(_server_row(phone, "signed").locator(".badge:not([data-experimental])")).to_have_text("Ready")
-            wide: bool = await phone.evaluate("document.documentElement.scrollWidth > window.innerWidth")
-            assert not wide
-            await phone.screenshot(path=str(tmp_path / "connect-mcp-390-dark.png"), full_page=True)
-        finally:
-            await browser.close()

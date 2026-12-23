@@ -156,11 +156,6 @@ class Reactions:
         await self._runtime.store.get_run(run_id)
         return await self._runtime.store.message_reactions(run_id, message)
 
-    async def of_chat(self, thread_id: str) -> list[ReactionRecord]:
-        """The reactions that stand on the messages of a chat; 404 for no such chat."""
-        await self._runtime.store.get_thread(thread_id)
-        return await self._runtime.store.thread_reactions(thread_id)
-
     # ----- pressing ------------------------------------------------------------------------------
 
     async def add(self, run_id: str, message: str, reaction: ReactionName) -> ReactionOutcome:

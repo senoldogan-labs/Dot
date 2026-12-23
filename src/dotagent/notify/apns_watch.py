@@ -1,4 +1,4 @@
-"""What Dot's iPhone app hears of the daemon (item 997): the events the web app's Web Push tells as alerts, and the
+"""What Dot's iPhone app hears of the daemon (item 997): the events told as alerts, and the
 one Live Activity of the phone, a row for each run of the owner's (item 1093).
 
 A run of the owner's (no run delegated it, and no schedule, watcher, own initiative or reply started it) is a row of
@@ -90,7 +90,7 @@ log = get_logger(__name__)
 # The app gave the token of the Live Activity (``POST /api/phone/apns/activity``), a live event of Dot's own: the
 # activity is told the rows as they stand now, which changed while the token was on its way.
 LIVE_REGISTERED_EVENT: str = "live_activity_registered"
-# What the app hears: the alerts of Web Push, a run's start, an answer that lets a waiting run work again, and a Live
+# What the app hears: the alerts, a run's start, an answer that lets a waiting run work again, and a Live
 # Activity's token.
 APNS_KINDS: frozenset[str] = frozenset(
     {*PUSH_KINDS, *PROGRESS_KINDS, "run_started", "approval_decided", LIVE_REGISTERED_EVENT}
@@ -676,7 +676,7 @@ class ApnsWatch:
             await self._start_where_none_shows(now)
 
     async def on_event(self, event: EventRecord, now: float) -> None:
-        """Send what ``event`` says: an alert as Web Push would, and the change of the run's row."""
+        """Send what ``event`` says: an alert, and the change of the run's row."""
         if event.kind == LIVE_REGISTERED_EVENT:
             await self._on_live_registered(now)
             return

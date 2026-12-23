@@ -10,12 +10,10 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from pathlib import Path
 
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 from pydantic import ValidationError
 
 from dotagent.agent.manager import RunManager
@@ -34,8 +32,6 @@ from dotagent.proactive.todos import OWNER_SOURCE, add_todo, note_look, read_ini
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
-from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.endings import (
     PREFIX_EMERGENCY_STOP,
     RESULT_EMERGENCY_STOPPED,
@@ -306,108 +302,6 @@ async def test_the_owner_switches_it_and_keeps_the_list_through_the_api(
             back: httpx.Response = await client.post(f"/api/initiative/todos/{todo['id']}/again")
             assert [(item["status"], item["attempts"]) for item in back.json()["todos"]] == [("open", 0)]
             assert (await client.post("/api/initiative/todos/todo_nope/drop")).status_code == 404
-
-
-@asynccontextmanager
-async def _served(runtime: Runtime, manager: RunManager) -> AsyncIterator[int]:
-    """The daemon's server on a free port of this Mac, for a browser."""
-    stopping: asyncio.Event = asyncio.Event()
-    listener = bind_listener("127.0.0.1", 0)
-    port: int = listener.getsockname()[1]
-    context: ServerContext = ServerContext(
-        runtime=runtime,
-        manager=manager,
-        scheduler=None,
-        token=_TOKEN,
-        host="127.0.0.1",
-        port=port,
-        started_at=time.time(),
-        stopping=stopping,
-    )
-    server: DotServer = DotServer(serving_config(create_app(context)), stopping)
-    serving: asyncio.Task[None] = asyncio.create_task(server.serve(sockets=[listener]))
-    while not server.started:
-        assert not serving.done(), "the server stopped while starting"
-        await asyncio.sleep(0.05)
-    try:
-        yield port
-    finally:
-        server.should_exit = True
-        stopping.set()
-        await serving
-
-
-@pytest.mark.browser
-async def test_the_card_on_schedules_switches_it_and_keeps_the_list(login_env: dict[str, str], tmp_path: Path) -> None:
-    async with (
-        _dot(login_env, [], retry_under_tokens=5_000_000) as (runtime, manager),
-        _served(runtime, manager) as port,
-    ):
-        await add_todo(
-            runtime.store, "Summarise the open pull requests", "They review them on Mondays", "run", None, False
-        )
-        async with async_playwright() as playwright:
-            browser: Browser = await playwright.chromium.launch()
-            try:
-                for width, height in ((1280, 900), (390, 844)):
-                    page: Page = await browser.new_page(viewport={"width": width, "height": height})
-                    await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
-                    await page.goto(ui_url("127.0.0.1", port, _TOKEN))
-                    await page.goto(f"http://127.0.0.1:{port}/#/schedules")
-                    card: Locator = page.locator("[data-initiative]")
-                    switch: Locator = card.get_by_role("switch", name="Work on its own while the Mac is idle")
-                    await expect(switch).to_be_enabled(timeout=15000)
-                    if await switch.get_attribute("aria-checked") == "false":
-                        await expect(card.locator(".panel-head .hint")).to_have_text("Off")
-                        # It says the mode its runs start in (item 756).
-                        await expect(card.locator(".watcher-lead")).to_contain_text(
-                            "asking only before a message, a post or a release"
-                        )
-                        # The model that decides and what a costly try comes to (item 916).
-                        judge: Locator = card.locator(".initiative-judge")
-                        await expect(judge).to_contain_text("It decides what is worth doing on the default model.")
-                        await expect(judge).to_contain_text("Work that gets done is never cut for what it spends")
-                        await expect(judge).to_contain_text("over 5 million word pieces")
-                        await expect(judge.get_by_role("link")).to_have_count(0)
-                        await switch.click()
-                    await expect(switch).to_have_attribute("aria-checked", "true")
-                    found: Locator = card.locator("[data-status=open]", has_text="Summarise the open pull requests")
-                    await expect(found).to_contain_text("They review them on Mondays")
-                    title: str = f"Water the plants of the {width} window"
-                    await card.get_by_role("textbox", name="A thing for Dot's list").fill(title)
-                    await card.get_by_role("button", name="Add").click()
-                    added: Locator = card.locator(".list-row", has_text=title)
-                    await expect(added).to_have_attribute("data-status", "open")
-                    await expect(card.locator(".panel-head .hint")).to_have_text("On · 2 to do")
-                    await page.screenshot(path=str(tmp_path / f"initiative-{width}.png"), full_page=True)
-                    await added.get_by_role("button", name=f"Take {title} off the list").click()
-                    await expect(added).to_have_attribute("data-status", "dropped")
-                    await added.get_by_role("button", name=f"Put {title} back on the list").click()
-                    await expect(added).to_have_attribute("data-status", "open")
-                    # Let go again, so that the next window counts its own thing beside the run's.
-                    await added.get_by_role("button", name=f"Take {title} off the list").click()
-                    await expect(added).to_have_attribute("data-status", "dropped")
-                    # Its title folds the rest away, the switch and the count staying in sight, and the fold is kept
-                    # through a reload.
-                    fold: Locator = card.get_by_role("button", name="On its own", exact=True)
-                    await expect(fold).to_have_attribute("aria-expanded", "true")
-                    await expect(fold.locator(".chev")).to_have_css("transform", "matrix(0, 1, -1, 0, 0, 0)")
-                    await fold.click()
-                    await expect(fold).to_have_attribute("aria-expanded", "false")
-                    # The chevron points to the side folded, down open, as every fold's does.
-                    await expect(fold.locator(".chev")).to_have_css("transform", "none")
-                    await expect(card.locator(".initiative-list")).to_be_hidden()
-                    await expect(card.get_by_role("textbox", name="A thing for Dot's list")).to_be_hidden()
-                    await expect(switch).to_be_visible()
-                    await expect(card.locator(".panel-head .hint")).to_have_text("On · 1 to do")
-                    await page.screenshot(path=str(tmp_path / f"initiative-folded-{width}.png"), full_page=True)
-                    await page.reload()
-                    await expect(fold).to_have_attribute("aria-expanded", "false", timeout=15000)
-                    await fold.click()
-                    await expect(card.locator(".initiative-list")).to_be_visible()
-                    await page.close()
-            finally:
-                await browser.close()
 
 
 async def test_the_record_of_a_look_quotes_no_words_a_third_party_wrote(login_env: dict[str, str]) -> None:

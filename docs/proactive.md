@@ -423,24 +423,10 @@ item 1207) and Dot's own health (the nightly report and the check after an updat
 url, kind, subject)` in `dotagent/notify/owner.py`: a title, a line or two of text, the route of Dot's own pages that a tap opens
 (`#/runs/<id>`; an address of anything else is refused, so that nobody whose words are in a tell can send you
 elsewhere) and which kind of tell it is (`brief`, `checkin`, `watcher` with the watcher's id, `initiative`, `system`). It is an event of Dot itself, `owner_told`, live only like the other notices (see [The
-daemon](daemon.md#the-daemon-the-web-ui-and-the-service)): the web push sends it to every subscribed phone, the page
-shows it as a desktop notification where those are on, and the channel router of [Channels](channels.md) (item 582)
+daemon](daemon.md#the-daemon-and-the-service)): Apple's push service tells every paired phone of it, and the channel
+router of [Channels](channels.md) (item 582)
 sends it into your conversation with yourself while iMessage is on and a number is paired; any way to reach you added
-later listens for the same event. The event is not stored: what is kept is the run it opens, and a line of the ledger
-below.
-
-**What you do with a tell** (item 1743). Each tell that goes out, and the end of a run or of a schedule's run that the
-phone is told of, is kept as a `tell_sent` line (its kind, its subject and its route, nothing of its words; the events
-table under the pseudo-run `_tells`, no table of its own), and what you do with it as `tell_response` lines. Within half an hour
-(`TELL_WINDOW_S`) of the tell, it is **acted on** when you wrote in the chat its route opens or put a reaction there, **opened**
-when you opened that chat (the page marks it seen, from any device, which is what the daemon watches), **dismissed** when you
-closed its notification unopened (the page reports a desktop notification closed without a click; a push closed on a phone
-is reported through a window of Dot that is open, and is otherwise counted as ignored), **ignored** when the half hour ended
-with none of these, and **pending** while it runs. A tell whose route is not a chat (the schedules page, the phone's
-settings) cannot be seen opened: it is counted apart (`unmeasured`) and left out of the share. *Precision* is the share of the
-tells opened or acted on among those whose half hour has ended. `GET /api/tells` answers the last 30 days per kind and subject
-(a watcher's id), and Scheduled tasks shows it: a line in each watcher's row and the panel **What you do with its tells**
-under Dot's own initiative. It only counts; nothing Dot tells, and no cap of a watcher, changes by it.
+later listens for the same event. The event is not stored: what is kept is the run it opens.
 
 **On iMessage** a tell is one message, marked with a zero-width space, of the title (a title Dot gives in your
 language, item 918), a colon, the text and the link to the page it opens
@@ -454,8 +440,7 @@ mark
 seconds (`ASKS_APART_S`, the pace of its other lines): a watcher that tells several things in a row is told as its
 first one, and the rest as one message when the twenty seconds are over, *Bank mail: and 3 more*, which links to the
 newest. A tell that waited alone goes as itself. With iMessage off, or no number paired, nothing is sent there, and a
-tell that was held when it was switched off is let go; the phone's push and the page's notification are not changed by
-it.
+tell that was held when it was switched off is let go; the phone's push is not changed by it.
 
 ## The API
 
@@ -468,8 +453,6 @@ it.
 | `PATCH /api/watchers/{id}` | change the whole of its choices, as for a new one; what it handled is kept unless its kind, its account or its check changed, and one switched on again looks at once (404 for none) |
 | `DELETE /api/watchers/{id}` | delete it; answers what was deleted; the chats of the runs it started stay (404 for none) |
 | `POST /api/watchers/{id}/try` | Check now: one look at once, whatever its time: `{"outcome": {"first", "found", "told", "summary", "error"}, "watcher": …}`; a look that fails answers 200 with the failure in `outcome.error`, and `found` and `told` say how far it came (404 for none; 409 for a watcher switched off, while `[watchers] enabled` is false and while the emergency stop is engaged) |
-| `GET /api/tells` | what you did with the tells of the last 30 days (item 1743): `days`, `window_s` (1800), and `rows`, one per kind (`brief`, `checkin`, `watcher`, `initiative`, `run_end`, `schedule_end`, `system`) and subject (a watcher's id, else empty), each with `counts`: `sent`, `acted`, `opened`, `dismissed`, `ignored`, `pending`, `unmeasured` and `precision` (`null` with no tell answered) |
-| `POST /api/tells/dismissed` | a notification of the newest tell of a route was closed unopened: `{"route", "via": "app" \| "desktop" \| "push"}`; answers `{"recorded"}`, false when no tell of that route went out in the last half hour or it already had an answer |
 | `GET /api/initiative` | Dot's own initiative (item 715): `enabled`, `looked_at` (its last look for work), `idle_readable` (whether macOS says how long the Mac has been idle; without it nothing starts, and the card says so), `approvals` (the mode its runs start in, `[initiative] approvals`, which the card says: item 756), `peak_hours_utc`
 (item 826) and `costly_tokens`
 (`[initiative] retry_under_tokens`, item 916), and `todos`, what is being done and to do, then what was done or let go in the last two weeks, each with `id`, `title`, `why`, `source` (`owner` or `run`), `status`, `attempts`, `run_id`, `note` and `updated_at` |

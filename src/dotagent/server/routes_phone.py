@@ -4,14 +4,14 @@ that hold one, with their removal (the installation's token alone reaches these,
 ``needs_main_token``; a phone's key removes itself alone, ``DELETE /phone/self``, item 3658). The code and the keys are
 never logged.
 Setting up Tailscale for it, and keeping the Mac awake while it charges (item 271); Tailscale opened for its install or
-its sign-in, and the QR codes a phone's camera opens (item 421), among them the one that opens Dot Next and pairs it
-with the code on screen."""
+its sign-in, and the QR code a phone's camera opens (item 421), which opens Dot Next and pairs it with the code on
+screen."""
 
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Coroutine
 from functools import partial
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request, Response
@@ -64,7 +64,7 @@ from dotagent.server.views import (
     PhoneDeviceView,
     PhoneView,
 )
-from dotagent.tailnet import DOWNLOAD_PAGE, TailnetState, open_tailscale, serve_daemon, tailnet_state
+from dotagent.tailnet import TailnetState, open_tailscale, serve_daemon, tailnet_state
 
 log = get_logger(__name__)
 
@@ -129,20 +129,6 @@ async def _open_tailscale_app(ctx: ServerContext) -> PhoneView:
     await open_tailscale(state.installed)
     log.info("phone_tailscale_opened", installed=state.installed)
     return await _view(ctx)
-
-
-async def _phone_qr(ctx: ServerContext, code: Literal["tailscale", "dot"]) -> Response:
-    running: tuple[str, ...] = tuple(ctx.runtime.config.server.reach)
-    if code == "dot" and not running:
-        raise PhoneSetupError("Dot answers to no name on a tailnet yet: set it up in Settings › Devices first", {})
-    text: str = DOWNLOAD_PAGE if code == "tailscale" else f"https://{running[0]}/"
-    # Core Image makes it: imported here, on the event loop's thread, before a worker draws it (the module binds its
-    # transform as it loads, which two workers at once must not do), and so that the server loads where Core Image
-    # is not (item 1270).
-    from dotagent.qr import qr_png
-
-    png: bytes = await asyncio.to_thread(qr_png, text)
-    return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 async def _pair_qr(ctx: ServerContext, current: PairingCode | None, http: Request) -> Response:
@@ -463,12 +449,6 @@ def _add_phone_reach(
         (item 421)."""
         return await _open_tailscale_app(ctx)
 
-    @router.get("/phone/qr/{code}")
-    async def phone_qr(code: Literal["tailscale", "dot"]) -> Response:
-        """A QR code a phone's camera opens (item 421): Tailscale's download page, or Dot's address on the tailnet once
-        the daemon answers to it (422 before)."""
-        return await _phone_qr(ctx, code)
-
     @router.get("/phone/pair-qr")
     async def pair_qr(http: Request) -> Response:
         """A QR code of ``dotnext://pair?host=<Dot's address>&code=<the code on screen>``: the iPhone's camera opens Dot
@@ -507,9 +487,9 @@ def _add_phone_pairing(router: APIRouter, ctx: ServerContext, phones: PairedPhon
     @router.delete("/phone/phones/{phone_id}", status_code=204)
     async def remove_phone(phone_id: str) -> Response:
         """Remove a phone: its key is refused from now on, and its streams that are open end (item 670), its Face ID key
-        and the passkeys it confirmed answer no payment, and its APNs device and the web push subscriptions its key
-        registered go (item 1311), and its performance record (item 1926). A step that fails answers 500, and removing
-        it again runs every step (item 3658)."""
+        and the passkeys it confirmed answer no payment, and its APNs device, the web push subscriptions an older Dot
+        kept for its key (item 1311) and its performance record (item 1926) go. A step that fails answers 500, and
+        removing it again runs every step (item 3658)."""
         return await _remove_phone(ctx, phones, phone_id)
 
     @router.delete("/phone/self", status_code=204)

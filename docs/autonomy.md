@@ -5,31 +5,31 @@ other, so every mix works. Each has a default in the configuration, and a single
 
 | Switch    | Values                              | Default | Configuration                        | One run                                                                                  |
 | --------- | ----------------------------------- | ------- | ------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Approvals | `supervised`, `ask`, `auto`, `yolo` | `ask`   | `[policy] approvals`                 | `--approvals`, `--auto-approve`, `--yolo`; `approvals` of `POST /api/runs`; the composer |
-| Goal mode | on, off                             | on for a task or research run, off for a chat | `[agent] goal_mode`, `goal_patience` (4) | `--goal-mode`, `--no-goal-mode`; `goal_mode` of `POST /api/runs`; the composer |
+| Approvals | `supervised`, `ask`, `auto`, `yolo` | `ask`   | `[policy] approvals`                 | `--approvals`, `--auto-approve`, `--yolo`; `approvals` of `POST /api/runs`; the phone's chat settings |
+| Goal mode | on, off                             | on for a task or research run, off for a chat | `[agent] goal_mode`, `goal_patience` (4) | `--goal-mode`, `--no-goal-mode`; `goal_mode` of `POST /api/runs`; the phone's chat settings |
 | Proof checks | commands with a time limit       | none    | none                                 | `--proof`, `--proof-timeout`; `proof` of `POST /api/runs` |
 
-`GET /api/status` reports the configured defaults. A run keeps the values it was started with; the run page and the
-facts under More on its side panel show them. The composer of the web UI sends nothing for a picker you did
-not touch, so the daemon applies its current default. A task or research run starts in goal mode unless you turn it
-off (`--no-goal-mode`, `goal_mode: false`, or the composer switch). Turning it off for a run stands even when its
+`GET /api/status` reports the configured defaults. A run keeps the values it was started with; **This chat** on the
+phone shows its approval mode and model. The phone sends nothing for a setting you did not touch, so the daemon applies
+its current default. A task or research run starts in goal mode unless you turn it
+off (`--no-goal-mode`, `goal_mode: false`, or the **Goal mode** switch). Turning it off for a run stands even when its
 goal asks to keep going until it is done (item 3128); with no choice made for the run, those words turn it on
 (items 132 and 2200, below). A chat never has goal mode. The goal check stands down, and the finish ends as it stands, when the goal holds no task (a greeting, small talk, thanks or a closing, the whole message); a goal with work in it is always checked, so a finish that stops to ask whether to go on is still sent back (item 3579). Approvals stay `ask`
-unless you choose otherwise, and a run is sent back at most `goal_patience` times (4), but one held to your words until its limit (below, item 2200). The `yolo` choice (Ask only to pay) is remembered
-by the browser, and the run page carries a chip for it.
+unless you choose otherwise, and a run is sent back at most `goal_patience` times (4), but one held to your words until
+its limit (below, item 2200). The `yolo` choice (Ask only to pay) is remembered by the phone.
 
 **Approvals** decide who answers a question of the [policy](safety.md#safety), the `ask` outcome of its decision order,
-strictest first (item 398). The composer's Options menu lists them with their icons, under the names in brackets:
+strictest first (item 398). The phone's chat settings list them under the names in brackets:
 
-- `supervised` (Supervised, a lock): you do, and you are also asked before every change the preset lets through: each
+- `supervised` (Supervised): you do, and you are also asked before every change the preset lets through: each
   file the run writes, each command that does more than read (a command the shell guard reads as only reading runs),
   each entry or click in a page or an app, each message, schedule and tool of an MCP server, and what shapes later runs
   (a lasting teammate, a proof check). Reads, the run's own notes and memory notes, and
   what a rule of yours allows go on without a question.
-- `ask` (Auto-accept edits, a pencil; the default): you do. Edits and the routine work the preset allows run without a
+- `ask` (Auto-accept edits; the default): you do. Edits and the routine work the preset allows run without a
   question; the run waits for your answer to what the policy raises, on a card that shows what the action acts on whole
   (a long command wraps and scrolls within the box of code every command of a chat is in, whose copy takes it whole).
-- `auto` (Auto, a shield): the main model does. It is given your instructions (the goal and every
+- `auto` (Auto): the main model does. It is given your instructions (the goal and every
   message you sent to the run: the only authority it recognises), whole or not at all (item 1947): the newest whatever
   its length, then the first and the others, newest first, while together they fit in 60,000 characters. When one does
   not fit, the step comes to you without asking the model, as what it did not read could forbid it: once your messages
@@ -94,9 +94,9 @@ let through, and the record and the event keep it (item 500). A chat leaves the 
 refusal always shows. Every step the policy
 let through keeps what decided it, a question answered or not (item 468, see [Safety](safety.md#safety)), and its row in
 the chat says why it ran when you open it, unless a yolo run did it without asking (item 500); a step refused or handed
-to you has its `policy` event instead. The home's
-**While you were away** counts those automatic answers for what Dot did on its own (your schedules, its
-replies, its agents' work, the commands that ended in the background; item 1424) since you last looked (item 466), when a new chat shows the day (Settings › General › Chat, item 640; see [The daemon](daemon.md)).
+to you has its `policy` event instead. **While you were away** counts those automatic answers for what Dot did on its
+own (your schedules, its replies, its agents' work, the commands that ended in the background; item 1424) since you last
+looked (item 466), on any device (Activity on the phone; see [The daemon](daemon.md)).
 
 **What only yolo waives.** Every question and every hand-off (item 443): the untrusted content's, Dot's own files', the
 preset's and your `ask` rules', money and credentials', a message or a post in your name, a pre-approved spend, and the
@@ -188,13 +188,13 @@ digest as before. Its verdict is one of:
   a firing that asked nothing of you fails as before.
   Any other run at the top of a chat (not a helper, whose need is the run's that asked it)
   whose own finish said what it needs from you, or that left you a card still open (an approval, a question, a step kept
-  for you), ends **done** the same way (item 2070), its end stored as "waiting for the owner" (`owner_wait`): the web and
-  the phone say **Waiting for you** with what it needs, without showing a failure notice, the notice of its end says Dot is waiting
-  for you, and the card stays on the chat; your answer to it carries the work on in that chat, as for any card left for
-  you, and so does a message of yours. A run that asked nothing of you fails as before. With goal mode off, a run at
-  the top of a chat that ends short of its goal and left you a card still open (the questions of its finish, item 2130)
-  ends the same way, but for a run nobody watches (a schedule's firing, a watcher's, Dot's own initiative, a reply),
-  whose follow-ups read its failed end.
+  for you), ends **done** the same way (item 2070), its end stored as "waiting for the owner" (`owner_wait`): the phone
+  says **Waiting for you** with what it needs, without showing a failure notice, the notice of its end says Dot is
+  waiting for you, and the card stays on the chat; your answer to it carries the work on in that chat, as for any card
+  left for you, and so does a message of yours. A run that asked nothing of you fails as before. With goal mode off, a
+  run at the top of a chat that ends short of its goal and left you a card still open (the questions of its finish, item
+  2130) ends the same way, but for a run nobody watches (a schedule's firing, a watcher's, Dot's own initiative, a
+  reply), whose follow-ups read its failed end.
 - `scheduled` (item 675): all the run can do now is done, and what is left waits on something only time brings (a reply
   to what it sent, a payment, a site's review, a moment the goal names), which a run scheduled in the same chat picks
   up. The run ends as done, with the check's words under its answer. The checker is shown the chat's schedules that are
@@ -263,7 +263,8 @@ past `goal_patience`: a `continue` sends it back with the next step to take howe
 ends it, and its last answer then says what it tried and the next step it would take, not an excuse; a `blocked` sends
 it back to take another way `goal_patience` times in a row before it stands, and one that waits on you (a card it left you, what
 its finish asks of you) stands at once. A run with neither limit keeps the `goal_patience` bound. A delegated run keeps its own setting, and a resumed run, one that an
-answer starts and a follow-up on the run's page keep the run's. Whatever the model, every task and research run is told to keep acting while the goal leaves work it can do, not to stop to report progress or to offer what
+answer starts and a follow-up in the run's chat keep the run's. Whatever the model, every task and research run is told
+to keep acting while the goal leaves work it can do, not to stop to report progress or to offer what
 the goal asks for, and to take an ask to keep going at its word. Every run, a chat's too, is told
 that when it hesitates to do what it was asked, or a part of it, it says so at once, with what holds it back and what
 it can do instead, and asks you or goes on with the part it can do, instead of looking into the matter on its own
@@ -294,23 +295,24 @@ mode), nobody answers the agent's own questions
 (`ask_user`) while it works, and `[agent] questions` decides what they do. With `leave` (the default) the question is
 stored as `left`, the timeline shows it where it was asked, and the run goes on with what does not depend on the answer,
 or ends with what it needs in `finish`: each decision as one of its `questions`, a card of its own, anything else in
-`needs_from_user`, neither listed in the answer (item 2130); its status never turns `blocked`. The run's page shows its open questions in the panel at the
-composer's place ([The daemon](daemon.md), item 973), during the run and after it, and `dotx run` prints each one when it is left and lists the open ones after
-the answer. Your answer (`POST /api/approvals/{id}/decision`) goes to the run as your message, "Answer to your
-question “…”: …" (its `steer` event names the question, `question_id`, and the web and the phone show the answer once, on
-the question's own line, item 2332): into the run working there, or else as a new run on it, whose goal is the goal of the run that asked
-with your answer under it (so its goal check and its title keep the task), with the mode, model, reasoning level,
-approval mode and goal mode of the run that asked, and as the agent it ran as, within that agent's bounds (item 482), as
-a resumed run is; the page then opens that run once no other question of the run is open there. A run reads an answer
+`needs_from_user`, neither listed in the answer (item 2130); its status never turns `blocked`. The chat shows its open
+questions ([The daemon](daemon.md), item 973), during the run and after it, and `dotx run` prints each one when it is
+left and lists the open ones after the answer. Your answer (`POST /api/approvals/{id}/decision`) goes to the run as your
+message, "Answer to your question “…”: …" (its `steer` event names the question, `question_id`, and the phone shows the
+answer once, on the question's own line, item 2332): into the run working there, or else as a new run on it, whose goal
+is the goal of the run that asked with your answer under it (so its goal check and its title keep the task), with the
+mode, model, reasoning level, approval mode and goal mode of the run that asked, and as the agent it ran as, within that
+agent's bounds (item 482), as a resumed run is. A run reads an answer
 that comes during its last step before it ends; one that reaches a run that is then stopped or fails stays in the
 conversation as your message, for the next run there. An empty answer is refused. Skip only closes the question, but for a choice card's ✕ while the run that asked
 still works, which tells it to pick itself (item 2457); a left question never expires on its own: besides your answer, it ends when the run asks it again or closes it itself (`close_question`), and a question asked while the run works also when you answer it by writing in the chat instead (item 2683, [The daemon](daemon.md)). With `wait` such a question waits as in a run you watch, for `approval_timeout_s` at most, and writing the answer in the chat wakes it at once (item 3048).
 
-**Questions in a run you watch.** A run you started in any mode but `yolo` (and with free mode off), in the daemon (from the web page, the phone
-or the menu bar), chooses for each question whether it waits for your answer (item 508). One asked with `wait`, which it
+**Questions in a run you watch.** A run you started in any mode but `yolo` (and with free mode off), in the daemon (from
+the phone), chooses for each question whether it waits for your answer (item 508). One asked with `wait`, which it
 uses only when nothing useful can be done until you answer, waits as before, for `approval_timeout_s` at most. Any other
 is left on the chat as above and the run goes on with what does not depend on the answer: its status stays `running`,
-the card waits in the panel at the composer's place (item 973), or in the conversation as its choice card when one of its options is picked (item 2457, [The daemon](daemon.md)), and your answer comes to the run as your instruction at once (a step whose model
+the card waits in the chat (item 973), or in the conversation as its choice card when one of its options is picked (item
+2457, [The daemon](daemon.md)), and your answer comes to the run as your instruction at once (a step whose model
 is still answering is cut short and asked again with it, item 509), clearing no mark of untrusted content, as a waited
 answer does not ([Safety](safety.md#safety)), or, once it has ended, carries the work on as above, in a run that starts
 as untrusted as the run that asked ended. An answer that comes as a run is ending done, after its last step (while its goal is checked), is not lost: it goes to the chat's queue as the answer to its question and starts that continuation once the end is recorded; a run that was stopped, failed or was blocked keeps it in the chat instead, for the next run to find (item 2463). A run does not end as if its question were settled (item 2720, the owner's rule of 2026-12-06): a run at the top of a chat that finishes while a question of its task is still open ends **Waiting for you** (`owner_wait`, with the open questions counted in `pending_questions`), not done, whether or not its finish named the question and with goal mode on or off; the questions of its task are the ones it left and the ones of the runs it goes on from, so the run that the first of two answers started waits too while the second question is open, and your answer starts a run that reads the question and the answer. The owner's Stop ends the run stopped, as always, and a stopped run waits for nobody: the questions it left expire (`decided_by` system, "run … stopped waiting") before its end is told, so the card folds to No longer open and the chat no longer says Waiting for you (item 3580, the owner's report of 2026-12-20). A card the run closed itself, or one that expired, takes no answer: the decision is refused with 409 and starts no run. The same rule holds for Claude Code and OpenCode runs. A run of a message sent with Plan first (your own word for that run, so free mode does not change it, item 1563), and a run of a `dotx` command that works in its own process, which
@@ -351,8 +353,8 @@ what waits for you; its later hand-offs are kept at once, with no new wait, unti
 A kept step is a `left` record with the fingerprint of its action (tool, kind, summary, target, amount, flags, the files
 it changes, the application it opens and, for a page's script, the whole script it runs, item 985; none when its card
 shows less than all of it, a write's text or a cut summary)
-and the time it lapses, `[policy] parked_hours` (72) on: the run's page lists it as "Kept for you" with the questions it
-left, the timeline says so where it was asked, the Activity list shows it among what waits, `dotx run` prints it, and
+and the time it lapses, `[policy] parked_hours` (72) on: the chat shows it as "Kept for you" with the questions it left,
+the timeline says so where it was asked, the Activity list shows it among what waits, `dotx run` prints it, and
 your phone is told when it is kept. The same step, by its fingerprint, is kept once in a chat (the run is told it waits
 already), and at most 20 wait in a chat or the chats of one schedule and 50 in all; past them a hand-off is asked as
 before and refused if nobody answers it. **I did it** tells the conversation that you did the step yourself, "The user
@@ -453,8 +455,8 @@ ladder instead: a nudge; a re-plan, in which the next step may only plan or fini
 (shown your words to the run apart from its steps, as a checkpoint is), given to the model as advice
 (if that model cannot answer, the run stops and says so); a question to you (not in yolo, scheduled, delegated or eval runs, where nobody would answer); and the stop. Twelve steps without
 an alert bring the ladder one rung down again, so a long run is not stopped for hiccups that are hours apart. An alert
-the run answers on its own (the nudge, the re-plan, the second opinion) is listed in the side panel's Set up, not in the
-conversation; the question to you and the stop show in the conversation with what was seen and what was done. The
+the run answers on its own (the nudge, the re-plan, the second opinion) stays out of the conversation; the question to
+you and the stop show in the conversation with what was seen and what was done. The
 ladder is off by default until evals show that it helps.
 
 **Checkpoints of a long run** (item 909). A run that keeps changing its steps without getting closer, or that works on
@@ -465,7 +467,7 @@ as many as fit 28,000 characters, item 1132), and says whether
 the run is still on track: on track, or when it cannot tell, nothing happens (a wrong alarm costs a run that was going
 well); off track, it says why and gives one to three steps back to the goal, which the run is given as a note, and the
 watchdog climbs a rung of its ladder as for a pattern, so a run judged off track again and again is stopped with what it
-tried. The side panel's Set up lists the check as a progress alert (`drift`) with the diagnosis and the steps. A
+tried. The check is kept as a progress alert (`drift`) with the diagnosis and the steps. A
 checkpoint the main model cannot answer, or that cannot call it (its key is missing, item 1939), is skipped and logged
 (`checkpoint_failed`): a run is never stopped for a judge that failed; the consult rung in that case stops the run as
 stalled and says why.
@@ -474,12 +476,12 @@ as the judge read what the run read, even after your steer cleared the mark.
 This is the Watchdog of DeepSeek Harness's Super-agent design (2026-11-01), which judges whether each worker makes
 substantive progress or drifts from its goal: in the owner's Dot no progress alert had fired in four days, while runs
 of 130 to 230 tool calls ran on, one for an hour until it was stopped by hand. Give a run a goal that can be checked,
-and keep an eye on the token count of a long one (`--verbose`, or the facts under More on the side panel).
+and keep an eye on the token count of a long one (`--verbose`, or **This chat** on the phone).
 
 **Resuming a run that was cut off.** A run that a crash, a restart or a shutdown of the daemon cut off, or a run of
 `dotx run` in its own process (no daemon ran) whose terminal was closed (or that got SIGTERM) or whose command died, and a run that is blocked, that
-failed, or that you stopped after it had taken a step (item 2278), can go on where it stopped: Continue
-on the run's page, `dotx resume RUN_ID` (in this terminal, like `dotx run`), or `POST /api/runs/{id}/resume`. A
+failed, or that you stopped after it had taken a step (item 2278), can go on where it stopped: **Continue** at its end
+on the phone, `dotx resume RUN_ID` (in this terminal, like `dotx run`), or `POST /api/runs/{id}/resume`. A
 message that waited in that chat's queue or came by a channel, after a blocked, failed or cut-off run, is handed the same note.
 After a run you stopped, your next message in its chat is told so in front of your words, whichever way it is sent:
 that the run was stopped and after how many steps, how many calls of the step it was in were cut, and what
@@ -505,13 +507,14 @@ or failed firing is left to the schedule's next session. Only the newest run of 
 started, nor one you stopped before its first step. After a shutdown, the chat's queue goes on once the new run ends done; after a crash or a restart, it waits
 until you resume it. A queue whose cut run the daemon does not resume on its own (the next paragraph names them: a run of a
 channel, a schedule or `dotx`, a helper's, one with a call held back, any with `resume = "off"`) has nothing to end done
-and drain it, so the daemon holds it when it starts, and the page shows Resume (item 2716). The daemon resumes on its own a run that was cut off, and one failed run: a run of yours that a passing error of
+and drain it, so the daemon holds it when it starts, and the phone shows **Resume queue** (item 2716). The daemon
+resumes on its own a run that was cut off, and one failed run: a run of yours that a passing error of
 the model service ended (a provider error, a timeout) is tried once more at once when it made no tool call with a side
 effect and left no call without a result, and that try is not tried again (item 3251, [Runs](runs.md)); any other
 failed or blocked run waits for you.
 
-By default (`resume = "safe"` in `[agent]`, item 248) the daemon also resumes runs on its own when it starts: runs of
-the web UI and the phone, cut off at most `resume_within_s` seconds before (30 minutes) by a restart, a shutdown or a
+By default (`resume = "safe"` in `[agent]`, item 248) the daemon also resumes runs on its own when it starts: runs you
+started on the phone, cut off at most `resume_within_s` seconds before (30 minutes) by a restart, a shutdown or a
 crash of the daemon. Since item 1854 a call that was cut while it ran and may have changed something (a command, a
 write, an agent it made, a delegation) no longer holds the run back: the note names it, and the run is told, in the
 words OpenClaw's runs follow, that Dot restarted while it worked and to check the current state of what was in progress
@@ -539,38 +542,33 @@ without attributing the old goal to you.
 Runs in the retired Share mode remain in history but cannot be continued or restarted. So a restart (`dotx service
 restart`, an update) no longer loses a run's work, and an update need not wait for the runs to
 end; `--when-idle` is still there for a restart that should not cut a step in the middle. `resume
-= "off"` leaves every such run to you; **Go on after a restart** in Settings › System › Details writes the choice into
-the config file (item 231), and the daemon's next start reads it. The new run's turn opens with a line with a bolt
-(item 299): "Dot restarted and resumed this turn" when the daemon went on with it by itself, else
-"Resumed this turn after" what cut it off; opened, it says how that run was cut off, how each call of the step it was in
-ended, and links to it. A run that waits for you wears the same bolt over its composer, with what cut it off ("Dot
-restarted while this task worked.") and Continue.
+= "off"` leaves every such run to you; **Continue after restart** in Settings › Maintenance writes the choice into
+the config file (item 231), and the daemon's next start reads it. A cut-off run that waits for you says at its end what
+cut it off and offers **Continue**.
 
 **Notes and how runs fared with them.** Every note a run is handed (at its start, by `memory_search`, or changed while it
 ran) is recorded with how the run ended, so the Memory page says "Handed to 5 runs, 4 done" under a note and `dotx stats`
 scores the notes ([Memory and schedules](memory-and-schedules.md)).
 
-**Taking back the file changes of a run.** At the head of the side panel's Changes section of a chat's run (item 841;
-under its answer until then), its line of what it changed has an **Undo**, which does what follows for the files it
-lists (item 597).
+**Taking back the file changes of a run.** **Changes** under **This chat** on the phone lists the files the chat's runs
+changed, each with **Undo**, which does what follows (items 597 and 841).
 Before `write_file` or `edit_file` changes a file, the run notes the change
 in its journal (`undo/` in the home directory), and its first change to a file keeps a copy of the file as it was. When
 the change cannot be noted (a full disk, say), the file is not changed and the model is told why; a note the disk cut
-short is left out of the journal, so the run's next change is noted after it and `dotx undo` still reads it. The side
-panel's **Changes** section reads the same journals (item 368): each file a chat's runs changed with `write_file` and
+short is left out of the journal, so the run's next change is noted after it and `dotx undo` still reads it. That
+**Changes** list reads the same journals (item 368): each file a chat's runs changed with `write_file` and
 `edit_file` (a run's own notes are left out), diffed from the copy the
-chat's first change to it kept to what is there now. A file where the panel beside a chat shows no file (a hidden
-folder, an application's files, outside the home folder), a binary file, one past 512 KB, one that is gone and one
+chat's first change to it kept to what is there now. A file Dot shows no preview of (a hidden folder, an application's
+files, outside the home folder), a binary file, one past 512 KB, one that is gone and one
 whose first change kept no copy show why instead of a diff. Each side of a diff is masked whole, before it is diffed,
 of the secrets Dot holds, so a private key over many lines is masked whatever part of it changed. A command's own writes
-are not in the journals, so they are not there; the run's line says instead how many steps it ran with a command, the
-browser, the screen, a message or a connected app, "Dot also ran 3 commands and 2 browser actions. Undo takes back files
-only, so it cannot take these back" (item 1404), by what the gate let run and the steps' own records, with no claim of
-what they did. Under it stands the run's account (item 1746), built from its tool results and its plan, never from what
-the model said: how many browser and desktop steps were seen to hold and how many were not (not checked, uncertain,
-contradicted) or failed, what it sent for the owner or in public, the plan steps marked done that no tool result shows,
-and those left open. `GET /api/runs/{id}` and `GET /api/runs/{id}/actions` carry it as `account`, so the phone has it
-with the run's detail. `dotx undo RUN_ID` shows what taking back the changes of that run and of
+are not in the journals, so they are not there; the list says instead how many steps no undo can take back (a command,
+the browser, the screen, a message or a connected app; item 1404), by what the gate let run and the steps' own records,
+with no claim of what they did. The run also carries its account (item 1746), built from its tool results and its plan,
+never from what the model said: how many browser and desktop steps were seen to hold and how many were not (not checked,
+uncertain, contradicted) or failed, what it sent for the owner or in public, the plan steps marked done that no tool
+result shows, and those left open. `GET /api/runs/{id}` and `GET /api/runs/{id}/actions` carry it as `account`, so the
+phone has it with the run's detail. `dotx undo RUN_ID` shows what taking back the changes of that run and of
 the runs it delegated to would do: a file the run changed is put back as it was (`restore`), with its permissions, a
 file it created is deleted (`delete`), and the folders it created are removed once they are empty. Nothing is changed
 until `dotx undo RUN_ID --apply`, which exits with 1 when it left a file as it is. A file that changed or was deleted

@@ -700,12 +700,6 @@ final class FakeDaemon: @unchecked Sendable {
             let kind: String = fields["kind"]?.string ?? ""
             return ok(
                 #"{"skills":[{"agent":"Codex","name":"pdf","description":"","folder":"/x","used":false,"added":\#(kind == "skill" && added),"refusal":null}],"servers":[{"agent":"Codex","name":"linear","transport":"http","reaches":"mcp.linear.app","used":false,"added":\#(kind == "server" && added),"refusal":null}],"problems":[],"gone":[]}"#)
-        case ("POST", ["api", "snapshots", "settings"]):
-            let key: String = fields["key"]?.string ?? ""
-            let sound: String = key == "sound" ? (fields["value"]?.string ?? "") : "click"
-            let flash: Bool = key == "flash" ? (fields["value"]?.bool ?? false) : false
-            return ok(
-                #"{"enabled":true,"app_text":true,"sound":"\#(sound)","animations":true,"flash":\#(flash),"open_dot":true,"double_tap":true,"shortcut":"⌘S","listening":true,"problem":null,"pending":[]}"#)
         case ("GET", ["api", "system", "restart", "when-idle"]), ("POST", ["api", "system", "restart", "when-idle"]):
             let (waiting, already) = lock.withLock {
                 let already = method == "POST" && deferredRestartWaiting

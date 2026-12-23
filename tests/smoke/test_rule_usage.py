@@ -1,7 +1,6 @@
-"""How each rule was used on past steps (item 473), through the daemon's route and the Rules page on a seeded store:
-every enabled rule says how many steps it fits and decides with today's rules, a step counting for the first rule that
-fits it unless its run was in yolo; a rule switched off says nothing, and its Details say that it is off; the days asked
-are checked."""
+"""How each rule was used on past steps (item 473), through the daemon's route on a seeded store: every enabled rule
+says how many steps it fits and decides with today's rules, a step counting for the first rule that fits it unless its
+run was in yolo; a rule switched off says nothing; the days asked are checked."""
 
 import asyncio
 import time
@@ -11,7 +10,6 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.authorization import StepDecision
 from dotagent.agent.manager import RunManager
@@ -26,7 +24,6 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import RuleRecord, RunRecord, ThreadRecord
 
 pytestmark = [pytest.mark.asyncio(loop_scope="module")]
@@ -184,45 +181,3 @@ async def test_a_rule_said_in_words_is_drafted_for_the_form_and_not_added(
     refused: httpx.Response = await client.post("/api/rules/draft", json={"sentence": "pay any invoice unasked"})
     assert refused.status_code == 422 and reason in refused.text, refused.text
     assert (await client.get("/api/rules")).json() == before
-
-
-@pytest.mark.browser
-async def test_each_rule_row_says_how_it_was_used(
-    runtime: Runtime, client: httpx.AsyncClient, seeded: list[RuleRecord], tmp_path: Path
-) -> None:
-    port: int | None = client.base_url.port
-    assert port is not None
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, height, scheme in ((1280, 900, "light"), (390, 844, "dark")):
-                phone: bool = width < 720
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": height},
-                    color_scheme=scheme,
-                    is_mobile=phone,
-                    has_touch=phone,
-                    reduced_motion="reduce",
-                )
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                await page.goto(f"http://127.0.0.1:{port}/#/settings/rules")
-                # How a rule was used is under its Details (item 622): open each, and the lines come as they are read.
-                rows: Locator = page.locator(".rule-list > .rule-row")
-                await expect(rows).to_have_count(3)
-                for index in range(3):
-                    await rows.nth(index).get_by_role("button", name="Details", exact=True).click()
-                lines: Locator = page.locator(".rule-fact", has_text="Used lately").locator("dd")
-                await expect(lines).to_have_count(3)
-                await expect(lines.nth(0)).to_have_text("Fits 1 step of the last 30 days: decides 1.")
-                await expect(lines.nth(1)).to_have_text(
-                    "Fits 3 steps of the last 30 days: decides 1; 1 was in tasks that ask only to pay; rule #1"
-                    " decides 1 first."
-                )
-                # The rule switched off decides nothing, and says so, where a rule on has its line.
-                await expect(lines.nth(2)).to_have_text("It is switched off, so it decides nothing.")
-                await expect(page.locator(".rule-list")).not_to_contain_text("null")
-                assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                await page.screenshot(path=str(tmp_path / f"usage-{width}-{scheme}.png"), full_page=True)
-                await page.close()
-        finally:
-            await browser.close()

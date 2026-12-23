@@ -184,12 +184,6 @@ async def test_the_store_keeps_agents_and_their_runs_and_a_deleted_agents_runs_b
         assert changed.tools == ("shell", "fetch")
         assert changed.updated_at >= agent.updated_at
         assert await store.get_agent(agent.id) == changed
-        # The look alone (item 102): an agent's in its columns, Dot's in the kv store.
-        other: AgentLook = AgentLook(shape="cloud", expression="sleepy", colour="teal")
-        assert (await store.set_agent_look(agent.id, other)).look == other
-        assert await store.dot_look() is None
-        await store.set_dot_look(look)
-        assert await store.dot_look() == look
         await store.delete_agent(agent.id)
         assert await store.list_agents() == []
         assert (await store.get_run(first.id)).agent_id is None

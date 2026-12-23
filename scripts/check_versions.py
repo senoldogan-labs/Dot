@@ -1,7 +1,7 @@
 """Fail when the files a release is built from do not state one version.
 
 The release version is ``pyproject.toml``'s ``[project].version`` and ``src/dotagent/__init__.py``'s
-``__version__``. The root ``package.json`` is the private package of the interface checks and is not read.
+``__version__``.
 
 Prints the version when they agree. Otherwise prints one line per file to stderr and exits 1.
 

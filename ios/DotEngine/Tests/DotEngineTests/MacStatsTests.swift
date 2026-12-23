@@ -4,7 +4,7 @@ import XCTest
 @testable import DotEngine
 
 /// "Mac at a glance" (item 2834): what the daemon's `GET /api/system/stats` says, read into the three rows' words and
-/// bars, as the web's `tests/js/macstatswords.test.js` reads the same numbers.
+/// bars.
 final class MacStatsTests: XCTestCase {
     private let gib: Double = 1_073_741_824
     private let gb: Double = 1_000_000_000

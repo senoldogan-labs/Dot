@@ -71,7 +71,7 @@ class Count(FrozenModel):
 
 
 class SourceEndings(FrozenModel):
-    """The runs of one source (the web UI, a schedule, a helper ...) and how those that did not end done ended."""
+    """The runs of one source (the phone, a schedule, a helper ...) and how those that did not end done ended."""
 
     source: str
     runs: int

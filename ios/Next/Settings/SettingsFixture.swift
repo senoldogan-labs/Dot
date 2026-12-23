@@ -61,7 +61,6 @@
         /// Skills elsewhere with the first skill's fold open and the next shut (item 3564): the chevron of each fold
         /// sits inside its row, turning as the fold opens.
         case skillsElsewhereOpen = "settings-skills-elsewhere-open"
-        case snapshots = "settings-snapshots"
         case speed = "settings-speed"
         case licences = "settings-licences"
         case system = "settings-system"
@@ -129,7 +128,6 @@
             case .browser: .browser
             case .plugins, .pluginsInstalled, .pluginsPage: .plugins
             case .skillsElsewhere, .skillsElsewhereOpen: .skillsElsewhere
-            case .snapshots: .snapshots
             case .speed: .speed
             case .licences: .licences
             case .system: .system
@@ -468,11 +466,6 @@
                 return (200, #"{"name":"notion","origin":"connected","address":"https://mcp.notion.com/mcp","service":"notion","state":"ready","tools":["search"],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":true,"plugin":null}"#)
             case ("GET", "/api/skills/elsewhere"): return (200, elsewhere(added: false))
             case ("PUT", "/api/skills/elsewhere"): return (200, elsewhere(added: true))
-            case ("GET", "/api/snapshots"), ("POST", "/api/snapshots/settings"):
-                return (
-                    200,
-                    #"{"enabled":true,"app_text":true,"sound":"click","animations":true,"flash":false,"open_dot":true,"double_tap":true,"shortcut":"⌃⌥⌘S","listening":true,"problem":null,"pending":[]}"#
-                )
             case ("GET", "/api/diagnostics/speed"):
                 return (
                     200,

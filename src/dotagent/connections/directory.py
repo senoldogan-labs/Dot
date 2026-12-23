@@ -8,10 +8,10 @@ of Google and Slack, which turn Dot's client away too. Google's Workspace server
 in to with an OAuth client the owner registers with Google (item 2111); Slack's and the others can be added by their
 address with such a client.
 
-A service's mark is its packaged logo at ``/icons/plugins/<name>`` (Simple Icons' symbol where it draws the brand,
-else gilbarbara/logos, both CC0), which the page draws in one colour, the theme's ink (item 946). A service with no logo
-is drawn with one of the interface's icons (``glyph``), else with the plug every connector without a mark of its own
-wears (item 542). A brand's mark identifies its service, nothing more."""
+A service's mark is its packaged logo, ``icons/plugins/<name>`` of the server's assets (Simple Icons' symbol where it
+draws the brand, else gilbarbara/logos, both CC0), drawn in one colour, the theme's ink (item 946). A service with no
+logo is drawn with one of the interface's icons (``glyph``), else with the plug every connector without a mark of its
+own wears (item 542). A brand's mark identifies its service, nothing more."""
 
 from pathlib import Path
 from typing import Literal
@@ -47,7 +47,7 @@ class PluginWay(FrozenModel):
 
 class PluginListing(FrozenModel):
     """One service of the Connectors page. ``does`` says what Dot does with it once connected; ``None`` takes its first
-    way's. Its mark is ``logo`` (at ``/icons/plugins/<name>``), else ``glyph`` (an icon of the interface), else
+    way's. Its mark is ``logo`` (``icons/plugins/<name>``), else ``glyph`` (an icon of the interface), else
     the plug, each drawn in the theme's ink (item 946)."""
 
     id: str

@@ -78,7 +78,6 @@ from dotagent.store.models import (
     RunPicks,
     ScheduleCommand,
 )
-from dotagent.themes import ThemeFile
 from dotagent.undo.journal import JournalEntry
 from dotagent.updates.state import UpdatesState
 from dotagent.watchdog import WatchdogState
@@ -144,7 +143,6 @@ MODELS: dict[str, type[BaseModel]] = {
     "StoredSignIn": StoredSignIn,
     "Suite": Suite,
     "TeamReviewState": TeamReviewState,
-    "ThemeFile": ThemeFile,
     "UpdatesState": UpdatesState,
     "WatchState": WatchState,
     "WatchdogState": WatchdogState,
@@ -158,7 +156,7 @@ NOT_YET: frozenset[str] = frozenset()
 # message between two processes that start together. Each is read as it is written in the same release.
 OUTSIDE: frozenset[str] = frozenset(
     {
-        "AnswerBody", "ApnsRefusal", "BridgeRequest", "FlightCommand", "HealthView", "OAuthMetadata", "OAuthToken",
+        "AnswerBody", "ApnsRefusal", "BridgeRequest", "HealthView", "OAuthMetadata", "OAuthToken",
         "PermissionsView", "PointerCommand", "Probe", "ProofView",
         "ProtectedResourceMetadata", "RoutedMessage", "model", "_Answer", "_AnthropicMessage", "_CrateAnswer",
         "_DaemonNight", "_Health", "_Listing", "_ModelList", "_OllamaAnswer", "_PullRecord", "_PypiAnswer", "_Reply",

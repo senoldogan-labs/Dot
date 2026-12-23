@@ -34,8 +34,7 @@ def test_nothing_is_published_unless_the_tag_and_the_gate_passed() -> None:
     assert isinstance(build, dict) and set(build["needs"]) == {"tag", "gate"}
     assert "permissions" not in build
     commands = "\n".join(str(step.get("run", "")) for step in build["steps"])
-    assert "npm ci --ignore-scripts" in commands and "npm run build:web" in commands
-    assert "scripts/check_web_wheel.py" in commands
+    assert commands.strip() == "uv build"
     assert [step["run"] for step in publish["steps"] if "run" in step] == ["uv publish --trusted-publishing always"]
     assert any(step.get("with", {}).get("name") == "python-distributions" for step in publish["steps"])
     assert publish["environment"] == "pypi"
@@ -82,7 +81,8 @@ def test_nothing_is_published_unless_the_tag_and_the_gate_passed() -> None:
     assert "needs" not in gate_jobs["guards"]
     assert not any("ruff " in str(step.get("run", "")) for step in gate_jobs["gate"]["steps"])
     assert any("ruff format" in str(step.get("run", "")) for step in gate_jobs["checks"]["steps"])
-    assert any("npm run check" in str(step.get("run", "")) for step in gate_jobs["checks"]["steps"])
+    assert any("theme_palettes.test.mjs" in str(step.get("run", "")) for step in gate_jobs["checks"]["steps"])
+    assert any("phonechrome.test.mjs" in str(step.get("run", "")) for step in gate_jobs["checks"]["steps"])
     # And both halves of the smoke tests (item 944), each on its own runner: never on a pull request (item 1886), and
     # on a push to main only when its files can affect them (`changes`, its python answer, scripts/python_ci.py); a
     # decision that failed or was not made runs them, so a release runs them. `checks` (Linux) still skips a pull

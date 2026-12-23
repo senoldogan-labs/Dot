@@ -125,8 +125,7 @@ final class FileNamingTests: XCTestCase {
         XCTAssertEqual(fileMentions("See #notes/plan.kt and #docs/design.sketch, not #v1.2.").map(\.path), ["notes/plan.kt", "docs/design.sketch"])
     }
 
-    /// The web's `tests/js/filerecognition.test.js` reads the same file: the two ports of the rules give one answer.
-    func testTheRulesGiveWhatTheSharedFixtureSaysTheWebGives() throws {
+    func testTheRulesGiveWhatTheFixtureSays() throws {
         let file: URL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appending(path: "tests/fixtures/file_recognition.json")

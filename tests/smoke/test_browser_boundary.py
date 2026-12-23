@@ -613,30 +613,6 @@ def _last_page(recorder: _Recorder) -> Served:
     return [served for served in recorder.served if served.path == "/"][-1]
 
 
-async def test_the_daemon_refuses_navigations_that_pages_of_other_sites_start(
-    plain_page: Page, site: str, guarded: str, recorder: _Recorder
-) -> None:
-    """The address bar reaches the UI (``Sec-Fetch-Site: none``); a link of another site, and a redirect it sends the
-    browser through, do not (``cross-site``)."""
-    recorder.served.clear()
-    direct: Response | None = await plain_page.goto(f"{guarded}/")
-    assert direct is not None and direct.status == 200
-    assert _last_page(recorder) == Served(path="/", fetch_site="none", status=200), recorder.served
-
-    # The other site is reached by name: a site is a scheme and a host, so another server of 127.0.0.1 would count as
-    # the same site, whatever its port.
-    port: int | None = urlsplit(site).port
-    await plain_page.goto(f"http://localhost:{port}/")
-    async with plain_page.expect_navigation():
-        await plain_page.click('text="Guarded link"')
-    assert _last_page(recorder) == Served(path="/", fetch_site="cross-site", status=403), recorder.served
-
-    await plain_page.goto(f"http://localhost:{port}/")
-    async with plain_page.expect_navigation():
-        await plain_page.click('text="Hop to guarded"')
-    assert _last_page(recorder) == Served(path="/", fetch_site="cross-site", status=403), recorder.served
-
-
 async def test_the_page_a_sign_in_comes_back_to_is_served_after_a_redirect_from_another_site(
     plain_page: Page, site: str, recorder: _Recorder
 ) -> None:

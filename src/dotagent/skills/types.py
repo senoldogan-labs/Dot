@@ -31,9 +31,6 @@ class SkillFrontmatter(FrozenModel):
 
     name: str = Field(min_length=1, max_length=64, pattern=SKILL_NAME_PATTERN)
     description: str = Field(min_length=1)
-    # Dot's own key (item 408): the name of one of the interface's icons; another agent's skill has none, or holds
-    # anything under it, which leaves the skill in and the icon to its words.
-    icon: object | None = None
     # Dot's own key (item 2863): a prompt that shows the skill at work, which "Try" puts in the message box as a draft.
     # Another agent's skill has none, or holds anything under it, which leaves the skill in and the example out.
     example: object | None = None
@@ -41,16 +38,14 @@ class SkillFrontmatter(FrozenModel):
 
 class Skill(FrozenModel):
     """One usable skill: its name and description for the prompt, its folder, the instructions the model reads when it
-    activates the skill, where the skill was found (``home``, ``config`` or ``plugin <name>``), and the ``icon`` it
-    shows (item 408): its frontmatter's when it names one of the interface's, else one read from its words. ``example``
-    is its frontmatter's example prompt (item 2863), at most :data:`EXAMPLE_CHARS`, or ``None`` when it has none."""
+    activates the skill and where the skill was found (``home``, ``config`` or ``plugin <name>``). ``example`` is its
+    frontmatter's example prompt (item 2863), at most :data:`EXAMPLE_CHARS`, or ``None`` when it has none."""
 
     name: str
     description: str
     root: Path
     body: str
     source: str
-    icon: str
     example: str | None = None
 
 

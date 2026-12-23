@@ -1,23 +1,20 @@
-"""The real tool records a repository snapshot under its own run ID and the daemon reads it back."""
+"""The real tool records a repository snapshot under its own run ID alone."""
 
 import asyncio
 import subprocess
-import time
 from pathlib import Path
 
-import httpx
 import pytest
 
 from dotagent.agent.manager import RunManager
+from dotagent.coding_work import CODING_WORK_EVENT
 from dotagent.config import load_default_config
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.runtime import Runtime, close_runtime, open_runtime
-from dotagent.server.app import create_app
-from dotagent.server.context import ServerContext
-from dotagent.store.models import RunRecord
+from dotagent.store.models import EventRecord, RunRecord
 
 
 def _prepare(folder: Path) -> tuple[Path, str]:
@@ -71,28 +68,9 @@ async def test_the_coding_work_tool_records_a_snapshot_for_only_its_run(tmp_path
                 async with asyncio.timeout(30):
                     assert (await manager.wait(run.id)).status == "done"
                 runs.append(run)
-            token: str = "coding-work-fixture"
-            context: ServerContext = ServerContext(
-                runtime=runtime,
-                manager=manager,
-                scheduler=None,
-                token=token,
-                host="127.0.0.1",
-                port=8765,
-                started_at=time.time(),
-                stopping=asyncio.Event(),
-            )
-            async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=create_app(context)),
-                base_url="http://127.0.0.1:8765",
-                headers={"Authorization": f"Bearer {token}"},
-            ) as client:
-                tracked = await client.get(f"/api/runs/{runs[0].id}/coding-work")
-                assert tracked.status_code == 200
-                assert tracked.json()["branch"] == "fixture-task"
-                assert tracked.json()["base"] == base
-                other = await client.get(f"/api/runs/{runs[1].id}/coding-work")
-                assert other.status_code == 200 and other.json() is None
+            tracked: list[EventRecord] = await runtime.store.events_of_kind(runs[0].id, CODING_WORK_EVENT, 10)
+            assert [(event.data["branch"], event.data["base"]) for event in tracked] == [("fixture-task", base)]
+            assert await runtime.store.events_of_kind(runs[1].id, CODING_WORK_EVENT, 10) == []
         finally:
             await manager.shutdown()
             await close_runtime(runtime)

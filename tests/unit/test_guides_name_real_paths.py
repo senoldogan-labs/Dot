@@ -1,14 +1,14 @@
 """Every path, script and test the agents' guides name is there, so a guide cannot point at what is gone (item 2591).
 
 The guides (``GUIDES``) are what an agent working here is told to follow; a line that names a script that was renamed,
-a test that was deleted or a `npm run` script that no longer exists sends it after nothing. This reads each guide and
-fails for:
+a test that was deleted or an `npm run` script (the repository has none) sends it after nothing. This reads each guide
+and fails for:
 
 - a relative Markdown link whose target, read from the guide's folder, git does not track (a file, or a folder holding
   tracked files);
 - a word of a backticked span or a fenced block that names a repository path (its first part is a tracked top-level
   name, or it ends in a file's extension, `docz/safety.md` too) that git does not track;
-- a `path::test` whose file has no such function, and an `npm run <name>` that `package.json` lacks.
+- a `path::test` whose file has no such function, and any `npm run <name>`: no `package.json` is kept.
 
 A bare workflow name (`browser.yml`, as `gh workflow run` takes it) is one of `.github/workflows/`. The owner's local
 files and the index written on demand (`LOCAL_ONLY`) are named though git never tracks them. A placeholder
@@ -19,7 +19,6 @@ tracked once it is staged.
 from __future__ import annotations
 
 import ast
-import json
 import posixpath
 import re
 import subprocess
@@ -96,8 +95,7 @@ def stale_names(text: str, folder: str, root: Path, files: frozenset[str]) -> li
         no_such_test = known and test != "" and (not path.endswith(".py") or test not in _functions(root / path))
         if not known or no_such_test:
             stale.append(word)
-    scripts: dict[str, str] = json.loads((root / "package.json").read_text(encoding="utf-8"))["scripts"]
-    stale.extend(f"npm run {name}" for name in _NPM_RUN.findall(text) if name not in scripts)
+    stale.extend(f"npm run {name}" for name in _NPM_RUN.findall(text))
     return stale
 
 
@@ -113,8 +111,8 @@ def test_the_guides_name_only_what_is_there() -> None:
 
 def test_a_guide_that_names_what_is_gone_is_stale() -> None:
     text = (
-        "Run `uv run python scripts/next_item.py 3` and `uv run python scripts/gone_script.py`, then `npm run check`\n"
-        "and `npm run vanished`. Read [the rules](docs/nowhere.md#top) and [freedom](docs/freedom.md).\n"
+        "Run `uv run python scripts/next_item.py 3` and `uv run python scripts/gone_script.py`, then\n"
+        "`npm run vanished`. Read [the rules](docs/nowhere.md#top) and [freedom](docs/freedom.md).\n"
         "`tests/unit/test_review_rules.py::test_no_review_check_is_named_twice` holds; "
         "`tests/unit/test_review_rules.py::test_that_never_was` does not.\n"
         "```bash\nuv run pytest tests/unit/test_nothing_here.py -q\n"

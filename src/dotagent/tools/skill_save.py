@@ -6,7 +6,7 @@ it rewrites that skill as a new version, the old one kept.
 
 A skill is an instruction every later run follows, so only the owner's words may make one: a run that has read content
 third parties can author (a page, a mail, a tool's output) cannot save one, nor can a run in a chat Dot opened on its
-own initiative, and the secrets Dot holds are masked in it. The web has no page for skills a run saved (item 3001): the
+own initiative, and the secrets Dot holds are masked in it. The
 owner lists them with ``dotx skills list`` on the Mac, and the conversation says it was saved."""
 
 import asyncio

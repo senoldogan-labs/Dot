@@ -34,9 +34,6 @@ from dotagent.web.text import document_kind
 type ShownKind = Literal[
     "pdf", "image", "video", "audio", "document", "workbook", "presentation", "table", "text", "other"
 ]
-# The kinds of the Office files the panel shows, which Quick Look draws too (item 268).
-OFFICE_KINDS: frozenset[ShownKind] = frozenset({"document", "workbook", "presentation"})
-
 # The first bytes a file is told by.
 HEAD_BYTES: int = 4096
 # The images every browser draws, by their first bytes (a WebP file's are RIFF, its size, then WEBP).

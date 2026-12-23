@@ -315,8 +315,7 @@ class ModelRouter:
 
     def __init__(self, config: AppConfig, recorder: CallRecorder, login_env: Mapping[str, str]) -> None:
         self._config: AppConfig = config
-        # The custom providers in use (docs/models.md): the configuration's, as Settings adds, changes and removes them
-        # while the daemon runs (:meth:`set_custom`).
+        # The custom providers of the configuration (docs/models.md).
         self._custom: dict[str, CustomProviderConfig] = dict(config.providers.custom)
         self._recorder: CallRecorder = recorder
         self._login_env: dict[str, str] = dict(login_env)
@@ -358,18 +357,6 @@ class ModelRouter:
         return ConfigError(
             "unknown provider", {"provider": name, "providers": [*KNOWN_PROVIDERS, *sorted(self._custom)]}
         )
-
-    async def set_custom(self, name: str, config: CustomProviderConfig | None) -> None:
-        """Serve the custom provider ``name`` with ``config`` from the next call on, or no longer for ``None``: its
-        connector is retired (:meth:`retire`), so that the next call makes one with the new address, models and key.
-        A call it is serving ends on the old one."""
-        if name in KNOWN_PROVIDERS:
-            raise ConfigError("a built-in provider is not a custom one", {"provider": name})
-        if config is None:
-            self._custom.pop(name, None)
-        else:
-            self._custom[name] = config
-        await self.retire(name)
 
     def _maker(self, name: str) -> asyncio.Lock:
         """The lock of the provider ``name`` (a known one: :data:`KNOWN_PROVIDERS` and the custom providers bound the

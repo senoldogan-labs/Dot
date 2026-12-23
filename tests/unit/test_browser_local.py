@@ -232,20 +232,13 @@ def test_a_full_run_records_the_map_and_the_times_beside_the_git_directory(
     assert kept == []
 
 
-def test_prepare_installs_the_interface_tooling_and_the_browsers_the_tests_launch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_prepare_installs_the_browsers_the_tests_launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     steps: list[list[str]] = []
     monkeypatch.setattr(local, "_step", lambda argv, root, why: steps.append(argv))
     local.prepare(tmp_path)
     assert steps == [
-        ["npm", "ci", "--ignore-scripts"],
         ["uv", "run", "playwright", "install", "chromium", "chromium-headless-shell", "webkit"],
     ]
-    steps.clear()
-    (tmp_path / "node_modules" / "esbuild").mkdir(parents=True)
-    local.prepare(tmp_path)
-    assert [step[0] for step in steps] == ["uv"]
 
 
 def test_the_browsers_prepare_installs_are_the_ones_browser_yml_installs() -> None:

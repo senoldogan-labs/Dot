@@ -1,9 +1,7 @@
 import Foundation
 
 // The last global settings the phone gained (items 2211-2214): the owner's own lines of what Dot knows about them, the
-// skills of the Mac's other agents, Snapshots, and the read-only Speed and Open
-// source licences pages, as the web's `memory.js`, `skills.js`, `snapshots.js`, `speed.js` and
-// `licences.js` read them.
+// skills of the Mac's other agents, and the read-only Speed and Open source licences pages.
 
 /// `GET/PUT /api/memories/owner` (item 2211): the owner's own
 /// lines, kept as written (at most 20, each up to 300 characters); `updatedAt` 0 before anything was written.
@@ -87,56 +85,6 @@ struct ElsewhereChange: Encodable {
     let agent: String
     let name: String
     let added: Bool
-}
-
-/// `GET /api/snapshots` (item 2213): Snapshots on the Mac, a double tap of ⌘ (or its shortcut) capturing the window in
-/// front for the composer; whether the ⌘ key is watched now and, when not, why (the daemon's words).
-public struct SnapshotsView: Codable, Sendable, Hashable {
-    public let enabled: Bool
-    public let appText: Bool
-    public let sound: String
-    public let animations: Bool
-    public let flash: Bool
-    public let openDot: Bool
-    public let doubleTap: Bool
-    public let shortcut: String
-    public let listening: Bool
-    public let problem: String?
-
-    public static let sounds: [String] = ["click", "pop", "glass", "off"]
-
-    enum CodingKeys: String, CodingKey {
-        case enabled, sound, animations, flash, shortcut, listening, problem
-        case appText = "app_text"
-        case openDot = "open_dot"
-        case doubleTap = "double_tap"
-    }
-
-    public init(
-        enabled: Bool, appText: Bool, sound: String, animations: Bool, flash: Bool, openDot: Bool, doubleTap: Bool, shortcut: String, listening: Bool,
-        problem: String?
-    ) {
-        self.enabled = enabled
-        self.appText = appText
-        self.sound = sound
-        self.animations = animations
-        self.flash = flash
-        self.openDot = openDot
-        self.doubleTap = doubleTap
-        self.shortcut = shortcut
-        self.listening = listening
-        self.problem = problem
-    }
-}
-
-/// One switch of Snapshots, by the key the daemon takes.
-public enum SnapshotSwitch: String, Sendable, CaseIterable {
-    case enabled
-    case appText = "app_text"
-    case doubleTap = "double_tap"
-    case openDot = "open_dot"
-    case flash
-    case animations
 }
 
 /// `GET /api/diagnostics/speed` (item 2214): how long each stage of Dot's work took in the window (`24h` or `7d`).

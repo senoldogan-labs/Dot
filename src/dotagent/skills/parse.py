@@ -9,7 +9,6 @@ import yaml
 from pydantic import ValidationError
 
 from dotagent.core.errors import SkillError
-from dotagent.skills.icons import skill_icon
 from dotagent.skills.types import DESCRIPTION_CHARS, EXAMPLE_CHARS, SKILL_NAME_PATTERN, Skill, SkillFrontmatter
 
 _DELIMITER: str = "---"
@@ -106,7 +105,6 @@ def parse_skill(path: Path, text: str, source: str) -> Skill:
         root=path.parent,
         body=instructions,
         source=source,
-        icon=skill_icon(front.icon if isinstance(front.icon, str) else None, (front.name, description)),
         example=example_prompt(front.example),
     )
 
@@ -158,5 +156,4 @@ def parse_others_skill(path: Path, text: str, source: str) -> Skill:
         root=path.parent,
         body=instructions,
         source=source,
-        icon=skill_icon(None, (name, description)),
     )

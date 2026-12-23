@@ -6,8 +6,8 @@ middle of a call is one new session in the new voice and pace. The daemon honour
 else is the default, never an error, and never passed on to Google. The speed is told to the voice model in the
 session's instruction (a slower or faster way of speaking); no audio is played faster and no pitch is changed.
 
-The voices are Gemini Live's prebuilt ones, each with the gender Google's voice list gives it; the web page and the
-phone show the same names and the same words (``talk-settings.js``, ``TalkSettings.swift``).
+The voices are Gemini Live's prebuilt ones, each with the gender Google's voice list gives it; the phone
+shows the same names and the same words (``TalkSettings.swift``).
 """
 
 from dataclasses import dataclass

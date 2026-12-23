@@ -30,7 +30,6 @@ import statistics
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from starlette.websockets import WebSocket, WebSocketState
@@ -127,13 +126,6 @@ def talk_refusal(ready: Readiness) -> RefusalCode | None:
 
 def unsafe_environment(environment: dict[str, str]) -> bool:
     return any(environment.get(name) for name in UNSAFE_ENVIRONMENT)
-
-
-def cadence_static() -> Path:
-    """The folder of Cadence's page client (``cadence-voice.js``), its worklets and its sounds."""
-    from cadence.local.server import STATIC
-
-    return STATIC
 
 
 def cadence_importable() -> bool:

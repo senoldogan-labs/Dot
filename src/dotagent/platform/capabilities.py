@@ -1,5 +1,5 @@
 """Typed host platform capabilities (item 2933): reports which OS-level integrations are supported by the platform
-running the daemon, so clients (web UI, desktop, phone) and future Linux/Windows adapters can discover platform
+running the daemon, so clients (the phone, Dot Pair) and future Linux/Windows adapters can discover platform
 support instead of hardcoding macOS assumptions."""
 
 from __future__ import annotations
@@ -30,7 +30,6 @@ class HostCapabilities(FrozenModel):
     voice_native: bool
     keep_awake: bool
     browser: bool
-    web_ui: bool
     schedules: bool
     mcp: bool
 
@@ -60,7 +59,6 @@ def detect_capabilities(platform_name: str | None = None) -> HostCapabilities:
         voice_native=is_mac,
         keep_awake=is_mac,
         browser=True,
-        web_ui=True,
         schedules=True,
         mcp=True,
     )

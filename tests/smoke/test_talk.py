@@ -8,17 +8,14 @@ the key and Cadence are checked before any socket."""
 import asyncio
 import json
 import os
-import re
 import time
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
 import pytest
 import pytest_asyncio
 from channel_stand_ins import PROVIDER, Replies, finish
-from playwright.async_api import Browser, BrowserContext, Locator, Page, Request, Route, async_playwright, expect
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
@@ -35,7 +32,6 @@ from dotagent.server import UI_SOURCE, VOICE_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import (
     NO_PICKS,
     SPOKEN_EVENT,
@@ -99,20 +95,6 @@ async def _scripted(voice: VoiceConfig, words: TalkWords, key: str, choice: Talk
         return ScriptedConversation(send_bytes, send_text, work)
 
     return make
-
-
-# Cadence's page client where a browser test watches what Talk starts and when: a session that records itself and
-# starts nothing. The code under test is talk.js, never Cadence's script (a fake client, as issue #1852 asks for).
-FAKE_CLIENT: str = """
-  window.__talk = { sessions: 0, started: 0, stopped: 0 };
-  window.CadenceVoice = () => {
-    window.__talk.sessions += 1;
-    return {
-      start: async () => { window.__talk.started += 1; },
-      stop: () => { window.__talk.stopped += 1; },
-    };
-  };
-"""
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
@@ -199,59 +181,6 @@ async def _ticket(port: int, thread_id: str) -> str:
         answer: httpx.Response = await api.post("/api/voice/sessions", json={"thread_id": thread_id})
     assert answer.status_code == 200, answer.text
     return str(answer.json()["ticket"])
-
-
-def _record_sessions(page: Page) -> list[str]:
-    """The page's requests for a session's ticket, as they are made."""
-    posts: list[str] = []
-
-    def seen(request: Request) -> None:
-        if request.url.endswith("/api/voice/sessions"):
-            posts.append(request.url)
-
-    page.on("request", seen)
-    return posts
-
-
-async def _hold_readiness(page: Page) -> tuple[asyncio.Event, asyncio.Event]:
-    """Hold the page's readiness read (`GET /api/voice/talk`) until the test lets it go; says when it was asked."""
-    asked: asyncio.Event = asyncio.Event()
-    release: asyncio.Event = asyncio.Event()
-
-    async def hold(route: Route) -> None:
-        asked.set()
-        await release.wait()
-        await route.continue_()
-
-    await page.route("**/api/voice/talk", hold)
-    return asked, release
-
-
-@asynccontextmanager
-async def _composer_page(runtime: Runtime, manager: RunManager, port: int, thread: ThreadRecord) -> AsyncIterator[Page]:
-    """A real headless Chrome on the page of a run of ``thread``, the Talk button of its composer ready."""
-    async with _api(port) as api:
-        started: httpx.Response = await api.post("/api/runs", json={"goal": "Hi", "thread_id": thread.id})
-    assert started.status_code == 201, started.text
-    run_id: str = str(started.json()["id"])
-    async with asyncio.timeout(_WAIT_S):
-        await manager.wait(run_id)
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(
-            channel=runtime.config.browser.channel,
-            headless=True,
-            args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
-        )
-        context: BrowserContext = await browser.new_context(permissions=["microphone"])
-        page: Page = await context.new_page()
-        await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
-        await page.add_init_script(FAKE_CLIENT)
-        await page.goto(ui_url("127.0.0.1", port, TOKEN))
-        await page.goto(f"http://127.0.0.1:{port}/#/runs/{run_id}")
-        try:
-            yield page
-        finally:
-            await browser.close()
 
 
 def _socket(port: int, origin: str | None = None) -> connect:
@@ -660,16 +589,6 @@ async def test_a_schedule_a_spoken_task_makes_keeps_the_tap_on_its_firings(
     assert (await manager.wait(firing.id)).status == "done"
 
 
-async def test_only_cadences_page_client_is_served(served: tuple[RunManager, int]) -> None:
-    """The Talk button's files are served, Cadence's demo page is not (the pre-push review of item 2652)."""
-    _, port = served
-    async with _api(port) as api:
-        for served_file in ("cadence-voice.js", "worklets.js", "acks/default/ack-0-0.pcm", "acks/default/index.json"):
-            assert (await api.get(f"/voice/static/{served_file}")).status_code == 200, served_file
-        for demo in ("index.html", "INDEX.HTML", "Index.html", "./index.html", "acks/../index.html"):
-            assert (await api.get(f"/voice/static/{demo}")).status_code == 404, demo
-
-
 async def test_who_may_open_a_session(served: tuple[RunManager, int], runtime: Runtime) -> None:
     _, port = served
     thread: ThreadRecord = await _chat(runtime, "ask")
@@ -779,143 +698,3 @@ async def test_the_switch_and_the_key_are_checked_before_any_socket(
         monkeypatch.setenv("GOOGLE_API_KEY", "talk-test-key-not-real")
         unsafe: httpx.Response = await api.post("/api/voice/sessions", json={"thread_id": thread.id})
         assert (unsafe.status_code, unsafe.json()["context"]["code"]) == (422, "unsafe_environment")
-
-
-@pytest.mark.browser
-async def test_the_call_in_the_chats_menu_opens_the_call_screen_and_escape_ends_it(
-    served: tuple[RunManager, int], runtime: Runtime, replies: Replies
-) -> None:
-    """In a real browser with a fake microphone (item 2744): the composer has no Talk button; "Call Dot" in the chat's ⋯
-    menu loads Cadence's client from the daemon, opens the socket past the guard with its ticket as the first message,
-    and shows the call screen over the page: Dot's name, the voice's state, the call's clock, Mute and End, with the
-    focus inside it. Mute turns the microphone off and on; Escape ends the call and the screen goes. The page throws
-    nothing."""
-    manager, port = served
-    thread: ThreadRecord = await _chat(runtime, "ask")
-    replies.clear()
-    replies.push(finish("Hi."))
-    async with _api(port) as api:
-        started: httpx.Response = await api.post("/api/runs", json={"goal": "Hi", "thread_id": thread.id})
-    assert started.status_code == 201, started.text
-    async with asyncio.timeout(_WAIT_S):
-        await manager.wait(str(started.json()["id"]))
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(
-            channel=runtime.config.browser.channel,
-            headless=True,
-            args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
-        )
-        context: BrowserContext = await browser.new_context(permissions=["microphone"])
-        page: Page = await context.new_page()
-        errors: list[str] = []
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
-        # The microphone's streams the page opens, to read whether Mute turned their tracks off.
-        await page.add_init_script(
-            "const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); window.__streams = [];"
-            " navigator.mediaDevices.getUserMedia = async (asked) => { const stream = await open(asked);"
-            " window.__streams.push(stream); return stream; };"
-        )
-        await page.goto(ui_url("127.0.0.1", port, TOKEN))
-        await page.goto(f"http://127.0.0.1:{port}/#/runs/{started.json()['id']}")
-        await expect(page.locator(".composer textarea").first).to_be_visible()
-        await expect(page.locator(".composer .talk-button")).to_have_count(0)
-        await page.locator(".stage-more").click()
-        await page.get_by_role("menuitem", name="Call Dot").click()
-        screen: Locator = page.get_by_role("dialog", name="Call with Dot")
-        await expect(screen).to_be_visible()
-        await expect(screen.locator(".call-name")).to_have_text("Dot")
-        await expect(screen.locator(".call-state")).to_have_text("Listening")
-        await expect(screen.locator(".call-clock")).to_have_text(re.compile(r"^0:\d\d$"))
-        assert await runtime_talking(port) == thread.id
-        mute: Locator = screen.get_by_role("button", name="Mute the microphone")
-        end: Locator = screen.get_by_role("button", name="End the call")
-        gear: Locator = screen.get_by_role("button", name="Voice settings")
-        await expect(end).to_be_focused()
-        await page.keyboard.press("Tab")
-        await expect(gear).to_be_focused()
-        await page.keyboard.press("Tab")
-        await expect(mute).to_be_focused()
-        await page.keyboard.press("Tab")
-        await expect(end).to_be_focused()
-        await mute.click()
-        unmute: Locator = screen.get_by_role("button", name="Turn the microphone on")
-        await expect(unmute).to_have_attribute("aria-pressed", "true")
-        assert await page.evaluate("() => document.querySelector('.call-screen').classList.contains('muted')")
-        tracks: str = "() => window.__streams.flatMap((stream) => stream.getAudioTracks()).map((one) => one.enabled)"
-        enabled: list[bool] = await page.evaluate(tracks)
-        assert enabled != [] and not any(enabled), enabled
-        await unmute.click()
-        await expect(mute).to_have_attribute("aria-pressed", "false")
-        assert all(await page.evaluate(tracks))
-        await page.keyboard.press("Escape")
-        await expect(page.locator(".call-screen")).to_have_count(0)
-        async with asyncio.timeout(_WAIT_S):
-            while await runtime_talking(port) is not None:  # noqa: ASYNC110
-                await asyncio.sleep(0.1)
-        await browser.close()
-    assert errors == []
-
-
-@pytest.mark.browser
-async def test_a_talk_start_whose_chat_closes_makes_no_session(
-    served: tuple[RunManager, int], runtime: Runtime, replies: Replies
-) -> None:
-    """Talk pressed, then its chat left before the daemon's readiness read answers: the continuation that resumes
-    after the await makes no session, asks for no microphone and takes no ticket (issue #1852)."""
-    manager, port = served
-    thread: ThreadRecord = await _chat(runtime, "ask")
-    replies.clear()
-    replies.push(finish("Hi."))
-    errors: list[str] = []
-    async with _composer_page(runtime, manager, port, thread) as page:
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        posts: list[str] = _record_sessions(page)
-        asked, release = await _hold_readiness(page)
-        await _call_dot(page)
-        async with asyncio.timeout(_WAIT_S):
-            await asked.wait()
-        # The chat closes while the daemon is still answering.
-        await page.evaluate("location.hash = '#/settings/general'")
-        await expect(page.locator(".composer textarea")).to_have_count(0)
-        release.set()
-        await page.wait_for_timeout(750)
-        assert posts == []
-        assert await page.evaluate("window.__talk.sessions") == 0
-        assert await page.evaluate("window.__talk.started") == 0
-    assert errors == []
-    assert await runtime_talking(port) is None
-
-
-@pytest.mark.browser
-async def test_a_second_press_while_talk_starts_begins_no_second_session(
-    served: tuple[RunManager, int], runtime: Runtime, replies: Replies
-) -> None:
-    """Two presses while the readiness read is in flight begin one session, not two (issue #1852)."""
-    manager, port = served
-    thread: ThreadRecord = await _chat(runtime, "ask")
-    replies.clear()
-    replies.push(finish("Hi."))
-    async with _composer_page(runtime, manager, port, thread) as page:
-        asked, release = await _hold_readiness(page)
-        await _call_dot(page)
-        async with asyncio.timeout(_WAIT_S):
-            await asked.wait()
-        await _call_dot(page)
-        release.set()
-        await expect(page.get_by_role("dialog", name="Call with Dot")).to_be_visible()
-        await page.wait_for_timeout(500)
-        assert await page.evaluate("window.__talk.sessions") == 1
-        assert await page.evaluate("window.__talk.started") == 1
-
-
-async def _call_dot(page: Page) -> None:
-    """Press "Call Dot" in the chat's ⋯ menu (item 2744: the composer has no Talk button)."""
-    await page.locator(".stage-more").click()
-    await page.get_by_role("menuitem", name="Call Dot").click()
-
-
-async def runtime_talking(port: int) -> str | None:
-    async with _api(port) as api:
-        state: httpx.Response = await api.get("/api/voice/talk")
-    return state.json()["talking_in"]

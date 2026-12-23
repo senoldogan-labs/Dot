@@ -33,7 +33,7 @@ def test_detect_capabilities_for_macos_linux_and_windows() -> None:
     assert mac.platform == "macos"
     assert mac.desktop_control and mac.apple_script and mac.imessage and mac.keychain and mac.launchd
     assert mac.shell_sandbox and mac.voice_native and mac.keep_awake
-    assert mac.browser and mac.web_ui and mac.schedules and mac.mcp
+    assert mac.browser and mac.schedules and mac.mcp
     assert supported_tool_groups(mac) == real_groups
 
     for raw, expected in (("linux", "linux"), ("win32", "windows"), ("freebsd14", "other")):
@@ -49,7 +49,7 @@ def test_detect_capabilities_for_macos_linux_and_windows() -> None:
             or caps.voice_native
             or caps.keep_awake
         )
-        assert caps.browser and caps.web_ui and caps.schedules and caps.mcp
+        assert caps.browser and caps.schedules and caps.mcp
         groups = supported_tool_groups(caps)
         assert groups == PORTABLE_TOOL_GROUPS
         assert groups <= real_groups

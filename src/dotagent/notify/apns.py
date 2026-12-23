@@ -1,4 +1,4 @@
-"""Pushes to Dot's iPhone app through APNs (item 997, docs/phone.md): the alerts the web app's Web Push gives, and the
+"""Pushes to Dot's iPhone app through APNs (item 997, docs/phone.md): the alerts of the owner's runs, and the
 Live Activity of the owner's runs on the lock screen and in the Dynamic Island, which the app opens and the daemon
 updates.
 
@@ -6,7 +6,7 @@ The daemon signs with the APNs key of ``[apns]`` (a .p8 file kept outside Dot's 
 token it makes anew every 50 minutes or when APNs reports it expired. The key is read
 when the sender is made and lives in this process alone: it is never logged, returned or written anywhere.
 
-Apple reads what APNs carries, where Web Push is encrypted end to end: an alert carries its title alone (``Open Dot to
+Apple reads what APNs carries: an alert carries its title alone (``Open Dot to
 see it``), and a Live Activity the first 40 characters of its chat's title, which is what makes it worth seeing.
 
 The pure parts (the payloads, the token's claims) are apart from the one that talks to Apple (:class:`ApnsSender` and

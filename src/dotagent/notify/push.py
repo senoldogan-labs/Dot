@@ -1,33 +1,17 @@
-"""Web push to the owner's phone (item 52): the VAPID key pair the daemon signs with, the message an event turns into,
-the send to a subscription's push service, and the watcher that sends every subscription what the web UI's desktop
-notifications say: an approval or a question a run asked or left, a draft written for the owner to send, the end of a
-run, a firing a schedule missed, a start of the daemon after the one before it did not
-end cleanly, and what Dot tells the owner on its own: the morning brief and the watchers (``notify/owner.py``). The
-subscriptions come
-from the web UI (``POST /api/push/subscriptions``, which refuses keys that cannot encrypt a message) and live in the
-store; one whose push service says it is gone, or whose keys cannot encrypt a message, is deleted. A log or an error
-names a subscription by its endpoint's host alone (item 3727)."""
+"""What an event says on the owner's phone: the short words, the route a tap opens and the kind the owner switches. The
+Apple push watch (``notify/apns_watch.py``) sends them. They cover an approval or a question a run asked or left, a
+draft written for the owner to send, the end of a run, a firing a schedule missed, a start of the daemon after the one
+before it did not end cleanly, and what Dot tells the owner on its own: the morning brief and the watchers
+(``notify/owner.py``)."""
 
-import asyncio
-import json
-import os
-import stat
-from collections.abc import Sequence
-from pathlib import Path
 from typing import Literal
 
-import structlog
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from py_vapid import Vapid, b64urlencode
-from pydantic import Field, field_validator
+from pydantic import field_validator
 
 from dotagent.agent.approvals import QUESTION_LEFT_EVENT
-from dotagent.core.errors import DotError
 from dotagent.core.types import FrozenModel
 from dotagent.drafts.service import DRAFT_CREATED_EVENT
-from dotagent.events import DAEMON_RESTARTED_EVENT, SYSTEM_RUN_ID, DaemonRestarted, Subscription
-from dotagent.notify.hosts import endpoint_host, push_host_problem, without_endpoint
-from dotagent.notify.keys import keys_problem
+from dotagent.events import DAEMON_RESTARTED_EVENT, DaemonRestarted
 from dotagent.notify.owner import OWNER_TOLD_EVENT, OwnerTold
 from dotagent.notify.phone_titles import TOLD_TITLES, told_phone_title
 from dotagent.scheduler import (
@@ -43,29 +27,9 @@ from dotagent.scheduler import (
 from dotagent.server import REVIEW_SOURCE
 from dotagent.store.db import Store
 from dotagent.store.endings import CHECK_TROUBLE, NOT_CONFIRMED, PARTIAL
-from dotagent.store.models import RESUME_SOURCE, DraftRecord, EventRecord, PushSubscription, RunRecord
+from dotagent.store.models import RESUME_SOURCE, DraftRecord, EventRecord, RunRecord
 
-log = structlog.get_logger(__name__)
-
-# The claim a push service sees in the signed header: a way to reach whoever runs the sender, as an https: address or a
-# mailto: one (RFC 8292). Apple's service refuses a subject it cannot reach (403 BadJwtToken): "mailto:dot@localhost"
-# had every push to an iPhone refused (item 992; 253 of 253 in the owner's log), so it is the project's own page.
-SUBJECT: str = "https://github.com/senoldogann/Dot"
-# py_vapid's own check of the subject is narrower than RFC 8292: it takes an https: address without a path only, and
-# refused the project's page with ``VapidException`` before any push was sent (item 1019). Its "no-strict" setting asks
-# only that there is a subject.
-_SIGNING: dict[str, bool] = {"no-strict": True}
-# How much of a refusing push service's answer is kept: Apple says why in it ({"reason": "BadJwtToken"}).
-_ANSWER_CHARS: int = 300
-_TTL_S: int = 600
-_SEND_TIMEOUT_S: float = 10.0
-_WAIT_S: float = 1.0
 _BODY_CHARS: int = 140
-_PRIVATE_MODE: int = stat.S_IRUSR | stat.S_IWUSR
-_GONE: frozenset[int] = frozenset({404, 410})
-# What a push service answers when it is busy or failing, not taking the message: it is asked once more (R13).
-_ASKED_AGAIN: frozenset[int] = frozenset({429, 500, 502, 503, 504})
-_AGAIN_AFTER_S: float = 1.0
 _ASKED_KINDS: frozenset[str] = frozenset({"approval_requested", QUESTION_LEFT_EVENT})
 _ASKING_TITLE: dict[str, str] = {"question": "Dot has a question", "handoff": "Dot needs your help"}
 # The title of the end of a run that is done as far as it can go and waits on the owner (item 2070).
@@ -82,8 +46,6 @@ _MISSED_TITLE: str = "A schedule did not run"
 _SWITCHED_OFF_TITLE: str = "A schedule was switched off"
 _RESTARTED_TITLE: str = "Dot restarted after an unexpected stop"
 type PushState = Literal["idle", "waiting", "done", "failed"]
-# What sending one message to one subscription came to: taken, refused or unreachable (kept), or deleted.
-type PushOutcome = Literal["sent", "failed", "removed"]
 _FINISHED_STATE: dict[str, PushState] = {"done": "done", "failed": "failed", "partial": "failed"}
 type PushGroup = Literal["needs_you", "ready", "done"]
 # The three kinds of push the owner switches, each phone for itself (item 1421), and which kind each event of the pushes
@@ -115,25 +77,12 @@ def push_group(kind: str) -> PushGroup | None:
     return _GROUP_OF.get(kind)
 
 
-class PushError(DotError):
-    """A push service refused or could not be reached."""
-
-
-class PushKeys(FrozenModel):
-    """The daemon's VAPID key pair: the private key as PEM (never logged), the public key as the base64url of its
-    uncompressed point, which is what a page gives ``PushManager.subscribe`` as ``applicationServerKey``."""
-
-    private_pem: str
-    public_key: str
-
-
 class PushMessage(FrozenModel):
-    """What the phone shows: the same words as the web UI's desktop notifications, and the route a tap opens.
-    ``phone_title`` is what an alert through Apple says in place of ``title`` (item 3930): one of Dot's fixed titles, a
-    key of the phone's string catalogue. A web push, which is encrypted to its browser, does not carry it."""
+    """What the phone shows, and the route a tap opens. ``phone_title`` is what an alert says in place of ``title``
+    (item 3930): one of Dot's fixed titles, a key of the phone's string catalogue."""
 
     title: str
-    phone_title: str = Field(exclude=True)
+    phone_title: str
     body: str
     route: str
     state: PushState
@@ -148,27 +97,6 @@ class PushMessage(FrozenModel):
         if title not in PHONE_TITLES:
             raise ValueError("phone_title must be one of PHONE_TITLES")
         return title
-
-
-class PushTotals(FrozenModel):
-    """What sending one event came to (the code review's Y15): the subscriptions that took it, the ones whose push
-    service refused it or could not be reached (logged and kept), and the ones deleted as gone or unusable."""
-
-    sent: int
-    failed: int
-    removed: int
-
-
-def _keys_of(vapid: Vapid) -> PushKeys:
-    point: bytes = vapid.public_key.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
-    return PushKeys(private_pem=vapid.private_pem().decode("ascii"), public_key=b64urlencode(point))
-
-
-def read_or_create_keys(path: Path) -> PushKeys:
-    """The key pair at ``path``, made on first use and kept readable by the owner alone."""
-    vapid: Vapid = Vapid.from_file(str(path))
-    os.chmod(path, _PRIVATE_MODE)
-    return _keys_of(vapid)
 
 
 def _shorten(text: str) -> str:
@@ -199,7 +127,7 @@ def finished_message(status: str, result: str, run_id: str) -> PushMessage:
     )
 
 
-# These fixed task notices have the same words across APNs, Web Push and desktop notifications. The detailed
+# These fixed task notices have the same words across APNs and desktop notifications. The detailed
 # answer or approval stays in its chat. The English strings are also DotNext's APNs localization keys.
 _TASK_NOTICE_TR: dict[str, str] = {
     "Dot has a question": "Dot'un bir sorusu var",
@@ -255,7 +183,7 @@ def _finished_notice(event: EventRecord, run: RunRecord) -> PushMessage | None:
     if event.data.get("waiting") is True or (status == "failed" and needed != ""):
         # Done as far as it can go, waiting on the owner (item 2070; such an end carries ``goal_blocked`` too), or
         # failed having said what it needs from them (item 1061): "waiting for you", not "done", "failed" nor
-        # "blocked", as the web and the phone show it.
+        # "blocked", as the phone shows it.
         return task_notice(WAITING_TITLE, run.id, "waiting")
     if event.data.get("goal_blocked") is True or status == "blocked":
         return task_notice("A task is blocked", run.id, "waiting")
@@ -315,12 +243,6 @@ async def followed_end(store: Store, event: EventRecord, run: RunRecord) -> bool
     return taken is not None and taken.id < event.id
 
 
-async def run_message(store: Store, event: EventRecord) -> PushMessage | None:
-    """What :func:`push_message` makes of ``event``, an event of a run, but nothing of a :func:`followed_end`."""
-    run: RunRecord = await store.get_run(event.run_id)
-    return None if await followed_end(store, event, run) else push_message(event, run)
-
-
 def message_group(kind: str, message: PushMessage) -> PushGroup | None:
     """The kind of push ``message``, made of an event of ``kind``, is told as: the end of a run that is blocked or
     waits on the owner (item 2070; its state ``waiting``) with what waits on them, so that the switch of that kind
@@ -378,177 +300,3 @@ def notice_message(event: EventRecord) -> PushMessage | None:
             state="failed",
         )
     return None
-
-
-def _signer(keys: PushKeys) -> Vapid:
-    """The daemon's key, set to sign with ``SUBJECT``."""
-    return Vapid(private_key=Vapid.from_pem(keys.private_pem.encode("ascii")).private_key, conf=dict(_SIGNING))
-
-
-def _refusal(message: str, endpoint: str, status: int | None, answer: str, detail: str) -> PushError:
-    """A send that failed, with nothing of ``endpoint`` but its host: the answer and the network's errors repeat the
-    address (item 3727). The answer is cut after the address left it, so that no half of it stays at the cut."""
-    return PushError(
-        message,
-        {
-            "host": endpoint_host(endpoint),
-            "status": status,
-            "answer": without_endpoint(answer, endpoint)[:_ANSWER_CHARS],
-            "detail": without_endpoint(detail, endpoint),
-        },
-    )
-
-
-def _send(keys: PushKeys, subscription: PushSubscription, message: PushMessage) -> None:
-    # pywebpush loads aiohttp and requests, about 25 MB: the first notification sent loads it, not the daemon's start
-    # (item 729).
-    from py_vapid import VapidException
-    from pywebpush import WebPushException, webpush
-
-    try:
-        webpush(
-            subscription_info={
-                "endpoint": subscription.endpoint,
-                "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth},
-            },
-            data=json.dumps(message.model_dump(exclude_none=True)),
-            vapid_private_key=_signer(keys),
-            vapid_claims={"sub": SUBJECT},
-            ttl=_TTL_S,
-            timeout=_SEND_TIMEOUT_S,
-        )
-    except WebPushException as exc:
-        status: int | None = None if exc.response is None else int(exc.response.status_code)
-        answer: str = "" if exc.response is None else str(exc.response.text)
-        raise _refusal(
-            "the push service did not take the message", subscription.endpoint, status, answer, str(exc)
-        ) from exc
-    except VapidException as exc:
-        # The message could not be signed (item 1058: its claims refused, as before item 1019): this one is not sent,
-        # and the watch of the pushes goes on to the next, where the error had ended it and the phone heard nothing
-        # until the daemon started again.
-        raise _refusal("the push could not be signed", subscription.endpoint, None, "", str(exc)) from exc
-    except OSError as exc:
-        # The network failed on the way (requests raises its errors as OSError): the service never answered.
-        raise _refusal("the push service could not be reached", subscription.endpoint, None, "", str(exc)) from exc
-
-
-async def send_push(keys: PushKeys, subscription: PushSubscription, message: PushMessage) -> None:
-    """Encrypt ``message`` for ``subscription`` and post it to its push service; a service that is busy or failing (429,
-    5xx), which did not take it, is asked once more after a short wait (the outside audit of 2026-10-17, R13). Raises
-    ``PushError``."""
-    try:
-        await asyncio.to_thread(_send, keys, subscription, message)
-    except PushError as error:
-        if error.context.get("status") not in _ASKED_AGAIN:
-            raise
-        log.warning("push_asked_again", host=endpoint_host(subscription.endpoint), status=error.context.get("status"))
-        await asyncio.sleep(_AGAIN_AFTER_S)
-        await asyncio.to_thread(_send, keys, subscription, message)
-
-
-def gone(error: PushError) -> bool:
-    """Whether the push service said the subscription no longer exists."""
-    return error.context.get("status") in _GONE
-
-
-async def _next_event(queue: asyncio.Queue[EventRecord], stopping: asyncio.Event) -> EventRecord | None:
-    """The next event of ``queue``, or None once the daemon starts to stop. It waits a second at a time so that a stop
-    is seen while nothing happens, in a loop: a call per quiet second would run out of stack in a quarter of an hour
-    (item 116)."""
-    while not stopping.is_set():
-        try:
-            return await asyncio.wait_for(queue.get(), _WAIT_S)
-        except TimeoutError:
-            continue
-    return None
-
-
-async def _push_to(
-    store: Store, keys: PushKeys, subscription: PushSubscription, message: PushMessage, hosts: Sequence[str]
-) -> PushOutcome:
-    """Send ``message`` to one subscription: one whose keys cannot encrypt it or whose push service calls it gone is
-    deleted, one at a host that is not on ``hosts`` (item 1311: a subscription kept before the door checked, or a host
-    taken off the list) is not posted to and is kept, so that the list is the owner's to change, and any other refusal
-    is logged and the subscription kept."""
-    problem: str | None = keys_problem(subscription.p256dh, subscription.auth)
-    if problem is not None:
-        await store.delete_push_subscription(subscription.endpoint)
-        log.warning("push_subscription_unusable", host=endpoint_host(subscription.endpoint), problem=problem)
-        return "removed"
-    refused: str | None = push_host_problem(subscription.endpoint, hosts, https_only=False)
-    if refused is not None:
-        log.warning(
-            "push_subscription_host_refused",
-            host=endpoint_host(subscription.endpoint),
-            problem=refused,
-            setting="[notify] push_hosts",
-        )
-        return "failed"
-    try:
-        await send_push(keys, subscription, message)
-    except PushError as error:
-        if gone(error):
-            await store.delete_push_subscription(subscription.endpoint)
-            log.info(
-                "push_subscription_gone",
-                host=endpoint_host(subscription.endpoint),
-                status=error.context.get("status"),
-            )
-            return "removed"
-        # What the service answered says why (item 992: Apple's reason was never logged, and a 403 hid for days).
-        # A push that never reached the service (it could not be signed, item 1058, or the network failed) says why in
-        # its detail, which a status and an answer do not hold.
-        log.warning(
-            "push_failed",
-            host=endpoint_host(subscription.endpoint),
-            status=error.context.get("status"),
-            answer=error.context.get("answer"),
-            error=error.message,
-            detail=error.context.get("detail"),
-        )
-        return "failed"
-    return "sent"
-
-
-async def push_event(store: Store, keys: PushKeys, event: EventRecord, hosts: Sequence[str]) -> PushTotals:
-    """Send one event to every subscription at a push service of ``hosts``, each on its own (:func:`_push_to`; the code
-    review's Y15): one that fails keeps no other from its message. Returns the totals, all naught for an event the phone
-    is not told of."""
-    message: PushMessage | None = (
-        notice_message(event) if event.run_id == SYSTEM_RUN_ID else await run_message(store, event)
-    )
-    if message is None:
-        return PushTotals(sent=0, failed=0, removed=0)
-    outcomes: list[PushOutcome] = [
-        await _push_to(store, keys, subscription, message, hosts)
-        for subscription in await store.list_push_subscriptions()
-    ]
-    return PushTotals(sent=outcomes.count("sent"), failed=outcomes.count("failed"), removed=outcomes.count("removed"))
-
-
-async def watch_pushes(
-    store: Store, feed: Subscription, keys: PushKeys, stopping: asyncio.Event, hosts: Sequence[str]
-) -> None:
-    """Send every subscription what the events of ``feed`` say, until the daemon starts to stop. ``feed`` takes the
-    kinds of ``PUSH_KINDS``, and its caller opens it, so that what happens before this task first runs is sent too. An
-    event that cannot be pushed (its run was deleted, the store failed) is logged and the next one still goes; the
-    totals of one that was (:class:`PushTotals`) are logged, as a warning when a push service refused it."""
-    while not stopping.is_set():
-        event: EventRecord | None = await _next_event(feed.queue, stopping)
-        if event is None:
-            continue
-        try:
-            totals: PushTotals = await push_event(store, keys, event, hosts)
-        except DotError as error:
-            log.warning("push_event_failed", run_id=event.run_id, kind=event.kind, error=str(error))
-            continue
-        except Exception as error:
-            # The database's own error comes unwrapped: it would end the watch, and no push would go until a restart
-            # (item 3880).
-            log.exception("push_event_failed", run_id=event.run_id, kind=event.kind, error_type=type(error).__name__)
-            continue
-        if totals.failed:
-            log.warning("push_event_not_taken_by_all", run_id=event.run_id, kind=event.kind, **totals.model_dump())
-        elif totals.sent or totals.removed:
-            log.info("push_event_sent", run_id=event.run_id, kind=event.kind, **totals.model_dump())

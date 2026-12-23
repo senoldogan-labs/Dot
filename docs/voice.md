@@ -5,12 +5,12 @@ spoken conversation with Talk to Dot.
 
 ## Dictation
 
-Speaking into the message box writes down what you say. Dictation stays on your Mac where the Mac can write it
-down.
+Speaking into the message box writes down what you say, on the iPhone or on your Mac, as
+**Settings › General › Voice** says. The sound goes nowhere else.
 
 ## Read aloud
 
-To hear an answer read aloud, press the speaker under it; on the iPhone, hold the answer and choose **Read aloud**.
+To hear an answer read aloud, hold it and choose **Read aloud**.
 The language the microphone listens in and an answer is read aloud in, and whether an answer that comes in is read
 aloud, are in **Settings › General › Voice**.
 
@@ -18,7 +18,7 @@ aloud, are in **Settings › General › Voice**.
 
 **Experimental (Deneysel).** See [Maturity](maturity.md).
 
-**Talk to Dot** is a spoken conversation in a chat, on the Mac or in the iPhone app (**Call \<name\>** in the chat's
+**Talk to Dot** is a spoken conversation in a chat of the iPhone app (**Call \<name\>** in the chat's
 ⋯ menu, which opens a call screen with Mute and End): you speak, Dot answers aloud, and what needs work becomes a
 task in the chat.
 

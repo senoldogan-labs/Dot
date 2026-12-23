@@ -95,12 +95,11 @@ def test_release_alone_asks_nothing_outside_a_chat_of_the_initiative(preset: str
 
 
 def test_the_card_knows_the_initiatives_question_by_its_words() -> None:
-    """The approval card offers no rule for the question of a chat of Dot's initiative, which no rule answers, and finds
-    it by the words its summary ends with (approvals.js): they must be the engine's (the pre-push review of item 850:
-    the flag alone took the offer from the owner's own chats, where a rule does apply)."""
+    """The phone's approval card offers no rule for the question of a chat of Dot's initiative, which no rule answers,
+    and finds it by the words its summary ends with (``ChatRules.swift``): they must be the engine's (the pre-push
+    review of item 850)."""
     from dotagent.policy.engine import _INITIATIVE_REASON
 
-    script: str = (Path(__file__).resolve().parents[2] / "src/dotagent/server/static/js/approvals.js").read_text()
-    words: str = script.split('const INITIATIVE_WORDS = "', 1)[1].split('"', 1)[0]
-    assert _INITIATIVE_REASON.startswith(words), (words, _INITIATIVE_REASON)
-    assert '"release"' not in script.split("const GUARDED_FLAGS", 1)[1].split("]);", 1)[0]
+    rules: Path = Path(__file__).resolve().parents[2] / "ios/DotEngine/Sources/DotEngine/Sync/ChatRules.swift"
+    words: str = rules.read_text(encoding="utf-8").split('let initiativeWords: String = "', 1)[1].split('"', 1)[0]
+    assert words and _INITIATIVE_REASON.startswith(words), (words, _INITIATIVE_REASON)

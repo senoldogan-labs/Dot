@@ -27,8 +27,6 @@ from dotagent.browser.types import Frame
 from dotagent.drafts.service import DRAFT_CREATED_EVENT, DRAFT_DECIDED_EVENT
 from dotagent.events import (
     LOOP_STATE_EVENT,
-    SNAPSHOT_EVENT,
-    SNAPSHOT_FAILED_EVENT,
     EventBus,
     Subscription,
     joins_family,
@@ -90,8 +88,6 @@ LIFECYCLE_KINDS: frozenset[str] = frozenset(
         CHAT_TITLED_EVENT,
         REACTION_ADDED_EVENT,
         REACTION_REMOVED_EVENT,
-        SNAPSHOT_EVENT,
-        SNAPSHOT_FAILED_EVENT,
     }
 )
 

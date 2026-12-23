@@ -1,8 +1,8 @@
-"""The schedules and loops of a chat (item 1333): ``GET /api/threads/{id}/automations`` lists the schedules whose
-chat it is, its own loop among them, switched-on ones first and soonest first, and nothing of another chat; a chat
-that does not exist is a 404. The side panel's switch and Run now are the schedule's own routes: switching one off
-keeps the daemon's scheduler from finding it due, switching it on again puts it back, and neither touches any other
-schedule. Served by a real server over a real store; no model is called."""
+"""The schedules and loops of a chat (item 1333): the view of a chat (``GET /api/threads/{id}/view``) lists the
+schedules whose chat it is, its own loop among them, switched-on ones first and soonest first, and nothing of another
+chat. The switch and Run now are the schedule's own routes: switching one off keeps the daemon's scheduler from finding
+it due, switching it on again puts it back, and neither touches any other schedule. Served by a real server over a real
+store; no model is called."""
 
 import asyncio
 import time
@@ -114,6 +114,14 @@ async def _schedule(
     )
 
 
+async def _automations(client: httpx.AsyncClient, chat: ThreadRecord) -> list[JsonObject]:
+    """The schedules of ``chat`` as its view lists them."""
+    view: httpx.Response = await client.get(f"/api/threads/{chat.id}/view")
+    assert view.status_code == 200, view.text
+    schedules: list[JsonObject] = view.json()["schedules"]
+    return schedules
+
+
 async def test_a_chat_lists_its_own_schedules_and_its_loop_and_nothing_of_another_chat(
     runtime: Runtime, client: httpx.AsyncClient
 ) -> None:
@@ -129,9 +137,7 @@ async def test_a_chat_lists_its_own_schedules_and_its_loop_and_nothing_of_anothe
     await _schedule(runtime, "Book the train", other, cron=None, enabled=True, next_in_s=_DAY_S)
     await _schedule(runtime, "Morning brief", None, cron="0 8 * * *", enabled=True, next_in_s=_DAY_S)
 
-    listed: httpx.Response = await client.get(f"/api/threads/{chat.id}/automations")
-    assert listed.status_code == 200, listed.text
-    body: list[JsonObject] = listed.json()
+    body: list[JsonObject] = await _automations(client, chat)
     # Switched-on first and soonest first; the paused one last.
     assert [item["schedule"]["record"]["id"] for item in body] == [loop.id, once.id, paused.id]  # type: ignore[index]
     assert [item["loop"] for item in body] == [True, False, False]
@@ -141,13 +147,11 @@ async def test_a_chat_lists_its_own_schedules_and_its_loop_and_nothing_of_anothe
     assert body[2]["schedule"]["record"]["enabled"] is False  # type: ignore[index]
     assert body[0]["schedule"]["next_local"] is not None  # type: ignore[index]
 
-    # Another chat has its own; a chat with none has an empty list; no chat is a 404.
-    theirs: httpx.Response = await client.get(f"/api/threads/{other.id}/automations")
-    assert [item["schedule"]["record"]["name"] for item in theirs.json()] == ["Book the train"]
+    # Another chat has its own; a chat with none has an empty list.
+    theirs: list[JsonObject] = await _automations(client, other)
+    assert [item["schedule"]["record"]["name"] for item in theirs] == ["Book the train"]  # type: ignore[index]
     empty: ThreadRecord = await runtime.store.create_thread("Read the brief", "test")
-    assert (await client.get(f"/api/threads/{empty.id}/automations")).json() == []
-    missing: httpx.Response = await client.get("/api/threads/thread_nobody/automations")
-    assert missing.status_code == 404, missing.text
+    assert await _automations(client, empty) == []
 
 
 async def test_switching_a_chats_schedule_off_and_on_takes_effect_at_the_next_firing_and_touches_no_other(
@@ -171,7 +175,7 @@ async def test_switching_a_chats_schedule_off_and_on_takes_effect_at_the_next_fi
     assert off.status_code == 200, off.text
     assert mine.id not in await due()
     assert sibling.id in await due()
-    listed: list[JsonObject] = (await client.get(f"/api/threads/{chat.id}/automations")).json()
+    listed: list[JsonObject] = await _automations(client, chat)
     states: dict[str, bool] = {
         item["schedule"]["record"]["id"]: item["schedule"]["record"]["enabled"] for item in listed
     }  # type: ignore[index]

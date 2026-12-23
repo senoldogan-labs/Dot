@@ -8,8 +8,9 @@ and sub-agents.
 It runs on models from **Ollama** (local models, and cloud models through the local Ollama server), the **OpenAI** API,
 **OpenCode Go**, the **Anthropic** API (the Claude models), **OpenRouter** (the models of many labs on one key),
 **Google**'s Gemini API, a Google Antigravity plan, your own **Claude Code** plan or **OpenCode Zen**'s free models. A
-daemon on the Mac serves a web UI and a REST API and runs the schedules, and `dotx run` and `dotx chat` work in the
-terminal. Dot runs on macOS only.
+daemon on the Mac serves a REST API and runs the schedules. You use Dot from its iPhone app, **Dot Next**, and `dotx
+run`
+and `dotx chat` work in the terminal. Dot runs on macOS only.
 
 Dot works on a goal on its own, and by default it asks you before a risky step. In the default approval mode, `ask`,
 edits and routine work run without a question, and what the policy raises waits for your answer on a card in the chat.
@@ -24,11 +25,9 @@ default model (Dot's own work runs on it too) and for the tasks you start, leave
 standby models empty or local, and keep the memory's embeddings on Ollama.
 [What leaves this Mac](safety.md#what-leaves-this-mac) lists everything that goes out.
 
-![A finished task in Dot's web UI on a Mac with its goal, two tool calls, answer and chat sidebar](images/mac.png)
+![A finished task in Dot Next on an iPhone in dark mode](images/phone.png)
 
-![The same task on an iPhone in dark mode](images/phone.png)
-
-The pictures show a run of Dot's scripted test model, under the name of a real one.
+The picture shows a run of Dot's scripted test model, under the name of a real one.
 
 ## Requirements
 
@@ -54,12 +53,11 @@ The pictures show a run of Dot's scripted test model, under the name of a real o
 2. Get Dot: `git clone https://github.com/senoldogann/Dot.git`, then `cd Dot`.
 3. Install its packages: `uv sync`.
 4. Set it up: `uv run dotx setup`.
-5. Open it: `uv run dotx open` opens the web UI in your browser, signed in.
-6. To pair an iPhone, build the Mac's pairing window with `pair/install.sh`: **Dot Pair** shows the code the phone scans
+5. Pair your iPhone: build the Mac's pairing window with `pair/install.sh`. **Dot Pair** shows the code the phone scans
    and the paired phones ([Dot on the phone](phone.md#dot-pair-the-macs-pairing-window-item-3137)). It is the only
    window Dot has on the Mac; it also signs in your mail and 1Password and sets up iMessage and Talk to Dot.
 
-`dotx setup` does the following, then installs the service and gives the address of the web UI:
+`dotx setup` does the following, then installs the service:
 
 - It checks this Mac: the macOS version, ripgrep, Chrome and Xcode's Command Line Tools.
 - It asks which provider's models Dot runs on, and stores the provider's API key in Dot's `.env` file (mode 0600) when
@@ -73,10 +71,6 @@ The pictures show a run of Dot's scripted test model, under the name of a real o
 
 Without a terminal, flags give each answer: `--model provider:model`, `--key-stdin` (the key on standard input) and
 `--no-service` (the service is left as it is).
-
-The web UI says the same on its home. While the default model cannot answer, a **Set up a model** card says why: no
-key, a refused key, or a provider that is out of reach or does not offer the model. It leads to Settings › AI services
-or `dotx setup`.
 
 ## What comes with Dot
 
@@ -92,7 +86,7 @@ table named `web-research` replaces it with your own ([MCP servers](extending.md
 
 ## First steps
 
-Type a goal on the web UI's home, or give one in a terminal:
+Write a goal in a chat in Dot Next, or give one in a terminal:
 
 ```bash
 uv run dotx run "Find the opening hours of the Helsinki Central Library and save them to hours.md"
@@ -104,11 +98,12 @@ what is missing, and the flags of `run` and `chat`.
 
 ## Dot on the phone
 
-The web UI works on a phone too, as an app on its home screen that notifies you. The phone reaches the Mac through your
-own network: with [Tailscale](https://tailscale.com) on both, `tailscale serve --bg 8765` on the Mac and the Mac's name
-on the tailnet in Dot's config file. [Dot on the phone](phone.md) has the steps. Without Tailscale, a message you
-send to yourself in Messages on your iPhone starts a run too, and its answer comes back in that conversation
-([Channels](channels.md)).
+Dot Next, the iPhone app, holds your chats and Dot's settings, and notifies you when something waits for you. The phone
+reaches the Mac through your own network: with [Tailscale](https://tailscale.com) on both, `tailscale serve --bg 8765`
+on
+the Mac and the Mac's name on the tailnet in Dot's config file. Dot Pair sets this up with its **Set up** button.
+[Dot on the phone](phone.md) has the steps. Without Tailscale, a message you send to yourself in Messages on your iPhone
+starts a run too, and its answer comes back in that conversation ([Channels](channels.md)).
 
 ## Safety in short
 
@@ -146,7 +141,7 @@ a rebuild, a bug hunt and a launch (MIT, by Jake Schincariol).
 - [Problems Dot notices](repair.md): the book of what goes wrong again and again in Dot's own record, and the look that tells you
 - [The pull request reviewer](pr-review.md): Claude Code on your plan reviews open pull requests and writes `dot/review`
 - [Safety and privacy](safety.md): what leaves this Mac, the policy, the sandbox
-- [The daemon and the web UI](daemon.md)
+- [The daemon](daemon.md)
 - [Dot on the phone](phone.md)
 - [Channels](channels.md): reach Dot from the phone's own Messages
 - [Browser and computer use](browser-and-computer-use.md)
@@ -171,16 +166,14 @@ a rebuild, a bug hunt and a launch (MIT, by Jake Schincariol).
 ## License and security
 
 Dot is released under the MIT License ([LICENSE](https://github.com/senoldogann/Dot/blob/main/LICENSE)). The parts it carries from others keep their own licences,
-each beside them: the Inter and Geist Mono fonts (SIL Open Font License; the licence and the italic face in `static/fonts`,
-the two faces the sign-in page needs in `server/assets/fonts`), the icons, which are Lucide's
-(ISC, and MIT for those Lucide took from Feather, `static/js/LICENSE-Lucide.txt`), the providers' marks
-(`static/icons/providers/LICENSE`), the parts of the appearance settings ported from an MIT-licensed project
-(`static/js/appearance/LICENSE`), and the character, a port of bloub (MIT, `static/js/character/LICENSE`).
+each with its notice under `src/dotagent/server/`: the Inter and Geist Mono fonts (SIL Open Font License,
+`assets/fonts`), the plugins' logos (`assets/icons/plugins/LICENSE`), and, under `assets/licences`, the AI services'
+marks, the theme colours ported from an MIT-licensed project, and the bots' faces, a port of bloub (MIT).
 
 Report a security problem privately, as [SECURITY.md](https://github.com/senoldogann/Dot/blob/main/SECURITY.md) says, not in a public issue. Dependabot raises
 alerts and fixes for dependencies with a known vulnerability, and each week one pull request per kind of dependency
-that brings it up to date (`.github/dependabot.yml`: Python, the interface checks' npm packages, the
-CI's actions), which merges by itself once the checks pass when it raises no major version. The major versions of croniter
-and PyObjC are not proposed: a person takes them (item 3943). The audit of the locked
+that brings it up to date (`.github/dependabot.yml`: Python and the CI's actions), which merges by itself once the
+checks pass when it raises no major version. The major versions of croniter and PyObjC are not proposed: a person takes
+them (item 3943). The audit of the locked
 dependencies (`audit.yml`, item 217) stays: every week, on demand, and on a pull request that changes a lockfile
 (item 3464).

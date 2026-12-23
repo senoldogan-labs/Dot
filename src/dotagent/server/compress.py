@@ -10,8 +10,8 @@ _EVENT_STREAM: str = "text/event-stream"
 
 
 class GzipExceptEventStreams:
-    """Starlette's gzip for every answer but an event stream, which the page asks for with ``Accept: text/event-stream``
-    (`api.js`). Starlette leaves alone the event streams and what is compressed already (images, fonts, archives) and
+    """Starlette's gzip for every answer but an event stream, asked for with ``Accept: text/event-stream``.
+    Starlette leaves alone the event streams and what is compressed already (images, fonts, archives) and
     compresses a body past 128 KiB off the event loop; but it holds the start of an answer it leaves alone until the
     first chunk of its body. A request for an event stream goes around it, so the start of its answer goes at once; a
     client that asks for one without saying so in ``Accept`` has it with the stream's opening line, which comes at once

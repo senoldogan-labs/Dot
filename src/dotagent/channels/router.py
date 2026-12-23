@@ -1,7 +1,7 @@
 """The router of the channels (item 572): what a channel receives goes into the channel's own chat ("iMessage") as the
 owner's message, and what the runs of that chat come to goes back on the channel.
 
-Inbound, a message is posted as the composer of the web UI posts one: with no run at work in the chat it starts one
+Inbound, a message is posted as Dot Next's composer posts one: with no run at work in the chat it starts one
 (:meth:`RunManager.start_picked`), else it is queued behind it (:meth:`RunManager.queue`), with the choices the chat
 keeps for its next follow-up (the owner can change them in the chat's composer). It is the owner's own message, trusted
 as one typed in the UI: a channel lets a message through only when it knows it is the owner's, so the router asks

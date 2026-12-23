@@ -89,7 +89,6 @@ from dotagent.mcp.hub import McpHub, open_hub
 from dotagent.memory.service import MemoryIndex, close_memory_index, open_memory_index
 from dotagent.memory.watch import WatchedEmbedder
 from dotagent.notify.money import MoneyTeller
-from dotagent.notify.push import PushKeys, read_or_create_keys
 from dotagent.oauth.accounts import Accounts
 from dotagent.oauth.keychain import Keychain, keychain_file
 from dotagent.payments.keys import PaymentKeys, payment_proven
@@ -166,9 +165,8 @@ from dotagent.web.ladder import SearchEngine
 if TYPE_CHECKING:
     # The desktop session drives macOS through AppKit, Quartz and the accessibility API: made in ``build_runtime``, so
     # that what imports the runtime loads where they are not, as on the Linux that runs a cloud agent's unit tests
-    # (item 1270). So is the service of Snapshots, which listens to the keyboard through AppKit.
+    # (item 1270).
     from dotagent.desktop.session import DesktopSession
-    from dotagent.desktop.snapshots import SnapshotService
 
 log = get_logger(__name__)
 
@@ -230,7 +228,7 @@ class Runtime:
     awake: KeepAwake
     # The daemon's hold on the Mac's idle sleep while Dot works (item 1671, ``[daemon] keep_awake``).
     work_awake: KeepAwake
-    # The name the owner calls Dot by and the owner's own (item 420), as the web UI changes them.
+    # The name the owner calls Dot by and the owner's own (item 420), as Dot Next changes them.
     assistant: Assistant
     # The accounts of Google and Microsoft signed in through their official sign-ins (item 422).
     accounts: Accounts
@@ -249,8 +247,6 @@ class Runtime:
     # name that someone else set up is not among them.
     builtin_names: frozenset[str]
     memory: MemoryIndex
-    # Snapshots (item 405): the watch of the Command key and the captures waiting for a composer.
-    snapshots: "SnapshotService"
     # Help found by meaning with the memory's embeddings (item 169); ``None`` when they are off.
     help_vectors: HelpVectors | None
     registry: ToolRegistry
@@ -265,8 +261,6 @@ class Runtime:
     # What a run's commands get, and what the programs Dot starts for itself get (Claude Code, an update's installs).
     shell_env: dict[str, str]
     program_env: dict[str, str]
-    # The web push key pair the daemon signs with (item 52).
-    push_keys: PushKeys
     workspace: Path
     followed_zone: FollowedZone
     undo_dir: Path
@@ -797,7 +791,6 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
                          shell_startup: Literal["standalone", "daemon"] = "standalone") -> Runtime:  # fmt: skip
     """Every service of :func:`open_runtime`, in the confinement already made."""
     from dotagent.desktop.session import DesktopSession
-    from dotagent.desktop.snapshots import SnapshotService
 
     protected, dot_paths, sandbox = confinement.protected, confinement.dot_paths, confinement.sandbox
     # Reject an invalid zone before workers can prompt for or create keys; canceling a wait does not stop a worker.
@@ -807,8 +800,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
     await asyncio.to_thread(mask_all_held)
     keys_read = asyncio.create_task(asyncio.to_thread(_startup_keys, config))
     plugins_read = asyncio.create_task(asyncio.to_thread(load_plugins, config.plugins, config.mcp))
-    push_read = asyncio.create_task(asyncio.to_thread(read_or_create_keys, vapid_path()))
-    await await_together((keys_read, plugins_read, push_read))
+    await await_together((keys_read, plugins_read))
     ollama_key, anthropic_key, judge_key = keys_read.result()
     plugins: PluginCatalog = plugins_read.result()
     _tell_skipped(plugins)
@@ -905,7 +897,6 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
             mcp=mcp,
             builtin_names=frozenset(server.name for server in bundled),
             memory=memory,
-            snapshots=SnapshotService(config.snapshots, bus),
             help_vectors=(
                 None if memory.embedder is None else HelpVectors(memory.embedder, config.skills.min_similarity, store)
             ),
@@ -914,7 +905,6 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
             protected=protected,
             dot_paths=dot_paths,
             sandbox=sandbox,
-            push_keys=push_read.result(),
             shell_env=shell_env,
             program_env=program_env(login_env),
             workspace=workspace_dir(),

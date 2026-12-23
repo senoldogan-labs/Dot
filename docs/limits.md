@@ -16,15 +16,13 @@ each answer of the main model, and what each mode waives, is tested exactly in `
 with the real store and broker. Judging is model work, so another model may judge differently.
 - **Not verified live:** MCP against third-party servers (the HTTP and SSE transports ran against a local fixture
 server); macOS older than 15.2 (the error messages for it were run with a faked answer, the Mac they ran on has macOS
-26); the notification banner of the web UI, which needs your permission in the browser; `dotx browser import-chrome`
-against a real Chrome profile and the real Keychain, which only you can run (its logic ran on a synthetic profile with
-the real file layout, and the shared key between the sign-in window and the automated sessions ran with an ordinary
-Chrome on the mock keychain); `attach` mode against your own Chrome. Its logic and its tab handling ran against a hidden
+26); `dotx browser import-chrome` against a real Chrome profile and the real Keychain, which only you can run (its logic
+ran on a synthetic profile with the real file layout, and the shared key between the sign-in window and the automated
+sessions ran with an ordinary Chrome on the mock keychain); `attach` mode against your own Chrome. Its logic and its
+tab handling ran against a hidden
 scratch Chrome with a debugging port, which plays your Chrome but has no Allow dialog, so what only your Chrome shows is
 open: the dialog itself, opening a tab in the window you work in, how long a connection takes with very many tabs open,
-and what Chrome does to a tab in the background. The web UI (chats, their selection and deletion, the settings tabs
-including the Browser one) runs in a headless Chromium against the daemon's own server and API in the browser smoke
-tests, started in the test's process with a throwaway home, not against the daemon you run. No model worked from a real
+and what Chrome does to a tab in the background. No model worked from a real
 skill or plugin folder (discovery, `dotx skills list` and the `skill` tool ran on real folders).
 - The shell guardrail is best-effort, and the sandbox of a run's processes keeps them out of Dot's own files only (see
   [Safety](safety.md#safety)). Among what it does not tell apart: a program that calls `kill(2)` itself is not seen;
@@ -44,9 +42,6 @@ skill or plugin folder (discovery, `dotx skills list` and the `skill` tool ran o
   surface; and a virtual machine or container for a run's processes, which is heavy and changes what a command
   can reach. Until one of those is chosen and measured, a macOS that drops `sandbox-exec` leaves the two switches
   off as the only way to run.
-- The token goes only to a server that proves it holds it, but a page that another program served at the daemon's
-  address reads what the browser keeps for that address, the token among it (see
-  [The daemon, the web UI and the service](daemon.md#the-daemon-the-web-ui-and-the-service)).
 - DuckDuckGo answers a burst of searches with its bot check (HTTP 202) and Brave Search with a rate limit (HTTP 429)
   after a handful in quick succession. Dot spaces its searches (`search_spacing_s`), benches an engine that limits it
   and moves to the next rung, so a search fails outright only when every engine does (`dotx stats` counts these under
@@ -62,7 +57,7 @@ skill or plugin folder (discovery, `dotx skills list` and the `skill` tool ran o
 - Schedules fire only while the daemon runs and the Mac is awake. `dotx service install` writes, lints and loads the
   launchd job that keeps the daemon running in your login session.
 - MCP: tools and prompts, over stdio or the streamable HTTP and SSE transports (no sampling); the resources a server
-  lists are shown but no tool reads them, a prompt is expanded into composer text without starting a run, and a server at
+  lists are shown but no tool reads them, a prompt is expanded into message text without starting a run, and a server at
   a URL may sign in with OAuth (see [MCP servers](extending.md#mcp-servers)).
 - All conversation threads share one Chrome window.
 - Dot has over a hundred built-in tools (104 with the desktop on). With `tool_surface = "full"` every model call
@@ -75,7 +70,7 @@ skill or plugin folder (discovery, `dotx skills list` and the `skill` tool ran o
   and 10,000,000 tokens (set `run_max_minutes` or `run_max_tokens` to 0 for no bound; a lower limit to spend less). A
   run that varies its steps without getting anywhere still ends at a ceiling unless you turn both off. With no bound
   there is no "left", so Dot shows what is spent: a run at work says what it has used so far on its Cost card, and
-  Settings › Agents › Usage sums the last days (`GET /api/usage`, item 1403). Dot records time, tokens and the windows of
+  Settings › Usage sums the last days (`GET /api/usage`, item 1403). Dot records time, tokens and the windows of
   your Claude plan; beside the tokens stands an estimate in dollars from the public price list of models.dev (item
   1856, [Models](models.md#what-a-run-costs-in-dollars)): "cost unknown" for a model the list has no price for, never a
   guess, and no dollars for a subscription such as the Claude plan, whose window is what it has instead of a price.

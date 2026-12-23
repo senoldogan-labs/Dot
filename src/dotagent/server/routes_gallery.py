@@ -4,7 +4,7 @@ the pinned commit of its repository and offers its skills to the runs that start
 the Trash.
 
 The plugin scout's proposals (item 712, :mod:`dotagent.plugins.scout`) are here too: what it found waits for the
-owner's Install, Update or Skip, a night can be asked for now, and an update taken can be reverted. A plugin the owner
+owner's Install, Update or Skip, and an update taken can be reverted. A plugin the owner
 installed from a proposal joins the gallery's list; one updated from a proposal stands as ``updated``."""
 
 import asyncio
@@ -18,7 +18,7 @@ from fastapi import APIRouter
 
 from dotagent.core.errors import GalleryError, NotFoundError
 from dotagent.core.logs import get_logger
-from dotagent.core.paths import failsafe_path, plugins_dir
+from dotagent.core.paths import plugins_dir
 from dotagent.plugins import scout_service
 from dotagent.plugins.gallery import (
     GalleryEntry,
@@ -30,7 +30,6 @@ from dotagent.plugins.gallery import (
 )
 from dotagent.plugins.gallery_list import GALLERY
 from dotagent.plugins.removal import is_dots_own
-from dotagent.plugins.scout import ScoutStopped
 from dotagent.plugins.scout_install import has_previous, install_new, install_update, revert
 from dotagent.plugins.scout_types import Candidate, Review, ScoutState, candidate_entry, retired, waiting
 from dotagent.plugins.types import Plugin
@@ -153,11 +152,6 @@ def _has_plugin_name(plugins: Sequence[Plugin], plugin_id: str) -> bool:
     return any(plugin.name == plugin_id for plugin in plugins)
 
 
-def _under_way(ctx: ServerContext, looking: set[asyncio.Task[ScoutState]]) -> bool:
-    """Whether a night runs, or one the owner asked for is on its way to its lock."""
-    return scout_service.running(ctx.runtime) or any(not task.done() for task in looking)
-
-
 def _build_scout_view(state: ScoutState, shown: ScoutState, now: float, running: bool, scout_time: str) -> ScoutView:
     """Assemble ``ScoutView`` for ``shown`` at ``now``, keeping ``state``'s last-run metadata."""
     views: list[ScoutCandidateView] = [
@@ -234,27 +228,13 @@ async def _install_plugin(ctx: ServerContext, installing: asyncio.Lock, plugin_i
     return await _list_gallery(ctx)
 
 
-async def _scout_view(ctx: ServerContext, looking: set[asyncio.Task[ScoutState]]) -> ScoutView:
+async def _scout_view(ctx: ServerContext) -> ScoutView:
     state: ScoutState = await scout_service.load(ctx.runtime.store)
     now: float = time.time()
     # An update that no longer applies (its plugin was reverted, removed or installed again) is not shown: the
     # night's end marks it failed (scout_types.retired).
     shown: ScoutState = await asyncio.to_thread(retired, state, plugins_dir())
-    return _build_scout_view(state, shown, now, _under_way(ctx, looking), ctx.runtime.config.scout.time)
-
-
-async def _look_now(ctx: ServerContext, looking: set[asyncio.Task[ScoutState]]) -> ScoutView:
-    if await asyncio.to_thread(failsafe_path().exists):
-        raise ScoutStopped("the emergency stop is engaged: release it, then look again", {})
-    if not _under_way(ctx, looking):
-        task: asyncio.Task[ScoutState] = asyncio.create_task(
-            scout_service.night(ctx.runtime, time.time()), name="plugin-scout-now"
-        )
-        looking.add(task)
-        task.add_done_callback(_looked)
-        task.add_done_callback(looking.discard)
-        await asyncio.sleep(0)
-    return await _scout_view(ctx, looking)
+    return _build_scout_view(state, shown, now, scout_service.running(ctx.runtime), ctx.runtime.config.scout.time)
 
 
 async def _decided(
@@ -275,9 +255,7 @@ async def _decided(
         return found
 
 
-async def _install_proposal(
-    ctx: ServerContext, installing: asyncio.Lock, looking: set[asyncio.Task[ScoutState]], plugin_id: str, kind: str
-) -> ScoutView:
+async def _install_proposal(ctx: ServerContext, installing: asyncio.Lock, plugin_id: str, kind: str) -> ScoutView:
     candidate: Candidate = await _decided(ctx, plugin_id, kind, {"state": "installing"}, False)
     async with installing:
         try:
@@ -296,15 +274,13 @@ async def _install_proposal(
         await _decided(ctx, plugin_id, kind, {"state": "installed"}, True)
         await reread_plugins(ctx.runtime)
     log.info("scout_proposal_installed", plugin=plugin_id, kind=kind, commit=candidate.commit)
-    return await _scout_view(ctx, looking)
+    return await _scout_view(ctx)
 
 
-async def _skip_proposal(
-    ctx: ServerContext, looking: set[asyncio.Task[ScoutState]], plugin_id: str, kind: str
-) -> ScoutView:
+async def _skip_proposal(ctx: ServerContext, plugin_id: str, kind: str) -> ScoutView:
     await _decided(ctx, plugin_id, kind, {"state": "skipped"}, False)
     log.info("scout_proposal_skipped", plugin=plugin_id, kind=kind)
-    return await _scout_view(ctx, looking)
+    return await _scout_view(ctx)
 
 
 async def _revert_plugin(ctx: ServerContext, installing: asyncio.Lock, plugin_id: str) -> GalleryView:
@@ -329,7 +305,6 @@ def gallery_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api")
     # One install at a time: two of the same plugin would race for its folder.
     installing: asyncio.Lock = asyncio.Lock()
-    looking: set[asyncio.Task[ScoutState]] = set()
 
     @router.get("/plugin-gallery")
     async def list_gallery() -> GalleryView:
@@ -348,13 +323,7 @@ def gallery_router(ctx: ServerContext) -> APIRouter:
     @router.get("/plugin-scout")
     async def get_scout() -> ScoutView:
         """The scout's proposals waiting for the owner, those its review refused, and its last night."""
-        return await _scout_view(ctx, looking)
-
-    @router.post("/plugin-scout/look")
-    async def look_now() -> ScoutView:
-        """Start a night of the scout now, in the background; the page asks again until it is over. One under way is
-        not started twice."""
-        return await _look_now(ctx, looking)
+        return await _scout_view(ctx)
 
     @router.post("/plugin-scout/{plugin_id}/install")
     async def install_proposal(plugin_id: str, kind: str = "new") -> ScoutView:
@@ -364,13 +333,13 @@ def gallery_router(ctx: ServerContext) -> APIRouter:
         under the state's lock first (``installing``), so that a Skip or an Install of another tab meanwhile finds none
         waiting; one whose install fails waits again, and one installed is marked so before the plugins are read again
         (the files are in place whether or not that reading goes well)."""
-        return await _install_proposal(ctx, installing, looking, plugin_id, kind)
+        return await _install_proposal(ctx, installing, plugin_id, kind)
 
     @router.post("/plugin-scout/{plugin_id}/skip")
     async def skip_proposal(plugin_id: str, kind: str = "new") -> ScoutView:
         """Skip the proposal: it is not shown again, and the scout does not propose that plugin again (an update: not
         that commit)."""
-        return await _skip_proposal(ctx, looking, plugin_id, kind)
+        return await _skip_proposal(ctx, plugin_id, kind)
 
     @router.post("/plugin-gallery/{plugin_id}/revert")
     async def revert_plugin(plugin_id: str) -> GalleryView:
@@ -390,18 +359,6 @@ def _after_revert(one: Candidate, plugin_id: str, taken_back: GalleryMarker) -> 
     if one.id == plugin_id and one.kind == "update" and one.state == "installed" and one.commit == taken_back.commit:
         return one.model_copy(update={"state": "skipped"})
     return one
-
-
-def _looked(task: "asyncio.Task[ScoutState]") -> None:
-    """A night the owner asked for that failed is logged: the page shows the last night's summary."""
-    if task.cancelled():
-        return
-    error: BaseException | None = task.exception()
-    if isinstance(error, ScoutStopped):
-        # The emergency stop, as the scheduler's night logs it: not a failure.
-        log.info("scout_stopped", error=error.message)
-    elif error is not None:
-        log.error("scout_now_failed", error=f"{type(error).__name__}: {error}")
 
 
 def candidate_view(candidate: Candidate) -> ScoutCandidateView:

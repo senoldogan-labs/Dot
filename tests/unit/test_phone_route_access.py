@@ -10,7 +10,6 @@ import pytest
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
-from starlette.routing import Mount
 
 from dotagent.oauth.accounts import CameBack
 from dotagent.server.app import create_app
@@ -19,6 +18,7 @@ from dotagent.server.guard import from_a_phone
 from dotagent.server.phone_routes import PHONE_CONDITIONS, PHONE_ROUTES, PhoneAccess
 from dotagent.server.phone_routes import route_keys as phone_route_keys
 from dotagent.server.phones import PairedPhones
+from dotagent.server.shared_assets import ASSET_DIR
 from dotagent.store.db import Store
 from dotagent.store.models import AgentRecord
 
@@ -63,8 +63,7 @@ async def test_every_registered_route_has_its_own_phone_declaration(
     keys: Counter[str] = Counter(key for route in iter_route_contexts(app.routes) for key in phone_route_keys(route))
     assert not (keys.keys() - PHONE_ROUTES.keys()), "Declare phone access for each new method and route"
     assert not {key: count for key, count in keys.items() if count != 1}
-    # The optional voice assets are not mounted when the voice package is absent.
-    assert not (PHONE_ROUTES.keys() - keys.keys() - {"MOUNT /voice/static voice"})
+    assert not (PHONE_ROUTES.keys() - keys.keys())
     assert PHONE_ROUTES["GET /api/outbox/receipt"] is PhoneAccess.PAIRED
     assert PHONE_ROUTES["WS /api/voice/live"] is PhoneAccess.PAIRED
 
@@ -123,7 +122,6 @@ async def test_an_undeclared_route_is_refused_to_the_phone_and_not_the_installat
         return {"phone": from_a_phone(request.scope)}
 
     app.include_router(router)
-    app.routes.insert(0, app.routes.pop())  # Place the new API router before the catch-all static mount.
     with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as client:
         for path in ("/api/health", "/api/new-route"):
             refused = client.post(path, headers=phone)
@@ -139,13 +137,11 @@ async def test_an_undeclared_route_is_refused_to_the_phone_and_not_the_installat
         assert client.post("/api/capabilities", headers=phone).status_code == 405
 
 
-async def test_phone_keeps_legacy_refusals_validation_and_public_assets(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_phone_keeps_legacy_refusals_and_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     app, phone = await _app(tmp_path, monkeypatch)
     with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as client:
         assert client.get("/api/capabilities", headers=phone).status_code == 200
-        assert client.get("/").status_code == client.get("/", headers=phone).status_code == 200
+        assert client.get("/").status_code == client.get("/", headers=phone).status_code == 404
         # These entry points refused before reading a body, even for an unsupported method.
         old = client.post("/api/phone/pairing", headers=phone, content=b"not a request")
         assert old.status_code == 403 and old.json()["code"] == "mac_only"
@@ -160,9 +156,6 @@ async def test_phone_keeps_legacy_refusals_validation_and_public_assets(
         number = client.post("/api/channels/imessage/code", headers=phone, json={"handle": "+358401234567"})
         assert number.status_code == 403 and number.json()["where"] == "Dot Pair"
         assert client.put("/api/voice/talk", headers=phone, json={}).status_code == 422
-        rule = client.post("/api/rules/abc/move", headers=phone, json={"direction": "up"})
-        assert rule.status_code == 403 and "change the order" in rule.json()["message"]
-        assert rule.json()["code"] == "mac_only"
         # Switching the extra checker off from the phone is allowed (item 3191); the served-daemon case is in
         # tests/smoke/test_phone_limits.py, since this app's runtime is a mock.
 
@@ -202,67 +195,33 @@ async def test_handler_mac_only_refusals_answer_the_same_shape(tmp_path: Path, m
             assert body["code"] == "mac_only" and body["detail"] == body["message"] and body["where"], path
 
 
-@pytest.mark.parametrize(
-    ("with_index", "with_mount"),
-    [(True, True), (False, True), (False, False)],
-    ids=("with-index", "no-index", "no-ui-mount"),
-)
-async def test_sign_in_assets_outlive_the_interface(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_index: bool, with_mount: bool
+async def test_a_sign_ins_page_carries_its_pictures_and_only_its_faces_are_served(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    static = tmp_path / "static"
-    if with_index:
-        static.mkdir()
-        (static / "index.html").write_text("Dot", encoding="utf-8")
-        notice = static / "icons" / "plugins" / "LICENSE"
-        notice.parent.mkdir(parents=True)
-        notice.write_text("Fixture notice", encoding="utf-8")
-    monkeypatch.setattr("dotagent.server.app.STATIC_DIR", static)
     outcome = CameBack(kind="declined", provider="google", address=None, reason=None)
     app, phone = await _app(tmp_path, monkeypatch, callback=outcome)
-    if not with_mount:
-        # Exercise the assets when the last, optional UI mount is entirely removed.
-        app.routes[:] = [route for route in app.routes if not (isinstance(route, Mount) and route.name == "ui")]
     with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as client:
-        index = client.get("/")
-        assert index.status_code == (200 if with_index else 404)
-        for path, media in (
-            ("/icons/favicon-64.png", "image/png"),
-            ("/icons/plugins/google-icon.svg", "image/svg+xml"),
-            ("/icons/plugins/microsoft-icon.svg", "image/svg+xml"),
-            ("/icons/plugins/notion-icon.svg", "image/svg+xml"),
-            ("/fonts/InterVariable.woff2", "font/woff2"),
-            ("/fonts/GeistMono-Variable.woff2", "font/woff2"),
-        ):
+        for path in ("/fonts/InterVariable.woff2", "/fonts/GeistMono-Variable.woff2"):
             response = client.get(path)
-            assert response.status_code == 200 and response.headers["content-type"] == media
-            paired = client.get(path, headers=phone)
-            assert (paired.status_code, paired.content) == (200, response.content)
+            assert response.status_code == 200 and response.headers["content-type"] == "font/woff2"
+            assert response.content == (ASSET_DIR / path.lstrip("/")).read_bytes()
+            assert client.get(path, headers=phone).content == response.content
             assert response.headers["cache-control"] == "no-cache"
             assert response.headers["x-content-type-options"] == "nosniff"
-            assert response.headers["cross-origin-resource-policy"] == (
-                "cross-origin" if path.startswith("/icons/") else "same-origin"
-            )
-            if with_index:
-                assert response.headers["x-dot-pages"] == index.headers["x-dot-pages"]
+            assert response.headers["cross-origin-resource-policy"] == "same-origin"
             head = client.head(path, headers=phone)
             assert head.status_code == 200 and not head.content
             assert head.headers["content-length"] == str(len(response.content))
-            held = client.get(path, headers={"if-none-match": response.headers["etag"]})
-            assert held.status_code == 304 and held.headers["x-dot-pages"] == response.headers["x-dot-pages"]
-        favicon = client.get("/icons/favicon-64.png")
+            assert client.post(path).status_code == 405
         callback = client.get("/oauth/callback", params={"state": "test-declined-sign-in"})
         assert callback.status_code == 200 and "Google" in callback.text
-        mark = client.get("/icons/plugins/google-icon.svg")
-        assert base64.b64encode(mark.content).decode("ascii") in callback.text
-        assert base64.b64encode(favicon.content).decode("ascii") in callback.text
+        for picture in ("icons/plugins/google-icon.svg", "icons/favicon-64.png"):
+            assert base64.b64encode((ASSET_DIR / picture).read_bytes()).decode("ascii") in callback.text
+            assert client.get(f"/{picture}").status_code == 404
         assert "style-src 'sha256-" in callback.headers["content-security-policy"]
-        assert (client.get("/fonts/InterVariable-Italic.woff2")).status_code == 404
-        notice_response = client.get("/icons/plugins/LICENSE")
-        assert notice_response.status_code == (200 if with_index else 404)
-        if with_index:
-            assert notice_response.text == "Fixture notice"
-            assert client.post("/icons/favicon-64.png").status_code == 405
+        # Nothing else of the package is served, and there is no page to open.
+        for path in ("/", "/index.html", "/fonts/InterVariable-Italic.woff2", "/icons/plugins/LICENSE"):
+            assert client.get(path).status_code == 404, path
 
 
 async def test_a_paired_phone_changes_a_bots_role_and_instructions(

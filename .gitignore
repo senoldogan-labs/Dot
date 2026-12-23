@@ -30,9 +30,6 @@ node_modules/
 # The roadmap index, written on demand by scripts/roadmap_index.py (item 2570)
 roadmap/INDEX.md
 
-# Built web interface (npm run build:web)
-/src/dotagent/server/static/bundle/
-
 # The native Mac workspace
 desktop/.build/
 desktop/.swiftpm/

@@ -28,11 +28,6 @@ def reactions_router(ctx: ServerContext) -> APIRouter:
     # One change of the settings at a time: a second one waits for the first and finds what it did.
     changing: asyncio.Lock = asyncio.Lock()
 
-    @router.get("/threads/{thread_id}/reactions")
-    async def chat_reactions(thread_id: str) -> list[ReactionRecord]:
-        """The reactions that stand on the messages of a chat's runs, the oldest first; 404 for no chat."""
-        return await service.of_chat(thread_id)
-
     @router.get("/runs/{run_id}/messages/{message}/reactions")
     async def message_reactions(run_id: str, message: MessageKey) -> list[ReactionRecord]:
         """The reactions that stand on one message of a run; 404 for no run."""

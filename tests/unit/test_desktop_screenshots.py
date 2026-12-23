@@ -2,8 +2,6 @@
 known by the bundle id of its application, not only by the name the window server gives it, which is the application's
 name in the Mac's language."""
 
-import re
-from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
@@ -116,7 +114,7 @@ def test_a_screenshot_leaves_out_dots_window_while_the_eye_shows_a_secret_and_sa
     assert redacted == 1 and picture.getpixel((30, 30)) == (0, 0, 0)
 
 
-def test_a_secret_is_on_the_screen_for_the_time_the_page_shows_it_and_a_little_longer(
+def test_a_secret_is_on_the_screen_for_a_while_after_each_note(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     now: list[float] = [1000.0]
@@ -125,21 +123,13 @@ def test_a_secret_is_on_the_screen_for_the_time_the_page_shows_it_and_a_little_l
     assert not shown.on_screen()
     shown.note_shown()
     assert shown.on_screen()
-    now[0] += shown.SHOWN_FOR_S
-    assert shown.on_screen(), "the page may still show it: the request and the timer take a while"
-    now[0] += shown.COVERED_FOR_S
+    now[0] += shown.COVERED_FOR_S - 1
+    assert shown.on_screen()
+    shown.note_shown()
+    now[0] += shown.COVERED_FOR_S - 1
+    assert shown.on_screen(), "a later note covers its own time"
+    now[0] += 1
     assert not shown.on_screen()
-    assert shown.COVERED_FOR_S > shown.SHOWN_FOR_S
-
-
-def test_the_time_the_page_shows_a_secret_is_the_time_the_daemon_leaves_dots_windows_out_for() -> None:
-    """The page hides a secret again by itself after ``SHOWN_FOR_MS``; the daemon's time is built on the same number."""
-    page: str = (
-        Path(__file__).resolve().parents[2] / "src" / "dotagent" / "server" / "static" / "js" / "vaultforms.js"
-    ).read_text(encoding="utf-8")
-    found: re.Match[str] | None = re.search(r"const SHOWN_FOR_MS = ([0-9_]+);", page)
-    assert found is not None
-    assert int(found.group(1).replace("_", "")) == int(shown.SHOWN_FOR_S * 1000)
 
 
 # The main display of a laptop as a run saw it: 1366 units wide, 888.299 high (item 744).

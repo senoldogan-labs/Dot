@@ -787,11 +787,9 @@ async def test_a_copy_that_meets_a_full_disk_says_the_disk_is_full(
     assert _version(database) == 0
 
 
-async def test_a_subscription_kept_before_the_phone_column_belongs_to_no_phone_and_still_goes_on(
-    tmp_path: Path,
-) -> None:
-    """Item 1311: ``push_subscriptions.phone_id`` is added at open like any column, inside the migration's transaction;
-    a subscription stored before it is the installation's (NULL) and is kept."""
+async def test_a_removed_phone_takes_the_web_push_subscriptions_an_older_dot_kept_for_it(tmp_path: Path) -> None:
+    """Web push is gone (item 3853) and its table stays: ``phone_id`` is added at open like any column (item 1311), and
+    a removed phone's subscriptions go with it, the others stay."""
     database: Path = tmp_path / "dot.sqlite3"
     first: Store = await Store.open(database, tmp_path / "images")
     await first.close()
@@ -802,15 +800,26 @@ async def test_a_subscription_kept_before_the_phone_column_belongs_to_no_phone_a
         old.commit()
     finally:
         old.close()
+    await (await Store.open(database, tmp_path / "images")).close()
+    kept: sqlite3.Connection = sqlite3.connect(database)
+    try:
+        kept.execute("INSERT INTO push_subscriptions VALUES ('https://web.push.apple.com/new', 'p', 'a', 2.0, 'aaaa')")
+        kept.commit()
+    finally:
+        kept.close()
     store: Store = await Store.open(database, tmp_path / "images")
     try:
-        [kept] = await store.list_push_subscriptions()
-        assert (kept.endpoint, kept.phone_id) == ("https://web.push.apple.com/kept", None)
-        await store.add_push_subscription("https://web.push.apple.com/new", "p", "a", "aaaaaaaaaaaa")
-        assert await store.delete_phone_push_subscriptions("aaaaaaaaaaaa") == 1
-        assert [s.endpoint for s in await store.list_push_subscriptions()] == ["https://web.push.apple.com/kept"]
+        assert await store.delete_phone_push_subscriptions("aaaa") == 1
+        assert await store.delete_phone_push_subscriptions("aaaa") == 0
     finally:
         await store.close()
+    left: sqlite3.Connection = sqlite3.connect(database)
+    try:
+        assert left.execute("SELECT endpoint, phone_id FROM push_subscriptions").fetchall() == [
+            ("https://web.push.apple.com/kept", None)
+        ]
+    finally:
+        left.close()
     assert _tables_digest(database) == _PINNED[SCHEMA_VERSION]
 
 
