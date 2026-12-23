@@ -15,6 +15,14 @@ func speedStageWords(_ stage: String) -> String {
     }
 }
 
+/// A row of Speed by the name the owner knows (pure, item 3967): the Mac names a model's row by its reference and what
+/// the call was for ("claude_code:sonnet · step"); the steps of a task go without saying.
+func speedRowName(_ name: String, label: (String) -> String) -> String {
+    let parts: [String] = name.components(separatedBy: " · ")
+    guard let first = parts.first, first.contains(":") else { return name }
+    return ([label(first)] + parts.dropFirst().filter { $0 != "step" }).joined(separator: " · ")
+}
+
 /// Settings › Maintenance › Speed (item 2214), the phone's side of the web's Settings › Speed: how long each stage of
 /// Dot's work took over the last day or week, read from the run history (median, 95th percentile, and how many took
 /// over three seconds); and Day by day (item 2305), each day's numbers of the last 14 days (`DailySections`). Read
@@ -55,7 +63,7 @@ struct SpeedPage: View {
             ForEach(stages, id: \.self) { stage in
                 GroupedSection(header: speedStageWords(stage), footer: nil) {
                     ForEach(table.rows.filter { $0.stage == stage }) { row in
-                        ListRow(systemImage: nil, title: row.name.isEmpty ? speedStageWords(stage) : row.name, description: speedWords(row), accessory: .detail(seconds(row.p50)))
+                        ListRow(systemImage: nil, title: row.name.isEmpty ? speedStageWords(stage) : speedRowName(row.name, label: model.modelLabel), description: speedWords(row), accessory: .detail(seconds(row.p50)))
                     }
                 }
             }
@@ -64,7 +72,10 @@ struct SpeedPage: View {
         }
     }
 
-    private func seconds(_ value: Double) -> String { "\(value.formatted(.number.precision(.fractionLength(1)))) s" }
+    private func seconds(_ value: Double) -> String {
+        let figure: String = value.formatted(.number.precision(.fractionLength(1)))
+        return String(localized: "\(figure) s", comment: "Speed: a time in seconds, short; the argument is the number")
+    }
 
     private func speedWords(_ row: SpeedRow) -> String {
         String(

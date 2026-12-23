@@ -30,7 +30,7 @@ struct PluginPage: View {
             LogoTile(logo: plugin.logo, glyph: nil, name: plugin.name, ground: Tone.card)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(plugin.name).dotRole(.profileName).foregroundStyle(Tone.text)
-                Text(provenance(plugin)).textRole(.footnote).foregroundStyle(Tone.secondary)
+                if let made: String = provenance(plugin) { Text(made).textRole(.footnote).foregroundStyle(Tone.secondary) }
                 HStack(spacing: Space.xxs) {
                     if let stars = plugin.stars { Symbol(name: "star.fill", context: .status).frame(width: 12, height: 12); Text(stars, format: .number) }
                     if plugin.stars != nil && categoryWords(plugin) != nil { Text(verbatim: "·") }
@@ -41,11 +41,12 @@ struct PluginPage: View {
         }.padding(.horizontal, Space.xs)
     }
     private func categoryWords(_ plugin: GalleryPlugin) -> String? { plugin.category.flatMap { pluginCategoryLabels[$0] } }
-    /// Who made it, and whether that is its own publisher, in words on one line (item 3967).
-    private func provenance(_ plugin: GalleryPlugin) -> String {
+    /// Who made it, and whether that is its own publisher, in words on one line (item 3967); `nil` when neither is told.
+    private func provenance(_ plugin: GalleryPlugin) -> String? {
         let publisher: String? = plugin.publisher.flatMap { $0.isEmpty ? nil : $0 }
         let official: String? = plugin.official == true ? String(localized: "Official", comment: "Plugins: an official gallery plugin, from its publisher") : nil
-        return [publisher, official].compactMap(\.self).joined(separator: " · ")
+        let words: [String] = [publisher, official].compactMap(\.self)
+        return words.isEmpty ? nil : words.joined(separator: " · ")
     }
     @ViewBuilder private func actions(_ plugin: GalleryPlugin) -> some View {
         if plugin.installed {

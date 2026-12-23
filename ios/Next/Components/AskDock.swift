@@ -126,17 +126,31 @@ struct AskDock: View {
     /// One quiet line over the ask (item 3967): that Dot waits, and what a question is about. The ask's own words are the
     /// dock's one heading, so the head carries none.
     private var header: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            headLine
+            // At the largest text sizes the topic has no room beside those words, and stands under them.
+            if let topic, dynamicTypeSize.isAccessibilitySize { Text(topic).foregroundStyle(Tone.secondary) }
+        }
+        .textRole(.label).fontWeight(.medium)
+    }
+
+    /// What the question shown is about, in the Mac's one or two words.
+    private var topic: String? {
+        guard !folded, let topic = question?.ask.topic, !topic.isEmpty else { return nil }
+        return topic
+    }
+
+    private var headLine: some View {
         HStack(spacing: Space.xs) {
             Text(String(localized: "User input needed", comment: "Ask dock header: Dot waits for the owner's answer"))
                 .foregroundStyle(Tone.warn).fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
-            if !folded, let topic = question?.ask.topic, !topic.isEmpty, !dynamicTypeSize.isAccessibilitySize {
+            if let topic, !dynamicTypeSize.isAccessibilitySize {
                 Text(topic).foregroundStyle(Tone.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
             if folded, entries.count > 1 { count }
             foldButton
         }
-        .textRole(.label).fontWeight(.medium)
     }
 
     private var count: some View {
@@ -532,7 +546,7 @@ struct AskCard: View {
         case .text:
             // An id's box shows no letter at first either: the run chose the kind, and an injected one could ask for a
             // password as an "id"; the owner reveals it with the eye (the security review of item 2040).
-            HStack(spacing: Space.xs) {
+            HStack(spacing: 0) {
                 Group {
                     if revealed.contains(field.name) {
                         TextField(field.label, text: binding)
@@ -541,7 +555,7 @@ struct AskCard: View {
                     }
                 }
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .textRole(.body).padding(Space.s).frame(minHeight: Metric.hit).background(Tone.nested, in: rounded(Radius.inner))
+                .textRole(.body).padding(Space.s).frame(minHeight: Metric.hit)
                 .accessibilityLabel(field.label).accessibilityIdentifier("secret.field." + field.name)
                 Button {
                     if revealed.contains(field.name) { revealed.remove(field.name) } else { revealed.insert(field.name) }
@@ -555,6 +569,7 @@ struct AskCard: View {
                         : String(localized: "Show", comment: "Ask dock: shows an id typed on a card of secrets"))
                 .accessibilityIdentifier("secret.reveal." + field.name)
             }
+            .background(Tone.nested, in: rounded(Radius.inner))
         case .file:
             HStack(spacing: Space.s) {
                 Button {

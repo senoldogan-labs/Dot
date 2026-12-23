@@ -3125,7 +3125,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ajan"
+            "value": "Bot"
           }
         }
       }
@@ -3147,7 +3147,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ajanlar"
+            "value": "Botlar"
           }
         }
       }
@@ -3159,7 +3159,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ajanlar işi birbirine devredip duruyor"
+            "value": "Botlar işi birbirine devredip duruyor"
           }
         }
       }
@@ -3170,7 +3170,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Çalışan ajanlar"
+            "value": "Çalışan botlar"
           }
         }
       }
@@ -8598,7 +8598,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot kendi yüzünü taşır; diğer ajanlar yalın bir daire."
+            "value": "Dot kendi yüzünü taşır; diğer botlar yalın bir daire."
           }
         }
       }
@@ -10078,18 +10078,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görevin değiştirdiği dosyalar burada görünür."
-          }
-        }
-      }
-    },
-    "Fill in the pending answers": {
-      "comment": "Ask dock title while a question shows",
-      "extractionState": "stale",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bekleyen yanıtları doldur"
           }
         }
       }
@@ -12112,7 +12100,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ajanı duraklatıldı"
+            "value": "Botu duraklatıldı"
           }
         }
       }
@@ -13430,7 +13418,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ajan oluştur"
+            "value": "Bot oluştur"
           }
         }
       }
@@ -13728,7 +13716,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ajana mesaj"
+            "value": "Bota mesaj"
           }
         }
       }
@@ -16696,7 +16684,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone'unda: bir iş gerektirdiğinde kişileri arar"
+            "value": "iPhone'unda: gerekince kişileri arar"
           }
         }
       }
@@ -17849,7 +17837,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Parolalar"
+            "value": "Kasa"
           }
         }
       }
@@ -23102,7 +23090,7 @@
       }
     },
     "Stop %@": {
-      "comment": "VoiceOver on Stop beside a chat at work; the argument is the chat's title\nVoiceOver: the Stop button of a helper row; the argument is the helper's title",
+      "comment": "VoiceOver: the Stop button of a helper row; the argument is the helper's title",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -24307,7 +24295,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu olmadı: %@"
+            "value": "Bir sorun çıktı: %@"
           }
         }
       }
@@ -28389,7 +28377,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Varsayılan'da bırakılan, çalıştığında Mac'inin ya da ajanın ayarını alır."
+            "value": "Varsayılan'da bırakılan, çalıştığında Mac'inin ya da botun ayarını alır."
           }
         }
       }

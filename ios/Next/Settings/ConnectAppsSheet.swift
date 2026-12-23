@@ -132,7 +132,9 @@ struct ConnectAppsSheet: View {
                 }
                 .buttonStyle(RowPressStyle())
                 .accessibilityIdentifier("connect.addByAddress")
+                .background(Tone.card, in: rounded(Radius.section))
                 .padding(.horizontal, Space.gutter)
+                .padding(.bottom, Space.xs)
                 if words.isEmpty {
                     WaitingPluginServers(servers: waiting) { await load() }
                         .padding(.horizontal, Space.gutter).padding(.vertical, Space.xs)
@@ -143,7 +145,7 @@ struct ConnectAppsSheet: View {
                         .padding(.horizontal, Space.gutter).padding(.bottom, 8)
                 }
                 if words.isEmpty && !onlyConnected && (section == nil || section == phoneAppsSection) {
-                    PhoneAppAccess().padding(.horizontal, Space.gutter)
+                    PhoneAppAccess().padding(.horizontal, Space.gutter).padding(.top, Space.xs)
                 }
                 if !words.isEmpty || onlyConnected || (section != nil && section != phoneAppsSection) {
                     let filteredBuiltin: BuiltinServerSwitch? =
@@ -159,7 +161,9 @@ struct ConnectAppsSheet: View {
                     }
                     .buttonStyle(RowPressStyle())
                     .accessibilityIdentifier("connect.managePlugins")
+                    .background(Tone.card, in: rounded(Radius.section))
                     .padding(.horizontal, Space.gutter)
+                    .padding(.top, Space.groupedGutter)
                     whole(apps, builtin: builtin)
                     mcpCatalogues(servers)
                 }

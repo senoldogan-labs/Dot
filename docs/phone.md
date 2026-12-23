@@ -435,8 +435,8 @@ it as one element (item 3562).
 While chats wait on the owner, **All** lists them directly under Dot's row (items 3624 and 3625): no band
 stands there any more. Each waiting chat is an ordinary chat row — its owner's face and its title, its second line in
 the warning tone naming what it wants (**Approval needed**, or **Question** and the question's short topic from the Mac,
-such as **Question · Pick a day**, item 3895; VoiceOver reads the same after the title), and a small accent dot where the
-time stands — and a tap opens that chat on its ask. With no preview (an older Mac) the second line shows only the kind
+such as **Question · Pick a day**, item 3895; VoiceOver reads the same after the title), and a small accent dot under
+its time — and a tap opens that chat on its ask. With no preview (an older Mac) the second line shows only the kind
 and ask count. The rows come one per waiting chat, the one that moved last
 first, under Dot's row and above the bot and group rows; **Needs you** keeps its count and lists the same waiting rows, and the
 **Unread** filter puts them before ordinary unread chats. `homeRowsWaitingFirst` orders the rows with the waiting
@@ -479,8 +479,8 @@ the bot's header.
    refused card and for hosts a run added to a program's scope; an **event** is one quiet line, for a changed model (by its name in the model list), a bot that was
    stopped, a routine's replayed steps or a permission given. A scheduled command that worked shows what it printed; one that failed says
    "The command ended with exit code 1." with its output behind **Details**, never the raw `[exit 1 in 5.3s]`. The small marks that say
-   something waits for you (the Experimental badge, a memory note from outside content) wear a trace of the theme's warning tone, never a fixed
-   amber (item 2890). It supports queued messages, drafts, attachments and dictation. Held, a message stands sharp over
+   something waits for you (a memory note from outside content) wear a trace of the theme's warning tone, never a fixed amber (item 2890); the
+   Experimental badge is grey, as it asks nothing of you. It supports queued messages, drafts, attachments and dictation. Held, a message stands sharp over
    the dimmed, blurred chat (item 2449): Dot's answer with its six reactions over it, a "…" listing what each does, and
    both with their menu under them (Quote, Copy, Select text, Read aloud, for yours when it was sent and Edit from
    here, and for a finished answer **New chat from here**, item 2866: a chat of its own with the same bot, holding this chat up to
@@ -756,8 +756,8 @@ The asks dock of Dot Next offers a waiting step's three choices in the open (ite
 izin ver**. Always allow stands on the card only where policy lets the step hold (never for a payment, a credential,
 a vault fill, a self-change, a typed shell command or a kept step), and its spoken label keeps the scope: steps of
 this kind go without asking in this chat. **Allow all** stays in the arrow menu beside Allow once when other steps of
-the run wait. An open card has one heading: an approval,
-secret or hand-off titles itself in the card, never again in the dock's head, and a question shows its title there.
+the run wait. An open card has one heading, in the card
+and never again in the dock's head: an approval, secret or hand-off names itself, and a question is its own heading.
 While the card is open the waiting words stay back in the header, the chat's live line and the capsule's clock;
 folding the dock brings them back. A question that comes while you write waits folded in one line over the box, with
 **Answer** to open it, so your words and the keyboard stay (item 3645). While one step alone waits, writing just

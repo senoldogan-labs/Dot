@@ -155,6 +155,8 @@ private struct FloatingHomeBar<Bar: View>: ViewModifier {
                     bar()
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+                        // Drawn above the bar's own top, which the pages' room is measured from.
+                        .background { FootFade(ground: Tone.ground).padding(.top, -Space.xl) }
                 }
             }
     }

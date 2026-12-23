@@ -85,6 +85,9 @@ struct AgentsHome: View {
                                 )
                                 .textRole(.body)
                                 .lineLimit(1...5)
+                                .padding(.horizontal, Space.s).padding(.vertical, Space.xs)
+                                .frame(minHeight: Metric.hit)
+                                .background(Tone.nested, in: rounded(Radius.inner))
                                 .accessibilityIdentifier("agents.workOrder.answer.\(view.id)")
                                 HStack(spacing: Space.s) {
                                     Button(String(localized: "Answer", comment: "Agents: answer a work order")) {
