@@ -1398,9 +1398,9 @@ In a new or existing Dot Next chat, tap **+** to take a photo or record a video 
 for photos and videos, or choose a document with Files — in that order (item 3620). The phone re-encodes video for a target size, not a preset
 (item 1933): H.264 at 1.8 Mbps with 80 kbps AAC sound, its longest side at most 1280 pixels, at most 30 frames a
 second, so a minute is about 14 MB and a quarter of an hour fits the limit. It shows the video's thumbnail, duration and
-upload size. A video or a sound goes to the daemon as the raw body of `PUT /api/attachments/stream` with the phone's
-key, read from a file as it is sent and written to the Mac's disk as it arrives, up to 200 MiB; a photo or a document
-goes as base64 in JSON (`POST /api/attachments`), up to 20 MiB. Only a video over 200 MiB (about 15 minutes) gets
+upload size. Every file goes to the daemon as the raw body of `PUT /api/attachments/stream` with the phone's key, written
+to the Mac's disk as it arrives: a video or a sound is read from a file as it is sent, up to 200 MiB; a photo or a
+document is held in memory, up to 20 MiB. Only a video over 200 MiB (about 15 minutes) gets
 **Trim video** on its chip, to choose a shorter part. Files show their name, type and size. Up to 10 attachments go
 with a message.
 

@@ -129,6 +129,7 @@ GET /api/attachments/{attachment_id}/image
 GET /api/attachments/{attachment_id}/look
 GET /api/attachments/{attachment_id}/media
 GET /api/attachments/{attachment_id}/preview
+GET /api/attachments/{attachment_id}/thumbnail
 GET /api/away
 GET /api/away/read
 GET /api/brief

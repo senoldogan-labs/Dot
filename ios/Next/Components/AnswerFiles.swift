@@ -30,6 +30,40 @@ let phoneImageBytes: Int = BoundedMedia.pictureBytes
 /// The most pixels of one page of a PDF the phone draws.
 private let pagePixels: Int = 16_000_000
 let phonePdfPages: Int = 40
+/// How many pages of a PDF are asked for at once (item 3690): each is a request to the Mac, which draws it.
+private let pdfPagesAtOnce: Int = 3
+
+/// The pages of a PDF as the Mac draws them, asked for a few ahead of the one that is wanted and handed out in order.
+@MainActor private final class PdfPagesAhead {
+    private let load: @MainActor (Int) async throws(DaemonRequestError) -> Data
+    private let count: Int
+    private var asked: [Int: Task<Result<Data, DaemonRequestError>, Never>] = [:]
+
+    init(count: Int, load: @escaping @MainActor (Int) async throws(DaemonRequestError) -> Data) {
+        self.count = count
+        self.load = load
+    }
+
+    /// The page ``number``, from 1; each is taken once.
+    func page(_ number: Int) async throws(DaemonRequestError) -> Data {
+        for ahead in number..<min(number + pdfPagesAtOnce, count + 1) where asked[ahead] == nil {
+            asked[ahead] = Task { [load] in
+                do throws(DaemonRequestError) { return .success(try await load(ahead)) } catch { return .failure(error) }
+            }
+        }
+        guard let task = asked.removeValue(forKey: number) else {
+            throw .undecodable(path: "", detail: "page \(number) of the PDF was not asked for")
+        }
+        let arrived: Result<Data, DaemonRequestError> = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        return try arrived.get()
+    }
+
+    /// Lets go of the pages asked for and no longer wanted.
+    func cancel() {
+        for task in asked.values { task.cancel() }
+        asked = [:]
+    }
+}
 /// The largest video or sound the phone copies for Save to Files: streamed to disk, and stopped at this many bytes
 /// whatever the Mac says (`DaemonAPI.saveFileMedia`).
 let phoneMediaSaveBytes: Int = 200 * 1024 * 1024
@@ -72,16 +106,18 @@ enum FileContent {
     /// or decline the copy. A thumbnail or a PDF missing even one page must never become a shareable document.
     /// `nil` says that the PDF is over what the phone draws; a page that is broken is thrown, with its number.
     @MainActor static func originalPages(
-        _ pages: [FilePageSize], named name: String, load: @MainActor (Int) async throws(DaemonRequestError) -> Data
+        _ pages: [FilePageSize], named name: String, load: @escaping @MainActor (Int) async throws(DaemonRequestError) -> Data
     ) async throws(DaemonRequestError) -> Self? {
         guard pages.count <= phonePdfPages else { return nil }
         guard !pages.isEmpty else { throw .undecodable(path: name, detail: "the PDF has no page") }
         let document = PDFDocument()
+        let ahead = PdfPagesAhead(count: pages.count, load: load)
+        defer { ahead.cancel() }
         for (index, size) in pages.enumerated() {
             guard size.width.isFinite, size.height.isFinite, min(size.width, size.height) > 0 else {
                 throw .undecodable(path: name, detail: "page \(index + 1) of the PDF has no size")
             }
-            let png = try await load(index + 1)
+            let png = try await ahead.page(index + 1)
             if let pixels = ImageSizing.pixels(png), !ImageSizing.fits(width: pixels.width, height: pixels.height, pixels: pagePixels) { return nil }
             // Drawn once to know that the page is whole and within the limit, then let go: the document keeps the page as
             // it arrived and draws it when it is on screen, so a long PDF never holds all its pages drawn.

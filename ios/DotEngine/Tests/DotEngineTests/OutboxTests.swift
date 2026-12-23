@@ -98,12 +98,12 @@ final class OutboxTests: XCTestCase {
         await next.start()
         try await items(next, "message delivered") { $0.isEmpty }
 
-        let uploads: [FakeDaemon.Seen] = daemon.requests.filter { $0.path == "/api/attachments" && $0.method == "POST" }
+        let uploads: [FakeDaemon.Seen] = daemon.requests.filter { $0.path == "/api/attachments/stream" && $0.method == "PUT" }
         XCTAssertEqual(uploads.count, files.count)
         for (request, file) in zip(uploads, files) {
-            let body: [String: String] = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(request.body))
             guard case .bytes(let data) = file.content else { return XCTFail("a document is held as bytes") }
-            XCTAssertEqual(body, ["name": file.name, "media_type": file.mediaType, "data_b64": data.base64EncodedString()])
+            XCTAssertEqual(request.query, ["name": file.name, "media_type": file.mediaType])
+            XCTAssertEqual(request.body, data, "the bytes are the body as they are, not base64 in JSON")
         }
         let sent: FakeDaemon.Seen = try XCTUnwrap(daemon.requests.first { $0.path == "/api/threads/thr_1/queue" && $0.method == "POST" })
         let message: QueueMessage = try JSONDecoder().decode(QueueMessage.self, from: XCTUnwrap(sent.body))
@@ -366,7 +366,7 @@ final class OutboxTests: XCTestCase {
     /// Item 2108: the Mac's disk below its floor refused a photo's upload with 507 and the phone tried it again unseen for
     /// minutes, the message "Pending". A 507 is the owner's at once, with the reason and Try again, and holds nothing.
     func testAPhotoUploadRefusedForAFullDiskIsNotSentAtOnceAndDoesNotHoldTheNext() async throws {
-        daemon.failNext("/api/attachments", status: 507, body: #"{"message":"the disk is nearly full"}"#)
+        daemon.failNext("/api/attachments/stream", status: 507, body: #"{"message":"the disk is nearly full"}"#)
         let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
         try await outbox.enqueue(message("with a photo"), id: newMessageKey(), images: [Data([0xFF, 0xD8, 0xFF])])
         try await outbox.enqueue(message("after it"), id: newMessageKey(), images: [])
@@ -375,7 +375,7 @@ final class OutboxTests: XCTestCase {
         let current: [OutboxItem] = await outbox.current
         let held: OutboxItem = try XCTUnwrap(current.first)
         XCTAssertEqual(held.failure, .macDiskFull)
-        XCTAssertEqual(daemon.count("POST", "/api/attachments"), 1, "asked once: a full disk does not pass by asking again")
+        XCTAssertEqual(daemon.count("PUT", "/api/attachments/stream"), 1, "asked once: a full disk does not pass by asking again")
         await outbox.retry(held.id)
         try await items(outbox, "sent once the owner tries again") { $0.isEmpty }
         XCTAssertEqual(daemon.acceptedTexts, ["after it", "with a photo"])
@@ -1201,7 +1201,7 @@ final class OutboxTests: XCTestCase {
     }
 
     func testAStopAndAnAnswerLeaveAtOnceWhileAFileUploadHangsAndTheMessagesKeepTheirOrder() async throws {
-        daemon.parkRequests(endingIn: ["/api/attachments"])
+        daemon.parkRequests(endingIn: ["/api/attachments/stream"])
         let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
         try await outbox.enqueue(message("with a photo"), id: newMessageKey(), images: [Data([0xFF, 0xD8])])
         try await outbox.enqueue(message("after it"), id: newMessageKey(), images: [])
@@ -1221,7 +1221,7 @@ final class OutboxTests: XCTestCase {
     }
 
     func testWhatHadNotLeftThePhoneWhenItsChatWasStoppedStaysNotSentUntilTheOwnerTriesAgain() async throws {
-        daemon.parkRequests(endingIn: ["/api/attachments"])
+        daemon.parkRequests(endingIn: ["/api/attachments/stream"])
         let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
         let photo: String = newMessageKey()
         let words: String = newMessageKey()
@@ -1242,7 +1242,7 @@ final class OutboxTests: XCTestCase {
     }
 
     func testAQueuedMessageSentNowBeforeTheStopDoesNotStartAfterIt() async throws {
-        daemon.parkRequests(endingIn: ["/api/attachments"])
+        daemon.parkRequests(endingIn: ["/api/attachments/stream"])
         let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
         let other: String = newMessageKey()
         try await outbox.enqueue(message("with a photo"), id: newMessageKey(), images: [Data([0xFF, 0xD8])])
@@ -1263,7 +1263,7 @@ final class OutboxTests: XCTestCase {
     }
 
     func testAMessageWhoseUploadFailedBeforeTheStopIsHeldTooAlsoAfterTheAppWasGone() async throws {
-        daemon.failNext("/api/attachments", status: 503, body: "{}")
+        daemon.failNext("/api/attachments/stream", status: 503, body: "{}")
         let first: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
         let photo: String = newMessageKey()
         try await first.enqueue(message("with a photo"), id: photo, images: [Data([0xFF, 0xD8])])
@@ -1325,7 +1325,7 @@ final class OutboxTests: XCTestCase {
         try await first.enqueue(answer("apr_1"), id: newMessageKey(), images: [])
         await first.quiesce()
         XCTAssertEqual(try onDisk().count, 4)
-        daemon.parkRequests(endingIn: ["/api/attachments"])
+        daemon.parkRequests(endingIn: ["/api/attachments/stream"])
         link.report(.up)
         let second: Outbox = box(link, mayStartChat: { true })
         let outcomes: Collected = await collect(second)

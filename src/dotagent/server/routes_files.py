@@ -35,6 +35,7 @@ from dotagent.server.context import ServerContext
 from dotagent.server.gallery import Gallery
 from dotagent.server.guard import LOOKS_PREFIX
 from dotagent.store.db import Store
+from dotagent.store.models import GalleryAsset, GalleryKind
 
 
 class OpenRequest(FrozenModel):
@@ -310,6 +311,15 @@ def _register_media_routes(router: APIRouter, store: Store, home: Path, workspac
     async def attachment_image(attachment_id: str) -> FileResponse:
         """The picture of an image attached to a message: its thumbnail in the box that edits a queued message."""
         return await _attachment_image(home, workspace, attachment_id)
+
+    @router.get("/attachments/{attachment_id}/thumbnail")
+    async def attachment_thumbnail(attachment_id: str) -> Response:
+        """The picture of an image attached to a message, small, for its tile in the chat (item 3690)."""
+        stored: StoredAttachment = await _attachment(workspace, attachment_id)
+        kind: GalleryKind = "image" if stored.kind == "image" else "file"
+        found: Path = await asyncio.to_thread(_located, home, workspace, str(stored.path))
+        asset: GalleryAsset = GalleryAsset(path=str(found), name=stored.name, kind=kind)
+        return await serve_thumbnail(asset, workspace, store.image_dir)
 
     @router.get("/attachments/{attachment_id}/media")
     async def attachment_media(attachment_id: str) -> FileResponse:

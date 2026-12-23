@@ -63,6 +63,34 @@ final class MediaExportTests: XCTestCase {
         XCTAssertNil(tooMany?.exportURL, "a PDF over the limit is told as too large")
     }
 
+    /// Item 3690: a few pages are on their way at once, and the document has them in their order whichever comes first.
+    @MainActor
+    func testAPdfsPagesAreAskedForAFewAtATime() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        func page(_ number: Int) throws -> Data {
+            let side: CGFloat = CGFloat(8 * number)
+            return try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { $0.fill(CGRect(x: 0, y: 0, width: side, height: side)) }.pngData())
+        }
+        let bytes: [Data] = try (1...6).map(page)
+        let sizes: [FilePageSize] = (1...6).map { FilePageSize(width: Double(8 * $0), height: Double(8 * $0)) }
+        var now: Int = 0
+        var most: Int = 0
+        let result = try await FileContent.originalPages(sizes, named: "six.pdf") { number in
+            now += 1
+            most = max(most, now)
+            // The odd ones come later than the page after them.
+            try? await Task.sleep(for: .milliseconds(number.isMultiple(of: 2) ? 5 : 40))
+            now -= 1
+            return bytes[number - 1]
+        }
+        let file = try XCTUnwrap(result?.exportURL)
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let document = try XCTUnwrap(PDFDocument(url: file))
+        XCTAssertEqual((0..<document.pageCount).compactMap { document.page(at: $0)?.bounds(for: .mediaBox).width }, sizes.map { CGFloat($0.width) })
+        XCTAssertEqual(most, 3)
+    }
+
     func testCancelledThumbnailCannotKeepOrPublishAnOriginal() async throws {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
