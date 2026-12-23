@@ -81,6 +81,13 @@ extension AppModel {
             thread: thread, find: nil)
     }
 
+    /// The look of an agent. Dot's is known before the agents are read, from the last time they were (item 3698): a chat
+    /// opened at a cold launch would else change Dot's shape and colour under the owner's eyes.
+    func look(of id: String) -> AgentLook? {
+        if let agent = agents.first(where: { $0.record.id == id }) { return agent.record.look }
+        return id == dotAgentId && fixtureMac == nil ? DotLookStore.read(.standard) : nil
+    }
+
     /// Reads Dot and the agents again; a failure keeps what was read and is said on the home (`agentsProblem`).
     func loadAgents() async {
         let read = await readPaired(.agents, { api throws(DaemonRequestError) in try await api.agents() })
@@ -91,6 +98,7 @@ extension AppModel {
         switch read {
         case .loaded(let records):
             agents = records
+            if fixtureMac == nil { DotLookStore.write(lookOf(dotAgentId, in: records), .standard) }
             agentsProblem = nil
             agentsReadForStart = .loaded
         case .failed(let failure):
@@ -371,4 +379,21 @@ func shownRole(_ record: AgentRecord) -> String {
     record.id == dotAgentId && record.role == "Your assistant"
         ? String(localized: "Your assistant", comment: "Dot's built-in role, under its name on its profile")
         : record.role
+}
+
+/// Dot's look as the Mac last said it, for the moments before the agents are read. It goes with the pairing.
+enum DotLookStore {
+    private static let key: String = "dotLook"
+
+    static func read(_ defaults: UserDefaults) -> AgentLook? {
+        guard let kept = defaults.dictionary(forKey: key) as? [String: String],
+              let shape = kept["shape"], let expression = kept["expression"], let colour = kept["colour"] else { return nil }
+        return AgentLook(shape: shape, expression: expression, colour: colour)
+    }
+
+    static func write(_ look: AgentLook?, _ defaults: UserDefaults) {
+        guard let look else { return defaults.removeObject(forKey: key) }
+        guard read(defaults) != look else { return }
+        defaults.set(["shape": look.shape, "expression": look.expression, "colour": look.colour], forKey: key)
+    }
 }

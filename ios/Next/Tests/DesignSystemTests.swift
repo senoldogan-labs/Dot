@@ -29,12 +29,13 @@ final class PaletteContrastTests: XCTestCase {
         let pairs: [ContrastPair] = ContrastAudit.pairs(of: .graphite, .dark)
         let inks: Set<String> = Set(pairs.map(\.ink))
         let surfaces: Set<String> = Set(pairs.map(\.surface))
+        // Every colour a small mascot may wear is measured too (item 3698).
         XCTAssertEqual(
             inks,
-            [
+            Set([
                 "text", "secondary", "tertiary", "warn", "failure", "live", "glyph", "action", "onAction", "ground",
                 "clay", "clay at rest", "blue", "blue at rest", "quiet mark", "quiet mark at rest",
-            ])
+            ]).union(BotColour.allCases.map { "small \($0.rawValue)" }))
         XCTAssertEqual(
             surfaces, ["ground", "card", "nested", "sheet", "glassFallback", "action", "warnFill", "attentionFill", "warn"])
     }

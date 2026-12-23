@@ -20,7 +20,7 @@ struct DotFaceDrawing: View {
     @Environment(AppModel.self) private var model: AppModel
 
     var body: some View {
-        BotFaceDrawing(id: dotAgentId, look: model.agents.first { $0.record.id == dotAgentId }?.record.look, size: size, pose: pose)
+        BotFaceDrawing(id: dotAgentId, look: model.look(of: dotAgentId), size: size, pose: pose)
     }
 }
 

@@ -918,6 +918,7 @@ final class AppModel {
             RewindNoteShelf(defaults: .standard).erase()
             // The standing new-chat choices hold a permission choice: they go with the drafts (item 3582).
             StandingChoices.erase(.standard)
+            DotLookStore.write(nil, .standard)
         }
     }
 

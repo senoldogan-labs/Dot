@@ -66,6 +66,44 @@ final class VectorBotFaceTests: XCTestCase {
         }
     }
 
+    /// Item 3698: at the size of a symbol each shape has about the circle's weight and stays inside its square.
+    func testAtTheSizeOfASymbolEveryShapeHasTheCirclesWeight() {
+        func area(_ shape: BotShape, scale: Double) -> Double { shape.radii.reduce(0) { $0 + pow($1 * scale, 2) } }
+        let circle: Double = area(.circle, scale: 1)
+        XCTAssertEqual(BotShape.circle.markScale, 1, accuracy: 0.0001)
+        for shape in BotShape.allCases {
+            XCTAssertLessThanOrEqual((shape.radii.max() ?? 0) * shape.markScale, ProfileShape.reach + 0.0001, "\(shape) leaves its square")
+            let before: Double = abs(area(shape, scale: 1) - circle)
+            XCTAssertLessThanOrEqual(abs(area(shape, scale: shape.markScale) - circle), before + 0.0001, "\(shape)")
+        }
+        XCTAssertGreaterThan(BotShape.triangle.markScale, 1)
+        XCTAssertLessThan(BotShape.squircle.markScale, 1)
+    }
+
+    /// The eyes stay visible on the darker bodies of the small faces.
+    func testTheEyesOfASmallFaceReadOnItsBody() {
+        for theme in AppTheme.allCases {
+            for variant in PaletteVariant.allCases {
+                let palette = Palette.of(theme, variant)
+                for colour in BotColour.allCases where !(colour == .ink && !palette.isDark) {
+                    XCTAssertGreaterThanOrEqual(Contrast.ratio(RGB(hex: 0), palette.smallBody(colour)), 3, "\(theme) \(variant) \(colour)")
+                }
+            }
+        }
+    }
+
+    func testDotsLookIsKeptForTheNextLaunch() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertNil(DotLookStore.read(defaults))
+        let look = AgentLook(shape: "cloud", expression: "calm", colour: "green")
+        DotLookStore.write(look, defaults)
+        XCTAssertEqual(DotLookStore.read(defaults), look)
+        DotLookStore.write(nil, defaults)
+        XCTAssertNil(DotLookStore.read(defaults))
+    }
+
     func testOnlyTheDarkInkBodyNeedsCutoutEyes() {
         for colour in BotColour.allCases {
             XCTAssertEqual(colour.needsCutoutEyes(in: .light), colour == .ink)
