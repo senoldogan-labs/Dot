@@ -737,6 +737,8 @@ struct WriteButton: View {
                 .foregroundStyle(Tone.text)
                 .frame(width: Self.side, height: Self.side)
                 .interactiveGlass(in: Circle())
+                // Without it VoiceOver and Voice Control take the sign alone, 18 points wide, for the button.
+                .contentShape([.interaction, .accessibility], Circle())
         }
         .buttonStyle(.plain)
         // Beside the button's own tap, not instead of it: a Button keeps `onLongPressGesture` from ever firing, and the

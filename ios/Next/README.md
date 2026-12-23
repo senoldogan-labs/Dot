@@ -236,7 +236,8 @@ throwaway daemon of the same commit), and `ios`, which passes only when all of t
   The push to `main` that changes `ios/`, this workflow, the sync contract's schema or the chat
   shards' list runs `engine` and `build` alone (item 2714). The whole run (`engine`, `build`, every `tests` part and
   `e2e`) runs every night and when asked:
-  `gh workflow run ios.yml --ref <branch>` runs it on a branch before its pull request merges.
+  `gh workflow run ios.yml --ref <branch>` runs it on a branch before its pull request merges, and with `-f
+  part=chat-detail` that part alone, which gives no `ios` verdict.
 - A push or whole run failure on main opens the fix item "ios.yml is red on main" (`scripts/main_macos_green.py`) and holds no merge: only the
   gate blocks. It holds the deploy: `uv run python scripts/main_macos_green.py check` is not green while the newest
   completed night (or manual) run of `ios.yml` on `main` failed, so look at it before `scripts/install_phone.sh`.

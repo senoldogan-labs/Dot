@@ -107,7 +107,7 @@ struct ScheduleWords: View {
                 .foregroundStyle(scheduleFailed(schedule.record.lastStatus) ? Tone.failure : Tone.secondary)
         }
         .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
         .contentShape(Rectangle())
     }
 }
