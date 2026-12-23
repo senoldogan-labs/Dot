@@ -55,9 +55,10 @@ test("the chat header mascot stands on the chat, larger and lower, with no bar o
   assert.match(chat, /\.scrollEdgeEffectHidden\(wearsMascotHead, for: \.top\)/);
   assert.match(chat, /var wearsMascotHead: Bool \{ showsMascot && withDot && botChat != nil \}/);
   assert.match(source("App/Live"), /\.scrollEdgeEffectHidden\(true, for: \.top\)/, "the new chat's day strip too");
-  // The chip row stands in a top safe-area bar, not an inset, so the hard edge's band extends under the mascot
-  // head where it hangs below the navigation bar and under the chips, instead of its line crossing the status word.
-  assert.match(chat, /\.safeAreaBar\(edge: \.top\) \{[\s\S]*?ChatSwitcherBar\(/);
+  // The head's room is a top safe-area bar, not an inset, so the hard edge's band extends under the mascot head where
+  // it hangs below the navigation bar, instead of its line crossing the status word.
+  assert.match(chat, /\.safeAreaBar\(edge: \.top\) \{/);
+  assert.doesNotMatch(chat, /ChatSwitcherBar/, "no strip of the helpers' chats under the header (item 3954)");
   assert.doesNotMatch(chat, /\.safeAreaInset\(edge: \.top\)/);
   assert.match(chat, /headerClearance\(work, hero: mascotHero\(items: items, placeholder: false\)\)/);
   assert.match(source("Settings/SettingsKit"), /\.scrollEdgeEffectStyle\(\.hard, for: \.top\)/);

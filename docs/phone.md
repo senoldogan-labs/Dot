@@ -403,14 +403,12 @@ check from the simulator with no Google key. The same by hand:
    The same button stands on a task pushed over a bot's or a group chat and in a helper's sheet over it (item 3596),
    counting the owner's other chats exactly as the owner's screen counts them, and a tap there opens the same list;
    choosing a chat goes back to the owner's screen and opens it there, never pushed on the pushed chat.
-   A group chat has the same button, listing the team's chats, and no strip (item 2758): its team's bots working for a run
+   A group chat has the same button, listing the team's chats (item 2758): its team's bots working for a run
    are the capsule's Helpers: its people segment is the icon and the done/total count alone, even while the run waits
    on them — no "Waiting for N helpers" words beside it (item 3780); VoiceOver hears the wait in that segment's label.
-   A switcher strip under the header (item 2241) stays for a chat whose newest run has two or more helpers (a team's bots, the parts Dot
-   handed out, those that ended too): its **Parent chat** chip and each helper's chat with the bot's face and how it
-   stands (a hand for needs you, an arc for working, a cross for failed, a check for done on a chip with no face;
-   VoiceOver reads it as the chip's value, item 3895), the helper's sheet hopping
-   between sister helpers in place; the chats with something unread or waiting on you are reached from the home
+   Any chat's helpers are reached from that segment alone (item 3954): its list names each with its face and how it
+   stands, and a row opens the helper's chat in the sheet; no strip of chips stands under the header.
+   The chats with something unread or waiting on you are reached from the home
    narrowed to them, a chat's row each with its face, title, last line and time (items 2731, 2756 and 3127: the one
    **Unread** list, the **All** word bringing every bot back; a home row whose newest chat ended done and is unread says **Done** in the
    accent, with a larger dot for any other unread). A chat whose task (a lane) ended unseen counts as unread, its
@@ -420,7 +418,7 @@ check from the simulator with no Google key. The same by hand:
    open the parent; when the owner opens that parent from its Home row or a row of the Unread list with several
    unseen lanes, or with the chat's own unseen end and at least one unseen lane, its **This chat's tasks** sheet is already open on
    arrival (item 3602); any other way into the chat (search, notification, a waiting row on All, a link, going back; a waiting row on the Unread list counts as a row of that list)
-   opens no sheet, and a lane waiting on the owner opens nothing by itself (its band and notice say so); each row of the This chat's tasks sheet, and each helper of the Helpers sheet and the strip, wears the face of the bot
+   opens no sheet, and a lane waiting on the owner opens nothing by itself (its band and notice say so); each row of the This chat's tasks sheet, and each helper of the Helpers sheet, wears the face of the bot
    at work on it and says its name (a plain helper "Helper"), never its provider or model, and a work order's hand-back
    is one line with the bot's face whose words open as Markdown (item 2760), its profile (avatar, name and Edit for its name, role, instructions and avatar (item 3515), Library, Computer with what it does on the Mac,
    a ⋯ menu with Pause bot and Resume bot for an agent (`POST /api/agents/{id}/pause|resume`, item 465), then

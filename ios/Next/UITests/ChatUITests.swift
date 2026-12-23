@@ -212,14 +212,12 @@ final class ChatUITests: XCTestCase {
 
         let answer: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "merged, see")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 10))
-        // With the keyboard up the answer's first lines sit under the navigation bar and the strip of helper chats below
-        // it, where a drag is the bar's or the strip's own scroll: the chat is moved down until the answer is clear of both,
+        // With the keyboard up the answer's first lines sit under the navigation bar, where a drag is the bar's: the chat is
+        // moved down until the answer is clear of it,
         // by a vertical drag held at its end, which quotes nothing and flings nothing (a fling carried the answer down
         // under the capsule, where a drag across is no message's either).
         let bar: XCUIElement = app.navigationBars.firstMatch
-        let switcher: XCUIElement = app.scrollViews["switcher"]
-        XCTAssertTrue(switcher.exists, "the fixture's helpers draw the strip of their chats")
-        let top: CGFloat = max(bar.frame.maxY, switcher.frame.maxY)
+        let top: CGFloat = bar.frame.maxY
         for _ in 0..<5 where answer.frame.minY < top + 20 {
             origin.withOffset(CGVector(dx: 200, dy: 300))
                 .press(forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: 200, dy: 360)), withVelocity: .slow, thenHoldForDuration: 0.3)
@@ -1105,26 +1103,22 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 3), .completed, "folded, the line says the work again")
     }
 
-    /// Item 2241: a chat whose run has two helpers shows them in the switcher under its header; a chip opens its helper's
-    /// chat in the sheet, whose own switcher goes to the sister helper in place.
-    func testTheSwitcherGoesBetweenAChatsHelpers() {
+    /// Item 3954: no strip of chips stands under the header of a chat whose run has two helpers; the capsule's people open
+    /// the list of them, and a row of it the helper's chat.
+    func testAChatsHelpersAreReachedFromTheCapsuleAlone() {
         let app: XCUIApplication = launch("n2-chat")
-        let chips: XCUIElementQuery = app.buttons.matching(identifier: "switcher.chip")
-        XCTAssertTrue(chips.firstMatch.waitForExistence(timeout: 10))
-        XCTAssertEqual(chips.count, 3, "the main chat and its two helpers")
-        XCTAssertTrue(chips.element(boundBy: 0).isSelected, "the main chat is the one on screen")
-        XCTAssertTrue(chips.element(boundBy: 1).label.hasPrefix("Clinic Scheduler"), "a bot's chip says its name (item 2760): \(chips.element(boundBy: 1).label)")
-        chips.element(boundBy: 1).tap()
-        let close: XCUIElement = app.buttons["helperChat.close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 5), "the helper's chat opens in the sheet")
-        // The chat beneath keeps its own strip: the sheet's chip is the one that can be tapped.
-        let sisters: XCUIElementQuery = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "switcher.chip", "Read the calendar"))
-        XCTAssertTrue(sisters.firstMatch.waitForExistence(timeout: 3))
-        guard let sister = sisters.allElementsBoundByIndex.first(where: { $0.isHittable }) else { return XCTFail("the sheet shows the sister helper's chip") }
-        sister.tap()
-        let chosen: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: sister)
-        XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 3), .completed, "the sister's chat is shown in the same sheet")
-        XCTAssertTrue(close.exists, "the sheet stays")
+        let people: XCUIElement = app.buttons["capsule.helpers"]
+        XCTAssertTrue(people.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.scrollViews["switcher"].exists, "no strip of the helpers' chats under the header")
+        people.tap()
+        let row: XCUIElement = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Clinic Scheduler")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the list names the bot at work")
+        // Only a chat pushed in the sheet has a way back named after the list; the sheet's own bar has its close alone.
+        let back: XCUIElement = app.navigationBars.buttons["Helpers"]
+        XCTAssertFalse(back.exists, "the list itself has no way back")
+        row.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "the helper's chat opens in the sheet, with its way back to the list")
+        XCTAssertFalse(row.exists, "the list gave way to the helper's chat")
     }
 
     /// Item 2760 (the owner's shot of 2026-12-07): a work order's hand-back is one line laid out as the chat's other
@@ -1197,7 +1191,6 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(chats.waitForExistence(timeout: 10), "the Chats button on the group chat's composer")
         XCTAssertEqual(chats.label, "Chats, 1 at work or unread", "the team's other chat is unread")
         XCTAssertFalse(app.scrollViews["switcher"].exists, "no strip of the helpers' chats under the header")
-        XCTAssertEqual(app.buttons.matching(identifier: "switcher.chip").count, 0, "no chip of the strip")
         XCTAssertTrue(app.buttons["capsule.helpers"].exists, "the helpers stay a tap away in the capsule")
         chats.tap()
         // Since item 2983 the sheet is the chat list a bot's chats have, scoped to the team's chats (`ChatListView`):
@@ -1215,6 +1208,14 @@ final class ChatUITests: XCTestCase {
         add(shot)
         rows.element(boundBy: 0).tap()
         XCTAssertTrue(chats.waitForExistence(timeout: 5), "a row closes the sheet")
+        // A helper's chat opened from the list keeps the button (items 3596 and 3954): the one over the sheet can be tapped.
+        app.buttons["capsule.helpers"].tap()
+        let helper: XCUIElement = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Clinic Scheduler")).firstMatch
+        XCTAssertTrue(helper.waitForExistence(timeout: 5), "the list names the bot at work")
+        helper.tap()
+        XCTAssertTrue(app.navigationBars.buttons["Helpers"].waitForExistence(timeout: 5), "the helper's chat opens in the sheet")
+        let kept: Bool = app.buttons.matching(identifier: "capsule.chats").allElementsBoundByIndex.contains { $0.isHittable }
+        XCTAssertTrue(kept, "the Chats button stands in the helper's chat")
     }
 
     /// Item 3596 (findings 7 and 13): a task pushed over Dot's chat keeps the Chats segment, counting Dot's other

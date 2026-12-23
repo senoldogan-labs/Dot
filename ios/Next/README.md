@@ -30,10 +30,8 @@ A bot's chat has a Chats segment in the capsule over its composer (`FloatingWork
 strip of the bot's chats under the header): it counts the bot's other chats that work, wait on the owner or are unread
 (`otherChatsAttention`) and opens `BotChatsSheet`, every conversation of the bot (`botChatRows`: at work first, then
 unread, then the rest by latest move) with the bot's face, title, the bot's name and its state; a row shows that chat in
-place on the bot's screen. A group chat has the same button for the team's chats. Under a chat's header, not a group
-chat's (item 2758), a switcher strip (`ChatSwitcher`, item 2241) holds, when the newest run has two or more helpers (a team's bots, the parts Dot handed out, those that ended too), its main chat and each helper's
-chat with its face and state; inside a helper's
-sheet the strip goes to a sister helper in the same sheet, and the main chat's chip closes it. Each open chat is
+place on the bot's screen. A group chat has the same button for the team's chats. A run's
+helpers are the capsule's people segment, whose list opens each one's chat (item 3954). Each open chat is
 observed on its own (`AppModel.chatSlots`, item 2239): a chat streaming beside the one on screen does not draw it again.
 The floating capsule says nothing while the run simply works (item 2105: the live line says it, the composer's button stops it) and, while the run waits on the owner, "Waiting on you" with a clock that ticks every second whether events come or not, and no spinner;
 while the main run has stopped for its helpers, every open call of its step a wait on a helper (`waitsOnHelpers`,
@@ -63,7 +61,7 @@ stands, a bar, the steps on a line, sized to its content; a failed or stopped ru
 goes once every step is done or the run ended done, `planIsOpen`, item 3805) and the
 Helpers sheet; the stream keeps
 no plan card (item 1880) and no row of a run's helpers nor a bot's "Message from" (item 2677: the pill's people segment
-and the switcher strip hold them), but one note, "Scout failed" or "Scout was stopped", for a bot's run that ended so (item
+holds them), but one note, "Scout failed" or "Scout was stopped", for a bot's run that ended so (item
 2719, `agentEndedWords`). The copy · reaction · time footer is on a run's final answer once it ended;
 what the policy allowed with nobody asked is not drawn (the inspector keeps it). The line that ends a run which did not end done
 (`Components/RunEndCards.swift`) says the daemon's own reason — the error that ended it, else what the goal check made of its

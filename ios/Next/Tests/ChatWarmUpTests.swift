@@ -18,6 +18,6 @@ final class ChatWarmUpTests: XCTestCase {
         XCTAssertTrue(rows[1].contains { if case .answer = $0 { true } else { false } }, "the answer: \(rows[1])")
         XCTAssertTrue(rows[2].contains { if case .ended = $0 { true } else { false } }, "the failed run's end: \(rows[2])")
         XCTAssertGreaterThan(rows[2].count, rows[1].count, "the last stage draws every kind of row")
-        XCTAssertNotNil(stages[2].view?.helpers.first, "the helper the switcher shows")
+        XCTAssertNotNil(stages[2].view?.helpers.first, "the helper the capsule counts")
     }
 }

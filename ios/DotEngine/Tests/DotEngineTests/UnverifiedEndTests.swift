@@ -40,9 +40,6 @@ final class UnverifiedEndTests: XCTestCase {
         XCTAssertFalse(endedPartial(status: "failed", endReason: nil))
         XCTAssertFalse(endedUnverified(status: "failed", endReason: "partial"))
         XCTAssertEqual(endCause(status: "failed", ending: "partial", error: "", result: "1. Pack.\n2. Move."), "")
-        let partial: String = #"{"summary":\#(row.replacingOccurrences(of: #""unverified""#, with: #""partial""#)),"revision":1,"asks":0}"#
-        let rowOf: ThreadRow = try JSONDecoder().decode(ThreadRow.self, from: Data(partial.utf8))
-        XCTAssertEqual(switchMark(rowOf), .done)
     }
 
     /// The goal check's own trouble is a plain finished answer, as the web shows it (item 2981, `runoutcome.js`).
@@ -58,8 +55,5 @@ final class UnverifiedEndTests: XCTestCase {
             XCTAssertEqual(shownStatus("failed", endReason: reason), "failed", reason ?? "nil")
         }
         XCTAssertEqual(shownStatus("cancelled", endReason: nil), "cancelled")
-        // The chat's row marks it done, not failed.
-        let trouble: String = #"{"summary":\#(row.replacingOccurrences(of: #""unverified""#, with: #""malformed_verdict""#)),"revision":1,"asks":0}"#
-        XCTAssertEqual(switchMark(try JSONDecoder().decode(ThreadRow.self, from: Data(trouble.utf8))), .done)
     }
 }
