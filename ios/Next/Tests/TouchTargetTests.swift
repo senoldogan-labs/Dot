@@ -9,10 +9,6 @@ import XCTest
 /// frame of its accessibility element, which follows the shape it takes a tap on.
 final class TouchTargetTests: XCTestCase {
     @MainActor func testTheSmallControlsAnswer44By44() throws {
-        let chip: SwitcherChip = SwitcherChip(
-            target: .main, title: "Parent chat", agentId: nil, look: nil, mark: .working, current: true)
-
-        try assertTargets(of: ChatSwitcher(chips: [chip], select: { _ in }), count: 1)
         try assertTargets(of: SearchChips(scope: .constant(.all)), count: SearchScope.allCases.count)
         try assertTargets(of: LiveMiniPill(surface: .browser, live: true, expand: {}), count: 1)
         try assertTargets(of: Chip(title: "All", systemImage: nil, isSelected: true, action: {}), count: 1)
@@ -29,17 +25,6 @@ final class TouchTargetTests: XCTestCase {
         let actions: [CGRect] = try assertTargets(of: PendingChatRow(pending: refused, retry: { _ in }, dismiss: { _ in }), count: 2)
 
         XCTAssertFalse(actions[0].insetBy(dx: 0, dy: 0.5).intersects(actions[1]), "\(actions)")
-    }
-
-    /// A chip of the switcher says its chat's title, and how the chat stands as its value.
-    @MainActor func testASwitcherChipSaysHowItsChatStands() throws {
-        let chip: SwitcherChip = SwitcherChip(
-            target: .helper("h"), title: "Read the calendar", agentId: nil, look: nil, mark: .failed, current: false)
-
-        let element: NSObject = try XCTUnwrap(buttons(ChatSwitcher(chips: [chip], select: { _ in })).first)
-
-        XCTAssertEqual(element.accessibilityLabel, "Read the calendar")
-        XCTAssertEqual(element.accessibilityValue, ChatStatus.failed.word)
     }
 
     @discardableResult

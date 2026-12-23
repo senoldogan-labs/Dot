@@ -1,55 +1,6 @@
 import Foundation
 
-// The chat switcher (item 2241): a strip under a chat's header with the chats of a run's helpers (a team's bots) that
-// work side by side, gone through with one tap each. A bot's own chats are the Chats button's sheet on the composer
-// (item 2722), which lists them all.
-
-/// How a chat of the switcher stands, as its chip marks it.
-public enum SwitchMark: Sendable, Hashable {
-    case needsYou
-    case working
-    case failed
-    case done
-}
-
-/// One chip of the switcher: a helper's chat to go to, its title, the bot whose face it shows (`nil`: the mark alone) and
-/// how it stands.
-public struct SwitchChat: Sendable, Hashable, Identifiable {
-    public let id: String
-    public let title: String
-    public let agentId: String?
-    public let mark: SwitchMark
-
-    public init(id: String, title: String, agentId: String?, mark: SwitchMark) {
-        self.id = id
-        self.title = title
-        self.agentId = agentId
-        self.mark = mark
-    }
-}
-
-/// How a chat's row stands as a chip marks it (pure): what waits on the owner, what works, else how its newest run ended.
-public func switchMark(_ row: ThreadRow) -> SwitchMark {
-    switch rowState(row) {
-    case .needsYou: .needsYou
-    case .working, .waitingOnHelpers: .working
-    // A run that ended partly done (item 2581), or only for the goal check's own trouble (item 2981), delivered its
-    // answer, so it is no failure here.
-    case .waiting, .rest:
-        row.summary.latestStatus == "failed" && !endedPartial(status: "failed", endReason: row.summary.latestEndReason)
-            && !endedCheckTrouble(status: "failed", endReason: row.summary.latestEndReason) ? .failed : .done
-    }
-}
-
-/// How a helper stands as a chip marks it (pure).
-public func switchMark(_ helper: HelperView) -> SwitchMark {
-    switch helperPhase(helper.status) {
-    case .working, .stopping: .working
-    case .waitingOnYou: .needsYou
-    case .failed: .failed
-    case .stopped, .done: .done
-    }
-}
+// The chats of a bot or a group as the Chats button's sheet on the composer lists and counts them (item 2722).
 
 /// How a chat of a bot stands in the bot's chats sheet (item 2722).
 public enum ChatStand: Sendable, Hashable {
@@ -151,21 +102,4 @@ public func chatsEntryCount(place: ChatsEntryPlace, ownerChats: [ThreadRow], ope
     let chats: [BotChatRow] = botChatRows(ownerChats, open: open, group: group, muted: muted)
     guard chats.count >= 2 else { return nil }
     return otherChatsAttention(chats)
-}
-
-/// The helpers' chats of a chat's newest run (`run`) its switcher offers (pure): each helper's chat once, those that
-/// ended too (their results are read there), in the order the helpers started, by who works there (item 2760: the bot's
-/// name, a plain helper's short title, never "Work order"), marked as its newest helper there stands; none when there are fewer than two (one helper is its row of the stream).
-public func helperSwitchChats(_ helpers: [HelperView], run: String?) -> [SwitchChat] {
-    guard let run else { return [] }
-    var order: [String] = []
-    var newest: [String: HelperView] = [:]
-    for helper in helpers.filter({ $0.parentRunId == run }).sorted(by: { ($0.startedAt, $0.runId) < ($1.startedAt, $1.runId) }) {
-        if newest[helper.threadId] == nil { order.append(helper.threadId) }
-        newest[helper.threadId] = helper
-    }
-    guard order.count >= 2 else { return [] }
-    return order.compactMap { thread in
-        newest[thread].map { SwitchChat(id: thread, title: helperWorkerName($0) ?? $0.shortTitle, agentId: $0.agentId, mark: switchMark($0)) }
-    }
 }

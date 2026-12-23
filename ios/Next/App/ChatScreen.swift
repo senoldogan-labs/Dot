@@ -222,7 +222,7 @@ struct ChatScreen: View {
     /// The transcript follows new words (the owner is at its end, or went back to it).
     @State private var pinned: Bool = true
     /// Whether a sheet or the call screen stands over the chat.
-    private var isCovered: Bool { panel != nil || openedHelper != nil || talk.isOn }
+    private var isCovered: Bool { panel != nil || talk.isOn }
     /// The owner's finger moves the transcript, or it glides on after it.
     @State private var ownerScrolls: Bool = false
     /// Whether the transcript is at its end now, as the scroll last said.
@@ -240,8 +240,6 @@ struct ChatScreen: View {
     /// The steps shown for this chat from the live line (item 1769), over a tool mode that hides them; never with "Show
     /// steps" off, which shows no step (item 2128).
     @State private var stepsShown: Bool = false
-    /// The helper whose chat a row of the stream opened (item 1909).
-    @State private var openedHelper: HelperChatRef?
     /// The task the tasks sheet or a toast opened (item 2013).
     @State private var openedTask: String?
     /// The arrival's one look at the chat's tasks is done (item 3602): the This chat's tasks sheet never opens by itself again.
@@ -271,8 +269,7 @@ struct ChatScreen: View {
     /// The bot this chat belongs to (PLAN §27): its header and the box's "Message <name>"; `nil` for a plain chat.
     @Environment(\.botChat) private var botChat: BotChat?
     @Environment(\.chatSwitch) private var chatSwitch: ChatSwitch?
-    /// Set in a helper's sheet: the main chat and its sisters, hopped between in place.
-    @Environment(\.helperHop) private var helperHop: HelperHop?
+    @Environment(\.helperChat) private var helperChat: String?
     /// Find in chat (the bot menu's): the words looked for and which find is shown; `nil` while the bar is closed.
     @State private var finding: String?
     @State private var findIndex: Int = 0
@@ -515,7 +512,7 @@ struct ChatScreen: View {
             .background(Tone.chatGround)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .modifier(HelperChats(thread: thread, helpers: helpers.map(\.threadId), opened: $openedHelper))
+            .modifier(HelperChats(thread: thread, helpers: helpers.map(\.threadId)))
             .navigationDestination(item: $openedTask) { taskThread in
                 // A destination takes the environment of the stack, not of the view that declares it: the owner's chats
                 // go in by hand, so the pushed task keeps its Chats entry (item 3596).
@@ -850,8 +847,7 @@ struct ChatScreen: View {
         // an empty screen until the owner scrolled (ios.yml run 47338524782). Made with its rows, it opens at the end it
         // measured.
         .id(items.isEmpty)
-        // The transcript by its own name: the strip of a chat's helpers under the header is a scroll view too, and the first
-        // one on iOS 27, so a test's swipe on "the first scroll view" moved the strip, not the chat.
+        // The transcript by its own name: it is not the only scroll view of the screen, and which one comes first is iOS's choice.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.transcript")
         // The hard scroll-edge effect at the top (item 3570), as the system bars draw it: text scrolled under
@@ -859,7 +855,7 @@ struct ChatScreen: View {
         // dark alike. The bar itself still draws no background of its own colour (items 3273 and 3504). In
         // Dot's own chat the band itself is the background the owner asked away (item 3605, issue #2939): no
         // lighter bar and no hairline over the chat, in light and dark alike; the mascot stands on the chat
-        // and the transcript's own top room (`headerClearance`) keeps the chips clear of the head. Other
+        // and the transcript's own top room (`headerClearance`) keeps the words clear of the head. Other
         // chats keep the band 3570 gave them.
         .scrollEdgeEffectStyle(.hard, for: .top)
         .scrollEdgeEffectHidden(wearsMascotHead, for: .top)
@@ -916,19 +912,13 @@ struct ChatScreen: View {
         .safeAreaInset(edge: .bottom) { bottom(items) }
         // A bar, not an inset (item 3570): the scroll-edge effect extends under a `safeAreaBar`, so the hard
         // edge's band covers the header's mascot head where it hangs below the navigation bar (`headerClearance`)
-        // and the chip row under it, and its dividing line sits under the chips. As an inset the band ended at the
-        // bar's bottom, its line ran through the head's status word, and scrolled text showed between the band
-        // and the chips.
+        // and its dividing line sits under it. As an inset the band ended at the bar's bottom and its line ran
+        // through the head's status word.
         .safeAreaBar(edge: .top) {
             VStack(spacing: 0) {
                 if clearance > 0 {
                     Color.clear.frame(height: clearance).accessibilityHidden(true)
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { headEnds = $0 }
-                }
-                // Its own view (item 2241): only the strip reads the main chat of a helper's sheet, never this screen. A group
-                // chat draws none (item 2758): its team's bots are the capsule's Agents, its chats the Chats button's.
-                if botChat?.team == nil {
-                    ChatSwitcherBar(thread: thread, helpers: helpers, run: ownRuns.last?.id, openHelper: { openedHelper = HelperChatRef(thread: $0) })
                 }
                 if let finding {
                     let found: [String] = findMatches(items, words: finding)
@@ -1871,7 +1861,7 @@ struct ChatScreen: View {
     /// Where this chat stands to the owner's screen its `chatSwitch` names (item 3596): only there, on a task pushed
     /// over it and in a helper's sheet over it does the switch choose a chat; any other chat that inherits it leaves it be.
     private var chatsPlace: ChatsEntryPlace {
-        chatsEntryPlace(open: chatSwitch?.open, thread: thread, pushedFrom: pushedFrom, helperCurrent: helperHop?.current)
+        chatsEntryPlace(open: chatSwitch?.open, thread: thread, pushedFrom: pushedFrom, helperCurrent: helperChat)
     }
 
     @ViewBuilder private func sheet(_ panel: ChatPanel) -> some View {
@@ -2138,22 +2128,15 @@ private struct PushedTaskChat: View {
     }
 }
 
-/// A chat's helpers (owner 2026-11-27): one opened from the stream shows as the bottom sheet, as from the Agents sheet,
-/// and each is noted as this chat's, so that its chat shows its steps as this one does. A modifier of its own: the
-/// screen's chain of modifiers is at the edge of what the compiler checks in time.
+/// Notes each of a chat's helpers as this chat's, so that its chat shows its steps as this one does. A modifier of its
+/// own: the screen's chain of modifiers is at the edge of what the compiler checks in time.
 private struct HelperChats: ViewModifier {
     let thread: String
     let helpers: [String]
-    @Binding var opened: HelperChatRef?
     @Environment(AppModel.self) private var model: AppModel
-    @Environment(\.chatSwitch) private var chatSwitch: ChatSwitch?
 
     func body(content: Content) -> some View {
-        content
-            .sheet(item: $opened) { helper in
-                HelperChatSheet(parent: thread, thread: helper.thread, chatSwitch: chatSwitch, close: { opened = nil })
-            }
-            .onChange(of: helpers, initial: true) { _, threads in model.noteHelpers(threads, of: thread) }
+        content.onChange(of: helpers, initial: true) { _, threads in model.noteHelpers(threads, of: thread) }
     }
 }
 

@@ -1648,7 +1648,6 @@ TR: dict[str, str] = {
     "⚙️ Working": "⚙️ Çalışıyor",
     "Hide steps": "Adımları gizle",
     "Main chat": "Ana sohbet",
-    "Switch chat": "Sohbet değiştir",
     "For this chat; Settings › Chat sets it for every chat.": "Bu sohbet için; Ayarlar › Sohbet bunu tüm sohbetler için ayarlar.",
     # D2: an owner's message not yet taken by the Mac (item 1927).
     "Pending": "Bekliyor",

@@ -167,8 +167,8 @@ the run is over the line goes. On the iPhone, *Show steps* off (Settings › Cha
 choice: the line wears the bot's face and, pressed, opens This chat, whose switch shows the steps; no step shows while
 the run works or once it ended (a failed one neither, and no *Worked for* line; item 2128, the owner's test of
 2026-11-28: tool calls still showed behind *Worked for*). A helper's chat shows its steps as the chat that started it
-does, unless its own This chat sheet chose, and opens as the bottom sheet from the chat's Helpers sheet and its
-switcher strip; a helper is listed by its goal's first sentence, a label it opens
+does, unless its own This chat sheet chose, and opens in the chat's Helpers
+sheet; a helper is listed by its goal's first sentence, a label it opens
 with ("Task:") left out, and what it does names a file by its name, never its path. Every list of helpers, on the
 iPhone This chat › Helpers and the Helpers sheet, on the web the Lineage of the side panel, draws one row (item 2760): the face of the bot at work with a ring or dot in the colour of
 how the helper stands, who works on it (the bot's name the daemon sends, else "Helper") and "· Working" in that colour,

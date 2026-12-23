@@ -3,14 +3,8 @@ import XCTest
 
 @testable import DotEngine
 
-/// The chats the switcher under a chat's header offers (item 2241) and the bot's chats sheet lists (item 2722).
-final class ChatSwitcherTests: XCTestCase {
-    private func helper(_ run: String, thread: String, agent: String?, status: String, started: Double, parent: String) -> HelperView {
-        HelperView(
-            runId: run, parentRunId: parent, threadId: thread, agentId: agent, title: "Part \(thread)", status: status, startedAt: started,
-            finishedAt: nil, provider: "dot", model: "m", effort: nil, step: nil, blocking: true, stop: "/api/runs/\(run)/cancel")
-    }
-
+/// The chats the bot's chats sheet lists and the Chats button counts (item 2722).
+final class ChatsEntryTests: XCTestCase {
     private func listed(_ id: String, status: String = "done", asks: Int = 0, updated: Double, unread: Bool = false, source: String = "phone", hidden: Double? = nil)
         -> ThreadRow
     {
@@ -112,39 +106,5 @@ final class ChatSwitcherTests: XCTestCase {
         let groupRows: [ThreadRow] = [listed("open", updated: 1), listed("work", updated: 2, unread: true, source: "schedule")]
         XCTAssertEqual(chatsEntryCount(place: .helperSheet, ownerChats: groupRows, open: "open", group: true, muted: false), 1, "a group's work chat counts")
         XCTAssertNil(chatsEntryCount(place: .helperSheet, ownerChats: groupRows, open: "open", group: false, muted: false), "a bot's own work is no chat to go to")
-    }
-
-    func testTheHelpersOfTheNewestRunAreOfferedEachChatOnceInTheOrderTheyStarted() {
-        let helpers: [HelperView] = [
-            helper("h3", thread: "t-sales", agent: "sales", status: "blocked", started: 3, parent: "r2"),
-            helper("h1", thread: "t-hunter", agent: "hunter", status: "done", started: 1, parent: "r2"),
-            helper("h0", thread: "t-older", agent: nil, status: "running", started: 0, parent: "r1"),
-            helper("h4", thread: "t-hunter", agent: "hunter", status: "running", started: 4, parent: "r2"),
-        ]
-        let chats: [SwitchChat] = helperSwitchChats(helpers, run: "r2")
-        XCTAssertEqual(chats.map(\.id), ["t-hunter", "t-sales"], "an older run's helper is left out; a chat a second helper worked in is one chip")
-        XCTAssertEqual(chats.map(\.mark), [.working, .needsYou], "a chat is marked as its newest helper stands")
-        XCTAssertEqual(chats.map(\.agentId), ["hunter", "sales"])
-        XCTAssertEqual(chats.map(\.title), ["Part t-hunter", "Part t-sales"].map(shortTitle), "the helper's short title, as its row says it")
-    }
-
-    /// Item 2760 (the owner's shot of 2026-12-07: two chips read "Work order"): a bot's chip says the bot's name the daemon
-    /// sent; a plain helper's its short title.
-    func testABotsChipSaysItsNameNotWorkOrder() {
-        func order(_ run: String, thread: String, name: String?) -> HelperView {
-            HelperView(
-                runId: run, parentRunId: "r1", threadId: thread, agentId: name == nil ? nil : "agent_\(run)", agentName: name,
-                title: "Work order: Draw the cover", status: "running", startedAt: 1, finishedAt: nil, provider: "anthropic",
-                model: "claude-sonnet-5-5", effort: "high", step: nil, blocking: true, stop: "")
-        }
-        let chats: [SwitchChat] = helperSwitchChats(
-            [order("h1", thread: "t1", name: "Sitcom Writer-Director"), order("h2", thread: "t2", name: nil)], run: "r1")
-        XCTAssertEqual(chats.map(\.title), ["Sitcom Writer-Director", shortTitle("Work order: Draw the cover")])
-    }
-
-    func testOneHelperOrNoRunOffersNoSwitcher() {
-        let one: [HelperView] = [helper("h1", thread: "t1", agent: nil, status: "running", started: 1, parent: "r1")]
-        XCTAssertEqual(helperSwitchChats(one, run: "r1"), [])
-        XCTAssertEqual(helperSwitchChats(one, run: nil), [])
     }
 }

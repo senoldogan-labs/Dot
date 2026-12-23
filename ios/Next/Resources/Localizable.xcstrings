@@ -17879,17 +17879,6 @@
         }
       }
     },
-    "Parent chat": {
-      "comment": "Chat switcher: the chip of the chat that started the helpers (item 2241)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Üst sohbet"
-          }
-        }
-      }
-    },
     "Part of the task is done.": {
       "comment": "Private notification: a task was partially completed",
       "localizations": {
@@ -23530,17 +23519,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir botu veya grubu gizlemek için sola kaydır."
-          }
-        }
-      }
-    },
-    "Switch chat": {
-      "comment": "VoiceOver: the strip of chats under a chat's header (item 2241)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sohbet değiştir"
           }
         }
       }

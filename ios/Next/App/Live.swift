@@ -1493,8 +1493,9 @@ struct LiveAgentsSheet: View {
     let thread: String
     /// The chat is a group chat: its helpers are the team's members, and the sheet says how many work at once (item 2896).
     var members: Bool = false
-    let close: () -> Void
+    let close: @MainActor @Sendable () -> Void
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.chatSwitch) private var chatSwitch: ChatSwitch?
     @State private var stopping: Set<String> = []
     /// The helper whose chat the sheet shows (item 1880: a row opens its helper's chat).
     @State private var opened: String?
@@ -1531,55 +1532,13 @@ struct LiveAgentsSheet: View {
             }
         }
         .navigationDestination(item: $opened) { helperThread in
+            // The helper's chat keeps its Chats entry: choosing a chat there closes this sheet and opens it on the owner's
+            // screen (item 3596).
             ChatScreen(thread: helperThread, initialPanel: nil, editsFirstQueued: false, find: nil)
+                .environment(\.chatSwitch, chatSwitch?.leaving(close))
+                .environment(\.helperChat, helperThread)
         }
         .inspectorSheet(title: String(localized: "Helpers", comment: "Title of the sheet of a chat's helpers"), close: close)
-    }
-}
-
-/// A helper's chat to open as a sheet, by its thread.
-struct HelperChatRef: Identifiable, Hashable {
-    let thread: String
-    var id: String { thread }
-}
-
-/// A helper's chat as the bottom sheet (owner 2026-11-27): the same sheet the Helpers sheet opens a helper in, from the
-/// helpers row of the stream too, with ✕ where the Helpers sheet has its back.
-/// Its switcher holds the main chat and the sister helpers: a chip shows another helper's chat in the same sheet, the main
-/// chat's closes it (item 2241).
-struct HelperChatSheet: View {
-    let parent: String
-    /// The owner's chats, handed in by the screen beneath: the helper's chat keeps its Chats entry, and choosing a
-    /// chat there closes this sheet and opens it on the owner's screen (item 3596).
-    let chatSwitch: ChatSwitch?
-    let close: () -> Void
-    /// The helper's chat on show: the one opened first, then the one a chip chose.
-    @State private var current: String
-
-    init(parent: String, thread: String, chatSwitch: ChatSwitch?, close: @escaping () -> Void) {
-        self.parent = parent
-        self.chatSwitch = chatSwitch
-        self.close = close
-        _current = State(initialValue: thread)
-    }
-
-    var body: some View {
-        NavigationStack {
-            ChatScreen(thread: current, initialPanel: nil, editsFirstQueued: false, find: nil)
-                .id(current)
-                .environment(\.chatSwitch, chatSwitch?.leaving { close() })
-                .environment(\.helperHop, HelperHop(parent: parent, current: current, select: { current = $0 }, back: { close() }))
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
-                            .accessibilityIdentifier("helperChat.close")
-                    }
-                }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Tone.sheet)
-        .tint(Tone.text)
     }
 }
 
