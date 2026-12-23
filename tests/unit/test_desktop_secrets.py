@@ -21,7 +21,6 @@ from dotagent.desktop.safety import (
     assess_step,
     enters_text,
     step_role,
-    window_role,
 )
 from dotagent.desktop.types import AppInfo, Point, Step
 from dotagent.help.apps import app_identities
@@ -85,21 +84,28 @@ def test_a_step_in_dots_own_window_is_refused_and_one_elsewhere_is_not(tmp_path:
 @pytest.mark.parametrize(
     ("name", "bundle", "title", "role"),
     [
-        ("Google Chrome", "com.google.Chrome", "Dot", "dot"),
-        ("Google Chrome", "com.google.Chrome", "Dot - Google Chrome - Work", "dot"),
-        ("Google Chrome", "com.google.Chrome", "(2) Plan the trip · Dot", "dot"),
-        ("Safari", "com.apple.Safari", "Settings · Dot", "dot"),
-        ("Firefox", "org.mozilla.firefox", "(1) Dot — Mozilla Firefox", "dot"),
-        ("Helium", "net.imput.helium", "Approvals · Dot - Helium", "dot"),
+        ("Google Chrome", "com.google.Chrome", "Dot", "other"),
+        ("Google Chrome", "com.google.Chrome", "Dot - Google Chrome - Work", "other"),
+        ("Google Chrome", "com.google.Chrome", "(2) Plan the trip · Dot", "other"),
+        ("Safari", "com.apple.Safari", "Settings · Dot", "other"),
+        ("Firefox", "org.mozilla.firefox", "(1) Dot — Mozilla Firefox", "other"),
+        ("Helium", "net.imput.helium", "Approvals · Dot - Helium", "other"),
         ("Google Chrome", "com.google.Chrome", "Dotfiles - GitHub", "other"),
         ("Google Chrome", "com.google.Chrome", "Polka dot - Wikipedia", "other"),
         ("Google Chrome", "com.google.Chrome", None, "other"),
         ("Terminal", "com.apple.Terminal", "Dot — zsh — 80×24", "terminal"),
         ("Finder", "com.apple.finder", "Dot", "finder"),
+        ("Dot", "com.apple.Safari.WebApp.1", "Settings · Dot", "other"),
+        ("Dot", None, "Vault", "dot"),
+        ("Dot", "dev.dot.desktop", "Vault", "dot"),
+        ("Dot Pair", "dev.dotagent.pair", "Vault", "dot"),
+        ("TextEdit", "com.apple.TextEdit", "Settings · Dot", "other"),
     ],
 )
-def test_a_window_that_shows_dots_web_ui_is_dots_own(name: str, bundle: str, title: str | None, role: AppRole) -> None:
-    assert window_role(name, bundle, title) == role
+def test_no_browser_window_is_dots_own_only_dots_own_apps_are(
+    name: str, bundle: str | None, title: str | None, role: AppRole
+) -> None:
+    assert step_role(name, bundle, title, None) == role
 
 
 @pytest.mark.parametrize(

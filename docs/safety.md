@@ -1025,9 +1025,8 @@ checks hold for such a run, and neither asks you:
   read, or a password you gave it, is its own. In the same way `terminal_send` types nothing, outside `yolo`, while
   the program's last line asks for a password, a passphrase or a PIN: there that step is yours, in a terminal of your
   own. The desktop tools never control a
-  password manager or Keychain Access, in any mode, nor a window of Dot's outside `yolo`: Dot Pair's, or a window of any
-  other application that carries a title of Dot's ("Dot", "<page> · Dot"), known at each step by that title (approvals,
-  rules and settings decide what a run may do; a page that only takes such a title is refused as well). An
+  password manager or Keychain Access, in any mode, nor a window of Dot's own apps outside `yolo` (Dot Pair's;
+  approvals, rules and settings decide what a run may do). No browser window is Dot's own. An
   `apple_script` that names a password manager (its name, its bundle id, a process of
   System Events, in one string, its escapes read as JavaScript reads them, or in strings it joins: `"1Pass" & "word"`,
   `"1Pass" + "word"`, `.concat(`, `.join(`) or computes its target (a variable, the frontmost application, or in
@@ -1242,8 +1241,7 @@ checks hold for such a run, and neither asks you:
     and have the filled tab fetch an address built from it would let a script of the run in another tab of that site
     steer the filled tab's requests and read back what came of them; it needs the site to do both, and was not seen.
   - **The eye and the screen.** While Dot Pair shows a saved secret, and for thirty seconds after, Dot leaves its own
-    windows (Dot Pair's, and a window of any application that carries a title of Dot's) out of a screenshot of
-    the Mac that a run takes (`desktop_screenshot`), as a password manager's windows always are, and refuses to read
+    windows (Dot Pair's) out of a screenshot of the Mac that a run takes (`desktop_screenshot`), as a password manager's windows always are, and refuses to read
     them: `desktop_snapshot`, `desktop_read` and the view that follows a step or an opening are refused for an
     application that has such a window, wherever the window is (a minimized one, or one on another Space, counts), since
     the accessibility tree of an application lists its windows and gives the text of what they show.

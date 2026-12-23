@@ -144,11 +144,10 @@ class _Hold:
 
 @dataclass(frozen=True, slots=True)
 class _Look:
-    """A look at ``app`` under way: when it began, and whether the application had a window of Dot's then."""
+    """A look at ``app`` under way, and when it began."""
 
     app: AppInfo
     began: float
-    own: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -374,25 +373,21 @@ def _needs_front(steps: Sequence[Step], known: Mapping[int, Node]) -> bool:
 
 def _look_from_now(app: AppInfo) -> _Look:
     """The start of a look at ``app``, or of a step in it, on the worker thread. Refused while a secret of the owner's
-    vault may be on the screen (items 621 and 3772, :mod:`dotagent.vault.shown`) and ``app`` has a window of Dot's: the
+    vault may be on the screen (items 621 and 3772, :mod:`dotagent.vault.shown`) and ``app`` is one of Dot's own: the
     eye of Settings › Access › Passwords, or a form that takes a secret, shows it in the window's text, which the
-    accessibility tree
-    gives whole. As a password manager's content is never read (:func:`_refuse_secrets`), the window of Dot is not."""
-    look: _Look = _Look(app=app, began=time.monotonic(), own=_has_own_window(app))
-    if look.own and shown.on_screen():
+    accessibility tree gives whole. As a password manager's content is never read (:func:`_refuse_secrets`), the window
+    of Dot is not."""
+    look: _Look = _Look(app=app, began=time.monotonic())
+    if shown.on_screen() and safety.shows_own_window(app.name, app.bundle_id):
         raise DesktopError(_OWN_WINDOW_SHOWN, {"app": app.name})
     return look
 
 
 def _refuse_shown_since(look: _Look) -> None:
     """Give nothing of what was read since ``look`` began when a secret may have been on the screen at any moment of it
-    and ``app`` had a window of Dot's as it began or has one now, on the worker thread."""
-    if shown.on_screen_since(look.began) and (look.own or _has_own_window(look.app)):
+    and ``app`` is one of Dot's own, on the worker thread."""
+    if shown.on_screen_since(look.began) and safety.shows_own_window(look.app.name, look.app.bundle_id):
         raise DesktopError(_OWN_WINDOW_SHOWN, {"app": look.app.name})
-
-
-def _has_own_window(app: AppInfo) -> bool:
-    return safety.shows_own_window(app.name, app.bundle_id, app.pid, screen.windows_everywhere())
 
 
 def _shows_job(config: DesktopConfig, pid: int, text: str) -> bool:
