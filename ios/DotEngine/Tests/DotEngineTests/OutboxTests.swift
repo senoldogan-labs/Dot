@@ -1273,6 +1273,23 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(daemon.acceptedTexts, ["maybe there"])
     }
 
+    /// Item 3918: the Stop can overtake a message whose request is under way, so it names it, and nothing sent later.
+    func testAStopNamesTheMessagesOfItsChatThatMayComeAfterIt() async throws {
+        daemon.parkRequests(endingIn: ["/api/threads/thr_1/queue"])
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let words: String = newMessageKey()
+        try await outbox.enqueue(message("on its way"), id: words, images: [])
+        try await parked(1)
+        try await outbox.enqueue(.stop(run: "run_1", thread: "thr_1"), id: newMessageKey(), images: [])
+        try await outbox.enqueue(.stop(run: "run_2", thread: "thr_2"), id: newMessageKey(), images: [])
+        try await items(outbox, "both Stops left") { $0.map(\.id) == [words] }
+        XCTAssertEqual(
+            try daemon.bodies("POST", "/cancel").map { try JSONDecoder().decode([String: [String]].self, from: $0) },
+            [["on_the_way": [words]], ["on_the_way": []]])
+        daemon.releaseParked()
+        try await items(outbox, "the message went") { $0.isEmpty }
+    }
+
     func testAMessageMadeAfterAStopDoesNotReachTheMacBeforeIt() async throws {
         daemon.parkRequests(endingIn: ["/cancel"])
         let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })

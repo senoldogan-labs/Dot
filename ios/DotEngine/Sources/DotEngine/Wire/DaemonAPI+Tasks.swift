@@ -24,8 +24,9 @@ extension DaemonAPI {
     }
 
     /// Stops every task of the chat (`POST /api/threads/{id}/stop`, item 1984): its own run and its lanes'.
-    public func stopChat(thread: String) async throws(DaemonRequestError) {
-        try await sendVoid("POST", "/api/threads/\(thread)/stop", body: nil)
+    /// `onTheWay` as in `stop(run:onTheWay:)`.
+    public func stopChat(thread: String, onTheWay: [String]) async throws(DaemonRequestError) {
+        try await sendVoid("POST", "/api/threads/\(thread)/stop", body: Self.json(StopBody(onTheWay: onTheWay)))
     }
 
     /// Moves a queued message the router put in a task's queue to `to` (a task's thread), or to a new task (`nil`).

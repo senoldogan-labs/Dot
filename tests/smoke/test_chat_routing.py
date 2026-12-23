@@ -318,6 +318,39 @@ async def test_a_stop_while_the_router_answers_keeps_the_message_in_a_held_queue
         assert (await _newest(runtime, chat.thread_id)).id == chat.id
 
 
+@pytest.mark.parametrize("steer", [False, True])
+async def test_a_message_the_stop_overtook_waits_in_a_held_queue(login_env: dict[str, str], steer: bool) -> None:
+    """The phone sends a Stop beside its messages (item 3918): one it named that comes after it starts nothing."""
+    model: _Model = _Model({"REPORT": asyncio.Event()}, {})
+    async with _served(login_env, model, 5) as (runtime, manager, client):
+        chat: RunRecord = await manager.start(
+            "Write the REPORT.",
+            "task",
+            SCRIPTED_MODEL,
+            None,
+            UI_SOURCE,
+            None,
+            None,
+            "standard",
+            None,
+            "yolo",
+            False,
+            (),
+        )
+        key: str = "overtaken-message-01"
+        stopped: httpx.Response = await client.post(f"/api/runs/{chat.id}/cancel", json={"on_the_way": [key]})
+        assert stopped.status_code == 202, stopped.text
+        await _ended(runtime, chat.id)
+        await manager.finish_ended()
+        sent: httpx.Response = await client.post(
+            f"/api/threads/{chat.thread_id}/queue",
+            json={"text": X_GOAL, "mode": "task", "model": SCRIPTED_MODEL, "key": key, "steer": steer},
+        )
+        assert sent.status_code == 201 and sent.json()["held"] is True, sent.text
+        assert [message.text for message in await runtime.store.list_queued(chat.thread_id)] == [X_GOAL]
+        assert (await _newest(runtime, chat.thread_id)).id == chat.id
+
+
 async def test_words_route_without_the_model_a_stop_a_quote_and_new(login_env: dict[str, str]) -> None:
     gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event(), "XCOM": asyncio.Event(), "DENTIST": asyncio.Event()}
     model: _Model = _Model(gates, {})

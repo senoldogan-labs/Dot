@@ -116,6 +116,7 @@ from dotagent.server.views import (
     SecretRequest,
     StartRunRequest,
     SteerRequest,
+    StopRequest,
     StreamQuery,
     StuckRequest,
     StuckView,
@@ -1025,9 +1026,11 @@ def _register_run_control(router: APIRouter, ctx: ServerContext) -> None:
         return await ctx.manager.resume(run_id)
 
     @router.post("/runs/{run_id}/cancel", status_code=202)
-    async def cancel_run(run_id: str, http: Request) -> RunDetail:
-        """Stop the run: one of the daemon at once, one of a dotx command once that command reads the ask."""
+    async def cancel_run(run_id: str, http: Request, request: StopRequest | None = None) -> RunDetail:
+        """Stop the run: one of the daemon at once, one of a dotx command once that command reads the ask. A message the
+        body names as still on its way (:class:`StopRequest`) starts nothing when it comes."""
         await ctx.runtime.store.get_run(run_id)
+        ctx.manager.hold_on_the_way(() if request is None else request.on_the_way)
         await ctx.manager.stop(run_id)
         await record_stopped(ctx.runtime.bus, [run_id], stop_channel(http))
         return await run_detail(ctx, run_id)
