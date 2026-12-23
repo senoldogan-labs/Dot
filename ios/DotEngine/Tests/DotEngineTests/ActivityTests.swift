@@ -138,7 +138,7 @@ final class ActivityTests: XCTestCase {
     /// Item 3858: each write of a learned skill and of an app's actions, as the daemon's routes take it.
     func testLearnedSkillsAndAnAppsActionsAreWritten() async throws {
         let list: String = #"{"items":[{"name":"learned-invoices","description":"d","kind":"k","retired":false,"agent_id":"ag_1","shared":true,"resting":false}],"rest_days":60}"#
-        for line in ["GET /api/skills/learned", "PUT /api/skills/learned/learned-invoices", "POST /api/skills/learned/learned-invoices/wake", "DELETE /api/skills/learned/learned-invoices"] {
+        for line in ["GET /api/skills/learned", "PUT /api/skills/learned/learned-invoices", "POST /api/skills/learned/learned-invoices/wake", "DELETE /api/skills/learned/learned-invoices", "DELETE /api/skills/learned/learned-invoices/retired"] {
             ActivityDaemon.answer(line, 200, list)
         }
         let read: LearnedSkills = try await api().learnedSkills()
@@ -148,6 +148,8 @@ final class ActivityTests: XCTestCase {
         _ = try await api().wakeLearnedSkill("learned-invoices")
         _ = try await api().deleteLearnedSkill("learned-invoices")
         XCTAssertEqual(ActivityDaemon.seen.last?.line, "DELETE /api/skills/learned/learned-invoices")
+        _ = try await api().deleteRetiredSkill("learned-invoices")
+        XCTAssertEqual(ActivityDaemon.seen.last?.line, "DELETE /api/skills/learned/learned-invoices/retired")
 
         ActivityDaemon.answer("GET /api/mcp/servers/notion/offered", 200, #"{"server":"notion","tools":[{"name":"search","description":"s"},{"name":"fetch","description":"f"},{"name":"write","description":"w"}],"allow":["fetch","gone"]}"#)
         ActivityDaemon.answer("PUT /api/mcp/servers/notion/allow", 200, #"{"name":"notion","origin":"connected","service":"notion","state":"ready","error":null,"read_only":null,"signs_in":true,"link":null,"picks_tools":true}"#)

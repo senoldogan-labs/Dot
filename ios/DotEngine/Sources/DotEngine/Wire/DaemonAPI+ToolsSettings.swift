@@ -51,6 +51,11 @@ extension DaemonAPI {
         try await send("DELETE", "/api/skills/learned/\(name)", body: nil)
     }
 
+    /// Deletes a skill out of use; one in use under the same name stays (item 3929).
+    public func deleteRetiredSkill(_ name: String) async throws(DaemonRequestError) -> LearnedSkills {
+        try await send("DELETE", "/api/skills/learned/\(name)/retired", body: nil)
+    }
+
     public func snapshots() async throws(DaemonRequestError) -> SnapshotsView { try await get("/api/snapshots", query: []) }
 
     public func setSnapshotSwitch(_ key: SnapshotSwitch, on: Bool) async throws(DaemonRequestError) -> SnapshotsView {

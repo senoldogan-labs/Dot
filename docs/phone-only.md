@@ -92,7 +92,7 @@ Paths are under `/api`, files are `S/routes_<name>.py`. First those the builds a
 `accounts/{provider}/start` and `.../drafts`, `models/main`, `rules/{id}` (`PATCH`, `DELETE`), `memories/waiting`
 (three), `channels/imessage/*`, `PUT voice/talk`, `runs/{id}/restart`, `vault/connect`, `vault/token`,
 `vault/items/import` and `.../reveal`, `mcp/servers/{name}/offered` and `.../allow`, `skills/learned/{name}`
-(`PUT`, `DELETE`, `wake`). The rest go with the web interface:
+(`PUT`, `DELETE`, `wake`, `retired`). The rest go with the web interface:
 
 - `agents`: `agents/import`, `PUT agents/{id}/look`. `agenda`, `proactive`: `standing-orders`, `.../agenda`,
   `watchers/{id}/try`. `tells`: `tells`, `tells/dismissed`. `themes`: all three.

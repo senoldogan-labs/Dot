@@ -28,7 +28,13 @@ struct LearnedSkillsSection: View {
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting
         ) { skill in
             Button(String(localized: "Delete", comment: "Schedule menu: delete"), role: .destructive) {
-                Task { await write { api throws(DaemonRequestError) in try await api.deleteLearnedSkill(skill.name) } }
+                Task {
+                    await write { api throws(DaemonRequestError) in
+                        // One in use may have the same name.
+                        if skill.retired { return try await api.deleteRetiredSkill(skill.name) }
+                        return try await api.deleteLearnedSkill(skill.name)
+                    }
+                }
             }
         } message: { _ in
             Text(String(localized: "Its steps cannot be brought back.", comment: "Skills: what deleting a learned skill does"))

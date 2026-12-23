@@ -1048,6 +1048,17 @@ def drop_playbook(root: Path, name: str) -> Path:
     return folder
 
 
+def drop_retired_playbook(root: Path, name: str) -> Path:
+    """Remove the retired playbook ``name``, whatever an active one of the same name does; one that is not retired is
+    not found."""
+    with changing(root):
+        folder: Path = playbook_folder(root / RETIRED_DIR, name)
+        if not folder.is_dir():
+            raise NotFoundError("there is no such learned skill", {"name": name})
+        shutil.rmtree(folder)
+    return folder
+
+
 def share_playbook(root: Path, name: str, shared: bool) -> PlaybookMeta:
     """Mark the playbook ``name`` (active or retired) as offered to every run, or to its agent's alone again; Dot's
     own is offered to every run either way. Returns the record after it."""

@@ -1048,10 +1048,12 @@ final class AppModel {
         let hold: BackgroundHold = BackgroundHold(name: "messages on their way", short: { sending.cancel() })
         Task {
             let arrived: Bool = await sending.value
-            if inBackground, away == timesAway {
-                await engine.supervisor.enterBackground()
-                if !arrived, inBackground { await UnsentNotice.show() }
+            // The notice first: when iOS cuts the time short, closing the streams may take what is left of it.
+            if !arrived, inBackground, away == timesAway {
+                await UnsentNotice.show()
+                if !inBackground { UnsentNotice.clear() }
             }
+            if inBackground, away == timesAway { await engine.supervisor.enterBackground() }
             hold.end()
         }
     }

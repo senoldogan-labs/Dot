@@ -22,6 +22,7 @@ from dotagent.agent.playbooks import (
     acting_digest,
     acting_steps,
     drop_playbook,
+    drop_retired_playbook,
     free_name,
     kinds_shown,
     list_playbooks,
@@ -342,6 +343,11 @@ def test_a_retired_skill_keeps_its_name_and_its_folder(tmp_path: Path) -> None:
     assert free_name(tmp_path, name) == f"{name}-2"
     write_playbook(tmp_path, _playbook())
     assert (tmp_path / name / SKILL_FILE).is_file() and (kept / SKILL_FILE).is_file()
+    # Item 3929: deleting the retired one leaves the one in use.
+    assert drop_retired_playbook(tmp_path, name) == kept
+    assert (tmp_path / name / SKILL_FILE).is_file() and not kept.exists()
+    with pytest.raises(NotFoundError):
+        drop_retired_playbook(tmp_path, name)
 
 
 @pytest.mark.parametrize("name", ["..", ".", RETIRED_DIR, "learned-x/../..", "learned-x/../../home", ""])
