@@ -148,4 +148,7 @@ private let ready: TailnetFacts = tailnet(installed: true, running: true, name: 
     #expect(talkState(talk) == .needsYou)
     #expect(talkState(TalkFacts(live: true, refusal: .talking)) == .on)
     #expect(talkState(TalkFacts(live: false, refusal: .off)) == .off)
+    // Its switch stands on there, so its header may not say Off (item 3919).
+    #expect(talkState(TalkFacts(live: true, refusal: .unavailable)) == .needsYou)
+    #expect(talkState(TalkFacts(live: false, refusal: .unavailable)) == .off)
 }

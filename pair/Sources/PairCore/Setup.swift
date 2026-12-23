@@ -167,10 +167,11 @@ public struct TalkFacts: Decodable, Equatable, Sendable {
     }
 }
 
-/// A call under way (`talking`) is Talk at work, not something to fix.
+/// A call under way (`talking`) is Talk at work, not something to fix. Switched on where the voice cannot run, it asks
+/// for the owner, as its switch stands on.
 public func talkState(_ talk: TalkFacts) -> SetupState {
-    if !talk.live || talk.refusal == .unavailable { return .off }
-    return talk.refusal == .missingKey || talk.refusal == .unsafeEnvironment ? .needsYou : .on
+    guard talk.live else { return .off }
+    return talk.refusal == nil || talk.refusal == .talking ? .on : .needsYou
 }
 
 /// The provider's page a sign-in starts on.

@@ -179,12 +179,14 @@ final class SetupModel {
         busy = true
         turn += 1
         problem = nil
+        let began: Int = turn
         do {
             try await work()
             followProblem = nil
             vaultProblem = nil
         } catch {
-            problem = reason(error)
+            // 1Password may take minutes to answer: what went wrong is said on the view it was pressed on alone.
+            if began == turn { problem = reason(error) }
         }
         turn += 1
         busy = false
