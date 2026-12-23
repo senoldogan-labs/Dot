@@ -7,6 +7,9 @@ you have with yourself (item 572) or, when your iPhone uses another Apple ID tha
 it is on and which numbers and addresses are connected. [Dot on the phone](phone.md) is the other way, Dot's own app on
 your phone through your own tailnet.
 
+**Experimental (Deneysel):** what Dot tells you on its own over iMessage. The phone's notifications took its place, and
+none was sent since 2026-11-25 ([Maturity](maturity.md)).
+
 ## How it works
 
 A message you send to yourself (or from your iPhone's Apple ID to this Mac's) is posted into a chat of its own,
