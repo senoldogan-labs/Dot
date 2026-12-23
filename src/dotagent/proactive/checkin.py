@@ -29,6 +29,7 @@ from dotagent.proactive.brief import (
     BriefFiring,
     Quoted,
     kept_cron,
+    last_report_start,
     parse_cron,
     record_parts,
 )
@@ -214,8 +215,8 @@ def done_lines(runs: list[RunRecord]) -> Quoted:
 
 async def _since(store: Store, record: ScheduleRecord, now: float) -> float:
     """When the last check-in was made: its newest run's start, else the morning (twelve hours before)."""
-    earlier: list[RunRecord] = await store.schedule_runs(record.id, SCHEDULE_SOURCE, 1)
-    return earlier[0].created_at if earlier else now - _DAY_BACK_S
+    earlier: float | None = await last_report_start(store, record)
+    return earlier if earlier is not None else now - _DAY_BACK_S
 
 
 def _instructions(today: datetime, zone: ZoneInfo) -> str:

@@ -364,7 +364,8 @@ loop, a task you taught, the brief and the check-in you switch on). The goal of 
 (`schedule_create`) is the run's wording, which a page it read may have shaped: its firings take as your words what you
 had told that run when it made the schedule, never the goal, and so do the runs that go on from them; when you change
 such a goal yourself it is yours from then on, and saving it unchanged keeps it the run's (item 2611). A one-time
-schedule that fires late says when it was due in that first message too. With `same_chat` a firing goes on in the chat of the one before (a new one when you deleted it), where the
+schedule that fires late says when it was due in that first message too. With `same_chat` a firing goes on in the chat of the one before (a new one when you deleted it, or when one of the
+runs a start reads there cannot be read; a firing in a chat of its own then goes without the digest), where the
 run reads what was said in it instead of the digest: your messages and the final answers of the earlier runs, newest first
 up to `history_chars` characters in one message (the newest answer up to half of them, an older line 600), and not the
 tool calls, their results, the thinking or the screenshots of those runs, which the chat keeps and the run no longer reads

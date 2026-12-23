@@ -23,6 +23,7 @@ import time
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import batched
 from pathlib import Path
 from typing import TYPE_CHECKING, Concatenate, Literal, cast, get_args
 from zoneinfo import ZoneInfo
@@ -934,6 +935,11 @@ def _run(row: aiosqlite.Row) -> RunRecord:
     except ValidationError as error:
         raise UnreadableRowError(
             "the row of a run does not decode", {"run_id": str(row["id"]), "error": _validation_words(error)}
+        ) from error
+    except (ValueError, TypeError, OverflowError) as error:
+        # The one value turned into a number here; its error would quote what is stored (item 3984).
+        raise UnreadableRowError(
+            "the row of a run does not decode", {"run_id": str(row["id"]), "error": "hops: not a whole number"}
         ) from error
 
 
@@ -4737,6 +4743,47 @@ class Store:
             raise NotFoundError("run not found", {"run_id": run_id})
         return _run(row)
 
+    async def report_run_source(self, run_id: str) -> str | None:
+        """For the brief's display filter: read just the source, with the run's ordinary string validation. One that
+        does not decode is an ``UnreadableRowError``, never taken for an owner's question."""
+        try:
+            row = await self._one("SELECT rowid, source FROM runs WHERE id = ?", (run_id,))
+        except sqlite3.OperationalError as error:
+            if not undecodable_row(error):
+                raise
+            raise UnreadableRowError(
+                "the run's source does not decode", {"run_id": run_id, "error": "invalid utf-8"}
+            ) from error
+        if row is None:
+            return None
+        try:
+            return TypeAdapter(str).validate_python(row["source"])
+        except ValidationError as error:
+            raise UnreadableRowError(
+                "the run's source does not decode", {"rowid": row["rowid"], "error": "invalid source"}
+            ) from error
+
+    async def report_run_goal(self, run_id: str) -> str | None:
+        """Only the optional goal quoted alongside a question in the brief, not its approval or run state.
+        Keep the question's own recorded words even when this display context cannot be read."""
+        try:
+            row = await self._one("SELECT rowid, goal FROM runs WHERE id = ?", (run_id,))
+        except sqlite3.OperationalError as error:
+            if not undecodable_row(error):
+                raise
+            key = await self._one("SELECT rowid FROM runs WHERE id = ?", (run_id,))
+            if key is None:
+                return None
+            log.warning("report_run_unreadable", rowid=key["rowid"], reason="invalid_utf8")
+            return "a run (goal unavailable)"
+        if row is None:
+            return None
+        try:
+            return TypeAdapter(str).validate_python(row["goal"])
+        except ValidationError:
+            log.warning("report_run_unreadable", rowid=row["rowid"], reason="invalid_record")
+            return "a run (goal unavailable)"
+
     async def of_a_review(self, run: RunRecord) -> bool:
         """Whether ``run`` is a code review's (item 2761): of the source ``review``, or a helper a review's run started,
         at any depth. A parent that is gone ends the chain."""
@@ -5392,9 +5439,88 @@ class Store:
         return told
 
     async def runs_finished_since(self, since: float) -> list[RunRecord]:
-        """The runs that finished at or after ``since``, oldest first."""
-        rows = await self._all("SELECT * FROM runs WHERE finished_at >= ? ORDER BY created_at", (since,))
-        return [_run(row) for row in rows]
+        """The readable runs that finished at or after ``since``, oldest first, for the check-in and repair reports.
+        Report a damaged row without quoting its contents. A store read failure still fails the report."""
+        try:
+            rows = await self._all("SELECT rowid, * FROM runs WHERE finished_at >= ? ORDER BY created_at", (since,))
+        except sqlite3.OperationalError as error:
+            if not undecodable_row(error):
+                raise
+            keys = await self._all(
+                "SELECT rowid, CAST(id AS BLOB) AS identity FROM runs WHERE finished_at >= ? ORDER BY created_at",
+                (since,),
+            )
+            rows = await self._report_rows_by_key(keys, "finished_at >= ?", (since,))
+        return self._report_records(rows)
+
+    async def recent_report_runs(self, limit: int, since: float) -> tuple[list[RunRecord], bool]:
+        """Only for the brief's report: the readable runs within the newest ``limit`` runs, in the same order as
+        :meth:`list_runs`, and whether that raw window reaches ``since``. An unreadable row takes its place in
+        the window: it neither admits an older row outside the limit nor falsely suggests the window reached
+        the requested time."""
+        keys = await self._all(
+            "SELECT rowid, CAST(id AS BLOB) AS identity, created_at <= ? AS reached FROM runs"
+            " WHERE rewound_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (since, limit),
+        )
+        reached: bool = len(keys) < limit or bool(keys and keys[-1]["reached"])
+        rows = await self._report_rows_by_key(keys, "rewound_at IS NULL", ())
+        return self._report_records(rows), reached
+
+    @staticmethod
+    def _report_records(rows: Sequence[aiosqlite.Row]) -> list[RunRecord]:
+        """Decode reporting rows independently. Keep the warning's fields fixed: validation context may carry words
+        of the record, including keys of its malformed JSON."""
+        runs: list[RunRecord] = []
+        for row in rows:
+            # _run converts this scalar before validating the model. Only its conversion may fail here, not a read.
+            if not isinstance(row["hops"], int):
+                try:
+                    int(row["hops"])
+                except (TypeError, ValueError, OverflowError):
+                    log.warning("report_run_unreadable", rowid=row["rowid"], reason="invalid_record")
+                    continue
+            try:
+                runs.append(_run(row))
+            except UnreadableRowError:
+                log.warning("report_run_unreadable", rowid=row["rowid"], reason="invalid_record")
+        return runs
+
+    async def _report_rows_by_key(
+        self, keys: Sequence[aiosqlite.Row], restriction: str, params: Sequence[object]
+    ) -> list[aiosqlite.Row]:
+        """Keep the original report window and ordering by numeric rowid; read whole groups, dividing only a group
+        whose text failed, so a single damaged row does not cost one query per run. Recheck the report's filter
+        in the second read. Only a text decoding error, never a store error, is isolated this way."""
+        readable: dict[int, aiosqlite.Row] = {}
+
+        async def collect(ids: tuple[int, ...]) -> None:
+            try:
+                found = await self._all(
+                    "SELECT rowid, *, CAST(id AS BLOB) AS identity FROM runs"
+                    f" WHERE rowid IN ({','.join('?' * len(ids))}) AND {restriction}",
+                    (*ids, *params),
+                )
+            except sqlite3.OperationalError as error:
+                if not undecodable_row(error):
+                    raise
+                if len(ids) == 1:
+                    log.warning("report_run_unreadable", rowid=ids[0], reason="invalid_utf8")
+                else:
+                    mid = len(ids) // 2
+                    await collect(ids[:mid])
+                    await collect(ids[mid:])
+            else:
+                readable.update((row["rowid"], row) for row in found)
+
+        for group in batched((key["rowid"] for key in keys), 256, strict=False):
+            await collect(group)
+        # A run removed during recovery is not replaced by a later run reusing its rowid.
+        return [
+            row
+            for key in keys
+            if (row := readable.get(key["rowid"])) is not None and row["identity"] == key["identity"]
+        ]
 
     async def run_ids_finished_since(self, since: float) -> list[str]:
         """The ids of the runs that finished at or after ``since``, oldest first: read without the rest of their rows,
@@ -9594,6 +9720,27 @@ class Store:
             (schedule_id, source, limit),
         )
         return [_run(row) for row in rows]
+
+    async def latest_schedule_report_start(self, schedule_id: str, source: str) -> float | None:
+        """For the brief's time window only: the start of the newest ended firing, using exactly
+        :meth:`schedule_runs`' selection without decoding its unrelated fields. An invalid timestamp is
+        not an absent firing and does not widen the report to an earlier one."""
+        row = await self._one(
+            "SELECT r.rowid, CASE WHEN typeof(r.created_at) IN ('integer', 'real') THEN r.created_at END AS began"
+            " FROM runs r JOIN threads t ON t.id = r.thread_id"
+            " WHERE t.schedule_id = ? AND r.source = ? AND r.parent_run_id IS NULL"
+            " AND r.status IN ('done', 'failed', 'cancelled') ORDER BY r.created_at DESC LIMIT 1",
+            (schedule_id, source),
+        )
+        if row is None:
+            return None
+        began: object = row["began"]
+        if not isinstance(began, (int, float)) or not math.isfinite(began):
+            raise UnreadableRowError(
+                "the latest report firing has an unreadable start time",
+                {"rowid": row["rowid"], "error": "created_at is not a finite number"},
+            )
+        return float(began)
 
     async def schedule_wait_answered(
         self, schedule_id: str, source: str, since: float, mark: str, answers: Collection[str]

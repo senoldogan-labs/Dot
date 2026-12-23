@@ -23,7 +23,7 @@ from pydantic import Field, ValidationError
 
 from dotagent.agent.chat_title import thread_title
 from dotagent.config import SchedulerConfig
-from dotagent.core.errors import InvalidValueError, NotFoundError
+from dotagent.core.errors import InvalidValueError, NotFoundError, UnreadableRowError
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import plugins_dir
 from dotagent.core.types import FrozenModel
@@ -365,11 +365,9 @@ def _goal(state: BriefState, today: str) -> str:
 
 
 async def _run_goal(store: Store, run_id: str) -> str:
-    """The first line of the goal of a run, for a line of Dot's record; ``a run`` when it is gone."""
-    try:
-        return (await store.get_run(run_id)).goal
-    except NotFoundError:
-        return "a run"
+    """The goal of a run for a display line, or a fixed label when it is gone or its goal is unreadable."""
+    goal: str | None = await store.report_run_goal(run_id)
+    return "a run" if goal is None else goal
 
 
 def _asked(approval: ApprovalRecord, goal: str) -> str:
@@ -406,12 +404,14 @@ class Quoted(FrozenModel):
     run_ids: tuple[str, ...]
 
 
-async def _of_a_review(store: Store, run_id: str) -> bool:
-    """Whether the run ``run_id`` is a code review's (item 2761), whose questions are never the owner's; a run that is
-    gone is not."""
+async def _asks_the_owner(store: Store, item: ApprovalRecord) -> bool:
+    """Whether ``item`` is the owner's to answer: not a code review's (item 2761); a run that is gone asked the owner.
+    One whose run's source cannot be read is nobody's to guess: it is left out of the report and logged, and stays open
+    in its chat (item 3984)."""
     try:
-        return (await store.get_run(run_id)).source == REVIEW_SOURCE
-    except NotFoundError:
+        return await store.report_run_source(item.run_id) != REVIEW_SOURCE
+    except UnreadableRowError as error:
+        log.warning("report_question_left_out", approval_id=item.id, run_id=item.run_id, error=error.message)
         return False
 
 
@@ -421,7 +421,7 @@ async def _waiting(store: Store) -> Quoted:
     open_ones: list[ApprovalRecord] = [
         item
         for item in [*await store.list_approvals("pending", _READ), *await store.list_approvals("left", _READ)]
-        if not await _of_a_review(store, item.run_id)
+        if await _asks_the_owner(store, item)
     ]
     drafts: list[DraftRecord] = await store.list_drafts("waiting", _READ)
     asked: list[ApprovalRecord] = open_ones[:_SHOWN]
@@ -458,10 +458,9 @@ def _why_it_failed(run: RunRecord) -> str:
 
 
 async def _failed(store: Store, since: float) -> Quoted:
-    """The runs of their own that ended failed since ``since``, the newest first. The store lists the newest runs and
-    has no query by time, so the newest :data:`_RUNS_READ` are read and filtered: a Mac that ran more than that since
-    the last brief lists its failures among those only, which the title says."""
-    read: list[RunRecord] = await store.list_runs(_RUNS_READ, None)
+    """The runs of their own that ended failed since ``since``, the newest first, from the newest :data:`_RUNS_READ`
+    runs. A damaged record is reported by the store and does not erase the other failures or extend the window."""
+    read, reached = await store.recent_report_runs(_RUNS_READ, since)
     failed: list[RunRecord] = [
         run
         for run in read
@@ -470,7 +469,6 @@ async def _failed(store: Store, since: float) -> Quoted:
         and run.source not in (EVAL_SOURCE, REVIEW_SOURCE)
         and (run.finished_at if run.finished_at is not None else run.created_at) >= since
     ]
-    reached: bool = len(read) < _RUNS_READ or read[-1].created_at <= since
     title: str = "Runs that failed since the last brief" + ("" if reached else f" (among the newest {_RUNS_READ} runs)")
     asked: list[RunRecord] = failed[:_SHOWN]
     shown: list[str] = [
@@ -600,10 +598,20 @@ def _instructions(today: datetime, zone: ZoneInfo, reading: str) -> str:
     )
 
 
+async def last_report_start(store: Store, record: ScheduleRecord) -> float | None:
+    """When the newest ended run of the report ``record`` began. ``None`` for a report that has none, and, logged, for
+    one whose newest has no readable start: the report then covers its usual window (item 3984)."""
+    try:
+        return await store.latest_schedule_report_start(record.id, SCHEDULE_SOURCE)
+    except UnreadableRowError as error:
+        log.warning("report_start_unreadable", schedule_id=record.id, error=error.message, context=error.context)
+        return None
+
+
 async def _since(store: Store, record: ScheduleRecord, now: float) -> float:
     """When the last brief was made: its newest ended run's start, else a day ago."""
-    earlier: list[RunRecord] = await store.schedule_runs(record.id, SCHEDULE_SOURCE, 1)
-    return earlier[0].created_at if earlier else now - _DAY_S
+    earlier: float | None = await last_report_start(store, record)
+    return earlier if earlier is not None else now - _DAY_S
 
 
 async def prepare(runtime: Runtime, record: ScheduleRecord, now: float, zone: ZoneInfo) -> BriefFiring | None:
