@@ -5,8 +5,7 @@ phone that shows them (``ios/Next/Design/ShownPageStyle.swift``) all follow what
 
 # The event of a run that showed a page: ``{"page_id", "title"}``.
 PAGE_EVENT: str = "page_shown"
-# Where the daemon serves a page a run showed, ``/pages/<id>``: the guard sandboxes it, and the browser may open it
-# (item 601).
+# Where the daemon serves a page a run showed, ``/pages/<id>``: the guard sandboxes it (item 601).
 PAGES_PREFIX: str = "/pages/"
 # The longest page kept, in characters: a chart that loads its library from a CDN takes a few thousand, an image of its
 # own inlined as data a few hundred thousand.
@@ -16,7 +15,7 @@ PAGE_TITLE_MAX_CHARS: int = 120
 # diagrams and 3D views. A page reaches nothing else, the daemon included.
 LIBRARY_HOSTS: tuple[str, ...] = ("cdn.jsdelivr.net", "unpkg.com", "cdnjs.cloudflare.com", "esm.sh")
 # The CSS variables a page is given, each with the value it has until the conversation's theme comes: Dot's neutral
-# look, light and dark. The frame sends the values of the theme on screen, and sends them again when it changes.
+# look, light and dark. The phone writes the values of the look on screen over them, and again when it changes.
 THEME_VARIABLES: tuple[tuple[str, str], ...] = (
     ("--background", "light-dark(#f8f7f4, #1b1a18)"),
     ("--foreground", "light-dark(#1c1b19, #ecebe6)"),
@@ -29,7 +28,7 @@ THEME_VARIABLES: tuple[tuple[str, str], ...] = (
     ("--destructive", "light-dark(#b8322f, #ff8f88)"),
     ("--warning", "light-dark(#8a5400, #ecb458)"),
     ("--success", "light-dark(#1b7349, #62cf98)"),
-    # The chart palette (item 2116), as the UI's themes.css declares it (a test holds the two the same).
+    # The chart palette (item 2116), the phone's own (`ChartPalette.swift`; a test holds the two the same).
     ("--chart-1", "light-dark(#2a78d6, #5195e5)"),
     ("--chart-2", "light-dark(#c4511f, #e46c38)"),
     ("--chart-3", "light-dark(#0f8c70, #1dac79)"),
@@ -54,9 +53,8 @@ THEME_VARIABLES: tuple[tuple[str, str], ...] = (
 )
 # The type, spacing and corners a page takes from the conversation besides its colours (item 2672), so that its
 # headings, tables and boxes are drawn as the chat's own are: the nine sizes with their line-heights, the three
-# weights, the spacing rhythm and the corners of the interface. The frame sends the values this browser draws with
-# (pageframe.js reads them from the page element), which follow Settings' type scale and a phone's own text; these are
-# the UI's until it does (app.css's :root, whose spacing and corner values a test holds them to). `--radius` itself is
+# weights, the spacing rhythm and the corners of the interface. The phone writes its own, at its text size; these stand
+# until it does. `--radius` itself is
 # in THEME_VARIABLES above, where the tool's list of a page's variables has it; the rest of the radii are here.
 LAYOUT_VARIABLES: tuple[tuple[str, str], ...] = (
     ("--text-3xs", "10px"),

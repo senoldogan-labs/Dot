@@ -2,10 +2,9 @@ import Foundation
 import SwiftUI
 
 /// A shown page's share of the app's own look (item 2681): the conversation's colours, type, spacing and corners,
-/// written under the CSS variable names a page already takes (`THEME_VARIABLES` in `dotagent/agent/pages.py`) and the
-/// web's frame sends with item 2672 (`LAYOUT_VARIABLES`, which the page's default style reads from then on), with Dot Next's values. A page in the phone's chat
-/// is a document from the paired Mac: it reads these through its own `#dot-theme` style, the one the web's frame paints
-/// when the theme changes, so it is drawn as Dot Next is: the theme chosen on the phone, light or dark, at the phone's
+/// written under the CSS variable names a page already takes (`THEME_VARIABLES` and, since item 2672,
+/// `LAYOUT_VARIABLES` in `dotagent/agent/pages.py`), with Dot Next's values. A page in the phone's chat
+/// is a document from the paired Mac: it reads these through its own `#dot-theme` style, so it is drawn as Dot Next is: the theme chosen on the phone, light or dark, at the phone's
 /// text size, on the app's spacing rhythm and corners.
 ///
 /// Nothing else of the page changes. Only variables are written, as values: the page's address, its sandbox, its policy,
@@ -48,7 +47,7 @@ enum ShownPageStyle {
         return names
     }
 
-    /// The rule the page is painted with, `:root{…}`, built as `pageframe.js` builds it from the frame's context.
+    /// The rule the page is painted with, `:root{…}`.
     static func rule(
         scheme: ColorScheme, theme: AppTheme, contrast: ColorSchemeContrast, type: DynamicTypeSize
     ) -> String {
@@ -58,7 +57,7 @@ enum ShownPageStyle {
         return ":root{color-scheme:\(scheme == .dark ? "dark" : "light");\(painted)}"
     }
 
-    /// The script that puts `rule` into the page's `#dot-theme` style, the channel the web's frame paints. It runs in
+    /// The script that puts `rule` into the page's `#dot-theme` style. It runs in
     /// WebKit's isolated client world, so the page's own scripts cannot call it; the values are the app's alone. It
     /// evaluates to whether the page had the style element to paint.
     static func script(rule: String) -> String {
