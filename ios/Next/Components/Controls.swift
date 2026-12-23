@@ -172,6 +172,7 @@ enum StatusTone: Sendable {
 /// Motion, as the system draws it).
 struct StatusWord: View {
     let status: ChatStatus
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     var body: some View {
         HStack(spacing: Space.xxs + 1) {
@@ -189,7 +190,9 @@ struct StatusWord: View {
             case .done:
                 Symbol(name: "checkmark.circle.fill", context: .status)
             }
-            Text(status.word).textRole(.label).fontWeight(.medium).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+            // One line that never shrinks, except where the text is as large as the screen is wide (item 3675): it wraps.
+            let wraps: Bool = dynamicTypeSize.isAccessibilitySize
+            Text(status.word).textRole(.label).fontWeight(.medium).lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: wraps)
         }
         .foregroundStyle(status.tone.color)
         .accessibilityElement(children: .ignore)

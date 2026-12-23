@@ -685,6 +685,8 @@ struct WriteButton: View {
             Image(systemName: "square.and.pencil")
                 .font(.system(.body, weight: .medium))
                 .foregroundStyle(Tone.text)
+                // The circle keeps its size beside the bar, so its sign stops growing before it fills it.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 48, height: 48)
                 .interactiveGlass(in: Circle())
         }
