@@ -174,10 +174,10 @@ async def test_the_independent_steps_run_side_by_side_and_their_reports_close_th
     assert [step["status"] for step in plans[-1]["steps"]] == ["done", "done", "done"]  # type: ignore[index]
     results: tuple[JsonObject, ...] = played.results(DELEGATE_TOOL)
     assert [result["ok"] for result in results] == [True, True]
-    assert all(
-        "Plan step" in str(result["text"]) and "is marked done with this as its evidence." in str(result["text"])
-        for result in results
-    )
+    assert {str(result["text"]).splitlines()[-1] for result in results} == {
+        "Plan step 1: proposed status is done.",
+        "Plan step 2: proposed status is done.",
+    }
     # The two delegated runs overlapped: each started before the other ended, so the parent waited for the longer one,
     # not for both in a row.
     assert len(played.children) == 2

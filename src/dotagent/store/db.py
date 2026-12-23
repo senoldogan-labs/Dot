@@ -4571,7 +4571,12 @@ class Store:
                 (thread_id, *working, owner),
             )
             runs: JsonArray = [str(row["id"]) for row in rows]
-            raise RunConflict("a run is already active on this thread", {"thread_id": thread_id, "run_ids": runs})
+            raise RunConflict(
+                "a run is already active on this thread"
+                if runs
+                else "could not start a run on this thread; try again in a moment",
+                {"thread_id": thread_id, "run_ids": runs},
+            )
         return record
 
     async def _refuse_if_fenced(self, thread_id: str, at: float) -> None:

@@ -2461,6 +2461,25 @@ async def _elements_of(page: Page, refs: Sequence[str]) -> tuple[Frame, list[Ele
     return frames[0], handles
 
 
+async def _read_script_handle(held: JSHandle, deadline: float) -> tuple[bool, object]:
+    """Read the bounded value and release it once, within the original wait even if the read failed."""
+    try:
+        async with asyncio.timeout_at(deadline):
+            cut, value = await held.evaluate(_BOUNDED_VALUE_SCRIPT, SCRIPT_VALUE_CHARS + CUT_MARGIN_CHARS)
+    except BaseException as error:
+        # A cancelled caller must not wait out the rest of the script budget to release a handle.
+        end = asyncio.get_running_loop().time() if isinstance(error, asyncio.CancelledError) else deadline
+        try:
+            async with asyncio.timeout_at(end):
+                await held.dispose()
+        except Exception as cleanup_error:  # noqa: BLE001 - the read error takes precedence over any cleanup error
+            _log.debug("script_handle_cleanup_failed", error_type=type(cleanup_error).__name__)
+        raise
+    async with asyncio.timeout_at(deadline):
+        await held.dispose()
+    return cut, value
+
+
 async def run_script(
     page: Page, script: str, timeout_s: float, refs: Sequence[str], starting: Callable[[], None]
 ) -> tuple[ScriptEnd, str, bool]:
@@ -2476,8 +2495,9 @@ async def run_script(
     the script is given to the page, and what it raises keeps the script out."""
     elements: tuple[Frame, list[ElementHandle]] | None = await _elements_of(page, refs) if refs else None
     starting()
+    deadline: float = asyncio.get_running_loop().time() + timeout_s
     try:
-        async with asyncio.timeout(timeout_s):
+        async with asyncio.timeout_at(deadline):
             if elements is not None:
                 frame, handles = elements
                 # The function is assigned, then called: a statement its own ";" ends and a comment after it ends
@@ -2489,9 +2509,7 @@ async def run_script(
                 held: JSHandle = await frame.evaluate_handle(called, handles)
             else:
                 held = await page.evaluate_handle(script)
-            # The value stays in the page until what is taken of it is bounded.
-            cut, value = await held.evaluate(_BOUNDED_VALUE_SCRIPT, SCRIPT_VALUE_CHARS + CUT_MARGIN_CHARS)
-            await held.dispose()
+        cut, value = await _read_script_handle(held, deadline)
     except TimeoutError:
         return "timeout", "", False
     except PlaywrightError as error:
