@@ -25,8 +25,7 @@ from dotagent.mcp.catalogue import MCP_SERVICES, McpService, ServiceSecret
 
 _STATIC: Path = Path(__file__).parents[2] / "src" / "dotagent" / "server" / "static"
 _LOGOS: Path = Path(__file__).parents[2] / "src" / "dotagent" / "server" / "assets" / "icons" / "plugins"
-# The logos' licence stays in the web tree for now (item 3400).
-_LOGO_LICENCE: Path = _STATIC / "icons" / "plugins" / "LICENSE"
+_LOGO_LICENCE: Path = _LOGOS / "LICENSE"
 _SVG: str = "{http://www.w3.org/2000/svg}"
 _SECTIONS: tuple[str, ...] = (
     "popular",

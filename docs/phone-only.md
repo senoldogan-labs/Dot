@@ -81,8 +81,10 @@ one sweep of both languages, medium. The phone's "Passkeys for payments"
 
 ## Code and build that read the web's files
 
-Move or change these first: skill icon names (`src/dotagent/skills/icons.py:11`), the bundled licence notices
-(`S/licences.py:16`), the page mount (`S/app.py:324`), the wheel check (`.github/workflows/gate.yml:334`,
+The notices of the fonts and logos the daemon serves itself stand beside them since item 3922. Those of the AI
+services' marks, of the colours and of the faces are still in the web's folder, while the app draws the same shapes:
+move them before the folder goes. Change these with it: skill icon names (`src/dotagent/skills/icons.py:11`), which no
+screen of the app shows, the page mount (`S/app.py:324`), the wheel check (`.github/workflows/gate.yml:334`,
 `release.yml:67`), and the web build (`scripts/build-web.mjs`, `tsconfig.json`, `biome.json`).
 
 ## Routes that lose their last caller

@@ -28,10 +28,9 @@ in Dot Pair, left to the command line, or dropped by a decision written on its i
 - **What only the web interface does**: [What only the web interface still does](phone-only.md) lists it, most important
   first, with where each goes. The phone gets items 3856, 3857 and 3858, Dot Pair items 3859 and 3881, and item 3883
   rewords every line that still sends the owner to a page.
-- **The shared resources**: plugin logo sync reads the web's icons (`ios/Next/scripts/sync_plugin_logos.py`), and the
-  account sign-in callbacks use its styles and logos (`src/dotagent/server/callback_page.py`). They move to a home that
-  survives the web interface. Shown and saved pages keep their own route (`routes_pages.py`), and old `#/runs` links
-  keep decoding.
+- **The shared resources**: the fonts and logos that the account sign-in page and the plugin logo sync use are in
+  `src/dotagent/server/assets/`, with their licence notices beside them (item 3922). Shown and saved pages keep their
+  own route (`routes_pages.py`), and old `#/runs` links keep decoding.
 - **The tests that guard the daemon through a page** move to the API (item 3882).
 - **Work the browser still holds** (unsent messages, drafts) is not copied: the release note says to open the web once
   before the update, let it send, and copy the drafts.
