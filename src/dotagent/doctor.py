@@ -86,7 +86,7 @@ from dotagent.mcp.builtin import builtin_servers, switch_of, web_research_instal
 from dotagent.mcp.launch import referenced_secrets
 from dotagent.mcp.types import LeftOutTool
 from dotagent.memory.embedder import OpenAIEmbedder, build_openai_embedder
-from dotagent.opencode.server import find_program, program_version, refusal
+from dotagent.opencode.server import find_program, program_version, refusal, resolve_program
 from dotagent.plugins.catalog import load_plugins
 from dotagent.plugins.types import PluginCatalog, PluginProblem
 from dotagent.policy.sandbox import SANDBOX_EXEC_PROBE_TIMEOUT_S, SandboxExecProbe, probe_sandbox_exec
@@ -395,10 +395,10 @@ async def _claude_code_row(config: AppConfig, required: bool) -> CheckResult:
 
 async def _opencode_row(config: AppConfig, required: bool) -> CheckResult:
     """The ``opencode`` program that runs Zen's free models, and whether Dot can work with its version (item 3824)."""
-    command: str = opencode_command(config.providers.opencode.command)
-    program: Path | None = await asyncio.to_thread(find_program, command, os.environ.get("PATH", ""))
+    configured: str = config.providers.opencode.command
+    program: Path | None = await resolve_program(configured, os.environ, VERSION_TIMEOUT_S)
     if program is None:
-        return _result("opencode", not required, required, f"'{command}' is not installed")
+        return _result("opencode", not required, required, f"'{opencode_command(configured)}' is not installed")
     try:
         said: str = await program_version(program, os.environ, VERSION_TIMEOUT_S)
     except OpenCodeError as exc:

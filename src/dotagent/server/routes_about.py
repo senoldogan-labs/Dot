@@ -26,7 +26,7 @@ from dotagent.core.types import FrozenModel
 from dotagent.health.night import summary_of
 from dotagent.health.report import HealthSummary
 from dotagent.loop_watch import STALL_S, LoopStall
-from dotagent.opencode.server import MIN_VERSION, find_program, program_version, refusal
+from dotagent.opencode.server import MIN_VERSION, find_program, program_version, refusal, resolve_program
 from dotagent.repair.look import LOG_NAME
 from dotagent.server.context import ServerContext
 from dotagent.server.diagnostics import (
@@ -98,8 +98,9 @@ async def _claude_program(command: str, env: dict[str, str]) -> ProviderProgram:
     )
 
 
-async def _opencode_program(command: str, env: dict[str, str]) -> ProviderProgram:
-    program: Path | None = await asyncio.to_thread(find_program, command, env.get("PATH", ""))
+async def _opencode_program(configured: str, env: dict[str, str]) -> ProviderProgram:
+    command: str = opencode_command(configured)
+    program: Path | None = await resolve_program(configured, env, VERSION_TIMEOUT_S)
     if program is None:
         return ProviderProgram(
             name="OpenCode", command=command, path=None, version=None, support="missing", why="not installed"
@@ -189,7 +190,7 @@ def about_router(ctx: ServerContext) -> APIRouter:
         env: dict[str, str] = ctx.runtime.shell_env
         claude, opencode = await asyncio.gather(
             _claude_program(claude_code_command(ctx.runtime.config.providers.claude_code.command), env),
-            _opencode_program(opencode_command(ctx.runtime.config.providers.opencode.command), env),
+            _opencode_program(ctx.runtime.config.providers.opencode.command, env),
         )
         return ProgramsView(programs=[claude, opencode])
 

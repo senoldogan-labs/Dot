@@ -30,7 +30,7 @@ from dotagent.core.paths import claude_code_command, opencode_command
 from dotagent.core.types import FrozenModel
 from dotagent.mcp.builtin import WEB_RESEARCH_PACKAGE
 from dotagent.mcp.catalogue import MCP_SERVICES, StartedPackage, package_of
-from dotagent.opencode.server import find_program
+from dotagent.opencode.server import find_program, resolve_program
 from dotagent.tools.env_filter import version_env, without_secrets
 from dotagent.tools.shell import kill_group
 from dotagent.updates.plan import (
@@ -163,9 +163,16 @@ class Installed(FrozenModel):
     installed: str
 
 
+async def _found(program: Program, config: AppConfig, env: Mapping[str, str]) -> Path | None:
+    """The file of ``program`` that Dot uses: for OpenCode the one its server starts (item 3949)."""
+    if program.id == "opencode":
+        return await resolve_program(config.providers.opencode.command, env, VERSION_TIMEOUT_S)
+    return await asyncio.to_thread(find_program, program_command(program, config), env.get("PATH", ""))
+
+
 async def installed_now(program: Program, config: AppConfig, env: Mapping[str, str]) -> Installed | None:
     """``program`` as it is installed on this Mac now, ``None`` when its command finds nothing; asks no registry."""
-    found: Path | None = await asyncio.to_thread(find_program, program_command(program, config), env.get("PATH", ""))
+    found: Path | None = await _found(program, config, env)
     if found is None:
         return None
     real: Path = Path(await asyncio.to_thread(os.path.realpath, found))

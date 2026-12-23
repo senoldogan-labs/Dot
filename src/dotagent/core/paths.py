@@ -211,11 +211,17 @@ def added_servers_path() -> Path:
     return dot_home() / "added-servers.json"
 
 
+def opencode_override() -> str | None:
+    """The program ``DOT_OPENCODE`` names, ``None`` when it names none."""
+    override: str | None = os.environ.get("DOT_OPENCODE")
+    return None if override == "" else override
+
+
 def opencode_command(configured: str) -> str:
     """The ``opencode`` program Dot starts (item 283): ``[providers.opencode] command``, unless ``DOT_OPENCODE`` names
     another, so that tests point at their own and never start the owner's."""
-    override: str | None = os.environ.get("DOT_OPENCODE")
-    return override if override is not None and override != "" else configured
+    override: str | None = opencode_override()
+    return configured if override is None else override
 
 
 def claude_code_command(configured: str) -> str:
