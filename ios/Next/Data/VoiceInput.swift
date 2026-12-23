@@ -99,7 +99,7 @@ final class VoiceInput {
         Task { await finish(keep: false, why: nil) }
     }
 
-    /// The app left the screen: the go ends with what was heard.
+    /// The app or the chat left the screen: the go ends with what was heard.
     func leftTheScreen() {
         guard phase == .recording || phase == .starting else { return }
         Task { await finish(keep: true, why: String(localized: "Recording stopped when Dot left the screen; what was heard is in the box.", comment: "Composer: voice stopped as the app went to the background")) }

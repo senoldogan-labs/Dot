@@ -316,6 +316,8 @@ struct ComposerView: View {
         }
         .onDisappear {
             preparing?.cancel()
+            // The microphone does not listen on behind another page (item 3931).
+            voice.leftTheScreen()
         }
     }
 
