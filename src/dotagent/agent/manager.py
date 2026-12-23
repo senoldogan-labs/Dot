@@ -1136,7 +1136,8 @@ class RunManager:
         expire, and the queue of their chat is held until the owner resumes it: a cut-off end holds it (item 3129).
         The files of the owners that are gone go, those of commands that ended well too. For the daemon, every
         ``COMMAND_CHECK_S`` while it runs; :meth:`recover` closes, when it starts, what any process that is gone left.
-        Returns the number of runs closed."""
+        Returns how much it cleared: the runs closed and the queue claims ended (item 4005), so that a start refused
+        beside a dead claim alone, with no run to close, is tried again once the claim is gone."""
         store: Store = self._runtime.store
         directory: Path = run_owners_dir()
         gone: list[str] = []
@@ -1144,7 +1145,7 @@ class RunManager:
             # This process holds its own owner's lock: its runs are never taken for a dead command's.
             if owner is not None and not await asyncio.to_thread(owner_alive, directory, owner):
                 gone.append(owner)
-        await self._hold_claims_of_gone(directory)
+        held: int = await self._hold_claims_of_gone(directory)
         told: list[EventRecord] = await store.close_runs_of(gone, RESULT_COMMAND_DIED) if gone else []
         for finished in told:
             self._runtime.bus.publish(finished)
@@ -1154,7 +1155,7 @@ class RunManager:
         for finished in told:
             await self._follow_other_end(finished.run_id)
         await asyncio.to_thread(clear_gone_owners, directory)
-        return len(told)
+        return len(told) + held
 
     async def relay_elsewhere(self) -> None:
         """Until cancelled, every ``RELAY_S``, tell this process's followers (the pages of the daemon) what the runs of
@@ -1256,9 +1257,9 @@ class RunManager:
         )
         await _watch_step(
             self.close_runs_of_dead_commands,
-            "runs_of_dead_commands_closed",
+            "dead_commands_cleared",
             "dead_commands_not_checked",
-            "runs",
+            "cleared",
         )
         await _watch_step(
             lambda: self.lapse_kept(time.time()),
@@ -1267,16 +1268,18 @@ class RunManager:
             "steps",
         )
 
-    async def _hold_claims_of_gone(self, directory: Path) -> None:
+    async def _hold_claims_of_gone(self, directory: Path) -> int:
         """End the claims on queued messages (:meth:`Store.claim_queued`) of the processes that are gone, and hold the
-        queues of their chats until the owner resumes them."""
+        queues of their chats until the owner resumes them. Returns how many claims ended."""
         store: Store = self._runtime.store
         gone: list[str] = [
             owner for owner in await store.claim_owners() if not await asyncio.to_thread(owner_alive, directory, owner)
         ]
-        if gone:
-            held: int = await store.hold_claims_of(gone)
-            log.warning("queue_claims_of_gone_processes_held", claims=held)
+        if not gone:
+            return 0
+        held: int = await store.hold_claims_of(gone)
+        log.warning("queue_claims_of_gone_processes_held", claims=held)
+        return held
 
     async def store_left_ends(self) -> int:
         """Store the ends that the store refused when their runs ended (:meth:`_record_end`, :meth:`_end_unstarted`),
@@ -6871,9 +6874,10 @@ class RunManager:
 
     async def _stored_run(self, store_run: Callable[[], Awaitable[RunRecord]]) -> RunRecord:
         """Store a new run with ``store_run`` (:meth:`Store.create_run`). A chat on which the run of a ``dotx`` command
-        that died is still at work refuses it until that run is closed: the daemon closes such runs
-        (:meth:`close_runs_of_dead_commands`) and stores the run then; a run of a process that lives keeps the refusal.
-        A ``dotx`` command leaves that to the daemon, as it leaves what follows such an end (a chat's queue)."""
+        that died is still at work, or whose queued message such a command claimed and never started, refuses it until
+        that run is closed or that claim ended: the daemon clears both (:meth:`close_runs_of_dead_commands`, item
+        4005) and stores the run then; a run or claim of a process that lives keeps the refusal. A ``dotx`` command
+        leaves that to the daemon, as it leaves what follows such an end (a chat's queue)."""
         try:
             run: RunRecord = await store_run()
         except RunConflict:
