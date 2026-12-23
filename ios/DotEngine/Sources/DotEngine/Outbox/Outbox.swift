@@ -272,7 +272,7 @@ public actor Outbox {
 
     /// The Mac holds what waits in a chat when it is stopped; a message still on the phone would arrive after the Stop
     /// and start work the owner just ended, and so would a word to the queue made before it (send now, go on). One whose
-    /// key may be at the Mac already is the Mac's to hold.
+    /// key may be at the Mac already is the Mac's to hold, which the Stop names to it (`onTheWay`).
     private func holdBehindStop(_ stop: OutboxItem) {
         switch stop.action {
         case .stop, .stopChat: break
@@ -285,6 +285,15 @@ public actor Outbox {
             if activeUpload?.item == item.id { activeUpload?.task.cancel() }
             refuse(item, failure: .heldByStop)
         }
+    }
+
+    /// The messages of the stopped chat that left before the Stop and have no answer yet: the Stop goes beside them and
+    /// can overtake one (item 3918).
+    private func onTheWay(before stop: OutboxItem) -> [String] {
+        let left: [OutboxItem] = items.prefix { $0.id != stop.id }
+            .filter { $0.thread == stop.thread && $0.isMessage && !$0.isStillHere && $0.phase != .failed }
+        // As many as the Mac takes with one Stop.
+        return left.suffix(100).map(\.id)
     }
 
     /// Protected storage may have become readable since launch; deduplicate against the durable item first.
@@ -813,14 +822,14 @@ public actor Outbox {
             }
         case .stop(let run, _):
             do {
-                try await api.stop(run: run)
+                try await api.stop(run: run, onTheWay: onTheWay(before: item))
             } catch where error.statusCode == 404 || error.statusCode == 409 {
                 // Already over: nothing left to stop.
             }
             return .done(item)
         case .stopChat(let thread):
             do {
-                try await api.stopChat(thread: thread)
+                try await api.stopChat(thread: thread, onTheWay: onTheWay(before: item))
             } catch where error.statusCode == 404 {
                 // The chat is gone: nothing left to stop.
             }

@@ -374,6 +374,12 @@ private struct QueueEditBody: Encodable {
     let attachments: [String]?
 }
 private struct OrderBody: Encodable { let ids: [String] }
+/// The keys of the messages that may still be on their way to the chat that is stopped (item 3918).
+struct StopBody: Encodable {
+    let onTheWay: [String]
+
+    enum CodingKeys: String, CodingKey { case onTheWay = "on_the_way" }
+}
 private struct IdsBody: Encodable { let ids: [String] }
 private struct TitleBody: Encodable { let title: String }
 private struct PinBody: Encodable { let pinned: Bool }
@@ -589,7 +595,10 @@ extension DaemonAPI {
         try await send("POST", "/api/approvals/\(approval)/secret", body: Self.json(SecretBody(value: value)))
     }
 
-    public func stop(run: String) async throws(DaemonRequestError) { try await sendVoid("POST", "/api/runs/\(run)/cancel", body: nil) }
+    /// Stops the run. `onTheWay` names the messages sent before this Stop that the Mac may get after it: it holds them.
+    public func stop(run: String, onTheWay: [String]) async throws(DaemonRequestError) {
+        try await sendVoid("POST", "/api/runs/\(run)/cancel", body: Self.json(StopBody(onTheWay: onTheWay)))
+    }
 
     /// Ends the run's `wait_until` at work (item 2754): the wait comes back as held, the run goes on. 409 when the run
     /// waits on no condition.

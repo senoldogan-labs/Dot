@@ -329,6 +329,8 @@ _HOP_GOAL_CHARS: int = 200
 # epoch with them, so a capture taken before the forgetting still mismatches after it (the epoch moved) and no
 # Stop is missed; a hop told again is only a second warning of the same kind.
 _IDLE_COUNTERS_KEPT: int = 256
+# How many of the messages a Stop named as still on their way are remembered (item 3918), until each has come.
+_ON_THE_WAY_KEPT: int = 1000
 # The source of the run that tells the lead's chat that a work order it gave came back while no run of it worked
 # (item 1075): its goal is Dot's note, and it reads the agent's answer first.
 WORK_ORDER_SOURCE: str = "work_order"
@@ -996,6 +998,9 @@ class RunManager:
         self._chat_stops: dict[str, int] = {}
         self._chat_stop_count: int = 0
         self._stops_epoch: int = 0
+        # The stops as they were before the Stop that named a message still on its way, by the message's key
+        # (:meth:`hold_on_the_way`, item 3918).
+        self._stopped_on_the_way: dict[str, StopMarks] = {}
         # The stops as they were where each task that is starting something entered (:meth:`_entering`).
         self._entered: dict[asyncio.Task[object] | None, StopMarks] = {}
         # The launches under way, each set once its run is registered or its start failed (:meth:`shutdown`).
@@ -5155,11 +5160,21 @@ class RunManager:
         finally:
             del self._entered[task]
 
+    def hold_on_the_way(self, keys: Sequence[str]) -> None:
+        """Take the messages of ``keys`` for sent before the Stop about to be made (item 3918): the phone sends a Stop
+        beside its messages, so it can overtake one. Called before the Stop, which the message then finds."""
+        for key in keys:
+            self._stopped_on_the_way.setdefault(key, self._stop_marks())
+        for old in list(self._stopped_on_the_way)[:-_ON_THE_WAY_KEPT]:
+            del self._stopped_on_the_way[old]
+
     @contextmanager
-    def sending(self) -> Iterator[None]:
+    def sending(self, key: str | None) -> Iterator[None]:
         """Take all the current task does for one message the owner sent as one start: a stop that comes while the main
-        model still says where the message goes holds the message, wherever it goes then (item 3823)."""
-        with self._entering(self._stop_marks()):
+        model still says where the message goes holds the message, wherever it goes then (item 3823), and so does one
+        that overtook the message ``key`` (:meth:`hold_on_the_way`)."""
+        overtaken: StopMarks | None = None if key is None else self._stopped_on_the_way.pop(key, None)
+        with self._entering(self._stop_marks() if overtaken is None else overtaken):
             yield
 
     def _entered_marks(self) -> StopMarks:

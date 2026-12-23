@@ -232,7 +232,7 @@ async def _place_queued(
 async def _queue_message(ctx: ServerContext, thread_id: str, sent: QueueMessageRequest) -> QueueView:
     """:func:`_place_message` as one start from the moment the message came in: a stop that comes while any of it is
     read or stored holds the message (item 3823)."""
-    with ctx.manager.sending():
+    with ctx.manager.sending(sent.key):
         return await _place_message(ctx, thread_id, sent)
 
 

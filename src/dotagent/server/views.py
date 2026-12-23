@@ -1157,6 +1157,13 @@ class FreeModeView(FrozenModel):
     free: bool
 
 
+class StopRequest(FrozenModel):
+    """What the phone still has on its way to the chat it stops (item 3918): the ``key`` of each message sent before the
+    Stop whose answer has not come. One that arrives after the Stop is held as if it had come before."""
+
+    on_the_way: tuple[MessageKey, ...] = Field(default=(), max_length=100)
+
+
 class StuckRequest(FrozenModel):
     """What the watchdog saw of a run that works with no step (item 925): for how many seconds it had no event."""
 

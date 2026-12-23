@@ -54,6 +54,7 @@ from dotagent.server.views import (
     HelperRun,
     HelpersQuery,
     MentionChatsQuery,
+    StopRequest,
     TasksView,
     TerminalView,
     ThreadChange,
@@ -241,11 +242,13 @@ def _stream_routes(router: APIRouter, ctx: ServerContext, store: Store) -> None:
 
 def _action_routes(router: APIRouter, ctx: ServerContext, store: Store) -> None:
     @router.post("/threads/{thread_id}/stop", status_code=202)
-    async def stop_chat(thread_id: str, request: Request) -> ChatStopped:
+    async def stop_chat(thread_id: str, http: Request, request: StopRequest | None = None) -> ChatStopped:
         """Stop every task of the chat (item 1984): its own run and its lanes', each as its Stop would; a lane names its
-        chat. 404 for no chat; a chat with nothing at work stops nothing."""
+        chat. 404 for no chat; a chat with nothing at work stops nothing. A message the body names as still on its way
+        (:class:`StopRequest`) starts nothing when it comes."""
+        ctx.manager.hold_on_the_way(() if request is None else request.on_the_way)
         stopped: list[str] = await ctx.manager.stop_chat(thread_id)
-        await record_stopped(ctx.runtime.bus, stopped, stop_channel(request))
+        await record_stopped(ctx.runtime.bus, stopped, stop_channel(http))
         return ChatStopped(stopped=stopped)
 
     @router.post("/threads/{thread_id}/send-result")
