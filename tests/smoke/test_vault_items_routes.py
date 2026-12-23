@@ -220,7 +220,7 @@ async def test_the_eye_answers_one_part_to_this_macs_own_address_alone_and_the_l
     phone = {"Host": PHONE}
     assert (await client.get("/api/vault/items", headers=phone)).status_code == 200
     refused = await client.post(f"/api/vault/items/{item_id}/reveal", json={"part": "password"}, headers=phone)
-    assert refused.status_code == 403 and "Mac itself" in refused.text and PASSWORD not in refused.text
+    assert refused.status_code == 403 and "in Dot Pair on your Mac" in refused.text and PASSWORD not in refused.text
     # A part an item does not keep is refused in words.
     wrong = await client.post(f"/api/vault/items/{item_id}/reveal", json={"part": "number"})
     assert wrong.status_code == 422 and "keeps no number" in wrong.text

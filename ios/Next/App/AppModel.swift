@@ -1455,7 +1455,6 @@ extension AppModel {
     /// the picker to show with its retry: the defaults' too, without which no row is marked chosen or Default.
     private func readModels() async {
         guard settingsAPI != nil else { return }
-        let place: String = String(localized: "Settings › AI services", comment: "Where on the Mac: the AI services page")
         let asked: UUID = pairedEpoch
         let offered: Loadable<[ProviderModels]> = await read { api throws(DaemonRequestError) in try await api.models() }
         let status: Loadable<StatusView> = await read { api throws(DaemonRequestError) in try await api.fullStatus() }
@@ -1471,7 +1470,7 @@ extension AppModel {
         case .failed(let failure): problem = problem ?? failure
         case .loading: break
         }
-        modelsProblem = models.isEmpty || chatDefaults == nil ? problem.map { failureWords($0, macPlace: place) } : nil
+        modelsProblem = models.isEmpty || chatDefaults == nil ? problem.map { failureWords($0) } : nil
     }
 
     /// A model's name as the daemon gives it, else the reference's last part ("claude_code:opus" → "opus").

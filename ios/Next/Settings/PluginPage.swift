@@ -9,8 +9,8 @@ struct PluginPage: View {
     @State private var store: PluginGalleryStore = PluginGalleryStore()
     var body: some View {
         SettingsScroll(title: pageTitle) {
-            if let problem = store.problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
-            LoadedPage(state: store.state, macPlace: macPlace, retry: { Task { await store.load(model) } }) { gallery in
+            if let problem = store.problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: store.state, retry: { Task { await store.load(model) } }) { gallery in
                 if let plugin = gallery.plugins.first(where: { $0.id == id }) { content(plugin) } else {
                     GroupedSection(header: nil, footer: nil) {
                         ListRow(systemImage: "puzzlepiece", title: String(localized: "The gallery changed. Check the plugin again.", comment: "Plugins: an install confirmation no longer matches the gallery"), description: nil, accessory: .none)
@@ -19,7 +19,6 @@ struct PluginPage: View {
             }
         }.disabled(store.busy).task { await store.load(model) }.refreshable { await store.load(model) }.pluginActionDialogs(store)
     }
-    private var macPlace: String { String(localized: "Settings › Plugins", comment: "Where on the Mac: installed plugins") }
     private var pageTitle: String { store.state.value?.plugins.first(where: { $0.id == id })?.name ?? String(localized: "Plugins", comment: "Settings: the plugin gallery page's title") }
     @ViewBuilder private func content(_ plugin: GalleryPlugin) -> some View {
         header(plugin)

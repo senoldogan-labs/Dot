@@ -6,8 +6,6 @@ import SwiftUI
 // row opens its one profile (`BotProfile`, item 3647), a group chat's row its own; teams are made on Chats.
 // Settings › Agents pushes `AgentsHome`; the Agents tab is to show the same screens.
 
-private var agentsMacPlace: String { String(localized: "Agents", comment: "Where on the Mac: the Agents page") }
-
 /// Dot, bots and group chats in Home's order, with their profiles and the ready-made bots below.
 struct AgentsHome: View {
     @Environment(\.clearNestedPushes) private var clearPushes: Bool
@@ -27,7 +25,7 @@ struct AgentsHome: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Agents", comment: "Title of the agents list")) {
-            LoadedPage(state: state, macPlace: agentsMacPlace, retry: { Task { await load() } }) { _ in
+            LoadedPage(state: state, retry: { Task { await load() } }) { _ in
                 GroupedSection(
                     header: nil,
                     footer: String(localized: "Dot delegates work to bots. To add one, long-press the write button on Chats and tap New bot.", comment: "Agents: what agents are for and how to create a bot from the write picker on iPhone (item 3615)")
@@ -67,7 +65,7 @@ struct AgentsHome: View {
                         footer: nil
                     ) {
                         if let orderProblem {
-                            FailureBanner(failure: orderProblem, macPlace: agentsMacPlace, retry: nil)
+                            FailureBanner(failure: orderProblem, retry: nil)
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("agents.workOrders.failure")
                         }

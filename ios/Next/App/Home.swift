@@ -157,7 +157,7 @@ struct HomeShell: View {
                 // The Mac out of reach says so, with a Retry that opens the run again; other refusals say why.
                 openFailed = request
                 say(ToastMessage(
-                    id: UUID(), text: failureWords(box.failure, macPlace: activityMacPlace), systemImage: "exclamationmark.triangle",
+                    id: UUID(), text: failureWords(box.failure), systemImage: "exclamationmark.triangle",
                     actionTitle: box.failure == .unreachable ? String(localized: "Retry", comment: "Toast action: tries again to open the run that could not be reached") : nil))
             }
             model.finishRunRequest(request)
@@ -753,7 +753,7 @@ struct HomeList: View {
                 if let problem = problem ?? model.agentsProblem,
                     homeLink.bannerShows || (searching && !query.trimmingCharacters(in: .whitespaces).isEmpty)
                 {
-                    FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: retryHome)
+                    FailureBanner(failure: problem, retry: retryHome)
                         .padding(.horizontal, Space.gutter)
                 }
                 if searching, !query.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -1359,7 +1359,7 @@ struct HiddenBotsSheet: View {
         NavigationStack {
             List {
                 if let problem {
-                    FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: nil).listRowBackground(Tone.ground)
+                    FailureBanner(failure: problem, retry: nil).listRowBackground(Tone.ground)
                 }
                 Text(String(localized: "Hidden bots keep working: their schedules and watchers run, and their questions reach you.", comment: "Hidden bots list: what hiding does"))
                     .textRole(.footnote).foregroundStyle(Tone.secondary)
@@ -1737,12 +1737,12 @@ struct HomeResults: View {
             }
             if let failure = messagesFailure {
                 problem(String(
-                    localized: "Messages could not be searched: \(failureWords(failure, macPlace: ""))",
+                    localized: "Messages could not be searched: \(failureWords(failure))",
                     comment: "Home search: the Mac's search of messages failed; the argument is why"))
             }
             if let failure = filesFailure {
                 problem(String(
-                    localized: "Files could not be searched: \(failureWords(failure, macPlace: ""))",
+                    localized: "Files could not be searched: \(failureWords(failure))",
                     comment: "Home search: the Mac's search of files failed; the argument is why"))
             }
             switch searchFoot(found: !finds.isEmpty, searching: loading, failed: messagesFailure != nil || filesFailure != nil) {
@@ -1913,7 +1913,7 @@ struct NewBotSheet: View {
                 VStack(alignment: .leading, spacing: Space.groupedGutter) {
                     BotFace(id: name.isEmpty ? "new" : name, look: nil, size: 72).frame(maxWidth: .infinity).padding(.vertical, Space.s)
                     if let problem {
-                        FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: nil)
+                        FailureBanner(failure: problem, retry: nil)
                     }
                     GroupedSection(header: nil, footer: nil) {
                         NavigationRow(

@@ -79,7 +79,14 @@ from dotagent.proactive.defaults import give_defaults_safely
 from dotagent.secrets import known_secrets, remove_env_value, write_env_value
 from dotagent.server.callback_page import Callback, Outcome, Subject, account_callback, render, status_of
 from dotagent.server.context import ServerContext
-from dotagent.server.guard import PHONE_STATE, from_a_phone, mac_only_context, origin_is_local, refuse_from_a_phone
+from dotagent.server.guard import (
+    DOT_PAIR,
+    PHONE_STATE,
+    from_a_phone,
+    mac_only_context,
+    origin_is_local,
+    refuse_from_a_phone,
+)
 from dotagent.server.plugin_servers import SpentApprovals, approve_server, reread_plugins, waiting_view
 from dotagent.server.routes_phone import asking_phone
 from dotagent.server.views import (
@@ -350,7 +357,7 @@ def refuse_phone_add(scope: Scope, body: McpServerAdd) -> None:
         or body.name is not None
         or body.address is not None
     ):
-        refuse_from_a_phone(scope, "add this connected app")
+        refuse_from_a_phone(scope, "add this connected app", DOT_PAIR)
 
 
 # The Face ID challenges a phone was issued to add a server by address (item 3511), by phone id: nonce, expiry,
@@ -363,11 +370,11 @@ def _phone_address_refusal(address: str) -> str | None:
     """Why a phone may not add a server at ``address`` even with Face ID, or ``None`` for a remote https address:
     a command Dot would start, a typed key in the address, and a local or private address stay on the Mac."""
     if not address.startswith("https://"):
-        return "a phone cannot add a connected app that is not at an https address: do it on your Mac"
+        return "a phone cannot add a connected app that is not at an https address: do it in Dot Pair on your Mac"
     parts = urlsplit(address)
     host: str = (browser_host(parts.hostname or "") or "").removesuffix(".")  # as a browser reads it
     if parts.username is not None or parts.password is not None:
-        return "a phone cannot add a connected app with a key typed into its address: do it on your Mac"
+        return "a phone cannot add a connected app with a key typed into its address: do it in Dot Pair on your Mac"
     try:
         ipaddress.ip_address(host)
     except ValueError:
@@ -375,7 +382,7 @@ def _phone_address_refusal(address: str) -> str | None:
     else:
         local = is_private_text(host)
     if not host or local:
-        return "a phone cannot add a connected app at a local or private address: do it on your Mac"
+        return "a phone cannot add a connected app at a local or private address: do it in Dot Pair on your Mac"
     return None
 
 
@@ -386,15 +393,17 @@ async def _check_phone_add(scope: Scope, body: McpServerAdd, challenges: _AddCha
         refuse_phone_add(scope, body)
         return
     if body.secrets or body.client is not None:
-        raise PhoneRefused("a phone cannot add a connected app with a key or a client typed in: do it on your Mac",
-                           mac_only_context())  # fmt: skip
+        raise PhoneRefused(
+            "a phone cannot add a connected app with a key or a client typed in: do it in Dot Pair on your Mac",
+            mac_only_context(DOT_PAIR),
+        )
     if body.name is None or body.address is None:
-        refuse_from_a_phone(scope, "add this connected app")
+        refuse_from_a_phone(scope, "add this connected app", DOT_PAIR)
         return
     name, address = body.name.strip(), body.address.strip()
     refusal: str | None = _phone_address_refusal(address)
     if refusal is not None:
-        raise PhoneRefused(refusal, mac_only_context())
+        raise PhoneRefused(refusal, mac_only_context(DOT_PAIR))
     phone: str = str(scope["state"][PHONE_STATE])
     issued: tuple[str, int, str, str] | None = challenges.pop(phone, None)
     message: bytes = mcp_add_message(phone, body.nonce, body.expires_at, name, address)
@@ -514,7 +523,7 @@ async def _add_server(
     if from_a_phone(request.scope) and found is not None and not _same_server(found[0], config):
         # A phone adds a service of the list again, never in place of another server of that name the owner added
         # on the Mac (the security review of item 2459).
-        refuse_from_a_phone(request.scope, "replace a connected app added on the Mac")
+        refuse_from_a_phone(request.scope, "replace a connected app added on the Mac", DOT_PAIR)
     current: _Try | None = tries.get(config.name)
     if current is not None and current.running():
         raise RunConflict("Dot is trying this server already", {"server": config.name})
@@ -1229,7 +1238,7 @@ def _mcp_listing_router(
         name, address = body.name.strip(), body.address.strip()
         refusal: str | None = _phone_address_refusal(address)
         if refusal is not None:
-            raise PhoneRefused(refusal, mac_only_context())
+            raise PhoneRefused(refusal, mac_only_context(DOT_PAIR))
         requested_server(McpServerAdd(service=None, name=name, address=address, origin=""))  # the name's rule
         nonce, expires_at = token_hex(16), int(time.time()) + _ADD_CHALLENGE_TTL_S
         challenges[phone] = (nonce, expires_at, name, address)

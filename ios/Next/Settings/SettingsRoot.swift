@@ -104,7 +104,7 @@ struct SettingsSheet: View {
     private var root: some View {
         SettingsScroll(title: String(localized: "Settings", comment: "Title of the settings tab")) {
             if let ownerProblem {
-                FailureBanner(failure: ownerProblem, macPlace: String(localized: "Settings › General", comment: "Where on the Mac: the General page"), retry: { Task { await readOwner() } })
+                FailureBanner(failure: ownerProblem, retry: { Task { await readOwner() } })
             }
             GroupedSection(header: nil, footer: nil) {
                 PageRow(page: .profile, systemImage: "person.crop.circle", title: owner.isEmpty ? String(localized: "You", comment: "Settings: the owner's card before their name is read") : owner, description: nil, detail: model.macName)
@@ -117,7 +117,7 @@ struct SettingsSheet: View {
                     detail: toCheck == 0 ? nil : String(localized: "\(toCheck) to check", comment: "Settings: notes about the owner saved from a page that wait for them (item 2297)"))
                     .accessibilityIdentifier("settings.access")
                 PageRow(page: .usage, systemImage: "chart.bar", title: String(localized: "Usage", comment: "Settings row: the tokens of the last days"), description: nil, detail: nil)
-                PageRow(page: .saved, systemImage: "bookmark", title: String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat; also where on the Mac"), description: nil, detail: nil)
+                PageRow(page: .saved, systemImage: "bookmark", title: String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat"), description: nil, detail: nil)
             }
             GroupedSection(header: SettingsSection.general.title, footer: nil) {
                 PageRow(page: .notifications, systemImage: "bell", title: String(localized: "Notifications", comment: "Settings row"), description: nil, detail: nil)
@@ -160,7 +160,7 @@ struct SettingsSheet: View {
                 }
             }
             EverythingStopped(failsafe: $failsafe)
-            Text(String(localized: "More settings are on your Mac.", comment: "Settings: the quiet footnote at the end; what is set up at the computer is done on the Mac"))
+            Text(String(localized: "More settings are in Dot Pair on your Mac.", comment: "Settings: the quiet footnote at the end; the Mac's own setup is in Dot Pair"))
                 .textRole(.footnote).foregroundStyle(Tone.tertiary)
                 .frame(maxWidth: .infinity, alignment: .center)
             #if DEBUG

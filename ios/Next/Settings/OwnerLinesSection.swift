@@ -26,13 +26,11 @@ struct OwnerLinesSection: View {
     @State private var editing: LineEdit?
     @State private var text: String = ""
 
-    private var macPlace: String { String(localized: "Settings › Memory", comment: "Where on the Mac: the Memory page") }
-
     var body: some View {
         // A stack, not a Group: a Group passes `.task` to its children, and with none before the read it never ran
         // (item 2297).
         VStack(alignment: .leading, spacing: Space.groupedGutter) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             if let section {
                 GroupedSection(
                     header: String(localized: "What Dot knows about you", comment: "Memory section: the owner section (item 2211)"),

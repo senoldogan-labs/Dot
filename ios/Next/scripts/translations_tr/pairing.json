@@ -5,7 +5,6 @@
   "Open Dot Pair on your Mac for a code. Connect over Tailscale.": "Kod için Mac’inde Dot Pair’ı aç. Tailscale üzerinden bağlan.",
   "Disconnect this iPhone? It forgets the address and key. To revoke access, remove it in Dot Pair on your Mac.": "Bu iPhone’un bağlantısı kesilsin mi? Adres ve anahtar silinir. Erişimi iptal etmek için iPhone’u Mac’indeki Dot Pair’dan kaldır.",
   "Scan the QR code in Dot Pair on your Mac.": "Mac’indeki Dot Pair’da QR kodunu tara.",
-  "config.toml ([server] keep_awake)": "config.toml ([server] keep_awake)",
   "Scan the QR code in Dot Pair to fill in the .ts.net address.": ".ts.net adresini doldurmak için Dot Pair’daki QR kodunu tara.",
   "Wrong QR code. Scan the one in Dot Pair on your Mac.": "Yanlış QR kodu. Mac’indeki Dot Pair’da gösterilen kodu tara.",
   "Wrong code, or the code is used or out of date. Check Dot Pair on your Mac.": "Kod yanlış ya da kullanılmış veya süresi geçmiş. Mac’indeki Dot Pair’dan kontrol et.",

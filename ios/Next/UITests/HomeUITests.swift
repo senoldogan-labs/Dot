@@ -333,7 +333,7 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(line.waitForExistence(timeout: 15), "the line shows once the delay has passed")
         XCTAssertTrue(line.label.hasPrefix("Mac asleep or unreachable since "), line.label)
         XCTAssertTrue(
-            line.label.contains("Saved chats open, and what you write waits here. Check that your Mac is awake and Dot is open."),
+            line.label.contains("Saved chats open, and what you write waits here. Check that your Mac is awake and Dot is running."),
             line.label)
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "home.linkLine").count, 1, "one line, no pile-up")
         XCTAssertFalse(app.staticTexts["Your Mac could not be reached."].exists, "the banner stands back behind the line")

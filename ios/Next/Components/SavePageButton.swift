@@ -73,7 +73,7 @@ struct SavePageButton: View {
         ) {
             Button(String(localized: "OK", comment: "Button that dismisses an alert")) { problem = nil }
         } message: {
-            Text(problem.map { failureWords($0, macPlace: String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat; also where on the Mac")) } ?? "")
+            Text(problem.map { failureWords($0) } ?? "")
         }
     }
 

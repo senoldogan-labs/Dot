@@ -149,9 +149,9 @@ struct SettingsFailureBox: Error, Equatable {
     let failure: SettingsFailure
 }
 
-/// The words of a failure (STATES-TEMPLATE.md rows 8-13). `macPlace` names where the same thing is done on the Mac
-/// ("Settings › Rules"), for the continuation of a refusal.
-func failureWords(_ failure: SettingsFailure, macPlace: String) -> String {
+/// The words of a failure (STATES-TEMPLATE.md rows 8-13). A refusal's words are the Mac's own, which say where the
+/// thing is done when there is a place.
+func failureWords(_ failure: SettingsFailure) -> String {
     switch failure {
     case .unreachable:
         String(localized: "Your Mac could not be reached.", comment: "Settings: a read or write got no answer from the Mac")
@@ -159,8 +159,8 @@ func failureWords(_ failure: SettingsFailure, macPlace: String) -> String {
         String(localized: "Your Mac refused this phone's key. Pair again.", comment: "Settings: 401, the phone's key is no longer taken")
     case .notForAPhone(let words):
         String(
-            localized: "Your Mac does not take this from a phone (\(words)). Open on the Mac: \(macPlace).",
-            comment: "Settings: the daemon refused a phone's key; first argument its words, second where on the Mac")
+            localized: "Your Mac does not take this from a phone (\(words)).",
+            comment: "Settings: the daemon refused a phone's key; the argument is its words")
     case .daemonTooOld:
         String(localized: "Update Dot on your Mac: this page needs a newer Dot.", comment: "Settings: the Mac's Dot lacks this page's route")
     case .notYourDot:
@@ -195,13 +195,12 @@ func proofWords(_ error: DaemonRequestError) -> String? {
 /// A failure in a page: the notice and what can be done about it.
 struct FailureBanner: View {
     let failure: SettingsFailure
-    let macPlace: String
     let retry: (() -> Void)?
     @Environment(AppModel.self) private var model: AppModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Notice(tone: .failure, message: failureWords(failure, macPlace: macPlace), dismiss: nil)
+            Notice(tone: .failure, message: failureWords(failure), dismiss: nil)
             HStack(spacing: Space.s) {
                 switch failure {
                 case .unreachable, .notDotsAnswer:
@@ -215,7 +214,7 @@ struct FailureBanner: View {
                         .buttonStyle(SecondaryButtonStyle())
                 case .notForAPhone:
                     Button(String(localized: "Copy instructions", comment: "Settings: copies where to do a refused thing on the Mac")) {
-                        UIPasteboard.general.string = failureWords(failure, macPlace: macPlace)
+                        UIPasteboard.general.string = failureWords(failure)
                     }
                     .buttonStyle(SecondaryButtonStyle())
                 case .daemonTooOld:
@@ -295,7 +294,6 @@ struct SettingsScroll<Content: View>: View {
 /// A page that reads one thing first: the spinner while it comes, the failure with its way out, the content once there.
 struct LoadedPage<Value: Sendable, Content: View>: View {
     let state: Loadable<Value>
-    let macPlace: String
     let retry: () -> Void
     @ViewBuilder let content: (Value) -> Content
 
@@ -304,7 +302,7 @@ struct LoadedPage<Value: Sendable, Content: View>: View {
         case .loading:
             LoadingState(message: String(localized: "Reading your Mac…", comment: "Settings: a page waits for its first read")).fillsScrollPage()
         case .failed(let failure):
-            FailureBanner(failure: failure, macPlace: macPlace, retry: retry)
+            FailureBanner(failure: failure, retry: retry)
         case .loaded(let value):
             content(value)
         }

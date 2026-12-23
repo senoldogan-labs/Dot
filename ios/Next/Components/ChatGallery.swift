@@ -38,7 +38,7 @@ struct ChatGallery: View {
             .padding(.horizontal, Space.gutter)
             ScrollView {
                 if let failure {
-                    FailureBanner(failure: failure.reason, macPlace: galleryTitle, retry: { Task { await load(refresh: failure.refresh) } })
+                    FailureBanner(failure: failure.reason, retry: { Task { await load(refresh: failure.refresh) } })
                 }
                 if let listing, listing.items.isEmpty && listing.nextBefore == nil {
                     Text(String(localized: "No photos or files in this chat yet", comment: "Gallery empty state"))
@@ -280,10 +280,10 @@ struct GalleryFileActions: View {
                         defer { saving = false }
                         switch await model.write({ api throws(DaemonRequestError) in try await api.saveGalleryItem(thread: thread, id: item.id) }) {
                         case .success: saved = true
-                        case .failure(let why): problem = failureWords(why.failure, macPlace: galleryTitle)
+                        case .failure(let why): problem = failureWords(why.failure)
                         }
                     }
-                } label: { AppMenuLabel(saved ? String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat; also where on the Mac")
+                } label: { AppMenuLabel(saved ? String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat")
                     : String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "bookmark") }
                 .disabled(saved)
             }
@@ -323,7 +323,7 @@ struct GalleryFileActions: View {
                 try await PHPhotoLibrary.shared().performChanges {
                     PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: destination, options: nil)
                 }
-                AccessibilityNotification.Announcement(String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat; also where on the Mac")).post()
+                AccessibilityNotification.Announcement(String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat")).post()
             } else {
                 shared = GalleryShare(url: destination)
             }
@@ -353,7 +353,7 @@ private struct GalleryFilePreview: View {
         }
         .inspectorSheet(title: item.name, close: close)
         .task {
-            guard let api = model.settingsAPI else { failure = failureWords(.unreachable, macPlace: galleryTitle); return }
+            guard let api = model.settingsAPI else { failure = failureWords(.unreachable); return }
             guard let address = item.downloadURL else {
                 failure = String(localized: "Files of this kind are not shown here.", comment: "File preview: a file of a kind neither the Mac nor the phone shows")
                 return
@@ -370,7 +370,7 @@ private struct GalleryFilePreview: View {
                 case .cancelled: break
                 case .tooLarge:
                     failure = String(localized: "The file is too large for the phone; open it on the Mac.", comment: "File preview: an image or a PDF too large to show")
-                case .request(let request): failure = failureWords(settingsFailure(request), macPlace: galleryTitle)
+                case .request(let request): failure = failureWords(settingsFailure(request))
                 }
             }
         }
@@ -447,10 +447,10 @@ struct GalleryBubbleMenu: ViewModifier {
     let systemImage: String
     switch result {
     case .success:
-        text = String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat; also where on the Mac")
+        text = String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat")
         systemImage = "checkmark"
     case .failure(let why):
-        text = failureWords(why.failure, macPlace: galleryTitle)
+        text = failureWords(why.failure)
         systemImage = "exclamationmark.triangle"
     }
     return ToastMessage(id: UUID(), text: text, systemImage: systemImage, actionTitle: nil)

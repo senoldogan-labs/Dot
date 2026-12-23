@@ -152,12 +152,10 @@ struct MaintenancePage: View {
     @State private var state: Loadable<MaintenancePicture> = .loading
     @State private var problem: SettingsFailure?
 
-    private var macPlace: String { String(localized: "Settings › System", comment: "Where on the Mac: the System page") }
-
     var body: some View {
         SettingsScroll(title: String(localized: "Maintenance", comment: "Settings row: updates and what happens after a restart")) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { picture in
+            if let problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: state, retry: { Task { await load() } }) { picture in
                 // Off, developer mode (item 3020) leaves out the versions, Diagnostics, Speed and this phone's
                 // performance; the updates, Snapshots and the licences stay.
                 if model.developerMode {

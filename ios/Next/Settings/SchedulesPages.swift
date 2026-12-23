@@ -324,9 +324,9 @@ struct SchedulesPage: View {
                     }
                 }
             }
-            if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"), retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             if let said { Notice(tone: .info, message: said, dismiss: { self.said = nil }) }
-            LoadedPage(state: state, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"), retry: { Task { await load() } }) { schedules in
+            LoadedPage(state: state, retry: { Task { await load() } }) { schedules in
                 if schedules.isEmpty {
                     if scope.makesNew {
                         EmptyState(
@@ -703,10 +703,10 @@ struct ScheduleEditSheet: View {
     var body: some View {
         NavigationStack {
             SettingsScroll(title: String(localized: "Edit scheduled task", comment: "Title of the schedule edit sheet")) {
-                if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"), retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 if case .failed(let failure) = scheduleStatus {
                     FailureBanner(
-                        failure: failure, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"),
+                        failure: failure,
                         retry: { Task { await readScheduleDefaults() } })
                 }
                 if !editable {

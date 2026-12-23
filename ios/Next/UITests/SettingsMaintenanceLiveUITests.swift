@@ -16,7 +16,7 @@ final class SettingsMaintenanceLiveUITests: XCTestCase {
         let row: XCUIElement = app.scrollViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Maintenance")).firstMatch
         for _ in 0..<6 where !row.isHittable { app.swipeUp() }
         XCTAssertTrue(row.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["More settings are on your Mac."].exists, "the footnote")
+        XCTAssertTrue(app.staticTexts["More settings are in Dot Pair on your Mac."].exists, "the footnote")
         XCTAssertFalse(app.staticTexts["Web"].exists, "no row opens the web app")
         row.tap()
         let resume: XCUIElement = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Continue after restart")).firstMatch

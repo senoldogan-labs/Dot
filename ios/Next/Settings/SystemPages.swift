@@ -30,7 +30,7 @@ struct SystemPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Health and version", comment: "Settings row: the daemon's health, version, emergency stop")) {
-            LoadedPage(state: state, macPlace: String(localized: "Settings › System", comment: "Where on the Mac: the System page"), retry: { Task { await load() } }) { picture in
+            LoadedPage(state: state, retry: { Task { await load() } }) { picture in
                 GroupedSection(header: String(localized: "Dot on the Mac", comment: "System section: the daemon"), footer: nil) {
                     ListRow(systemImage: picture.health.ok ? "checkmark.circle" : "xmark.circle", title: String(localized: "Health", comment: "System: whether the daemon is well"), description: nil, accessory: .detail(picture.health.ok ? String(localized: "Answers", comment: "System: the daemon answers") : String(localized: "Not well", comment: "System: the daemon reports a problem")))
                     ListRow(systemImage: "info.circle", title: String(localized: "Dot version", comment: "This Mac: the daemon's version"), description: nil, accessory: .detail(picture.health.version))
@@ -54,13 +54,13 @@ struct SystemPage: View {
                 case .loaded(let status?):
                     SystemServiceSection(status: status)
                 case .failed(let failure):
-                    FailureBanner(failure: failure, macPlace: systemPlace, retry: { Task { await loadService() } })
+                    FailureBanner(failure: failure, retry: { Task { await loadService() } })
                         .accessibilityIdentifier("system.service.failed")
                 default: EmptyView()
                 }
                 GroupedSection(
                     header: String(localized: "This app", comment: "System section: DotNext itself"),
-                    footer: String(localized: "Updating Dot is done on the Mac: Settings › System.", comment: "System: updating Dot is done on the Mac")
+                    footer: String(localized: "Updating Dot is done on the Mac, not from this iPhone.", comment: "System: updating Dot is done on the Mac")
                 ) {
                     ListRow(systemImage: "iphone", title: String(localized: "Dot Next version", comment: "System: the app's version"), description: nil, accessory: .detail(appVersionWords()))
                 }
@@ -129,7 +129,7 @@ struct UsagePage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Usage", comment: "Settings row: the tokens of the last days")) {
-            LoadedPage(state: state, macPlace: String(localized: "Settings › Agents", comment: "Where on the Mac: the Agents page"), retry: { Task { await load() } }) { usage in
+            LoadedPage(state: state, retry: { Task { await load() } }) { usage in
                 let most: Int = max(usage.days.map { $0.inputTokens + $0.outputTokens }.max() ?? 1, 1)
                 if !usage.windows.isEmpty {
                     GroupedSection(

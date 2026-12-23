@@ -75,7 +75,6 @@ struct RunInspector: View {
     private var run: RunRecord? { selection.flatMap { selected in history.first { $0.id == selected.id } } }
     private var isLatest: Bool { run?.id != nil && run?.id == history.first?.id }
     private var visibleReads: InspectorReads { reads.key == loadKey ? reads : InspectorReads() }
-    private var macPlace: String { String(localized: "the chat on the web", comment: "Where on the Mac a chat's action is done") }
 
     var body: some View {
         ScrollView {
@@ -421,7 +420,7 @@ struct RunInspector: View {
             switch outcome {
             case .success(let fresh):
                 if reads.key == loadKey { readID += 1; reads.recap = .loaded(fresh) }
-            case .failure(let box): failure = failureWords(box.failure, macPlace: macPlace)
+            case .failure(let box): failure = failureWords(box.failure)
             }
         }
     }
@@ -434,7 +433,7 @@ struct RunInspector: View {
                 undone[request.run, default: []].insert(request.file.path)
                 if run?.id == request.run { await load() }
             case .failure(let box):
-                if run?.id == request.run { failure = failureWords(box.failure, macPlace: macPlace) }
+                if run?.id == request.run { failure = failureWords(box.failure) }
             }
         }
     }
@@ -446,7 +445,7 @@ struct RunInspector: View {
             guard isLatest, run?.id == id else { stopped.remove(command.id); return }
             if case .failure(let box) = await model.closeTerminal(thread: thread, session: command.id) {
                 stopped.remove(command.id)
-                if run?.id == id { failure = failureWords(box.failure, macPlace: macPlace) }
+                if run?.id == id { failure = failureWords(box.failure) }
             }
         }
     }

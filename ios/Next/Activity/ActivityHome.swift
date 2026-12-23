@@ -61,14 +61,11 @@ struct ActivityScreen: View {
             // The Mac out of reach says so, with a Retry that opens the run again (item 2845).
             retrying = (run, rootThread)
             toast = ToastMessage(
-                id: UUID(), text: failureWords(box.failure, macPlace: activityMacPlace), systemImage: "exclamationmark.triangle",
+                id: UUID(), text: failureWords(box.failure), systemImage: "exclamationmark.triangle",
                 actionTitle: box.failure == .unreachable ? String(localized: "Retry", comment: "Toast action: tries again to open the run that could not be reached") : nil)
         }
     }
 }
-
-/// Where the same things are on the Mac, for a refusal's continuation.
-let activityMacPlace: String = String(localized: "the web app's Home and Settings › Scheduled tasks", comment: "Where on the Mac: the activity, the brief, the watchers")
 
 /// Everything the tab reads, each part on its own route: one that fails leaves the others on screen.
 struct ActivityPicture: Sendable {
@@ -155,7 +152,7 @@ struct ActivityHome: View {
                     LoadingState(message: String(localized: "Reading your Mac…", comment: "Settings: a page waits for its first read")).fillsScrollPage()
                 } else {
                     if let issue = writeIssue {
-                        FailureBanner(failure: issue.failure, macPlace: activityMacPlace, retry: nil)
+                        FailureBanner(failure: issue.failure, retry: nil)
                         Button(String(localized: "Dismiss", comment: "Activity: dismiss a failed action without repeating it")) {
                             dismissWriteIssue(issue.part)
                         }
@@ -163,7 +160,7 @@ struct ActivityHome: View {
                         .accessibilityIdentifier("activity.dismissWriteIssue")
                     }
                     if let connectionFailure {
-                        FailureBanner(failure: connectionFailure, macPlace: activityMacPlace, retry: { Task { await readAgain() } })
+                        FailureBanner(failure: connectionFailure, retry: { Task { await readAgain() } })
                     }
                     content
                 }

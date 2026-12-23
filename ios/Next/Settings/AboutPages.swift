@@ -25,8 +25,6 @@ struct SpeedPage: View {
     @State private var state: Loadable<SpeedTable> = .loading
     @State private var daily: Loadable<DailyView> = .loading
 
-    private let macPlace: String = String(localized: "Settings › Speed", comment: "Where on the Mac: the Speed page")
-
     var body: some View {
         SettingsScroll(title: String(localized: "Speed", comment: "Settings: how long Dot's work takes (item 2214)")) {
             Picker(String(localized: "Window", comment: "Speed: the time window"), selection: $window) {
@@ -37,7 +35,7 @@ struct SpeedPage: View {
             .pickerStyle(.segmented)
             .accessibilityIdentifier("speed.window")
             if window == "days" {
-                LoadedPage(state: daily, macPlace: macPlace, retry: { Task { await load() } }) { view in DailySections(view: view) }
+                LoadedPage(state: daily, retry: { Task { await load() } }) { view in DailySections(view: view) }
             } else {
                 stages
             }
@@ -47,7 +45,7 @@ struct SpeedPage: View {
     }
 
     @ViewBuilder private var stages: some View {
-        LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { table in
+        LoadedPage(state: state, retry: { Task { await load() } }) { table in
             let stages: [String] = table.rows.reduce(into: [String]()) { if !$0.contains($1.stage) { $0.append($1.stage) } }
             if table.rows.isEmpty {
                 ListRow(
@@ -232,11 +230,9 @@ struct LicencesPage: View {
     @Environment(\.openURL) private var openURL: OpenURLAction
     @State private var state: Loadable<LicencesView> = .loading
 
-    private let macPlace: String = String(localized: "Settings › Open source licences", comment: "Where on the Mac: the licences page")
-
     var body: some View {
         SettingsScroll(title: String(localized: "Open source licences", comment: "Settings: the licences of what Dot uses (item 2214)")) {
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { view in
+            LoadedPage(state: state, retry: { Task { await load() } }) { view in
                 GroupedSection(header: String(localized: "Programs", comment: "Licences section: the programs Dot uses"), footer: nil) {
                     ForEach(view.tools) { tool in row(tool.name, detail: tool.licence, description: tool.does, url: tool.url) }
                 }

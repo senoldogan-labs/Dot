@@ -73,8 +73,6 @@ private func checkedWhen(_ seconds: Double, locale: Locale) -> String {
     return relative.localizedString(for: Date(timeIntervalSince1970: seconds), relativeTo: .now)
 }
 
-private var keysMacPlace: String { String(localized: "Settings › AI services", comment: "Where on the Mac: the AI services page") }
-
 // MARK: Rows
 
 /// A provider's mark in the row's icon slot: its own logo, or the generic one.
@@ -150,7 +148,7 @@ struct KeysPage: View {
     var body: some View {
         SettingsScroll(title: String(localized: "AI services", comment: "Settings row: the model providers and their API keys")) {
             defaultModel
-            LoadedPage(state: state, macPlace: keysMacPlace, retry: { Task { await load() } }) { keys in
+            LoadedPage(state: state, retry: { Task { await load() } }) { keys in
                 GroupedSection(
                     header: nil,
                     footer: String(localized: "A key goes to your Mac and is never shown again, here or on the Mac: only its last four characters.", comment: "AI services: what the page shows of a key")
@@ -176,8 +174,7 @@ struct KeysPage: View {
             GroupedSection(header: nil, footer: nil) {
                 Button {
                     picking = ModelPick(
-                        id: "main", title: title, current: chosen.main, effort: nil, candidates: modelCandidates(chosen.providers), none: nil, macPlace: keysMacPlace
-                    ) { ref, _ in await keep(ref, providers: chosen.providers) }
+                        id: "main", title: title, current: chosen.main, effort: nil, candidates: modelCandidates(chosen.providers), none: nil) { ref, _ in await keep(ref, providers: chosen.providers) }
                 } label: {
                     ListRow(systemImage: "cpu", title: title, description: nil, accessory: .detailAndChevron(modelLabel(chosen.main, in: chosen.providers)))
                 }
@@ -190,7 +187,7 @@ struct KeysPage: View {
             if case .failed = state {
                 EmptyView()
             } else {
-                FailureBanner(failure: failure, macPlace: keysMacPlace, retry: { Task { await loadChoice() } })
+                FailureBanner(failure: failure, retry: { Task { await loadChoice() } })
             }
         }
     }
@@ -245,8 +242,8 @@ struct KeyPage: View {
 
     var body: some View {
         SettingsScroll(title: state.value.map { providerTitle($0.provider) } ?? String(localized: "AI services", comment: "Settings row: the model providers and their API keys")) {
-            if let problem { FailureBanner(failure: problem, macPlace: keysMacPlace, retry: nil) }
-            LoadedPage(state: state, macPlace: keysMacPlace, retry: { Task { await load() } }) { key in content(key) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: state, retry: { Task { await load() } }) { key in content(key) }
         }
         .task { await load() }
         .refreshable { await load() }
@@ -423,7 +420,7 @@ private struct KeyEntrySheet: View {
     var body: some View {
         NavigationStack {
             SettingsScroll(title: title) {
-                if let problem { FailureBanner(failure: problem, macPlace: keysMacPlace, retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 GroupedSection(
                     header: String(localized: "Key", comment: "AI services: the field's header"),
                     footer: fieldProblem

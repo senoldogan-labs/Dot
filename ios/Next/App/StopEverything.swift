@@ -70,7 +70,7 @@ private struct StopProblem: View {
     let failure: SettingsFailure
 
     var body: some View {
-        FailureBanner(failure: failure, macPlace: String(localized: "Settings › System", comment: "Where on the Mac: the System page"), retry: nil)
+        FailureBanner(failure: failure, retry: nil)
     }
 }
 

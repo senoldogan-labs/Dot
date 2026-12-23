@@ -69,7 +69,7 @@ struct GroupChatScreen: View {
             .onChange(of: chosen.flatMap { model.startedChats[$0] }) { _, thread in if let thread { chosen = thread } }
             .safeAreaInset(edge: .top) {
                 if let problem {
-                    FailureBanner(failure: problem, macPlace: teamsOnTheMac, retry: nil)
+                    FailureBanner(failure: problem, retry: nil)
                         .padding(.horizontal, Space.gutter)
                 }
             }
@@ -158,7 +158,7 @@ struct TeamNewChat: View {
                 BotNewChat(botId: dotAgentId, team: team, opened: opened)
             } else {
                 SettingsScroll(title: botChat?.team?.record.name ?? String(localized: "Group chat", comment: "Group chat: the title before its team is read")) {
-                    LoadedPage(state: state, macPlace: teamsOnTheMac, retry: { Task { await load() } }) { _ in EmptyView() }
+                    LoadedPage(state: state, retry: { Task { await load() } }) { _ in EmptyView() }
                 }
                 .toolbar { if let botChat { BotHeader(chat: botChat, alive: false, find: nil, panels: nil, call: nil, sendResult: nil, mascot: nil, atWork: nil) } }
                 .toolbarBackground(.hidden, for: .navigationBar)
@@ -189,7 +189,7 @@ struct TeamProfile: View {
                 GroupProfile(team: team, open: open, startedFresh: startedFresh, reload: { await load() })
             } else {
                 SettingsScroll(title: String(localized: "Group chat", comment: "Group chat: the title before its team is read")) {
-                    LoadedPage(state: state, macPlace: teamsOnTheMac, retry: { Task { await load() } }) { _ in EmptyView() }
+                    LoadedPage(state: state, retry: { Task { await load() } }) { _ in EmptyView() }
                 }
             }
         }

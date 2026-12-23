@@ -83,7 +83,7 @@ struct DailyNoteSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.groupedGutter) {
-                if let problem { FailureBanner(failure: problem, macPlace: activityMacPlace, retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 GroupedSection(header: nil, footer: whenFooter) {
                     DatePicker(String(localized: "Time of day", comment: "New schedule: the clock time it runs at"), selection: $time, displayedComponents: [.hourAndMinute])
                         .environment(\.timeZone, .gmt)

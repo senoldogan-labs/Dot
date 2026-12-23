@@ -174,7 +174,7 @@ def test_a_phones_key_is_refused_where_the_token_alone_is_taken(path: str, only_
     if path == "/api/phone/pair":
         assert refusal is None
     elif only_the_token:
-        assert refusal is not None and refusal.status == 403 and "do it on your Mac" in refusal.message
+        assert refusal is not None and refusal.status == 403 and "do it in Dot Pair on your Mac" in refusal.message
     else:
         assert refusal is None
     # Without a listed phone, the same key is no token at all; the token is taken everywhere.

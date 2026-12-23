@@ -29,7 +29,7 @@ struct DraftSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.groupedGutter) {
-                if let problem { FailureBanner(failure: problem, macPlace: activityMacPlace, retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 if let refusal {
                     Notice(tone: .failure, message: String(localized: "Not sent: \(refusal)", comment: "Draft: the application refused the send; its words"), dismiss: nil)
                 }

@@ -6,8 +6,6 @@ import SwiftUI
 // Review now, what the newest review found and its proposals, each a card the owner accepts or skips. Nothing changes
 // until the owner accepts a card. The web's words are `teamreview.*`.
 
-private var reviewMacPlace: String { String(localized: "Agents", comment: "Where on the Mac: the Agents page") }
-
 /// How often the manager reviews the team, in the web's words.
 func reviewEveryWords(_ every: String) -> String {
     switch every {
@@ -93,8 +91,8 @@ struct TeamReviewPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Manager review", comment: "Bot profile: the manager's review of the team")) {
-            if let problem { FailureBanner(failure: problem, macPlace: reviewMacPlace, retry: nil) }
-            LoadedPage(state: state, macPlace: reviewMacPlace, retry: { Task { await load() } }) { view in
+            if let problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: state, retry: { Task { await load() } }) { view in
                 content(view)
             }
         }

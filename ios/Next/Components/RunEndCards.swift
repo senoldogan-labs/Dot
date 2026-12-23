@@ -211,8 +211,6 @@ struct RunEndCard: View {
         }
     }
 
-    private var macPlace: String { String(localized: "the chat on the web", comment: "Where on the Mac a chat's action is done") }
-
     private func resume() {
         guard let run else { return }
         busy = true
@@ -224,7 +222,7 @@ struct RunEndCard: View {
             case .success:
                 tell(ToastMessage(id: UUID(), text: String(localized: "Continuing the task…", comment: "Toast: a resumed run started"), systemImage: "checkmark", actionTitle: nil))
             case .failure(let box):
-                failure = failureWords(box.failure, macPlace: macPlace)
+                failure = failureWords(box.failure)
             }
         }
     }
@@ -242,7 +240,7 @@ struct RunEndCard: View {
         }
         picking = ModelPick(
             id: run.id, title: String(localized: "Try another model", comment: "Run end card: starts a task its model declined again on a model the owner picks"), current: "",
-            effort: nil, candidates: otherModels(model.models, than: run.model), none: nil, macPlace: macPlace
+            effort: nil, candidates: otherModels(model.models, than: run.model), none: nil
         ) { ref, _ in await restart(run.id, on: ref) }
     }
 
@@ -274,11 +272,11 @@ struct RunEndCard: View {
                 tell(
                     ToastMessage(
                         id: UUID(),
-                        text: String(localized: "Your message waits in the box: \(failureWords(reason, macPlace: macPlace))", comment: "Toast: Retry rewound but could not send; the argument is why")
+                        text: String(localized: "Your message waits in the box: \(failureWords(reason))", comment: "Toast: Retry rewound but could not send; the argument is why")
                             + leftOutWords(leftOut),
                         systemImage: "exclamationmark.triangle", actionTitle: nil))
             case .failure(let box):
-                failure = failureWords(box.failure, macPlace: macPlace)
+                failure = failureWords(box.failure)
             }
         }
     }

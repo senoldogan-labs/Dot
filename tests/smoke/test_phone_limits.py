@@ -113,7 +113,7 @@ async def test_a_phone_key_is_not_this_mac_whatever_host_it_writes(own_home: Pat
         revealed: httpx.Response = await client.post(
             "/vault/items/no-such-item/reveal", json={"part": "password"}, headers=phone
         )
-        assert revealed.status_code == 403 and "on the Mac itself" in revealed.json()["message"]
+        assert revealed.status_code == 403 and "in Dot Pair on your Mac" in revealed.json()["message"]
         # The Mac's token gets past the check: there is no such item.
         assert (
             await client.post("/vault/items/no-such-item/reveal", json={"part": "password"}, headers=mac)

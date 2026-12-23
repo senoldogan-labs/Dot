@@ -149,7 +149,7 @@ async def test_phone_keeps_legacy_refusals_validation_and_public_assets(
         # These entry points refused before reading a body, even for an unsupported method.
         old = client.post("/api/phone/pairing", headers=phone, content=b"not a request")
         assert old.status_code == 403 and old.json()["code"] == "mac_only"
-        assert old.json()["where"] == "Settings › Devices"
+        assert old.json()["where"] == "Dot Pair"
         assert client.patch("/api/phone/phones", headers=phone).json() == old.json()
         # Handler-only checks keep their particular words/contexts and do not conceal invalid inputs.
         talk = client.put("/api/voice/talk", headers=phone, json={"live": True})

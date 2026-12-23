@@ -144,6 +144,8 @@ class Refusal(FrozenModel):
 
 
 MAC_ONLY: str = "mac_only"
+# Dot's one window on the Mac (`pair/`), as a refusal names it.
+DOT_PAIR: str = "Dot Pair"
 _ON_YOUR_MAC: str = "your Mac"
 
 
@@ -153,17 +155,16 @@ def mac_only_context(where: str = _ON_YOUR_MAC) -> dict[str, str | bool]:
 
 
 def _mac_where(path: str) -> str:
-    if path.startswith(("/api/phone/pairing", "/api/phone/phones")):
-        return "Settings \u203a Devices"
-    if path.startswith("/api/channels/imessage/"):
-        return "Dot Pair"
+    if path.startswith(("/api/phone/pairing", "/api/phone/phones", "/api/channels/imessage/")):
+        return DOT_PAIR
     return _ON_YOUR_MAC
 
 
 def _main_token_refusal(path: str) -> Refusal:
     return Refusal(
         status=_HTTP_FORBIDDEN,
-        message="a phone cannot open or close a way into Dot (a phone, a Messages number): do it on your Mac",
+        message="a phone cannot open or close a way into Dot (a phone, a Messages number): "
+        "do it in Dot Pair on your Mac",
         code=MAC_ONLY,
         where=_mac_where(path),
     )
@@ -340,7 +341,8 @@ def refuse_from_a_phone(scope: Scope, what: str, where: str = _ON_YOUR_MAC) -> N
     with the installation's token, so that a phone that is taken cannot leave Dot doing more without asking after the
     phone is removed."""
     if from_a_phone(scope):
-        raise PhoneRefused(f"a phone cannot {what}: do it on your Mac", mac_only_context(where))
+        there: str = "on your Mac" if where == _ON_YOUR_MAC else f"in {where} on your Mac"
+        raise PhoneRefused(f"a phone cannot {what}: do it {there}", mac_only_context(where))
 
 
 def check_request(

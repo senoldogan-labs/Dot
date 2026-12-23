@@ -17,7 +17,7 @@ struct AccessPage: View {
     var body: some View {
         SettingsScroll(title: String(localized: "Access", comment: "Settings: the page of what Dot can reach (item 2623)")) {
             if case .failed(let failure) = view {
-                FailureBanner(failure: failure, macPlace: String(localized: "Settings › Access", comment: "Where on the Mac: the Access page"), retry: { Task { await load() } })
+                FailureBanner(failure: failure, retry: { Task { await load() } })
             }
             GroupedSection(header: nil, footer: nil) {
                 Button { openApps(phone: false) } label: {

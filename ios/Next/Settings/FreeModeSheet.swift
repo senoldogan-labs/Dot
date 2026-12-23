@@ -16,7 +16,6 @@ func faceIDCancelled(_ error: Error) -> Bool {
 /// the phone sends the switch with `confirmed` (the daemon takes a phone's switch on with it alone, item 2125). The Mac
 /// shows a notification. Switching it off is the Rules page's one tap, never this sheet.
 struct FreeModeSheet: View {
-    let macPlace: String
     let switched: (FreeModeView) -> Void
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.dismiss) private var dismiss: DismissAction
@@ -26,11 +25,11 @@ struct FreeModeSheet: View {
     var body: some View {
         NavigationStack {
             SettingsScroll(title: String(localized: "Switch on free mode?", comment: "Free mode sheet: its title")) {
-                if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 GroupedSection(
                     header: String(localized: "No task asks you anything but a payment", comment: "Free mode sheet: what free mode means, its header"),
                     footer: String(
-                        localized: "It holds in every chat and every mode, from the next step, until you switch it off: one tap here or on your Mac. Your Mac shows a notification that this phone switched it on.",
+                        localized: "It holds in every chat and every mode, from the next step, until you switch it off here, with one tap. Your Mac shows a notification that this phone switched it on.",
                         comment: "Free mode sheet: how long it holds, how it is switched off, and that the Mac is told")
                 ) {
                     ListRow(systemImage: "creditcard", title: String(localized: "Every payment still waits for your yes", comment: "Free mode sheet: payments are still asked about (item 2140)"), description: nil, accessory: .none)

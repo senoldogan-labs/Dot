@@ -23,7 +23,7 @@ from pydantic import Field, SecretStr
 from dotagent.core.errors import InvalidValueError, VaultRefused
 from dotagent.core.types import FrozenModel
 from dotagent.server.context import ServerContext
-from dotagent.server.guard import mac_only_context
+from dotagent.server.guard import DOT_PAIR, mac_only_context
 from dotagent.server.routes_accounts import on_this_mac
 from dotagent.store.models import VaultRecord
 from dotagent.vault.items import ITEM_DRAFT, ImportReport, Removal
@@ -90,8 +90,8 @@ class PhotoRequest(FrozenModel):
 def _on_the_mac(request: Request) -> None:
     if not on_this_mac(request):
         raise VaultRefused(
-            "show it on the Mac itself: a secret of the vault is shown to this Mac's own page alone",
-            mac_only_context(),
+            "see a saved password in Dot Pair on your Mac: a secret of the vault is shown on this Mac alone",
+            mac_only_context(DOT_PAIR),
         )
 
 

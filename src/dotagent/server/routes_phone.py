@@ -48,7 +48,7 @@ from dotagent.notify.private_preview import (
 from dotagent.notify.settings import PushSettings, forget_push_settings, keep_push_settings, push_settings_of
 from dotagent.payments.keys import PaymentKeys
 from dotagent.server.context import ServerContext
-from dotagent.server.guard import PHONE_STATE, refuse_from_a_phone
+from dotagent.server.guard import DOT_PAIR, PHONE_STATE, refuse_from_a_phone
 from dotagent.server.pairing import Attempts, PairingCode, Redeemed, new_code, redeem, shown_code, try_source
 from dotagent.server.phone_metrics import forget_reports
 from dotagent.server.phones import MAX_PHONES, PairedPhones, Phone, is_phone_id
@@ -146,7 +146,7 @@ async def _phone_qr(ctx: ServerContext, code: Literal["tailscale", "dot"]) -> Re
 
 
 async def _pair_qr(ctx: ServerContext, current: PairingCode | None, http: Request) -> Response:
-    refuse_from_a_phone(http.scope, "show the picture of a sign-in code", "Settings › Devices")
+    refuse_from_a_phone(http.scope, "show the picture of a sign-in code", DOT_PAIR)
     running: tuple[str, ...] = tuple(ctx.runtime.config.server.reach)
     if not running:
         raise PhoneSetupError("Dot answers to no name on a tailnet yet: set it up in Settings › Devices first", {})

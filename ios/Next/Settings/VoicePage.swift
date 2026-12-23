@@ -88,7 +88,7 @@ struct VoicePage: View {
     private var macWhy: String? {
         switch macAbility {
         case .loaded(let ability): ability.transcribe ? nil : ability.why
-        case .failed(let failure): failureWords(failure, macPlace: model.macName ?? "")
+        case .failed(let failure): failureWords(failure)
         case .loading, nil: nil
         }
     }

@@ -166,7 +166,7 @@ extension AppModel {
         {
             welcomeProblems[record.id] = .other(
                 String(
-                    localized: "Its schedule was not added: \(failureWords(box.failure, macPlace: agentsOnTheMac))",
+                    localized: "Its schedule was not added: \(failureWords(box.failure))",
                     comment: "New bot from a template: the suggested schedule could not be added; the argument is why"))
         }
         await loadAgents()
@@ -366,11 +366,6 @@ extension AppModel {
     func searchFiles(_ query: String) async -> Loadable<[FileHit]> {
         await read { api throws(DaemonRequestError) in try await api.searchFiles(query, limit: 30) }
     }
-}
-
-/// Where the same thing is done on the Mac, for a failure's continuation: the web app's Agents page.
-var agentsOnTheMac: String {
-    String(localized: "the Agents page", comment: "Where on the Mac: the web app's page of agents (after 'Open on the Mac:')")
 }
 
 /// What a bot does, as its profile and the home say it: Dot's built-in role (the daemon's own English default,

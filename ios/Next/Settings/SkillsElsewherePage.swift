@@ -10,13 +10,11 @@ struct SkillsElsewherePage: View {
     /// (item 3564).
     var opensFirstFold: Bool = false
 
-    private let macPlace: String = "dotx skills list"
-
     var body: some View {
         SettingsScroll(title: String(localized: "Skills", comment: "Skills elsewhere: skills section")) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
-            LearnedSkillsSection(macPlace: macPlace)
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { found in
+            if let problem { FailureBanner(failure: problem, retry: nil) }
+            LearnedSkillsSection()
+            LoadedPage(state: state, retry: { Task { await load() } }) { found in
                 GroupedSection(
                     header: String(localized: "From other AI apps", comment: "Skills: the section of the skills the Mac's other agents have"),
                     footer: found.skills.isEmpty

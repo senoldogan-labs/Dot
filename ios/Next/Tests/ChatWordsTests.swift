@@ -292,7 +292,7 @@ final class ChatWordsTests: XCTestCase {
     func testHomesLinkLineShowsOnlyWhileTheMacIsOutOfReach() {
         let link: LinkLine = LinkLine(lastContact: nil)
         let rest: String = String(
-            localized: "Saved chats open, and what you write waits here. Check that your Mac is awake and Dot is open.",
+            localized: "Saved chats open, and what you write waits here. Check that your Mac is awake and Dot is running.",
             comment: "Home, while the Mac is unreachable: what still works and the one next step, after the unreachable words")
         let words: String = link.words + ". " + rest
         XCTAssertEqual(

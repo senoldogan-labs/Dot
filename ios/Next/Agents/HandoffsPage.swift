@@ -10,12 +10,10 @@ struct HandoffsPage: View {
     @State private var problem: SettingsFailure?
     @State private var opening: String?
 
-    private var macPlace: String { String(localized: "Agents", comment: "Where on the Mac: the Agents page") }
-
     var body: some View {
         SettingsScroll(title: String(localized: "Handoffs", comment: "Agents: what Dot and its bots asked each other today")) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { handoffs in
+            if let problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: state, retry: { Task { await load() } }) { handoffs in
                 if handoffs.isEmpty {
                     EmptyState(
                         title: String(localized: "No messages today", comment: "Handoffs: Dot and its bots asked each other nothing today"),

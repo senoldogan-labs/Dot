@@ -73,7 +73,7 @@ every setting and where it stands is in [roadmap/2205.md](https://github.com/sen
 is shown read only, with the place on the Mac where it is set. Developer mode (item 3020, Settings › General, the
 same setting as the web's; [The Dot interface](dot-ui.md) says what it shows) leaves the technical pages and rows out
 until it is on. Until the last of them is there the Settings list ends
-with "More settings are on your Mac"; its pages are native (item 1791). The list itself (item 3617) opens with a
+with "More settings are in Dot Pair on your Mac"; its pages are native (item 1791). The list itself (item 3617) opens with a
 headerless group — you, **Access**, **Usage** (how much of the Claude plan's windows is used, item 3765, and the
 week's tokens), **Saved** — then **General** (the preference pages), **Connections**
 (Connect apps, Channels, AI services, Web search), **Bots** (Scheduled tasks, Skills, Agents), **Devices** and
@@ -596,7 +596,7 @@ the bot's header.
    The chat capsule and chat list say *Mac asleep or unreachable since HH:MM* after five seconds without contact,
    using the time of the last successful contact. Home says it once under the Chats title in every
    filter state (item 3593): the same unreachable words, then what still works and one next step — *Saved chats
-   open, and what you write waits here. Check that your Mac is awake and Dot is open.* It waits the same five
+   open, and what you write waits here. Check that your Mac is awake and Dot is running.* It waits the same five
    seconds and goes at once when the link is back. While the link is offline or reconnecting and a read failed
    because the Mac could not be reached (or something else answered at its address), the line takes Home's failure
    banner's place at once, keeping one small **Try again**; Diagnose stays in Settings › Mac. Any other failure
@@ -987,7 +987,7 @@ Reasoning and Approvals as inline menu rows (a tap opens the menu in place; Appr
 **Dot's setting** and says what each mode does), **This message only** (Ultrathink or Ultracode, when the model has
 their level; the word ultrathink or ultracode in the message arms it too), supported Fast mode, Mode (Auto, Task, Chat
 or Research), Goal mode and Plan first (except in Chat mode), and **Manage hidden models** as the card's last row.
-Free mode is switched for all of Dot in Settings › Permissions, said under the card. The developer controls require
+Free mode is switched for all of Dot in Settings › Access › How Dot asks, said under the card. The developer controls require
 developer mode; Approvals and hidden models do not. Done keeps the mode, model, level, speed, approvals and goal
 mode for the chat's next follow-up, and the chip names the mode when one is chosen. A chat with none kept starts
 from what its own last run ran on, in a helper's own chat the helper's run (item 2290). In Chat mode the list also offers

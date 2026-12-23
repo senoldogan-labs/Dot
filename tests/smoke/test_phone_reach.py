@@ -489,7 +489,7 @@ async def test_the_pair_qr_opens_dot_next_with_the_address_and_the_code_on_scree
         async with phone:
             refused = await phone.get("/phone/pair-qr")
         assert refused.status_code == 403 and refused.json()["code"] == "mac_only"
-        assert refused.json()["context"] == {"phone": True, "code": "mac_only", "where": "Settings › Devices"}
+        assert refused.json()["context"] == {"phone": True, "code": "mac_only", "where": "Dot Pair"}
     async with _daemon([]) as (_runtime, address), _client(address) as client:
         await client.post("/phone/pairing")
         assert (await client.get("/phone/pair-qr")).status_code == 422, "no address on a tailnet"

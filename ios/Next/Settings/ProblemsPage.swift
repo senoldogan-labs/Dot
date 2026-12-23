@@ -10,7 +10,7 @@ struct ProblemsPage: View {
 
     var body: some View {
         SettingsScroll(title: Self.title) {
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await read() } }) { book in
+            LoadedPage(state: state, retry: { Task { await read() } }) { book in
                 GroupedSection(header: nil, footer: nil) {
                     Button { Task { await look() } } label: {
                         ListRow(systemImage: "magnifyingglass", title: String(localized: "Look now", comment: "Problems: checks Dot’s record now"),
@@ -39,8 +39,6 @@ struct ProblemsPage: View {
         }
         .task { if case .loading = state { await read() } }
     }
-
-    private var macPlace: String { String(localized: "Settings › Diagnostics", comment: "Where on the Mac: diagnostics") }
 
     @ViewBuilder private func rows(_ problems: [ProblemView], header: String?) -> some View {
         if !problems.isEmpty {
@@ -75,7 +73,7 @@ struct ProblemsPage: View {
 
     private func look() async {
         guard !looking else { return }
-        guard let api = model.settingsAPI else { lookFailure = failureWords(.unreachable, macPlace: macPlace); return }
+        guard let api = model.settingsAPI else { lookFailure = failureWords(.unreachable); return }
         looking = true
         lookFailure = nil
         defer { looking = false }
@@ -95,7 +93,7 @@ struct ProblemsPage: View {
         case (500, "the look at Dot's record failed: the daemon's log says why"):
             String(localized: "Dot couldn’t check its record. See Diagnostics for details.", comment: "Problems: a manual check failed; the Mac’s log has the details")
         default:
-            failureWords(settingsFailure(error), macPlace: macPlace)
+            failureWords(settingsFailure(error))
         }
     }
 }

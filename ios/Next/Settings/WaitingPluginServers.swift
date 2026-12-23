@@ -5,8 +5,6 @@ import SwiftUI
 // A plugin's MCP server waits for the owner (item 3735): listed in Connect apps and in Activity, read and approved with
 // Face ID in a sheet. Nothing of it runs, and it is given nothing, until then.
 
-private var waitingOnTheMac: String { String(localized: "Settings › Connect apps", comment: "Where on the Mac: the Connect apps page") }
-
 /// The servers that wait, a row each; nothing for none. `changed` reads them again once one was answered.
 struct WaitingPluginServers: View {
     let servers: [McpWaitingView]
@@ -45,7 +43,7 @@ private struct WaitingPluginServerSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.groupedGutter) {
-                if let problem { FailureBanner(failure: problem, macPlace: waitingOnTheMac, retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 Text(verbatim: server.server).dotRole(.sheetTitle).foregroundStyle(Tone.text).fixedSize(horizontal: false, vertical: true)
                 Text(String(localized: "From the plugin \(server.plugin)", comment: "A waiting plugin server: the plugin that brings it; the argument is the plugin's name"))
                     .textRole(.footnote).foregroundStyle(Tone.secondary)

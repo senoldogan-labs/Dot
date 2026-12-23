@@ -10,7 +10,7 @@ struct BackupsPage: View {
 
     var body: some View {
         SettingsScroll(title: Self.title) {
-            LoadedPage(state: state, macPlace: "dotx backup list", retry: { Task { await load() } }) { view in
+            LoadedPage(state: state, retry: { Task { await load() } }) { view in
                 GroupedSection(header: nil, footer: nil) {
                     switch view.state {
                     case .ok:

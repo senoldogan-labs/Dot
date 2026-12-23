@@ -197,7 +197,7 @@ struct ScheduleCreateSheet: View {
             SettingsScroll(
                 title: String(localized: "New scheduled task", comment: "Title of the new schedule sheet"), opensAtEnd: opensAtRunChoices
             ) {
-                if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"), retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 GroupedSection(header: String(localized: "Name", comment: "Schedule edit: the name"), footer: nil) {
                     TextField(String(localized: "Weekly report", comment: "New schedule: the name's placeholder"), text: $name).textRole(.body).padding(Space.groupedGutter)
                         .accessibilityIdentifier("scheduleNew.name")
@@ -298,11 +298,9 @@ struct ScheduleHistoryPage: View {
     @State private var state: Loadable<[ScheduleFiring]> = .loading
     @State private var chat: BotRoute?
 
-    private var macPlace: String { String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules") }
-
     var body: some View {
         SettingsScroll(title: String(localized: "History", comment: "Schedule: its last runs")) {
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { firings in
+            LoadedPage(state: state, retry: { Task { await load() } }) { firings in
                 let failure: String? = historyFailureWords(schedule.record.lastStatus)
                 if let failure {
                     Notice(tone: .failure, message: failure, dismiss: nil).accessibilityIdentifier("scheduleHistory.failed")

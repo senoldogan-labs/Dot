@@ -195,7 +195,7 @@ struct ChatSettingsSheet: View {
                     isOn: $managesHidden, footnote: nil)
                     .accessibilityIdentifier("chatSettings.manageHidden")
             }
-            Text(String(localized: "Free mode is switched for all of Dot in Settings › Permissions.", comment: "Chat settings: free mode is not a chat's choice"))
+            Text(String(localized: "Free mode is switched for all of Dot in Settings › Access › How Dot asks.", comment: "Chat settings: free mode is not a chat's choice"))
                 .textRole(.footnote).foregroundStyle(Tone.secondary)
                 .padding(.horizontal, Space.groupedGutter)
         }

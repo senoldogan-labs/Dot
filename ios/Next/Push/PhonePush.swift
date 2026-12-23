@@ -393,7 +393,7 @@ final class PhonePush {
             }
         content.body =
             outcome == .anotherMac
-            ? String(localized: "Open Dot on that Mac to answer it.", comment: "Approval notification: the step is of a Mac this phone left")
+            ? String(localized: "Pair with that Mac to answer it.", comment: "Approval notification: the step is of a Mac this phone left")
             : String(localized: "Open Dot to see it.", comment: "Approval notification: opens the chat")
         content.sound = .default
         if let route { content.userInfo = Self.noticeInfo(route: route, key: Self.pairedKey) }

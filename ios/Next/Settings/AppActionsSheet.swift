@@ -13,13 +13,11 @@ struct AppActionsSheet: View {
     @State private var saving: Bool = false
     @State private var problem: SettingsFailure?
 
-    private var macPlace: String { String(localized: "Settings › Connect apps", comment: "Where on the Mac: the Connect apps page") }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.groupedGutter) {
-                if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
-                LoadedPage(state: offered, macPlace: macPlace, retry: { Task { await load() } }) { found in
+                if let problem { FailureBanner(failure: problem, retry: nil) }
+                LoadedPage(state: offered, retry: { Task { await load() } }) { found in
                     if let pick { list(found, pick) }
                 }
             }
