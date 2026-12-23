@@ -49,9 +49,8 @@ class Decided(FrozenModel):
 
 class Gone(FrozenModel):
     """Of the notes a chat quotes (the ids its messages were handed): ``gone``, the ids of those that are no more,
-    forgotten or merged into another note, which the next message names so that the model stops following their old
-    text; and ``stand_in``, the notes that now say what the merged-away ones said, which that message is handed in
-    their place."""
+    forgotten, merged or replaced, which the next message names so the model stops following their old text; and
+    ``stand_in``, the current notes that message is handed in their place."""
 
     gone: tuple[str, ...]
     stand_in: tuple[MemoryRecord, ...]
@@ -64,8 +63,8 @@ class Unmerged(FrozenModel):
     woken: tuple[MemoryRecord, ...]
 
 
-# How many merges a note is followed through to the note that stands for it now (a merged note may be merged again).
-_MERGE_HOPS: int = 8
+# How many successors a quoted note is followed through, whether it was merged or replaced.
+_SUCCESSOR_HOPS: int = 8
 
 
 def last_activity(record: MemoryRecord) -> float:
@@ -216,36 +215,40 @@ async def undo_merge(index: MemoryIndex, merged_id: str, now: float) -> Unmerged
     return Unmerged(merged=merged, woken=tuple(woken))
 
 
+def _successors(notes: Collection[MemoryRecord]) -> dict[str, str]:
+    """The next note for each source a merge or replacement put aside."""
+    return {note.id: target for note in notes if (target := note.merged_into or note.replaced_by) is not None}
+
+
 async def _standing(index: MemoryIndex, ids: Sequence[str]) -> list[MemoryRecord]:
-    """The notes that stand for the merged-away notes whose merged notes are ``ids``: each followed through the merges
-    that took it in since, to the one that no merge put aside."""
+    """Follow both kinds of link in batches. Only an endpoint can stand in for a retired note."""
     final: dict[str, MemoryRecord] = {}
     pending: list[str] = sorted(set(ids))
-    for _ in range(_MERGE_HOPS):
+    for _ in range(_SUCCESSOR_HOPS):
         if not pending:
             break
         found: list[MemoryRecord] = await index.store.get_memories(pending)
-        pending = sorted({note.merged_into for note in found if note.merged_into is not None})
-        final.update({note.id: note for note in found if note.merged_into is None})
+        links = _successors(found)
+        pending = sorted(set(links.values()))
+        final.update({note.id: note for note in found if note.id not in links})
     return list(final.values())
 
 
 async def notes_gone(index: MemoryIndex, quoted: Collection[str], agent_id: str | None, now: float) -> Gone:
     """Which of the notes a chat quotes (``quoted``, the ids its messages were handed) are no more for a run of
     ``agent_id`` (``None`` for Dot's), and what stands in their place (item 584, which the audit of the harness asked
-    for): a note forgotten is gone, and so is a note a merge put aside, whose old text stays in the chat; the note it
-    was merged into (followed through later merges) is handed in its place, when a run may be handed it now: Dot's or
+    for): a forgotten, merged or replaced note is gone, even if its old text stays in the chat. The note that stands in
+    its place (after later merges or replacements) is handed only when the run may be handed it now: Dot's or
     the agent's own, awake and not saved while reading outside content (item 384), which only ``memory_search``
     finds."""
     wanted: list[str] = sorted(quoted)
     found: dict[str, MemoryRecord] = {note.id: note for note in await index.store.get_memories(wanted)}
-    away: list[MemoryRecord] = [note for note in found.values() if note.merged_into is not None]
-    gone: list[str] = [identifier for identifier in wanted if identifier not in found]
-    gone.extend(note.id for note in away)
+    links = _successors(found.values())
+    gone = [identifier for identifier in wanted if identifier not in found or identifier in links]
     config = index.config
     stand_in: list[MemoryRecord] = [
         note
-        for note in await _standing(index, [note.merged_into for note in away if note.merged_into is not None])
+        for note in await _standing(index, list(links.values()))
         if visible_to(note, agent_id)
         and not note.tainted
         and not resting(note, now, config.rest_days, None, config.score_min_uses)
