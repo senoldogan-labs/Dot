@@ -13,7 +13,7 @@ and a research run may save and search notes only. A change or a forget is for t
 nor forgotten, and the bot is told to read it again and ask again. An agent's saved list that names one of the three old write tools
 keeps it as a grant of that action: the agent is offered `memory`, with the actions it named and no others (a list that named `memory_save` alone saves notes and
 neither rewrites nor forgets one); an older run's steps keep their own names and words on the phone. You manage the same
-notes with `dotx memory` and in **Settings › Memory** on the phone. Memory reads like a document: facts, preferences
+notes with `dotx memory` and in **Settings › Access › Memory** on the phone. Memory reads like a document: facts, preferences
 and notes tagged as commitments have headings. Dot looks up the relevant notes when a conversation starts; it does not
 read every note into every conversation. You can open a note to edit or forget it. Add a note with **New note**. Search,
 your own lines, proposed changes and the recoverable trash are there too.

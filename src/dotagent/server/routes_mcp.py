@@ -733,7 +733,7 @@ def _known(
     record: ConnectedServers,
 ) -> dict[str, tuple[McpServerConfig, McpOrigin]]:
     """Every server Dot has, by name, with where it is set up: its config's first, then the plugins', the other
-    agents', those added on the Connectors page (``record``), those that come with Dot (item 583), also when
+    agents', those added on Connect apps (``record``), those that come with Dot (item 583), also when
     switched off, and the tries of servers it does not have yet."""
     servers: dict[str, tuple[McpServerConfig, McpOrigin]] = {}
     for config in ctx.runtime.config.mcp:
@@ -1140,7 +1140,7 @@ async def _take_plugin_out(name: str, *, ctx: ServerContext, hub: McpHub, tries:
         )
     await _stop_plugin(plugin, still, tries=tries, hub=hub, ctx=ctx)
     moved = await asyncio.to_thread(move_to_trash, plugin.root, trash_folder())
-    # The plugins are read again, so that its skills leave the runs that start after and Customize lists it no more;
+    # The plugins are read again, so that its skills leave the runs that start after and Connect apps lists it no more;
     # a plugin of its name installed later starts none of the servers stopped here.
     await reread_plugins(ctx.runtime)
     log.info("plugin_removed", plugin=name, trash=str(moved))
@@ -1279,7 +1279,7 @@ def _mcp_server_router(
     @router.post("/api/mcp/servers/{name}/connect")
     async def connect_again(name: str, body: McpReconnect) -> McpServerView:
         """Connect the server ``name`` again: tried once more, and signed in to again when it asks. One added on the
-        Connectors page, one of Dot's config that signs in (``oauth = true``), or one that comes with Dot and is on."""
+        Connect apps, one of Dot's config that signs in (``oauth = true``), or one that comes with Dot and is on."""
         return await _connect_again(
             name, body, page_origin=page_origin, everything=everything, builtin_now=builtin_now, start=start
         )
@@ -1297,7 +1297,7 @@ def _mcp_server_router(
 
     @router.put("/api/mcp/servers/{name}/read-only")
     async def set_read_only(name: str, body: McpReadOnly, request: Request) -> McpServerView:
-        """Ask GitHub's server, one added on the Connectors page, for its read tools alone or for all of them again
+        """Ask GitHub's server, one added on Connect apps, for its read tools alone or for all of them again
         (item 2113), and connect it again so: the runs that start after get those tools. Letting it write again is not
         from a phone (item 678); making it read only is."""
         return await _set_read_only(
@@ -1343,7 +1343,7 @@ def _mcp_removal_router(
 
     @router.delete("/api/mcp/servers/{name}")
     async def remove_server(name: str) -> McpServersView:
-        """Remove a server added on the Connectors page, or let go of a try: its tools leave the runs that start after,
+        """Remove a server added on Connect apps, or let go of a try: its tools leave the runs that start after,
         and Dot forgets its address and its sign-in. One added from another agent of this Mac is taken back as
         the existing removal route takes it back, and stopped now (item 497). A server of Dot's config is
         the owner's to take out of ``config.toml``, and one of a plugin goes with its plugin

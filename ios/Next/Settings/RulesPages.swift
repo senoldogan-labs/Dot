@@ -29,8 +29,8 @@ struct RulesPicture: Sendable {
     func with(scopes: RunsAddScopesView) -> RulesPicture { RulesPicture(approvals: approvals, free: free, sandbox: sandbox, judge: judge, scopes: scopes) }
 }
 
-/// Settings › Agents › Rules: the approval mode Dot's tasks start in, with what asks in it, free mode, the safety
-/// switches of the Mac's Settings › Rules and Settings › AI services (item 2205), and the owner's rules. The sandbox is
+/// Settings › Access › How Dot asks: the approval mode Dot's tasks start in, with what asks in it, free mode, the safety
+/// switches of the Mac (item 2205), and the owner's rules. The sandbox is
 /// switched on here and off on the Mac alone: the daemon refuses a phone's off (item 678), so a lost phone cannot loosen
 /// what guards the Mac. The extra checker switches both ways here (the owner's decision, item 3191), and switching it
 /// off asks once, in plain words, what stops happening (item 3195).

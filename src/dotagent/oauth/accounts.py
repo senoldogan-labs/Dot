@@ -98,7 +98,7 @@ class AccountView(FrozenModel):
 
 
 class ProviderView(FrozenModel):
-    """A provider as Customize shows it: whether the owner's client is set (``configured``), the names it is set
+    """A provider as Connect apps shows it: whether the owner's client is set (``configured``), the names it is set
     under, and the accounts signed in."""
 
     id: ProviderId

@@ -1,4 +1,4 @@
-"""The routes of Settings › System's Diagnostics (item 370) and Open source licences (item 371): what the daemon's
+"""The routes of Settings › Maintenance's Diagnostics (item 370) and Open source licences (item 371): what the daemon's
 processes take, the room Dot's folders take, its logs and the end of one, the provider programs on the Mac with their
 versions (item 1794), and the licences of what Dot uses. Each is read when it is asked for."""
 

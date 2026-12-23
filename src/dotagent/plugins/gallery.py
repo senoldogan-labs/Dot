@@ -1,4 +1,4 @@
-"""Plugins Dot installs from their own repositories (item 542), as Settings › Plugins lists them.
+"""Plugins Dot installs from their own repositories (item 542), as Settings › Access › Plugins lists them.
 
 An entry of the gallery names a repository on GitHub, a commit of it, the skill folders Dot keeps of it and a hash of
 their files. Installing it downloads the archive of that commit, unpacks only those folders into a plugin folder of
@@ -11,7 +11,7 @@ The archive is unpacked by hand, member by member: a member outside the folders 
 that is a link, or neither a file nor a folder, or that would land outside the plugin, stops the install, as does a
 plugin over :data:`dotagent.help.elsewhere.SKILL_COPY_LIMIT`. Nothing is left behind by an install that stops: it works
 in a hidden folder beside Dot's plugins, which the catalog does not read, and moves the plugin out of it only once the
-hash matched. Removing a plugin is Customize's Remove plugin (item 497): its folder goes to the Trash.
+hash matched. Removing a plugin is the Plugins page's Remove (item 497): its folder goes to the Trash.
 """
 
 import asyncio

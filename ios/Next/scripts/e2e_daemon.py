@@ -37,7 +37,7 @@ choose the script:
 - anything else: an answer at once, after a few words streamed.
 
 The home's approval mode is ``supervised``, so every acting step asks (reads do not). With ``--seed`` the home also
-holds a note the owner wrote and a run's proposed rewrite of it (item 1711), for Settings › Memory's Use and Drop,
+holds a note the owner wrote and a run's proposed rewrite of it (item 1711), for Settings › Access › Memory's Use and Drop,
 and a finished run for the notification link.
 With ``--seed-activity`` it holds what the Activity tab shows (item 1826): runs two schedules did today (one done, one
 failed), the decisions made for the owner in them, drafts that wait (one whose send failed) and a thing a run put on

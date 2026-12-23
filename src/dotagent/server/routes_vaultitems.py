@@ -1,4 +1,5 @@
-"""Routes of Dot's own vault (item 621), Settings › Vault: the list of the logins, cards and contacts the owner saved,
+"""Routes of Dot's own vault (item 621), Settings › Access › Passwords: the list of the logins, cards and contacts the
+owner saved,
 one item, and saving, changing and removing one; the eye, which shows one secret part to Dot Pair on this Mac; its note
 that it shows a value (item 3772); and an import of the logins of a CSV export.
 

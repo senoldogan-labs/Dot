@@ -1602,7 +1602,7 @@ class BrowserSession:
                 user_data_dir=str(self._profile),
                 channel=config.channel,
                 headless=config.headless,
-                # A page fills the window, or has the size Settings › Browser gave it (item 354).
+                # A page fills the window, or has the size Settings › Access › Browser gave it (item 354).
                 viewport=None
                 if config.fit_window
                 else {"width": config.viewport_width, "height": config.viewport_height},
@@ -3704,13 +3704,15 @@ class BrowserSession:
 
     async def set_viewport(self, thread_id: str, width: int | None, height: int | None) -> Viewport:
         """Give the thread's current tab the page area ``width`` by ``height`` CSS pixels (item 746), or, with no
-        ``width``, the size every tab of Dot's Chrome has (the one of Settings › Browser, or its window's); it returns
+        ``width``, the size every tab of Dot's Chrome has (the one of Settings › Access › Browser, or its window's); it
+        returns
         the size the page then measures. Dot's own Chrome only: the open Chrome of the user is never given an emulation
         of Playwright's, and its window is theirs."""
         if self._config.mode == "attach":
             raise BrowserError(
                 "the browser is the open Chrome of the owner, whose window is theirs: Dot does not resize it or put an "
-                "emulation on it. Look at the page at a phone's size with Dot's own Chrome (Settings › Browser)",
+                "emulation on it. Look at the page at a phone's size with Dot's own Chrome "
+                "(Settings › Access › Browser)",
                 {"mode": self._config.mode},
             )
         async with self._acting(thread_id, opens=False) as thread:
@@ -3721,7 +3723,8 @@ class BrowserSession:
             try:
                 # The size is laid over the tab's own with a DevTools session of the tab's. Where every tab follows its
                 # window (item 354), ending the session's size gives the tab that back rather than a fixed copy of the
-                # size it had. Where every tab has the size of Settings › Browser, the session gives it that size:
+                # size it had. Where every tab has the size of Settings › Access › Browser, the session gives it that
+                # size:
                 # ending its override ends Playwright's too, which Playwright, seeing no change of its own, does not
                 # give again.
                 if width is None and tab.sizing is not None and self._config.fit_window:
@@ -4009,7 +4012,8 @@ class BrowserSession:
         return page
 
     async def _dressed(self, page: Page) -> Page:
-        """``page`` told the colour scheme Settings › Browser chose (item 354): Dot's own Chrome tells each of its pages
+        """``page`` told the colour scheme Settings › Access › Browser chose (item 354): Dot's own Chrome tells each of
+        its pages
         from its start, the Chrome of the user only the tabs Dot opens in it, one by one."""
         if self._config.mode == "attach" and self._config.appearance != "system":
             try:
@@ -4143,7 +4147,8 @@ class BrowserSession:
         log."""
         if not self._config.remote_input:
             raise RunConflict(
-                "using the page from the screen is switched off: [browser] remote_input, in Settings › Browser",
+                "using the page from the screen is switched off: [browser] remote_input, in "
+                "Settings › Access › Browser",
                 {"thread_id": thread_id},
             )
         thread: ThreadTabs | None = self._threads.get(thread_id)
@@ -5077,7 +5082,7 @@ class BrowserSession:
             # The owner's Chrome sends its requests unguarded: nothing would keep a value out of an address.
             raise BrowserError(
                 "in your own Chrome Dot fills no password or code, since it does not guard what that Chrome sends: "
-                "your password manager fills them there, or switch to Dot's own Chrome in Settings › Browser",
+                "your password manager fills them there, or switch to Dot's own Chrome in Settings › Access › Browser",
                 {"url": url},
             )
 

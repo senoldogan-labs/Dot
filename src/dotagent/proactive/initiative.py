@@ -693,7 +693,7 @@ class Initiative:
         note: str = said if _COSTLY_NOTE.match(said) is None else f"It said: {said}"
         url: str = f"#/runs/{ended.id}"
         # Let go while its run worked (item 878): by that run, as the owner said not to do it, or by the owner on the
-        # Schedules page. It stays let go, however the run ended, and is not tried again.
+        # Scheduled tasks page. It stays let go, however the run ended, and is not tried again.
         if todo.status == "dropped":
             if todo.note.startswith(LET_GO_BY_ITS_RUN):
                 await tell_owner(

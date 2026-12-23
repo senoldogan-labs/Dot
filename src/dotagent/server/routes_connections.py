@@ -1,5 +1,5 @@
 """Routes of the applications of Settings › Connect apps (item 278): where each one stands, and the step that sets it
-up; and the listings of the Connectors page (item 316), which takes those steps."""
+up; and the listings of Connect apps (item 316), which takes those steps."""
 
 import asyncio
 import time
@@ -180,13 +180,14 @@ async def _folder_step(app: FolderApp) -> ConnectionView:
 async def _web_step(app: WebApp, session: BrowserSession) -> ConnectionView:
     if session.mode == "attach":
         raise RunConflict(
-            "Dot works in your own Chrome (Settings › Browser › My Chrome), where you sign in as you always do",
+            "Dot works in your own Chrome (Settings › Access › Browser › My Chrome), where you sign in as you always "
+            "do",
             {"app_id": app.id},
         )
     if session.config.headless:
         raise RunConflict(
-            "Dot's browser works without a window, so there is nowhere to sign in. Choose My Chrome in Settings › "
-            "Browser to use your own Chrome, where you are already signed in",
+            "Dot's browser works without a window, so there is nowhere to sign in. Choose My Chrome in "
+            "Settings › Access › Browser to use your own Chrome, where you are already signed in",
             {"app_id": app.id, "setting": "[browser] headless = false"},
         )
     # The owner signs in on the page; no model reads its view, which hides as a run's would.
@@ -222,7 +223,7 @@ def connections_router(ctx: ServerContext) -> APIRouter:
 
     @router.get("/plugins")
     async def list_plugins() -> PluginsView:
-        """The listings of the Connectors page, each with the ways Dot reaches its service; where each way stands is
+        """The listings of Connect apps, each with the ways Dot reaches its service; where each way stands is
         read from ``GET /connections`` and ``GET /mcp/servers``, and its step taken there."""
         return PluginsView(plugins=plugin_views())
 

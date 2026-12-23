@@ -1,5 +1,5 @@
 "NSCameraUsageDescription" = "Dot, fotoğraf ve video eklemek, belge taramak ve Mac’inin eşleştirme kodunu okumak için kamerayı kullanır. Bir görüşme sırasında Dot’a Göster’e dokunduğunda çektiğin fotoğraf Mac’ine ve sorunu yanıtlamak için o sohbette yanıtlayan yapay zekâ modeline gönderilir.";
-"NSMicrophoneUsageDescription" = "Dot, mesaj dikte ederken, Dot ile konuşurken veya eklemek için video kaydederken mikrofonu kullanır. Dikte, Ayarlar › Ses’teki seçimine bağlı olarak bu iPhone’da veya Mac’inde çalışır; Dot ile konuşurken sesin Mac’ine, oradan da Google’a gider.";
+"NSMicrophoneUsageDescription" = "Dot, mesaj dikte ederken, Dot ile konuşurken veya eklemek için video kaydederken mikrofonu kullanır. Dikte, Ayarlar › Ses’teki seçimine bağlı olarak bu iPhone’da veya Mac’inde çalışır; bir görüşme de bu iPhone’da duyulur; orada Google’ın sesini seçersen sesin Mac’in üzerinden Google’a gider.";
 "NSPhotoLibraryUsageDescription" = "Dot, eklemek için bir fotoğraf veya video seçtiğinde fotoğraf arşivini açar.";
 "NSCalendarsFullAccessUsageDescription" = "Dot, sen istediğinde ya da verdiğin bir iş gerektirdiğinde takvimlerini okur.";
 "NSLocationWhenInUseUsageDescription" = "Dot, Dot Next açıkken, sen istediğinde ya da verdiğin bir iş konumunu gerektirdiğinde bu iPhone’un nerede olduğuna bakar.";

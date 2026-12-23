@@ -276,7 +276,7 @@ def copied_from(copy: Path) -> SkillCopy | None:
 
 def copied_skill_names(skills: Sequence[Skill]) -> frozenset[str]:
     """The names of those of ``skills`` that are Dot's copies of another agent's: skills of its own folder whose marker
-    says so (:func:`copied_from`). Their Customize card marks them as imported, and so does the composer's menu (item
+    says so (:func:`copied_from`). Their Skills card marks them as imported, and so does the composer's menu (item
     477)."""
     return frozenset(
         skill.name for skill in skills if skill.source == HOME_SOURCE and copied_from(skill.root) is not None

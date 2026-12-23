@@ -66,7 +66,7 @@ LACKS_ANTHROPIC_KEY: str = "the Anthropic key ({name}) in AI services"
 LACKS_ANTHROPIC_MODEL: str = "an Anthropic model as [models] search"
 LACKS_ADDRESS: str = "a SearXNG address ([web] searxng_url in config.toml)"
 LACKS_SERVER: str = "the web-research server, which is off or did not start (Settings › Connect apps)"
-LACKS_BROWSER: str = "Dot's own browser (Settings › Browser)"
+LACKS_BROWSER: str = "Dot's own browser (Settings › Access › Browser)"
 # The words of a try: a search any engine answers.
 _TRY_QUERY: str = "Dot web search test"
 _TRY_RESULTS: int = 3

@@ -203,7 +203,7 @@ async def alike_refusal(store: Store, alike: TodoRecord) -> str:
     )
 
 
-# What the card on the Schedules page lists: what is to do or being done, and what was done or let go lately.
+# What the card on the Scheduled tasks page lists: what is to do or being done, and what was done or let go lately.
 _SHOWN: int = 50
 _SHOWN_ENDED_S: float = 14 * 86_400.0
 

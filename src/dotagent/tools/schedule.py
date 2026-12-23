@@ -356,7 +356,8 @@ def create_request(
 
 def schedule_made_event(record: ScheduleRecord, zone: ZoneInfo) -> JsonObject:
     """The ``schedule_made`` event payload for ``record`` as kept in ``zone`` (items 665 and 1178): its rhythm in words
-    from the cron, which the page reads as the Schedules page does, else its one time (``run_at``, which the page says
+    from the cron, which the page reads as the Scheduled tasks page does, else its one time (``run_at``, which the page
+    says
     in its language; ``when`` is the daemon's words, for the events written before), both of the schedule as it was
     kept."""
     return {

@@ -28,7 +28,7 @@ public enum ConnectAction: Sendable, Hashable {
 
 /// What Disconnect takes away, one each.
 public enum ConnectRemoval: Sendable, Hashable {
-    /// `DELETE /api/mcp/servers/{name}`: a server added on the Connectors page or from another agent of the Mac.
+    /// `DELETE /api/mcp/servers/{name}`: a server added on Connect apps or from another agent of the Mac.
     case server(String)
     /// `DELETE /api/vault`: 1Password's service account token.
     case vault

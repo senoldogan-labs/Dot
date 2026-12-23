@@ -1,6 +1,6 @@
 import XCTest
 
-/// Settings › System › Maintenance against a throwaway daemon (item 1790, `scripts/e2e_settings.sh`): the provider
+/// Settings › Maintenance against a throwaway daemon (item 1790, `scripts/e2e_settings.sh`): the provider
 /// programs' versions are read, and Continue after restart is switched off; the script reads `[agent] resume` on the
 /// daemon's side. Settings ends with its footnote and no row opens the web app. Skipped unless the script names the
 /// daemon (`DOTNEXT_E2E_HOST`, `DOTNEXT_E2E_KEY`).

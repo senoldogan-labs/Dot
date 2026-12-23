@@ -5343,7 +5343,8 @@ class RunManager:
         browser: BrowserSession = self._runtime.browser
         if not browser.config.remote_input:
             raise RunConflict(
-                "using the page from the screen is switched off: [browser] remote_input, in Settings › Browser",
+                "using the page from the screen is switched off: [browser] remote_input, in "
+                "Settings › Access › Browser",
                 {"run_id": run_id},
             )
         handle.gate.hold()

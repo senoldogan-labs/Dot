@@ -216,7 +216,7 @@ def _option(
 
 
 def _problem(exc: DotError) -> ProviderProblem:
-    """The kind of failure of a provider: the page sends a missing or refused key to Settings › Providers, and says
+    """The kind of failure of a provider: the page sends a missing or refused key to Settings › AI services, and says
     that the provider refused access, which a key does not change."""
     if isinstance(exc, MissingSecretError):
         return "no_key"
@@ -661,7 +661,7 @@ async def _palette(ctx: ServerContext, config: AppConfig) -> PaletteView:
         load_skills, config.skills, ctx.runtime.plugins.plugins, playbooks_dir()
     )
     imported: frozenset[str] = await asyncio.to_thread(copied_skill_names, catalog.skills)
-    # Each server's mark, the one its Customize tile wears (item 408): the composer's menus draw it as the page
+    # Each server's mark, the one its Connect apps tile wears (item 408): the composer's menus draw it as the page
     # does (items 447 and 477).
     marks: dict[str, ServiceMark | None] = {
         name: mark_of_service(service) if (service := service_of(server)) is not None else None

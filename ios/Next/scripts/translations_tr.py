@@ -127,7 +127,7 @@ TR: dict[str, str] = {
     "%@ in all": "toplam %@",
     "Not read yet": "Henüz okunmadı",
     "The Mac's load could not be read.": "Mac'in yükü okunamadı.",
-    # Item 2851: Settings › Unscheduled, what Dot keeps for the owner that no time or event starts, and who wrote it.
+    # Item 2851: Settings › Scheduled tasks › Unscheduled, what Dot keeps for the owner that no time or event starts, and who wrote it.
     "Unscheduled": "Zamanlanmamış",
     "Nothing unscheduled": "Zamanlanmamış bir şey yok",
     "Nothing waits on Dot's list and no objective is active.": "Dot'un listesinde bekleyen bir şey yok ve etkin bir hedef de yok.",
@@ -463,7 +463,6 @@ TR: dict[str, str] = {
     "Limits what Dot's commands can reach.": "Dot'un komutlarının erişebildiklerini sınırlar.",
     "Extra checker": "Ek denetçi",
     "TypeSafe checks the clicks and steps no rule knows.": "TypeSafe, hiçbir kuralın bilmediği tıklamaları ve adımları denetler.",
-    "Needs the TypeSafe key first: Settings › AI services.": "Önce TypeSafe anahtarı gerekir: Ayarlar › Yapay zekâ hizmetleri.",
     "Default (%@)": "Varsayılan (%@)",
     # Item 2215: the line a task's scope_add leaves in the chat, with Remove.
     "Scope added: %@": "Kapsam eklendi: %@",
@@ -689,7 +688,6 @@ TR: dict[str, str] = {
     "Nothing queued": "Sırada bir şey yok",
     "Nothing was heard. Try again.": "Hiçbir şey duyulmadı. Yeniden dene.",
     "Or write your own answer": "Ya da kendi yanıtını yaz",
-    "Pair this phone again in Settings.": "Bu telefonu Ayarlar'dan yeniden eşleştir.",
     "Paste image": "Görseli yapıştır",
     "Pin: Dot keeps a note of it": "İğnele: Dot bunu not eder",
     "Plan": "Plan",
@@ -1172,7 +1170,6 @@ TR: dict[str, str] = {
     "Type the Mac's address instead.": "Bunun yerine Mac'in adresini yaz.",
     "Update Dot on your Mac.": "Mac'indeki Dot'u güncelle.",
     "Update Dot on your Mac: this page needs a newer Dot.": "Mac'indeki Dot'u güncelle: bu sayfa daha yeni bir Dot gerektiriyor.",
-    "Updating or restarting Dot is done on the Mac: Settings › System.": "Dot'u güncellemek ya da yeniden başlatmak Mac'te yapılır: Ayarlar › Sistem.",
     "Usage": "Kullanım",
     "Use": "Kullan",
     "Use the iPhone's text size": "iPhone'un metin boyutunu kullan",
@@ -1764,7 +1761,6 @@ TR.update(
         "Doing now": "Şimdi yapıyor",
         "Dot comes to you": "Dot sana gelir",
         "Dot no longer works on its own.": "Dot artık kendi başına çalışmıyor.",
-        "Dot tells you on your phone and in the Watchers chat. Turn watchers on or off here. Edit their rules in Settings › Scheduled tasks › Watchers on your Mac.": "Dot sana telefonunda ve Watchers sohbetinde haber verir. İzleyicileri burada açıp kapat. Kurallarını düzenlemek için Mac'inde Ayarlar › Zamanlanmış görevler › İzleyiciler'i aç.",
         "Dot works on its own while the Mac is idle.": "Mac boştayken Dot kendi başına çalışır.",
         "Draft discarded.": "Taslak atıldı.",
         "Earlier today": "Bugün daha önce",
@@ -1826,7 +1822,6 @@ TR.update(
         "Subject": "Konu",
         "Take %@ off the list": "%@ öğesini listeden çıkar",
         "Taken off the list.": "Listeden çıkarıldı.",
-        "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac.": "Sabah özetini ve akşam değerlendirmesini buradaki düğmelerden açıp kapat. Çalışma zamanlarını değiştirmek için Mac'inde Ayarlar › Zamanlanmış görevler'i aç.",
         "This draft was answered elsewhere.": "Bu taslak başka bir yerde yanıtlandı.",
         "To %@": "Alıcı: %@",
         "To do": "Yapılacak",
@@ -2359,7 +2354,7 @@ TR.update(
 # T2 (item 2088): task models and the other-family check on the phone.
 TR.update({})
 
-# Vault on the phone (item 2118): the web's Settings › Vault words.
+# Vault on the phone (item 2118): the web's Settings › Access › Passwords words.
 TR.update(
     {
         "Vault": "Kasa",

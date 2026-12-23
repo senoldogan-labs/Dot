@@ -5,7 +5,8 @@ only tells: nothing is rolled back.
 What code runs is the commit of the checkout Dot runs from (``git rev-parse HEAD``), or its version when it is no git
 checkout (:func:`running_code`); the store keeps the last one checked (:data:`CODE_KEY`), written before the check
 starts, so that a check that brings the daemon down is not run again at every start. The checks are the doctor's quick
-ones (``run_quick_checks``, those Settings › Diagnostics shows: all of ``dotx doctor`` but its throwaway start of
+ones (``run_quick_checks``, those Settings › Maintenance › Diagnostics shows: all of ``dotx doctor`` but its throwaway
+start of
 Chrome); a required one that fails is told, and so are checks that could not run. The canary (``[health] canary``) is a
 research run of the main model at its lowest effort, in the chat "Dot'un sağlığı", that reads a file the check writes in
 the workspace and answers with the word in it; it must end done with that word within :data:`CANARY_TIMEOUT_S`, and one

@@ -21,7 +21,7 @@ struct NotesState: Sendable {
     let resting: Set<String>
 }
 
-/// Settings › Memory is one document grouped like the web. It still shows owner lines, proposals and trash,
+/// Settings › Access › Memory is one document grouped like the web. It still shows owner lines, proposals and trash,
 /// which use the same notes and editing tools.
 struct MemoryPage: View {
     @Environment(AppModel.self) private var model: AppModel
@@ -604,7 +604,7 @@ struct MemoryNewNoteSheet: View {
     }
 }
 
-/// Settings › Memory › Trash: the notes the owner forgot, the newest first, each with when it is deleted for good; a tap
+/// Settings › Access › Memory › Trash: the notes the owner forgot, the newest first, each with when it is deleted for good; a tap
 /// opens it to Restore (the web's Restore; Delete for good stays the Mac's).
 struct MemoryTrashPage: View {
     @Environment(AppModel.self) private var model: AppModel

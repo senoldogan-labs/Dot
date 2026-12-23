@@ -173,8 +173,8 @@ log = get_logger(__name__)
 
 class SearchKeys:
     """Whether the keys of the hosted rungs of web_search's ladder are set: Ollama's hosted search, the first rung when
-    [web] search_backend is auto, and the Anthropic relay. Found when the runtime is built, and again when Settings ›
-    Providers saves or removes one of them, which retires the provider's connector (:meth:`ModelRouter.on_retire`), so
+    [web] search_backend is auto, and the Anthropic relay. Found when the runtime is built, and again when Settings › AI
+    services saves or removes one of them, which retires the provider's connector (:meth:`ModelRouter.on_retire`), so
     that a key works from the next search and a removed one is no longer climbed to (item 558)."""
 
     def __init__(
@@ -199,7 +199,7 @@ class SearchKeys:
 
 async def _refresh_search_key(config: AppConfig, keys: SearchKeys, provider: str) -> None:
     """Read again whether the key of ``provider`` is set when its connector is retired (a key saved or removed in
-    Settings › Providers), if it is one of web_search's hosted rungs (:class:`SearchKeys`)."""
+    Settings › AI services), if it is one of web_search's hosted rungs (:class:`SearchKeys`)."""
     if provider == "ollama":
         keys.ollama = await asyncio.to_thread(optional_secret, config.providers.ollama.api_key_env) is not None
     elif provider == "anthropic":

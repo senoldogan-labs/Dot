@@ -987,14 +987,15 @@ async def update_memory_note(
     )
 
 
-# The kinds of the notes about the owner that Settings › Memory's "What Dot knows about you" lists, in its order.
+# The kinds of the notes about the owner that Settings › Access › Memory's "What Dot knows about you" lists, in its
+# order.
 ABOUT_OWNER_KINDS: tuple[NoteKind, ...] = ("profile", "fact")
 # The most notes about the owner it lists.
 _MOST_ABOUT_OWNER: int = 100
 
 
 class AboutOwner(FrozenModel):
-    """The notes about the owner that Settings › Memory shows at its head under the owner section
+    """The notes about the owner that Settings › Access › Memory shows at its head under the owner section
     (:data:`ABOUT_OWNER_KINDS`, each kind the one changed last first), and how many of them were saved while reading
     outside content and wait for the owner to say whether they are right (``to_check``)."""
 

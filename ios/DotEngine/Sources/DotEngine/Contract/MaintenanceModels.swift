@@ -1,6 +1,6 @@
 import Foundation
 
-// Settings › System › Maintenance (item 1790): the provider programs Dot starts on the Mac, and where the programs
+// Settings › Maintenance (item 1790): the provider programs Dot starts on the Mac, and where the programs
 // Dot updates stand. Whether interrupted tasks continue after a restart is `StatusView.resume`
 // (SettingsModels.swift), changed with `setResume`; a restart that waits for Dot to be idle is that view's
 // `restartPending`.

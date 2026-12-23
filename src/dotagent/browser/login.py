@@ -51,7 +51,8 @@ async def open_profile_for_login(profile: Path, url: str | None, channel: str = 
 
 
 async def open_sign_in_window(profile: Path, channel: str = DEFAULT_CHANNEL) -> asyncio.subprocess.Process:
-    """Open the profile in a normal Chrome window for Settings › Browser (item 344), which runs until the owner quits
+    """Open the profile in a normal Chrome window for Settings › Access › Browser (item 344), which runs until the owner
+    quits
     it. It runs in a session of its own, so that it stays open while the daemon stops or restarts (launchd ends the
     daemon's process group with it, and a Chrome killed so may lose the sign-ins it had not written yet); what Chrome
     writes goes nowhere. It takes DevTools on a random loopback port of its own (item 3447); a stale

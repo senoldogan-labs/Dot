@@ -267,7 +267,7 @@ struct SettingsStart: Equatable, Sendable {
     /// The debug scene opens Chat scrolled to its Reactions section (item 3566).
     var opensChatAtReactions: Bool = false
     let connectApps: ConnectAppsOpening
-    /// Opens the first skill's fold on Settings › Skills elsewhere, for its scene (item 3564).
+    /// Opens the first skill's fold on Settings › Skills, for its scene (item 3564).
     var opensSkillFold: Bool = false
     /// Opens the plugin gallery on the Installed filter, for its scene (item 3614).
     var showsInstalledPlugins: Bool = false

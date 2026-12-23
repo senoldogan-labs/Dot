@@ -1,6 +1,6 @@
 """What of an MCP server's address, arguments and failure is shown or logged (item 558). The owner may put a key in the
 path or the query of a URL, or in an argument of the command, and a server may print its token as it fails to start:
-the Connectors page, the status and the log say where a server is and why it failed without them."""
+Connect apps, the status and the log say where a server is and why it failed without them."""
 
 import re
 import shlex

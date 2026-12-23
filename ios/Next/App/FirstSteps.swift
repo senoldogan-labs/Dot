@@ -13,7 +13,7 @@ struct FirstStepRow: Identifiable, Equatable, Sendable {
 
     var title: String {
         switch id {
-        case "name": String(localized: "Tell Dot your name", comment: "Home first steps: the owner gives their name in Settings › General")
+        case "name": String(localized: "Tell Dot your name", comment: "Home first steps: the owner gives their name in Settings › Profile")
         case "passwords": String(localized: "Bring your passwords", comment: "Home first steps: import passwords into the vault")
         case "imessage": String(localized: "Reach Dot from iMessage", comment: "Home first steps: pair an iMessage handle in Settings › Channels")
         case "phone": String(localized: "Pair your phone", comment: "Home first steps: pair a phone in Settings › Devices")
@@ -116,7 +116,7 @@ struct FirstStepsCard: View {
 
     private func open(_ id: String) {
         let start: SettingsStart? = switch id {
-        case "name": SettingsStart(path: [.general], query: "", editsFirstSchedule: false, connectApps: .closed)
+        case "name": SettingsStart(path: [.profile], query: "", editsFirstSchedule: false, connectApps: .closed)
         case "passwords": SettingsStart(path: settingsTrail(.vault), query: "", editsFirstSchedule: false, connectApps: .closed)
         case "imessage": SettingsStart(path: [.channels], query: "", editsFirstSchedule: false, connectApps: .closed)
         case "phone": SettingsStart(path: [.mac], query: "", editsFirstSchedule: false, connectApps: .closed)
