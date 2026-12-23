@@ -98,7 +98,7 @@ async def test_a_code_is_traded_once_for_the_token(own_home: Path) -> None:
         key: str = paired.json()["token"]
         assert PHONE_KEY.match(key) and key != TOKEN
         again: httpx.Response = await client.post("/phone/pair", json={"code": code}, headers=phone)
-        assert again.status_code == 403 and "ask for a new one in Settings › Devices" in again.json()["message"]
+        assert again.status_code == 403 and "take a new one from Dot Pair" in again.json()["message"]
 
         # A wrong try gets one uniform refusal and leaves the code good.
         code = (await client.post("/phone/pairing", headers=signed)).json()["code"]
