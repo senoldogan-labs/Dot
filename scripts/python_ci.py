@@ -40,7 +40,7 @@ def affects_python_gate(path: str) -> bool:
         return True
     if path in _NOT_READ or path.startswith(_NOT_READ_UNDER):
         return False
-    # The Markdown at the root (README.md, ROADMAP.md, CHANGELOG.md, ...); one in a folder may be a skill Dot reads.
+    # The Markdown at the root (README.md, REVIEW.md, CHANGELOG.md, ...); one in a folder may be a skill Dot reads.
     return not ("/" not in path and path.endswith(".md"))
 
 

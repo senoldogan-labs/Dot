@@ -106,7 +106,7 @@ that it found none, and what it tried.
 
 - `uv.lock`
 - `docs/images/`
-- `ROADMAP.md`, `roadmap/`, `CHANGELOG.md`, `changes/` (check only that the entry matches the change)
+- `roadmap/`, `CHANGELOG.md`, `changes/` (check only that the entry matches the change)
 
 ## Always needs a human
 

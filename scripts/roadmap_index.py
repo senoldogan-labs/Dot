@@ -1,6 +1,6 @@
 """An index of the roadmap items from 459 on (item 1317): `roadmap/INDEX.md`, one row for each `roadmap/<n>.md`.
 
-ROADMAP.md holds the items up to 458 and stops there; the items after it are files of their own, with nothing to read
+The items up to 458 were one file, which history keeps; the items after it are files of their own, with nothing to read
 them by. This reads each file's `### <n>. <title>` line and its `**Status: ...**` line (the status, as far as its first
 clause, and the date in it) and writes a table, newest item first. It reads the files that exist and nothing else, so a
 branch that adds `roadmap/<n>.md` changes the table by one row, and the table does not depend on git.
@@ -40,7 +40,7 @@ HEADER: str = """# Roadmap index
 
 Every item that has a file here (456, and 459 on), newest first, made by `uv run python scripts/roadmap_index.py` from
 the `roadmap/<item>.md` files. Git does not keep this file (item 2570): run the script again to bring it up to date.
-Items up to 458 are in [ROADMAP.md](../ROADMAP.md).
+Items up to 458 were one file, ROADMAP.md, which history keeps ([roadmap/README.md](README.md) links it).
 
 | Item | Status | Date | Title |
 | ---- | ------ | ---- | ----- |
