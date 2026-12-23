@@ -68,6 +68,46 @@ func stopsFromItsRow(_ row: ThreadRow) -> Bool {
     chatHoldsWork(row) || (row.helpers ?? 0) > 0 || (row.background ?? []).contains { $0.kind == "helper" }
 }
 
+/// What Tasks reads of its own (item 3946). The home list holds it, as Tasks leaves the tree for every other root: what
+/// was read last stands at once when the owner comes back.
+struct TasksReads {
+    /// Set by a read (`take`) and by the owner's own change, which an answer already on its way must not undo.
+    var schedules: Loadable<[ScheduleView]> = .loading { didSet { schedulesAsked += 1 } }
+    var failsafe: Loadable<FailsafeState> = .loading { didSet { failsafeAsked += 1 } }
+    /// What the schedules were last read at; `nil` before the first read.
+    private(set) var schedulesReadAt: ActivityWake?
+    /// Counts of the reads asked for and the changes made since: an answer counts only while its own is the newest.
+    private(set) var schedulesAsked: Int = 0
+    private(set) var failsafeAsked: Int = 0
+
+    mutating func askSchedules() -> Int {
+        schedulesAsked += 1
+        return schedulesAsked
+    }
+
+    mutating func askFailsafe() -> Int {
+        failsafeAsked += 1
+        return failsafeAsked
+    }
+
+    /// The answer of the read `asked`. A failure leaves what an earlier read said. While nothing was read yet an older
+    /// answer is better than none, and the newer read still counts after it.
+    mutating func take(_ read: Loadable<[ScheduleView]>, asked: Int, at wake: ActivityWake) {
+        let held: Bool = schedules.value != nil
+        guard asked == schedulesAsked || !held else { return }
+        schedulesReadAt = wake
+        guard read.value != nil || !held else { return }
+        let newest: Int = schedulesAsked
+        schedules = read
+        schedulesAsked = newest
+    }
+
+    mutating func take(_ read: Loadable<FailsafeState>, asked: Int) {
+        guard asked == failsafeAsked, read.value != nil || failsafe.value == nil else { return }
+        failsafe = read
+    }
+}
+
 /// Tasks itself (item 3626): Dot at work now, each with Stop (item 3905), capped at two rows behind "Show N more" as the
 /// new chat's strip caps its own (item 3553), then recent chats. An empty section shows no heading; both empty is the
 /// empty state. The scheduled tasks stand between them (`TasksSchedules`). A row opens its chat under its owner. While Dot works, Stop everything stands at the foot. No waiting
@@ -75,22 +115,19 @@ func stopsFromItsRow(_ row: ThreadRow) -> Bool {
 struct TasksRoot: View {
     let bots: [Bot]
     let groups: [GroupChat]
+    @Binding var reads: TasksReads
     let open: (BotRoute) -> Void
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.dynamicTypeSize) private var textSize: DynamicTypeSize
     @State private var expanded: Set<String> = []
-    @State private var failsafe: Loadable<FailsafeState> = .loading
-    @State private var schedules: Loadable<[ScheduleView]> = .loading
-    /// What the schedules were last read at; `nil` before the first read.
-    @State private var schedulesReadAt: ActivityWake?
     /// The run asked to stop from here, by its chat: the button says so until the row has changed or the Mac refused.
     @State private var stopping: [String: String] = [:]
 
     var body: some View {
         let day: TodayDay = todayDay(bots: bots, groups: groups)
         VStack(alignment: .leading, spacing: Space.groupedGutter) {
-            let scheduled: Bool = !schedulesOnTasks(schedules.value ?? []).isEmpty
-            switch tasksEmpty(day, schedules: schedules) {
+            let scheduled: Bool = !schedulesOnTasks(reads.schedules.value ?? []).isEmpty
+            switch tasksEmpty(day, schedules: reads.schedules) {
             case nil: EmptyView()
             case .reading:
                 LoadingState(message: String(localized: "Reading your Mac…", comment: "Settings: a page waits for its first read"))
@@ -112,28 +149,28 @@ struct TasksRoot: View {
                     chats: day.working)
             }
             if let schedulesProblem {
-                FailureBanner(failure: schedulesProblem, retry: { Task { await readSchedules() } })
+                FailureBanner(failure: schedulesProblem, retry: { readSchedules() })
                     .environment(\.openDiagnosis, { model.open(place: .settings([.mac])) })
             } else if scheduled {
-                TasksSchedules(all: $schedules)
+                TasksSchedules(all: $reads.schedules)
             }
             if !day.recent.isEmpty {
                 GroupedSection(header: String(localized: "Recent chats", comment: "Tasks: the heading over the newest chats"), footer: nil) {
                     ForEach(day.recent) { chat in row(chat, line: stateLine(chat)) }
                 }
             }
-            if failsafe.value?.engaged == true {
-                EverythingStopped(failsafe: $failsafe)
+            if reads.failsafe.value?.engaged == true {
+                EverythingStopped(failsafe: $reads.failsafe)
             } else if !day.working.isEmpty {
-                StopEverythingButton(failsafe: $failsafe)
+                StopEverythingButton(failsafe: $reads.failsafe)
             }
         }
         .padding(.horizontal, Space.gutter).padding(.vertical, Space.s)
         .accessibilityElement(children: .contain).accessibilityIdentifier("home.tasks")
         // Read again when what works changes: a stop of everything pressed on the Mac ends the work of this page.
-        .task(id: day.working.map(\.id)) { await readFailsafe() }
+        .task(id: day.working.map(\.id)) { readFailsafe() }
         // Read as the page comes and again on what the Mac tells, as the page of all is (item 3662).
-        .task(id: ActivityWake(heard: model.heard, live: model.transport == .up)) { await readSchedules() }
+        .task(id: ActivityWake(heard: model.heard, live: model.transport == .up)) { readSchedules() }
         // A stop the Mac refused may be pressed again; opening the chat says why it did not go.
         .onChange(of: model.refusedDoings) { _, refused in
             for doing in refused { stopping[doing.thread] = nil }
@@ -142,25 +179,33 @@ struct TasksRoot: View {
 
     /// Why the scheduled tasks could not be read at all.
     private var schedulesProblem: SettingsFailure? {
-        if case .failed(let failure) = schedules { failure } else { nil }
+        if case .failed(let failure) = reads.schedules { failure } else { nil }
     }
 
-    /// A read that fails after one that went leaves what that one said.
-    private func readFailsafe() async {
-        let read: Loadable<FailsafeState> = await model.read { api throws(DaemonRequestError) in try await api.failsafe() }
-        guard !Task.isCancelled, read.value != nil || failsafe.value == nil else { return }
-        failsafe = read
-    }
+    // The two reads run in tasks of their own (item 3946). From Settings, Tasks comes into the tree while the system still
+    // changes the tab, and the system cancels the page's own task then and starts it no second time.
 
-    private func readSchedules() async {
-        let wake: ActivityWake = ActivityWake(heard: model.heard, live: model.transport == .up)
-        if let schedulesReadAt, schedulesReadAt != wake {
-            guard await ActivityWake.settled() else { return }
+    private func readFailsafe() {
+        let reads: Binding<TasksReads> = $reads
+        let asked: Int = reads.wrappedValue.askFailsafe()
+        Task {
+            let read: Loadable<FailsafeState> = await model.read { api throws(DaemonRequestError) in try await api.failsafe() }
+            reads.wrappedValue.take(read, asked: asked)
         }
-        let read: Loadable<[ScheduleView]> = await model.read { api throws(DaemonRequestError) in try await api.schedules() }
-        guard !Task.isCancelled else { return }
-        schedulesReadAt = wake
-        if read.value != nil || schedules.value == nil { schedules = read }
+    }
+
+    private func readSchedules() {
+        let reads: Binding<TasksReads> = $reads
+        let wake: ActivityWake = ActivityWake(heard: model.heard, live: model.transport == .up)
+        let settles: Bool = reads.wrappedValue.schedulesReadAt.map { $0 != wake } ?? false
+        let asked: Int = reads.wrappedValue.askSchedules()
+        Task {
+            if settles {
+                guard await ActivityWake.settled(), reads.wrappedValue.schedulesAsked == asked else { return }
+            }
+            let read: Loadable<[ScheduleView]> = await model.read { api throws(DaemonRequestError) in try await api.schedules() }
+            reads.wrappedValue.take(read, asked: asked, at: wake)
+        }
     }
 
     /// One capped section: two rows, the rest behind "Show N more".
