@@ -1079,9 +1079,15 @@ final class FakeProtocol: URLProtocol, @unchecked Sendable {
         if (method == "POST" && url.path == "/api/attachments") || (method == "PUT" && url.path == "/api/attachments/stream"), found.holdUploads { return }
         let respond: @Sendable () -> Void = { [self] in
             DispatchQueue.global().async { [self] in
-                let reply: FakeDaemon.Reply =
-                    found.fate(method: method, path: url.path, query: query, body: body, authorization: request.value(forHTTPHeaderField: "Authorization"))
-                    ?? found.reply(method: method, path: url.path, query: query, body: body)
+                // A request cancelled before its answer is worked out takes nothing from the daemon (item 3978):
+                // the check and the answer are one step, so `stopLoading` cannot slip between them and leave a
+                // taken ask in a response nobody reads.
+                let reply: FakeDaemon.Reply? = state.withLock {
+                    guard !stopped else { return nil }
+                    return found.fate(method: method, path: url.path, query: query, body: body, authorization: request.value(forHTTPHeaderField: "Authorization"))
+                        ?? found.reply(method: method, path: url.path, query: query, body: body)
+                }
+                guard let reply else { return }
                 if isStopped { return }
                 if reply.lost {
                     client?.urlProtocol(self, didFailWithError: URLError(found.offline ? .notConnectedToInternet : .networkConnectionLost))

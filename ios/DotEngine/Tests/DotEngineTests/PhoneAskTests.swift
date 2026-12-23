@@ -147,14 +147,23 @@ final class PhoneAskTests: XCTestCase {
         daemon.pushRaw("ready\r\ndata: {}\r", thread: nil)
         daemon.pushRaw("\n\r\n", thread: nil)
         try await daemonState(daemon, "the notice's answer") { $0.phoneAnswers["ask_live"] != nil }
+        // One more fetch finds nothing and ends. Left under way it was cut off by the background, and could still be
+        // handed the next ask by the fake daemon (item 3978).
+        let deadline: Date = Date().addingTimeInterval(10)
+        while await asks.fetching, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        let fetching: Bool = await asks.fetching
+        XCTAssertFalse(fetching, "the fetch after the answer ends")
 
         await engine.supervisor.enterBackground()
         try await daemonState(daemon, "the list request is cancelled") { $0.openStreams == 0 }
         let running: Bool = await asks.running
         XCTAssertFalse(running)
         daemon.queueAsk(#"{"id":"ask_back","kind":"location"}"#)
+        let fetchesBeforeForeground: Int = daemon.count("GET", "/api/phone/asks/next")
         await engine.supervisor.enterForeground()
-        try await daemonState(daemon, "the foreground fetch's answer") { $0.phoneAnswers["ask_back"] != nil }
+        try await daemonState(daemon, "the foreground fetch's answer") {
+            $0.phoneAnswers["ask_back"] != nil && $0.count("GET", "/api/phone/asks/next") > fetchesBeforeForeground
+        }
         let requests = daemon.requests.filter { $0.path == "/api/phone/asks/next" }
         XCTAssertFalse(requests.isEmpty)
         XCTAssertTrue(requests.allSatisfy { $0.query["now"] == "1" }, "the negotiated stream never starts a long poll")
