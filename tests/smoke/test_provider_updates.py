@@ -435,7 +435,12 @@ async def test_cargo_is_not_started_below_settings_of_others(mac: Mac, temporary
     in_the_way: Path = temporary / ".cargo" / "config.toml"
     _marked(in_the_way, temporary / "ran")
     state: UpdatesState = await _check(mac, NEWER, None)
-    _, told = await _install(mac, state, True)
+    after, told = await _install(mac, state, True)
     assert [outcome.result for outcome in told] == ["updated", "updated", "failed"]
     assert str(in_the_way) in told[2].detail
+    # A start that was refused is told as not started, and the line says the version is not tried again until a newer
+    # one is out, as it is recorded as failed all the same (item 3988).
+    assert "was not started" in told[2].detail and "did not finish" not in told[2].detail
+    assert told[2].line.endswith("0.2.0 is not tried again until a newer version is out.")
+    assert after.programs[2].failed_version == "0.2.0"
     assert all("firecrawl-local" not in line for line in mac.log.read_text(encoding="utf-8").splitlines())

@@ -232,7 +232,7 @@ from dotagent.core.outcomes import (
     url_shows,
 )
 from dotagent.core.secret_forms import forget_forms
-from dotagent.core.text import KNOWN_SECRET_MIN_CHARS, truncate_middle
+from dotagent.core.text import KNOWN_SECRET_MIN_CHARS, SECRET_MASK, truncate_middle
 from dotagent.core.types import JsonObject
 from dotagent.desktop.call_stop import WorkerStop
 from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
@@ -3463,10 +3463,12 @@ class BrowserSession:
         async with self._locked(thread_id) as thread:
             tab: Tab = await self._current_tab(thread)
 
-            def shown_as(url: str) -> str:
-                return self.held_back(thread_id, hidden_address(url) if hide_secrets else url)
-
             async def read() -> list[str]:
+                held: Held = self._held(thread_id)
+
+                def shown_as(url: str) -> str:
+                    return self.held_back(thread_id, hidden_address(url) if hide_secrets else url, held=held)
+
                 return call_lines(list(tab.calls), needle, len(tab.calls), shown_as)
 
             # Under the URL rules, as every read of a tab is (item 554).
@@ -3482,17 +3484,20 @@ class BrowserSession:
         async with self._locked(thread_id) as thread:
             tab: Tab = await self._current_tab(thread)
 
-            def shown_as(url: str) -> str:
-                return self.held_back(thread_id, url)
-
             async def read() -> list[str]:
+                held: Held = self._held(thread_id)
+
+                def shown_as(url: str) -> str:
+                    return self.held_back(thread_id, url, held=held)
+
                 return console_lines(list(tab.console), level, len(tab.console), shown_as, hide_secrets)
 
             # Under the URL rules, as every read of a tab is (item 554).
             lines: list[str] = await self._read_held(tab, read)
+            held = self._held(thread_id)
             return first_matches(
-                self.held_back(thread_id, tab.page.url),
-                [self.held_back(thread_id, line) for line in lines],
+                self.held_back(thread_id, tab.page.url, held=held),
+                [self.held_back(thread_id, line, held=held) for line in lines],
                 limit,
                 len(tab.console) == tab.console.maxlen,
             )
@@ -3561,9 +3566,12 @@ class BrowserSession:
                     {"number": number, "calls": len(tab.calls)},
                 )
             answer: str = await self._read_held(tab, lambda: answer_text(call, hide_secrets))
-            text: str = self.held_back(thread_id, answer)
+            held: Held = self._held(thread_id)
+            text: str = self.held_back(thread_id, answer, held=held)
             address: str = hidden_address(call.url) if hide_secrets else call.url
-            return TextView(url=self.held_back(thread_id, address), text=text, offset=0, total_chars=len(text))
+            return TextView(
+                url=self.held_back(thread_id, address, held=held), text=text, offset=0, total_chars=len(text)
+            )
 
     async def extract(
         self, thread_id: str, records: str, fields: dict[str, str], limit: int, hide_secrets: bool
@@ -3576,8 +3584,9 @@ class BrowserSession:
             found: ExtractedRecords = await self._read_held(
                 tab, lambda: extract_records(tab.page, records, fields, limit, hide_secrets)
             )
-            url: str = self.held_back(thread_id, tab.page.url)
-            text: str = self.held_back(thread_id, render_records(url, found))
+            held: Held = self._held(thread_id)
+            url: str = self.held_back(thread_id, tab.page.url, held=held)
+            text: str = self.held_back(thread_id, render_records(url, found), held=held)
             return TextView(url=url, text=text, offset=0, total_chars=len(text))
 
     @property
@@ -4980,12 +4989,14 @@ class BrowserSession:
         browser tools shows."""
         return frozenset(self._vault_values.get(thread_id, ()))
 
-    def held_back(self, thread_id: str, text: str) -> str:
+    def held_back(self, thread_id: str, text: str, *, held: Held | None = None) -> str:
         """``text`` without what no result of the thread's browser tools shows: the values filled into its pages from
         the password manager (item 493), and the cookies of the sites its scripts ran in, long enough to be a session
         (item 533): a script that read them, or wrote one into a page or an address, may not hand them to the model.
-        Everything the tools hand to a model, or to a judge, goes through here."""
-        return masked_each(text, self._held(thread_id))
+        Everything the tools hand to a model, or to a judge, goes through here. A batch of texts masked in one go
+        passes the ``held`` it read once (:meth:`_held`), so the secrets Dot holds are read once for the batch and
+        not once a line (item 3988)."""
+        return masked_each(text, self._held(thread_id) if held is None else held)
 
     def _held(self, thread_id: str) -> Held:
         filled: Collection[str] = self._vault_values.get(thread_id, ())
@@ -4997,13 +5008,14 @@ class BrowserSession:
             for value in known_secrets(filled=True)
             if len(value) >= KNOWN_SECRET_MIN_CHARS and value not in filled and value not in cookies
         )
-        return ((filled, MASK), (cookies, HIDDEN_VALUE), (others, "***"))
+        return ((filled, MASK), (cookies, HIDDEN_VALUE), (others, SECRET_MASK))
 
-    def _held_back_cut(self, thread_id: str, text: str, most: int) -> str:
+    def _held_back_cut(self, thread_id: str, text: str, most: int, *, held: Held | None = None) -> str:
         """:meth:`held_back` of a ``text`` that was cut short in the page, at most ``most`` characters of it, with no
         part of a value left where it was cut (:func:`cut_masked`)."""
-        longest: int = max(longest_form(values) for values, _ in self._held(thread_id))
-        return cut_masked(text, lambda part: self.held_back(thread_id, part), longest, most)
+        held = self._held(thread_id) if held is None else held
+        longest: int = max(longest_form(values) for values, _ in held)
+        return cut_masked(text, lambda part: masked_each(part, held), longest, most)
 
     def holds_back(self, thread_id: str) -> bool:
         """Whether anything is held back from the thread's results (:meth:`held_back`)."""
@@ -5152,8 +5164,9 @@ class BrowserSession:
             finally:
                 tab.page.remove_listener("request", seen)
             told: str | None = _TAB_OPENING if surprise is None and opening else surprise
+            masked: Held = self._held(thread_id)
             lines: tuple[str, ...] = tuple(
-                self.held_back(thread_id, line if count == 1 else f"{line} (×{count})")
+                self.held_back(thread_id, line if count == 1 else f"{line} (×{count})", held=masked)
                 for line, count in sent.most_common(_SENT_LINES)
             )
             if sent:
@@ -5164,12 +5177,12 @@ class BrowserSession:
                 )
             return ScriptRun(
                 end=end,
-                text=self._held_back_cut(thread_id, text, SCRIPT_VALUE_CHARS)
+                text=self._held_back_cut(thread_id, text, SCRIPT_VALUE_CHARS, held=masked)
                 if cut
-                else self.held_back(thread_id, text),
+                else self.held_back(thread_id, text, held=masked),
                 cut=cut,
-                url=self.held_back(thread_id, current.page.url),
-                surprise=None if told is None else self.held_back(thread_id, told),
+                url=self.held_back(thread_id, current.page.url, held=masked),
+                surprise=None if told is None else self.held_back(thread_id, told, held=masked),
                 seconds=seconds,
                 sent=lines,
                 stopped_presses=self._stopped_in(thread) - stopped_before,
