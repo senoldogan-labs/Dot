@@ -32,6 +32,26 @@ final class ActivityWordsTests: XCTestCase {
         XCTAssertNil(activityConnectionFailure([:]))
     }
 
+    /// Item 3696: what keeps Add from working is named, and an account signed in meanwhile lets the same words through.
+    func testAWatchersFormNamesWhatItStillNeeds() {
+        func asked(_ kind: String, name: String, account: String, words: String, action: String) -> WatcherRequest {
+            WatcherRequest(name: name, kind: kind, enabled: true, account: account, words: words, minutes: 5, action: action, goal: "", check: "")
+        }
+        func offered(github: Bool) -> WatcherOptions {
+            WatcherOptions(accounts: [], github: github, minutes: [:], tellsPerHour: 1, runsPerHour: 1, looking: true)
+        }
+        let mail: WatcherRequest = asked("mail", name: "Bank", account: "", words: "a payment", action: "tell")
+        XCTAssertEqual(watcherLack(mail, options: nil), .unreadAccounts)
+        XCTAssertEqual(watcherLack(mail, options: offered(github: false)), .account)
+        XCTAssertNil(watcherLack(asked("mail", name: "Bank", account: "a@b.c", words: "a payment", action: "tell"), options: offered(github: false)))
+        XCTAssertEqual(watcherLack(asked("mail", name: "Bank", account: "a@b.c", words: "", action: "tell"), options: nil), .words)
+        XCTAssertEqual(watcherLack(asked("github", name: "Bank", account: "", words: "", action: "tell"), options: offered(github: false)), .gitHub)
+        XCTAssertNil(watcherLack(asked("github", name: "Bank", account: "", words: "", action: "tell"), options: offered(github: true)))
+        XCTAssertEqual(watcherLack(asked("calendar", name: "Bank", account: "a@b.c", words: "", action: "run"), options: nil), .goal)
+        XCTAssertEqual(watcherLack(asked("check", name: "", account: "", words: "", action: "tell"), options: nil), .name)
+        XCTAssertEqual(watcherLack(asked("check", name: "Bank", account: "", words: "", action: "tell"), options: nil), .check)
+    }
+
     func testAnAgentsProfileShowsOnlyItsOwnWork() {
         let all: ActivityView = ActivityView(
             waiting: [], working: [row(kind: "run", section: "working", href: "", runId: "a", actor: "agt_scout")],
