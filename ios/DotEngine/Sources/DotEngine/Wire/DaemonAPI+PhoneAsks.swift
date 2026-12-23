@@ -79,6 +79,9 @@ public actor PhoneAskLoop {
 
     public var running: Bool { mode != nil }
 
+    /// Whether a request for an ask is under way; on a quiet stream it ends once nothing waits.
+    var fetching: Bool { loop != nil }
+
     public func start() { activate(.legacy) }
 
     func streamOpened(_ connection: Int, quiet: Bool) { activate(.stream(connection: connection, quiet: quiet)) }
@@ -126,9 +129,10 @@ public actor PhoneAskLoop {
             noticed = false
             do {
                 let ask: PhoneAsk? = try await api.nextAsk(waiting: !quiet)
-                guard !Task.isCancelled, token == generation else { return }
+                // The daemon hands an ask out once: one that arrived as a stop came is answered, not dropped (item 3978).
                 if let ask { take(ask) }
-                else if quiet, !noticed { return }
+                guard !Task.isCancelled, token == generation else { return }
+                if ask == nil, quiet, !noticed { return }
                 attempt = 0
             } catch {
                 if Task.isCancelled || token != generation { return }
