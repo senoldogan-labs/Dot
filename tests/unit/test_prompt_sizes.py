@@ -72,6 +72,14 @@ def test_the_opaque_state_of_each_wire_format_is_counted(block: JsonObject) -> N
     assert estimate_tokens([_replayed(said, (block,), "a:b")], (), "a:b") == 1_000 + estimate_tokens([said], (), "a:b")
 
 
+def test_thinking_is_counted_only_for_the_model_that_wrote_it() -> None:
+    # Item 3989: the codecs send another model's thinking to nobody, so it takes no room in its prompt.
+    said: Message = assistant_message("Ok", "t" * 3_200, ()).model_copy(update={"thinking_origin": "anthropic:claude"})
+    assert estimate_tokens([said], (), "anthropic:claude") == estimate_tokens([said], (), _OPENAI) + 1_000
+    legacy: Message = said.model_copy(update={"thinking_origin": None})
+    assert estimate_tokens([legacy], (), _OPENAI) == estimate_tokens([said], (), _OPENAI)
+
+
 def test_the_state_a_call_carries_is_counted_for_the_model_that_sent_it() -> None:
     call: ToolCall = ToolCall(
         id="c1", name="shell", arguments={}, extra={"thought_signature": "s" * 3_200}, extra_origin="google:gemini"

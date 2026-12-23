@@ -223,7 +223,7 @@ async def test_a_compaction_above_the_summary_point_but_inside_the_window_is_kep
     # inside the window (10,000). The summary is already paid for, so the run keeps it and goes on.
     agent, events, written = _fit_agent(9_000, monkeypatch)
     current, estimated, ledger = await _fit_context(
-        agent, _fit_history(), system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW
+        agent, _fit_history(), system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW, "ollama:qwen"
     )
     assert 8_500 < estimated <= _FIT_WINDOW
     assert current[0].content.startswith("nnn")
@@ -232,10 +232,33 @@ async def test_a_compaction_above_the_summary_point_but_inside_the_window_is_kep
     assert written == [current]
 
 
+async def test_a_routed_step_is_weighed_for_the_model_it_goes_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Item 3989: the run's own opaque state is not sent to a routed model, so it does not compact its step; the
+    # routed model's own state is sent, so it does.
+    agent, events, _written = _fit_agent(4_000, monkeypatch)
+    opaque: Message = assistant_message("Read.", None, ()).model_copy(
+        update={"raw": ({"type": "thinking", "signature": "s" * 40_000},), "raw_origin": "ollama:qwen"}
+    )
+    history: list[Message] = [user_message("Go on.", ()), opaque, user_message("More.", ())]
+    _current, estimated, ledger = await _fit_context(
+        agent, history, system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW, "helper:model"
+    )
+    assert estimated < 100
+    assert ledger.compactions == 0
+    assert events == []
+    own: list[Message] = [history[0], opaque.model_copy(update={"raw_origin": "helper:model"}), history[2]]
+    _current, _estimated, ledger = await _fit_context(
+        agent, own, system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW, "helper:model"
+    )
+    assert ledger.compactions == 1
+
+
 async def test_a_compaction_still_over_the_window_stops_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
     agent, events, written = _fit_agent(11_000, monkeypatch)
     with pytest.raises(ContextTooSmallError, match="does not fit"):
-        await _fit_context(agent, _fit_history(), system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW)
+        await _fit_context(
+            agent, _fit_history(), system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW, "ollama:qwen"
+        )
     assert events == ["compacting"]
     assert written == []
 
@@ -248,7 +271,7 @@ async def test_a_compaction_kept_above_the_summary_point_is_not_followed_by_anot
     agent, events, written = _fit_agent(9_000, monkeypatch)
     system: Message = system_message("System.")
     current, estimated, ledger = await _fit_context(
-        agent, _fit_history(), system, (), 1.0, new_ledger("Go on."), _FIT_WINDOW
+        agent, _fit_history(), system, (), 1.0, new_ledger("Go on."), _FIT_WINDOW, "ollama:qwen"
     )
     assert 8_500 < estimated <= _FIT_WINDOW
     assert ledger.compactions == 1
@@ -259,7 +282,7 @@ async def test_a_compaction_kept_above_the_summary_point_is_not_followed_by_anot
         assistant_message("Next.", None, ()),
         user_message("s" * round(100 * CHARS_PER_TOKEN), ()),
     ]
-    kept, again, ledger = await _fit_context(agent, same, system, (), 1.0, ledger, _FIT_WINDOW)
+    kept, again, ledger = await _fit_context(agent, same, system, (), 1.0, ledger, _FIT_WINDOW, "ollama:qwen")
     assert 8_500 < again <= _FIT_WINDOW
     assert kept == same
     assert ledger.compactions == 1
@@ -272,7 +295,7 @@ async def test_a_compaction_kept_above_the_summary_point_is_not_followed_by_anot
         assistant_message("More.", None, ()),
         user_message("g" * round(1_500 * CHARS_PER_TOKEN), ()),
     ]
-    after, smaller, ledger = await _fit_context(agent, grown, system, (), 1.0, ledger, _FIT_WINDOW)
+    after, smaller, ledger = await _fit_context(agent, grown, system, (), 1.0, ledger, _FIT_WINDOW, "ollama:qwen")
     assert smaller < 8_500
     assert after[0].content.startswith("nnn")
     assert ledger.compactions == 2
@@ -296,7 +319,9 @@ async def test_a_message_to_the_run_ends_a_summary_under_way_and_changes_nothing
 
     monkeypatch.setattr(loop, "_compact", compact)
     fitting = asyncio.create_task(
-        _fit_context(agent, _fit_history(), system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW)
+        _fit_context(
+            agent, _fit_history(), system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW, "ollama:qwen"
+        )
     )
     await writing.wait()
     agent.inbox.put_nowait(UserInput(text="Leave it.", files=(), question_id=None, vouches=True, said="Leave it."))
@@ -373,7 +398,7 @@ async def test_a_large_window_writer_is_asked_for_a_summary_the_small_run_can_ho
     # Item 3750: the limit came from the writer's window alone (1,500 words), nearly a sixth of this run's.
     agent, events, limits = _compacting_agent(monkeypatch, _summary)
     _, estimated, _ = await _fit_context(
-        agent, _long_run(), system_message("System."), (), 1.0, new_ledger("Go on."), _SMALL_WINDOW
+        agent, _long_run(), system_message("System."), (), 1.0, new_ledger("Go on."), _SMALL_WINDOW, "ollama:qwen"
     )
     assert limits == [1_200]
     assert events[0]["method"] == "model"
@@ -386,7 +411,7 @@ async def test_a_summary_too_large_for_the_window_gives_way_to_the_newest_messag
     # Words within the limit, but long ones: the note with them does not fit, and the run went down with it.
     agent, events, _ = _compacting_agent(monkeypatch, lambda words: _summary(words // 2).replace("word", "w" * 100))
     current, estimated, ledger = await _fit_context(
-        agent, _long_run(), system_message("System."), (), 1.0, new_ledger("Go on."), _SMALL_WINDOW
+        agent, _long_run(), system_message("System."), (), 1.0, new_ledger("Go on."), _SMALL_WINDOW, "ollama:qwen"
     )
     assert events[0]["method"] == "mechanical"
     assert "did not fit beside the newest messages" in str(events[0]["problem"])
@@ -422,7 +447,7 @@ async def test_a_summary_that_invents_a_path_is_written_once_more(
 
     agent.runtime.router.complete = complete
     current, _, _ = await _fit_context(
-        agent, _long_run(), system_message("System."), (), 1.0, new_ledger("Go on."), _SMALL_WINDOW
+        agent, _long_run(), system_message("System."), (), 1.0, new_ledger("Go on."), _SMALL_WINDOW, "ollama:qwen"
     )
     assert len(asked) == 2
     assert _INVENTED in asked[1].messages[1].content and _INVENTED not in asked[1].messages[0].content
@@ -444,7 +469,7 @@ async def test_a_long_message_after_a_long_answer_is_kept_and_the_answer_summari
         said,
     ]
     current, estimated, _ = await _fit_context(
-        agent, history, system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW
+        agent, history, system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW, "ollama:qwen"
     )
     assert current[1:] == [said]
     assert estimated < _FIT_WINDOW
@@ -458,7 +483,9 @@ async def test_a_first_message_far_over_a_small_window_is_refused_before_it_is_s
     # Nothing older stands to be summarised. The estimate runs high, so a message only a little over is still sent.
     agent, events, _ = _fit_agent(1_000, monkeypatch)
     history: list[Message] = [user_message("u" * round(tokens * CHARS_PER_TOKEN), ())]
-    fitting = _fit_context(agent, history, system_message("System."), (), 1.0, new_ledger("Go on."), window)
+    fitting = _fit_context(
+        agent, history, system_message("System."), (), 1.0, new_ledger("Go on."), window, "ollama:qwen"
+    )
     if refused:
         with pytest.raises(ContextTooSmallError, match="send a shorter message"):
             await fitting
