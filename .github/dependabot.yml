@@ -16,6 +16,13 @@ updates:
     groups:
       python:
         patterns: ["*"]
+    # Item 3943: two major steps are left to a person, so that they do not hold back the rest of the group. croniter 8
+    # moves when some schedules fire; PyObjC 13 does not load on the Intel runners, where pyproject.toml holds it below.
+    ignore:
+      - dependency-name: "croniter"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "pyobjc-*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
