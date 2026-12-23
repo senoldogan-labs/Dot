@@ -1,5 +1,4 @@
 import DotEngine
-import ImageIO
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -119,7 +118,7 @@ final class ShareModel {
                 // A picture first: a photo is handed over as a file's address too, which is no page to read.
                 if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                     if found.pictures.count < maxPictures {
-                        found.pictures.append(try await jpeg(from: try await pictureData(provider)))
+                        found.pictures.append(try await jpeg(from: try await picture(provider)))
                     }
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                     guard let url: URL = try await provider.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL else {
@@ -276,39 +275,20 @@ func refusal(_ code: Int) -> ShareProblem {
     }
 }
 
-/// The bytes of the picture `provider` shares, read on the main actor that owns the provider.
+/// The picture `provider` shares, on the main actor that owns the provider; a file's is not read here.
 @MainActor
-private func pictureData(_ provider: NSItemProvider) async throws -> Data {
-    let item: NSSecureCoding? = try await provider.loadItem(forTypeIdentifier: UTType.image.identifier)
-    switch item {
-    case let url as URL:
-        return try Data(contentsOf: url)
-    case let data as Data:
-        return data
-    case let picture as UIImage:
-        guard let png: Data = picture.pngData() else { throw CocoaError(.fileReadCorruptFile) }
-        return png
-    default:
-        throw CocoaError(.fileReadCorruptFile)
+private func picture(_ provider: NSItemProvider) async throws -> SharedPicture {
+    switch try await provider.loadItem(forTypeIdentifier: UTType.image.identifier) {
+    case let url as URL: .file(url)
+    case let data as Data: .data(data)
+    case let image as UIImage: .drawn(image)
+    default: throw CocoaError(.fileReadCorruptFile)
     }
 }
 
-/// `data` as a JPEG at most `pictureSide` pixels on its longer side, upright. ImageIO makes the small picture without
-/// opening the whole one (a 48 MP photo opened takes some 195 MB, past what a share extension may hold), off the main
-/// actor so that the sheet stays live; throws when it is no picture the phone can read.
-private func jpeg(from data: Data) async throws -> Data {
-    try await Task.detached(priority: .userInitiated) {
-        guard let source: CGImageSource = CGImageSourceCreateWithData(data as CFData, nil) else { throw CocoaError(.fileReadCorruptFile) }
-        let options: [CFString: Any] = [
-            kCGImageSourceThumbnailMaxPixelSize: pictureSide,
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-        ]
-        guard let small: CGImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
-        guard let jpeg: Data = UIImage(cgImage: small).jpegData(compressionQuality: 0.85) else { throw CocoaError(.fileWriteUnknown) }
-        return jpeg
-    }.value
+/// `picture` as it is sent, made small off the main actor so that the sheet stays live.
+private func jpeg(from picture: SharedPicture) async throws -> Data {
+    try await Task.detached(priority: .userInitiated) { try picture.jpeg(longest: pictureSide) }.value
 }
 
 struct ShareView: View {
