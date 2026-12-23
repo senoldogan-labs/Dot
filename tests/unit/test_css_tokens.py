@@ -380,7 +380,7 @@ def test_the_faces_have_unchanged_urls_and_accompanying_licences() -> None:
         assert (folder / face).stat().st_size > 10_000, face
         assert f'url("../fonts/{face}")' in app, face
     for licence in ("LICENSE-Inter.txt", "LICENSE-GeistMono.txt"):
-        assert "SIL Open Font License" in (_FONTS / licence).read_text(encoding="utf-8"), licence
+        assert "SIL Open Font License" in (ASSET_DIR / "fonts" / licence).read_text(encoding="utf-8"), licence
 
 
 def test_the_content_security_policy_lets_the_page_load_its_own_fonts() -> None:

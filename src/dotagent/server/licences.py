@@ -1,7 +1,7 @@
 """What Settings › System › Open source licences shows (item 371), read from what is really there: the Python packages
-installed beside the daemon with the licence their metadata names, the notices that come with Dot's pages (fonts,
-icons, and the code taken from other projects, whose copyright the MIT licence asks Dot to keep), and the tools Dot
-uses when they are on this Mac, found or not."""
+installed beside the daemon with the licence their metadata names, the notices that come with Dot's own files
+(fonts, icons, and the code taken from other projects, whose copyright the MIT licence asks Dot to keep), and the tools
+Dot uses when they are on this Mac, found or not."""
 
 import shutil
 from collections.abc import Sequence
@@ -11,9 +11,11 @@ from urllib.parse import urlsplit
 
 from dotagent.core.types import FrozenModel
 from dotagent.server.diagnostics import shown_path
+from dotagent.server.shared_assets import ASSET_DIR
 
-# Where the pages and their notices are, beside this module.
-_PAGES: Path = Path(__file__).resolve().parent / "static"
+# Where notices stand beside what they cover: the fonts and logos the daemon serves by itself, and the web interface,
+# which may be gone.
+_NOTICED: tuple[Path, ...] = (ASSET_DIR, Path(__file__).resolve().parent / "static")
 # The labels of a Project-URL that name the page a package is known by.
 _HOME_LABELS: frozenset[str] = frozenset({"homepage", "home", "source", "source code", "repository", "github"})
 # A licence field that holds the whole text gives its first line, cut to this many characters.
@@ -31,7 +33,7 @@ class PackageLicence(FrozenModel):
 
 
 class BundledNotice(FrozenModel):
-    """A notice that comes with Dot's pages: what it covers, where it is under the pages, and its words."""
+    """A notice that comes with Dot's files: what it covers, where it is under their folder, and its words."""
 
     name: str
     path: str
@@ -163,22 +165,23 @@ def installed_packages() -> tuple[PackageLicence, ...]:
 
 
 def notice_name(relative: Path) -> str:
-    """What a notice of the pages covers, from where it is: what follows ``LICENSE-`` in its file's name (a font, the
-    icons), else its folder under the pages."""
+    """What a notice covers, from where it is: what follows ``LICENSE-`` in its file's name (a font, the
+    icons), else its folder."""
     if relative.name.upper().startswith("LICENSE-"):
         return Path(relative.name[len("LICENSE-") :]).stem
     return relative.parent.as_posix()
 
 
-def bundled_notices(pages: Path) -> tuple[BundledNotice, ...]:
-    """The notices under ``pages``, by where they are."""
+def bundled_notices(folders: Sequence[Path]) -> tuple[BundledNotice, ...]:
+    """The notices under ``folders``, folder by folder, each by where it is; a folder that is gone has none."""
     return tuple(
         BundledNotice(
-            name=notice_name(path.relative_to(pages)),
-            path=path.relative_to(pages).as_posix(),
+            name=notice_name(path.relative_to(folder)),
+            path=path.relative_to(folder).as_posix(),
             text=path.read_text(encoding="utf-8"),
         )
-        for path in sorted(pages.rglob("LICENSE*"))
+        for folder in folders
+        for path in sorted(folder.rglob("LICENSE*"))
         if path.is_file()
     )
 
@@ -198,7 +201,7 @@ def read_licences(search_path: str) -> LicencesView:
     looked for."""
     return LicencesView(
         packages=installed_packages(),
-        bundled=bundled_notices(_PAGES),
+        bundled=bundled_notices(_NOTICED),
         tools=tuple(
             ToolLicence(
                 name=tool.name, does=tool.does, where=_where(tool, search_path), licence=tool.licence, url=tool.url

@@ -222,7 +222,7 @@ and scheme and no brand's colours show. Each file is read once a page and every 
 which draws a model provider's mark so too, as the composer's model pill wears it), keeping only the elements that draw
 a shape. The logos are packaged in `server/assets/icons/plugins` and served at `/icons/plugins/<name>`: Simple Icons'
 symbol (version 16.36.0, CC0) for every brand it draws, and [gilbarbara/logos](https://github.com/gilbarbara/logos) (CC0)
-for the rest (Slack, Microsoft, OpenAI, AWS and twenty more); `static/icons/plugins/LICENSE` names the files, their
+for the rest (Slack, Microsoft, OpenAI, AWS and twenty more); `assets/icons/plugins/LICENSE` names the files, their
 source and commit, and the brands' guidelines. A mark identifies its service and nothing more. A service with no logo (the applications of this
 Mac, DeepWiki, Context7, Jina, Mobbin, Parallel, Plain, MailerLite, Klaviyo, Honeycomb, Attio and Granola among them;
 Cal.com's symbol is its wordmark, too small to read) wears the icon of the interface it was given, else the plug, in the

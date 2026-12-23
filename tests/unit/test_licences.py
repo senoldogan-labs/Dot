@@ -5,6 +5,7 @@ of the pages covers, from where it is."""
 from pathlib import Path
 
 from dotagent.server.licences import bundled_notices, licence_of, notice_name, url_of
+from dotagent.server.shared_assets import ASSET_DIR
 
 
 def test_a_packages_licence_is_its_expression_else_its_field_else_its_classifiers() -> None:
@@ -38,7 +39,12 @@ def test_a_notice_of_the_pages_is_named_for_what_follows_licence_or_for_its_fold
     (tmp_path / "fonts").mkdir()
     (tmp_path / "fonts" / "LICENSE-Inter.txt").write_text("SIL Open Font License\n", encoding="utf-8")
     (tmp_path / "fonts" / "Inter.woff2").write_bytes(b"\0")
-    notices = bundled_notices(tmp_path)
+    notices = bundled_notices((tmp_path, tmp_path / "gone"))
     assert [(notice.name, notice.path, notice.text) for notice in notices] == [
         ("Inter", "fonts/LICENSE-Inter.txt", "SIL Open Font License\n")
     ]
+
+
+def test_the_fonts_and_logos_the_daemon_serves_itself_keep_their_notices_without_the_web_interface() -> None:
+    """Item 3922: the files had moved out of the web interface's folder and their notices had not."""
+    assert {notice.name for notice in bundled_notices((ASSET_DIR,))} == {"Inter", "GeistMono", "icons/plugins"}
