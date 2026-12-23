@@ -474,6 +474,37 @@ final class SettingsDesignUITests: XCTestCase {
         XCTAssertEqual(toggle.value as? String, "0")
     }
 
+    /// Item 3857: the brief's row opens when it is written; nothing can be saved before something changed.
+    func testTheTimeOfTheBriefIsChangedOnThePhone() {
+        let app = launchAgents("activity-partial")
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Morning brief")).firstMatch
+        reveal(row, in: app)
+        row.tap()
+        let save = app.buttons["dailyNote.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertFalse(save.isEnabled)
+        app.buttons["dailyNote.days"].tap()
+        app.buttons["Weekdays"].tap()
+        XCTAssertTrue(save.isEnabled)
+        shot(app, "daily-note")
+    }
+
+    /// Item 3857: what Dot and its bots asked each other today, the newest first.
+    func testTodaysHandoffsAreListedUnderAgents() {
+        let app = launchAgents("settings-agents")
+        let open = app.buttons["agents.handoffs"]
+        reveal(open, in: app)
+        open.tap()
+        let newest = app.buttons["handoffs.row.run_h2"]
+        let older = app.buttons["handoffs.row.run_h1"]
+        XCTAssertTrue(newest.waitForExistence(timeout: 10))
+        XCTAssertLessThan(newest.frame.minY, older.frame.minY)
+        XCTAssertTrue(newest.label.contains("Writer is working on it"), newest.label)
+        XCTAssertTrue(older.label.contains("Dot to Scout"), older.label)
+        XCTAssertTrue(older.label.contains("Find three cafés"), "its marks taken off: \(older.label)")
+        shot(app, "handoffs")
+    }
+
     private func launchAgents(_ scene: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-DotNextScene", scene, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]

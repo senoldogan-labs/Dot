@@ -117,6 +117,24 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(ActivityDaemon.seen.last?.line, "PUT /api/checkin", "one never made has no schedule to switch")
     }
 
+    /// Item 3857: a new time leaves the brief and the check-in on or off as the Mac has them now.
+    func testANewTimeKeepsWhetherTheBriefAndTheCheckinAreOn() async throws {
+        ActivityDaemon.answer("GET /api/brief", 200, Answers.brief)
+        ActivityDaemon.answer("PUT /api/brief", 200, Answers.brief)
+        ActivityDaemon.answer("GET /api/checkin", 200, Answers.checkin)
+        ActivityDaemon.answer("PUT /api/checkin", 200, Answers.checkin)
+        let brief: BriefView = try JSONDecoder().decode(BriefView.self, from: Data(Answers.brief.utf8))
+        _ = try await api().retimeBrief(time: "06:15", days: "every", lines: ["The visa office"])
+        XCTAssertEqual(
+            try JSONDecoder().decode(BriefChange.self, from: XCTUnwrap(ActivityDaemon.seen.last?.body)),
+            BriefChange(enabled: brief.enabled, time: "06:15", days: "every", lines: ["The visa office"]))
+        _ = try await api().retimeCheckin(time: "21:30", days: "weekdays")
+        XCTAssertEqual(
+            try JSONDecoder().decode(CheckinChange.self, from: XCTUnwrap(ActivityDaemon.seen.last?.body)),
+            CheckinChange(enabled: false, time: "21:30", days: "weekdays"))
+        XCTAssertEqual(ActivityDaemon.seen.map(\.line), ["GET /api/brief", "PUT /api/brief", "GET /api/checkin", "PUT /api/checkin"])
+    }
+
     /// Item 3858: each write of a learned skill and of an app's actions, as the daemon's routes take it.
     func testLearnedSkillsAndAnAppsActionsAreWritten() async throws {
         let list: String = #"{"items":[{"name":"learned-invoices","description":"d","kind":"k","retired":false,"agent_id":"ag_1","shared":true,"resting":false}],"rest_days":60}"#

@@ -243,10 +243,12 @@ public struct AgentRequest: Codable, Sendable, Hashable {
         try container.encodeIfPresent(source, forKey: .source)
     }
 
-    /// The longest name, role and instructions the daemon takes (`AgentRequest`: 60, 120 and 50,000 characters).
+    /// The longest name, role, instructions and "never does" list the daemon takes (`AgentRequest`: 60, 120, 50,000
+    /// and 2,000 characters).
     public static let nameLimit: Int = 60
     public static let roleLimit: Int = 120
     public static let instructionsLimit: Int = 50_000
+    public static let refusesLimit: Int = 2_000
 
     /// A new bot from what the phone asks: its name, what it should do (PLAN §27) and the instructions the owner read and
     /// edited (item 2150). The first line of what it does, cut to the role's limit, is its role; the instructions are
@@ -302,16 +304,19 @@ public struct AgentRequest: Codable, Sendable, Hashable {
             approvals: record.approvals, tools: tools, look: record.look, refuses: record.refuses, source: nil)
     }
 
-    /// The agent as its edit page leaves it (item 3515): name, role, instructions and look as written, trimmed and cut
-    /// to the daemon's limits; effort, approvals, tools and what it never does as saved; the actions are picked on the bot page (item 3628).
-    public static func edited(_ record: AgentRecord, name: String, role: String, instructions: String, look: AgentLook?) -> AgentRequest {
+    /// The agent as its edit page leaves it (items 3515 and 3857): name, role, instructions, what it never does (a line
+    /// each) and look as written, trimmed and cut to the daemon's limits; effort, approvals and tools as saved; the
+    /// actions are picked on the bot page (item 3628).
+    public static func edited(
+        _ record: AgentRecord, name: String, role: String, instructions: String, refuses: String, look: AgentLook?
+    ) -> AgentRequest {
         let roleLine: String = role.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
         return AgentRequest(
             name: String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(nameLimit)),
             role: String(roleLine.trimmingCharacters(in: .whitespacesAndNewlines).prefix(roleLimit)),
             instructions: String(instructions.trimmingCharacters(in: .whitespacesAndNewlines).prefix(instructionsLimit)),
-            effort: record.effort, approvals: record.approvals, tools: record.tools, look: look, refuses: record.refuses,
-            source: nil)
+            effort: record.effort, approvals: record.approvals, tools: record.tools, look: look,
+            refuses: String(refuses.trimmingCharacters(in: .whitespacesAndNewlines).prefix(refusesLimit)), source: nil)
     }
 }
 

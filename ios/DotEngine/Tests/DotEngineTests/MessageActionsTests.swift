@@ -108,6 +108,19 @@ final class MessageActionsTests: XCTestCase {
         XCTAssertEqual(endOffer(run: cut, newest: try detail(cut, resumable: true, cutOff: "daemon_restarted"), chatWorking: false), EndOffer(resume: true, retry: false, cutOff: "daemon_restarted"))
     }
 
+    /// Item 3857: only the newest run, declined by its model and with nothing at work, is offered to another one.
+    func testATaskItsModelDeclinedIsOfferedToAnotherModel() throws {
+        let declined: RunRecord = try run(id: "run_e", status: "failed", source: "ui", parent: nil, rewindable: true, follows: nil, ended: "model_refused")
+            .ended("failed", result: "", at: 2, endReason: "model_refused")
+        let newest: RunDetail = try detail(declined, resumable: true, cutOff: nil)
+        XCTAssertTrue(offersAnotherModel(run: declined, newest: newest, chatWorking: false))
+        XCTAssertFalse(offersAnotherModel(run: declined, newest: newest, chatWorking: true), "nothing while a run works")
+        let failed: RunRecord = try run(id: "run_a", status: "failed", source: "ui", parent: nil, rewindable: true, follows: nil)
+            .ended("failed", result: "", at: 2, endReason: nil)
+        XCTAssertFalse(offersAnotherModel(run: failed, newest: try detail(failed, resumable: true, cutOff: nil), chatWorking: false), "another failure")
+        XCTAssertFalse(offersAnotherModel(run: declined, newest: try detail(failed, resumable: true, cutOff: nil), chatWorking: false), "an older run")
+    }
+
     func testRetrySendsTheRewoundWordsWithTheChatsChoicesInTheSameChat() throws {
         let past: RunRecord = try run(id: "run_a", status: "failed", source: "ui", parent: nil, rewindable: true, follows: nil)
         let cut: RewindView = try decode(

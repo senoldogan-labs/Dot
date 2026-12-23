@@ -22,6 +22,15 @@ func modelCandidates(_ options: [ProviderModels]) -> [ProviderModels] {
     }
 }
 
+/// The models a task may be started again on: those a run may be given, but the one that declined it (pure).
+func otherModels(_ options: [ProviderModels], than declined: String) -> [ProviderModels] {
+    modelCandidates(
+        options.map { provider in
+            ProviderModels(
+                provider: provider.provider, models: provider.models.filter { $0.ref != declined }, error: provider.error, pull: provider.pull, missing: provider.missing)
+        })
+}
+
 /// The label of a model reference, from the daemon's list; the reference itself when the list does not hold it.
 func modelLabel(_ ref: String, in options: [ProviderModels]) -> String {
     guard !ref.isEmpty else { return String(localized: "Not set", comment: "Models: no model chosen") }

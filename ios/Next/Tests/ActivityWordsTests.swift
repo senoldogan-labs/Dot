@@ -126,6 +126,27 @@ final class ActivityWordsTests: XCTestCase {
         XCTAssertEqual(draftLine(mail).components(separatedBy: " · ").count, 3, "a failed send is said")
     }
 
+    /// Item 3857: the time of the brief as the picker takes and gives it, and the owner's lines as the Mac keeps them.
+    func testABriefsTimeAndLinesReadBackAsTheMacKeepsThem() {
+        for time in ["00:00", "07:05", "23:59"] { XCTAssertEqual(clockText(clockDate(time)), time) }
+        XCTAssertEqual(ownLines(" The roof repair \n\n  \nThe visa office"), ["The roof repair", "The visa office"])
+        XCTAssertEqual(ownLines(" \n"), [])
+    }
+
+    /// Item 3857: a handoff shows its answer in plain words, or whether one is still to come.
+    func testAHandoffSaysItsAnswerOrThatItWaitsForOne() throws {
+        let handoff: (String, String) throws -> TeamHandoff = { reply, finished in
+            try JSONDecoder().decode(
+                TeamHandoff.self,
+                from: Data(
+                    #"{"run_id":"r","parent_run_id":"p","from_id":"dot","from_name":"Dot","to_id":"a","to_name":"Scout","message":"m","reply":\#(reply),"status":"done","ts":1,"finished_at":\#(finished)}"#
+                        .utf8))
+        }
+        XCTAssertEqual(handoffAnswer(try handoff(#""**Files:** two""#, "2")), "Files: two")
+        XCTAssertNotEqual(handoffAnswer(try handoff("null", "null")), handoffAnswer(try handoff("null", "2")), "working is not the same as no answer")
+        XCTAssertTrue(handoffAnswer(try handoff("null", "null")).contains("Scout"))
+    }
+
     func testTheInitiativeCountsWhatIsBeingDoneOrToDo() {
         let todo: (String) -> InitiativeTodo = { status in
             InitiativeTodo(id: status, title: "t", why: "", source: "owner", status: status, attempts: 0, runId: nil, note: "", updatedAt: 0)

@@ -143,6 +143,8 @@ struct ActivityHome: View {
     @State private var draft: DraftView?
     @State private var briefActions: Bool = false
     @State private var checkinActions: Bool = false
+    /// The brief or the check-in whose time is being changed (item 3857).
+    @State private var retimed: DailyNote?
     /// Counts the pulls and the page's own Retry, for the plugins section, which reads for itself.
     @State private var timesReadAgain: Int = 0
 
@@ -177,6 +179,7 @@ struct ActivityHome: View {
         // Read when the screen opens, again when the list's stream tells a run, an ask, a draft or a queue moved (no
         // timer: the stream pushes them), and when the stream is up again after a break.
         .task(id: ActivityWake(heard: model.heard, live: model.transport == .up)) { await readOnWake() }
+        .sheet(item: $retimed) { note in DailyNoteSheet(note: note, saved: keepRetimed) }
         .sheet(item: $draft) { shown in
             DraftSheet(draft: shown, actions: actions) { settled in
                 picture.drafts = picture.drafts.value.map { all in .loaded(all.filter { $0.id != settled }) } ?? picture.drafts
@@ -275,7 +278,7 @@ struct ActivityHome: View {
     private var comesToYouSection: some View {
         GroupedSection(
             header: String(localized: "Dot comes to you", comment: "Activity: the brief, the check-in, its own initiative and the watchers"),
-            footer: String(localized: "Change brief and check-in times in Settings › Scheduled tasks on your Mac.", comment: "Activity: where the brief and check-in times are set")
+            footer: String(localized: "Tap the morning brief or the evening check-in to change its time.", comment: "Activity: how the brief and check-in times are set")
         ) {
             readIssue(.brief)
             if let brief = picture.brief.value {
@@ -284,9 +287,10 @@ struct ActivityHome: View {
                     line: [briefLine(brief), brief.enabled ? brief.nextLocal.map { String(localized: "Next \($0)", comment: "Brief: when it is written next") } : nil]
                         .compactMap { $0 }.joined(separator: " · "),
                     isOn: Binding(get: { brief.enabled }, set: { on in Task { await setBrief(brief, on) } }),
-                    tap: brief.scheduleId != nil || brief.lastRunId != nil ? { briefActions = true } : nil
+                    tap: { if brief.scheduleId != nil || brief.lastRunId != nil { briefActions = true } else { retimed = .brief(brief) } }
                 )
                 .confirmationDialog(String(localized: "Morning brief", comment: "Activity: the brief Dot writes each morning"), isPresented: $briefActions) {
+                    Button(String(localized: "Time and days", comment: "Morning brief and evening check-in: opens when it is written")) { retimed = .brief(brief) }
                     if let schedule = brief.scheduleId {
                         Button(String(localized: "Write one now", comment: "Brief: writes a brief at once")) { Task { await writeBriefNow(schedule) } }
                     }
@@ -300,9 +304,10 @@ struct ActivityHome: View {
                 SwitchItem(
                     symbol: "moon", title: String(localized: "Evening check-in", comment: "Activity: what Dot writes at the end of the day"), line: checkinLine(checkin),
                     isOn: Binding(get: { checkin.enabled }, set: { on in Task { await setCheckin(checkin, on) } }),
-                    tap: checkin.lastRunId != nil ? { checkinActions = true } : nil
+                    tap: { if checkin.lastRunId != nil { checkinActions = true } else { retimed = .checkin(checkin) } }
                 )
                 .confirmationDialog(String(localized: "Evening check-in", comment: "Activity: what Dot writes at the end of the day"), isPresented: $checkinActions) {
+                    Button(String(localized: "Time and days", comment: "Morning brief and evening check-in: opens when it is written")) { retimed = .checkin(checkin) }
                     if let last = checkin.lastRunId {
                         Button(String(localized: "Open the last check-in", comment: "Check-in: opens the chat of the last one")) { actions.openRun(last, nil) }
                     }
@@ -467,12 +472,34 @@ struct ActivityHome: View {
             picture.brief = .loaded(saved)
             actions.say(
                 saved.enabled
-                    ? String(localized: "Morning brief on, \(daysAtWords(days: saved.days, time: saved.time)).", comment: "Brief: switched on; the argument says when")
+                    ? briefOnWords(saved)
                     : String(localized: "Morning brief switched off.", comment: "Brief: switched off"), "sun.max")
         case .failure(let box):
             picture.brief = .loaded(brief)
             writeIssue = (.brief, box.failure)
         }
+    }
+
+    /// Shows the brief or the check-in as the Mac saved it with its new time, and says when one that is on is written.
+    private func keepRetimed(_ note: DailyNote) {
+        switch note {
+        case .brief(let saved):
+            dismissWriteIssue(.brief)
+            picture.brief = .loaded(saved)
+            if saved.enabled { actions.say(briefOnWords(saved), "sun.max") }
+        case .checkin(let saved):
+            dismissWriteIssue(.checkin)
+            picture.checkin = .loaded(saved)
+            if saved.enabled { actions.say(checkinOnWords(saved), "moon") }
+        }
+    }
+
+    private func briefOnWords(_ brief: BriefView) -> String {
+        String(localized: "Morning brief on, \(daysAtWords(days: brief.days, time: brief.time)).", comment: "Brief: switched on; the argument says when")
+    }
+
+    private func checkinOnWords(_ checkin: CheckinView) -> String {
+        String(localized: "Evening check-in on, \(daysAtWords(days: checkin.days, time: checkin.time)).", comment: "Check-in: switched on; the argument says when")
     }
 
     private func writeBriefNow(_ schedule: String) async {
@@ -493,7 +520,7 @@ struct ActivityHome: View {
             picture.checkin = .loaded(saved)
             actions.say(
                 saved.enabled
-                    ? String(localized: "Evening check-in on, \(daysAtWords(days: saved.days, time: saved.time)).", comment: "Check-in: switched on; the argument says when")
+                    ? checkinOnWords(saved)
                     : String(localized: "Evening check-in switched off.", comment: "Check-in: switched off"), "moon")
         case .failure(let box):
             picture.checkin = .loaded(checkin)

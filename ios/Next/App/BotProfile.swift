@@ -361,8 +361,8 @@ struct LiveCoverScreen: View {
 
 // MARK: Edit
 
-/// A bot's edit page (item 1963, as Grok's "Edit bot"): its avatar, its name, its role and its instructions
-/// (item 3515); Done keeps them all on the Mac in the one update.
+/// A bot's edit page (item 1963): its avatar, its name, its role, its instructions (item 3515) and what it never does
+/// (item 3857); Done keeps them all on the Mac in the one update.
 struct BotEditPage: View {
     let botId: String
     @Environment(AppModel.self) private var model: AppModel
@@ -370,6 +370,7 @@ struct BotEditPage: View {
     @State private var name: String = ""
     @State private var role: String = ""
     @State private var instructions: String = ""
+    @State private var refuses: String = ""
     @State private var look: AgentLook?
     @State private var seeded: Bool = false
     @State private var saving: Bool = false
@@ -385,6 +386,7 @@ struct BotEditPage: View {
         return trimmed != record.name
             || role.trimmingCharacters(in: .whitespacesAndNewlines) != record.role.trimmingCharacters(in: .whitespacesAndNewlines)
             || instructions.trimmingCharacters(in: .whitespacesAndNewlines) != record.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+            || refuses.trimmingCharacters(in: .whitespacesAndNewlines) != (record.refuses ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             || look != record.look
     }
 
@@ -416,6 +418,19 @@ struct BotEditPage: View {
                     .padding(Space.groupedGutter)
                     .accessibilityIdentifier("botEdit.instructions")
                 }
+                GroupedSection(
+                    header: String(localized: "Never does", comment: "Bot edit page: the edges of the bot's job"),
+                    footer: String(localized: "One a line. The bot stops there whoever asks, and says so.", comment: "Bot edit page: what the lines of Never does do")
+                ) {
+                    TextField(
+                        String(localized: "Write to anyone but me", comment: "Bot edit page: an example of what a bot never does"), text: $refuses, axis: .vertical
+                    )
+                    .textRole(.body).foregroundStyle(Tone.text)
+                    .lineLimit(2...12)
+                    .padding(Space.groupedGutter)
+                    .accessibilityLabel(String(localized: "Never does", comment: "Bot edit page: the edges of the bot's job"))
+                    .accessibilityIdentifier("botEdit.refuses")
+                }
                 GroupedSection(header: String(localized: "Appearance", comment: "Bot edit page: the section of how the bot looks"), footer: nil) {
                     NavigationRow(systemImage: nil, title: String(localized: "Avatar", comment: "Bot edit page: opens the bot's shape and colour"), description: nil, detail: nil) {
                         BotAvatarPage(id: bot.id, look: $look)
@@ -436,12 +451,14 @@ struct BotEditPage: View {
         .onChange(of: instructions) { _, written in
             if written.count > AgentRequest.instructionsLimit { instructions = String(written.prefix(AgentRequest.instructionsLimit)) }
         }
+        .onChange(of: refuses) { _, written in if written.count > AgentRequest.refusesLimit { refuses = String(written.prefix(AgentRequest.refusesLimit)) } }
         .onAppear {
             guard !seeded, let bot else { return }
             seeded = true
             name = bot.record.name
             role = bot.record.role
             instructions = bot.record.instructions
+            refuses = bot.record.refuses ?? ""
             look = bot.record.look
         }
     }
@@ -450,7 +467,7 @@ struct BotEditPage: View {
         guard let bot, !trimmed.isEmpty else { return }
         saving = true
         let record: AgentRecord = bot.record
-        let request: AgentRequest = AgentRequest.edited(record, name: name, role: role, instructions: instructions, look: look)
+        let request: AgentRequest = AgentRequest.edited(record, name: name, role: role, instructions: instructions, refuses: refuses, look: look)
         switch await model.write({ api throws(DaemonRequestError) in try await api.updateAgent(record.id, request) }) {
         case .success:
             await model.loadAgents()

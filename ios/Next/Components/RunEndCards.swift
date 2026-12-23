@@ -5,6 +5,7 @@ import SwiftUI
 /// - cut off by a restart of Dot (or the end of its Terminal command): what cut it, and Continue (`/runs/{id}/resume`);
 /// - failed: the cause, Continue where the daemon says it can go on, and Retry (rewind to before the message and send
 ///   it again, item 1185), which asks first whether the files the run changed go back too;
+/// - declined by its model (item 3857): another model to start the task again on (`/runs/{id}/restart`), and Retry;
 /// - stopped by the Claude plan's usage limit: when the plan resets, and Resume now (the same `/resume`);
 /// - waiting on the owner (item 2070): "Waiting for you" and what it needs as a centred plain notice (item 3783),
 ///   nothing offered (item 2130): its question card stays answerable, and its answer carries the work on;
@@ -28,6 +29,7 @@ struct RunEndCard: View {
     @State private var confirmingRetry: Bool = false
     @State private var failure: String?
     @State private var detailsOpen: Bool = false
+    @State private var picking: ModelPick?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
@@ -74,9 +76,15 @@ struct RunEndCard: View {
         return endOffer(offer, status: status)
     }
 
+    private var otherModel: Bool {
+        guard let run else { return false }
+        return offersAnotherModel(run: run, newest: view?.newest, chatWorking: view?.runs.contains { $0.isActive } ?? false)
+    }
+
     var body: some View {
         let offer: EndOffer = offer
         let words: FailedEndWords? = endWords(offer)
+        let otherModel: Bool = otherModel
         // One notice for every end that is not done (item 3806): a failure, a stop, a cut-off, a limit, a wait on the
         // owner and a result nothing verified differ in their words, not in their drawing.
         ChatNotice(
@@ -85,8 +93,14 @@ struct RunEndCard: View {
             if let failure {
                 Text(verbatim: failure).textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
             }
-            if offer.resume || offer.retry || words?.record != nil {
-                buttonsLayout {
+            if otherModel || offer.resume || offer.retry || words?.record != nil {
+                // Three buttons do not fit side by side.
+                let buttons: AnyLayout = buttonsLayout(stacked: otherModel && offer.retry && words?.record != nil)
+                buttons {
+                    if otherModel {
+                        Button(String(localized: "Try another model", comment: "Run end card: starts a task its model declined again on a model the owner picks")) { Task { await pickModel() } }
+                            .buttonStyle(NoticeButtonStyle()).disabled(busy).accessibilityIdentifier("end.otherModel")
+                    }
                     actions(offer)
                     if words?.record != nil { RunEndDetailsButton(open: $detailsOpen, runID: runID) }
                 }
@@ -96,6 +110,7 @@ struct RunEndCard: View {
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: detailsOpen)
         .accessibilityElement(children: .contain)
+        .sheet(item: $picking) { pick in ModelPickerSheet(pick: pick, defaultRef: model.chatDefaults?.model ?? "") }
         .confirmationDialog(
             String(localized: "Retry this message?", comment: "Title of the confirmation of Retry"), isPresented: $confirmingRetry, titleVisibility: .visible
         ) {
@@ -121,8 +136,8 @@ struct RunEndCard: View {
         if busy { ProgressView().controlSize(.small) }
     }
 
-    private var buttonsLayout: AnyLayout {
-        dynamicTypeSize.isAccessibilitySize
+    private func buttonsLayout(stacked: Bool) -> AnyLayout {
+        stacked || dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .center, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.l))
     }
 
@@ -211,6 +226,35 @@ struct RunEndCard: View {
             case .failure(let box):
                 failure = failureWords(box.failure, macPlace: macPlace)
             }
+        }
+    }
+
+    /// Opens the models that can take the task, but the one that declined it.
+    private func pickModel() async {
+        guard let run else { return }
+        busy = true
+        failure = nil
+        await model.loadModels()
+        busy = false
+        if model.models.isEmpty {
+            failure = model.modelsProblem
+            return
+        }
+        picking = ModelPick(
+            id: run.id, title: String(localized: "Try another model", comment: "Run end card: starts a task its model declined again on a model the owner picks"), current: "",
+            effort: nil, candidates: otherModels(model.models, than: run.model), none: nil, macPlace: macPlace
+        ) { ref, _ in await restart(run.id, on: ref) }
+    }
+
+    private func restart(_ run: String, on ref: String) async -> SettingsFailure? {
+        switch await model.restart(run: run, on: ref) {
+        case .success:
+            tell(
+                ToastMessage(
+                    id: UUID(), text: String(localized: "The task starts again on \(modelLabel(ref, in: model.models)).", comment: "Toast: a declined task was given to another model, the argument is its name"),
+                    systemImage: "checkmark", actionTitle: nil))
+            return nil
+        case .failure(let box): return box.failure
         }
     }
 

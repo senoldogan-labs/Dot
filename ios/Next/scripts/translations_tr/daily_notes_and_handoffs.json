@@ -1,0 +1,21 @@
+{
+  "Tap the morning brief or the evening check-in to change its time.": "Saatini değiştirmek için sabah özetine ya da akşam değerlendirmesine dokun.",
+  "Time and days": "Saat ve günler",
+  "Days": "Günler",
+  "Also tell me about": "Şunları da anlat",
+  "One thing a line. Dot adds what it knows of itself, your calendar and your mail.": "Her satıra bir konu. Dot kendi bildiklerini, takvimini ve postanı da ekler.",
+  "The roof repair, anything from the visa office": "Çatı tamiri, vize ofisinden gelen her şey",
+  "It is written at times this page cannot show, and stays so unless you change the time or the days.": "Bu sayfanın gösteremediği saatlerde yazılıyor. Saati ya da günleri değiştirmezsen öyle kalır.",
+  "In your Mac's time zone, %@.": "Mac’inin saat diliminde: %@.",
+  "Handoffs": "Devirler",
+  "No messages today": "Bugün mesaj yok",
+  "Ask Dot to bring one of your bots into a task, and what they say to each other shows here.": "Dot’tan bir göreve botlarından birini katmasını iste; birbirlerine söyledikleri burada görünür.",
+  "%@ to %@": "%1$@, %2$@ için",
+  "%@ is working on it": "%@ üzerinde çalışıyor",
+  "No answer": "Yanıt yok",
+  "Never does": "Asla yapmaz",
+  "One a line. The bot stops there whoever asks, and says so.": "Her satıra bir tane. Kim isterse istesin bot orada durur ve bunu söyler.",
+  "Write to anyone but me": "Benden başkasına yazmak",
+  "Try another model": "Başka model dene",
+  "The task starts again on %@.": "Görev %@ ile yeniden başlıyor."
+}
