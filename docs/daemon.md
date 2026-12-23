@@ -783,7 +783,8 @@ reply also goes, when it was one the run was told to finish after with nothing d
 finish itself: the two languages are told for certain by their function words and letters (English, Turkish and Finnish;
 a short or mixed text is not told), the answer is in the language of your message when that can be told, it is about as
 long as the reply with no fewer sentences and holds each of its figures, the reply is no letter to somebody (by its
-greeting, or by a name it opens with) and says of nothing that it is not so or was not done ("I could not delete the
+greeting, or by a name it opens with) and has none of its language's common ways to say that something is not so or
+was not done ("I could not delete the
 backup" stays, item 3960: no comparison of words tells across two languages whether the answer kept it), the answer
 does not speak of a text beside it, and you asked neither for words in another language nor for a mail, a message or a
 reply to somebody. A reply in your

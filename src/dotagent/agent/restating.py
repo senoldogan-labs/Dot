@@ -78,34 +78,42 @@ _SPEAKS_OF_ANOTHER: re.Pattern[str] = re.compile(
 )
 # What says that something is not so beside the words of :data:`_NOT_IN`, each language on its own: what denies in one
 # is an everyday word or a part of one in another (the Finnish "en", the Turkish "medi" in "medium"). Turkish denies by
-# a verb's ending: silmedi, silmiyor, silmez, silmeyecek, silmeyiz, silemem, silmemiş, silmemeli, silmeden (but not
-# "silmeden önce", before deleting). "tamam" and "hamam" are no verbs.
+# an ending of the verb, -me, with others after it: silmedi, silmediklerim, silmiyor, silmez, silinmeyen, silmeyiz,
+# silemem, silinmemiş, silmemeli, silmesin, silmeden (but not "silmeden önce", before deleting). The verb's name has the
+# same letters and denies nothing: silme, silmeyi, silmeye, silmesi. "tamam", "hamam" and "komedi" are no verbs. A doubt
+# keeps the reply: a text shown twice is better than one lost.
 _NOT_SO: Mapping[Spoken, re.Pattern[str]] = {
     "en": re.compile(
-        r"n['’]t\b|\b(?:unable|without|fail(?:s|ed|ing|ures?)?|unsuccessful(?:ly)?|impossible|refus(?:es?|ed|ing))\b",
+        r"n['’]t\b|\b(?:unable|without|fail(?:s|ed|ing|ures?)?|unsuccessful(?:ly)?|impossible|refus(?:es?|ed|ing)"
+        r"|den(?:y|ies|ied)|declin(?:es?|ed)|skip(?:s|ped)?)\b",
         re.IGNORECASE,
     ),
     "tr": re.compile(
-        r"m[ae]d[ıi](?:[mnk]|n[ıi]z|l[ae]r|ğ\w*|ys\w*)?\b|m[ıiuü]yor|m[ae]z(?:l[ae]r|s[ıi]n\w*|s[ae]\w*|d[ıi]\w*)?\b"
-        r"|m[ae]y[ae]c|m[ae]y[ıi]z\b|\w\w(?<!\bta)(?<!\bha)m[ae]m(?:[ıi]ş\w*|[ae]\w*)?\b|\w\wm[ae]d[ae]n\b(?! önce)"
-        r"|\byok[tm]\w*|\bde[ğg]il\w*|\bhiçbir\w*|\bbaşarısız\w*|\bimkansız\w*",
+        r"\w\w(?<!\bko)m[ae]d[ıi]|m[ıiuü]yor|\w\wm[ae]y[aeıi]\w|m[ae]ks[ıi]z[ıi]n|\w\wm[ae]s(?:[ıi]n(?:l[ae]r)?\b|[ae])"
+        r"|m[ae]z(?:l[ae]r|s[ıi]n\w*|s[ae]\w*|d[ıi]\w*)?\b|\w\w(?<!\bta)(?<!\bha)m[ae]m(?:[ıi]ş\w*|[ae]\w*)?\b"
+        r"|\w\wm[ae]d[ae]n\b(?! önce)"
+        r"|\byok[tm]\w*|\bde[ğg]il\w*|\bhiçbir\w*|\bbaşarısız\w*|\bimkansız\w*|\bredde\w*|\batla[dn]\w*",
         re.IGNORECASE,
     ),
     "fi": re.compile(
-        r"\b(?:ei|en|et|emme|ette|eivät|eikä|enkä|etkä|emmekä|ettekä|eivätkä|älä|älkää|epäonnistu\w*|mahdoton\w*)\b"
+        r"\b(?:ei|en|et|emme|ette|eivät|eikä|enkä|etkä|emmekä|ettekä|eivätkä|älä|älkää|epäonnistu\w*|mahdoton\w*|ohit\w+)\b"
         r"|\w\wm[aä]t(?:t[aä]|[oö]n)\b",
         re.IGNORECASE,
     ),
 }
 # A text that opens with a name it speaks to ("Ali, I fixed your bike"): a letter without a greeting.
 _SPOKEN_TO: re.Pattern[str] = re.compile(r"\A\W*([A-ZÇĞİÖŞÜÄ][\w'’.-]*(?: [A-ZÇĞİÖŞÜÄ][\w'’.-]*)?),\s")
-# Words that open a sentence before a comma and name nobody. English ones on -ly (Finally, Currently) are told by that.
+# Words that open a sentence before a comma and name nobody.
 _OPENERS: frozenset[str] = frozenset(
     {
         "sure", "yes", "no", "ok", "okay", "done", "right", "well", "great", "good", "alright", "thanks", "here",
         "there", "overall", "so", "now", "then", "first", "second", "third", "next", "last", "also", "still", "however",
         "instead", "otherwise", "meanwhile", "indeed", "together", "today", "yesterday", "tomorrow", "tonight", "above",
         "below", "behind", "inside", "outside", "nearby", "afterwards", "besides", "therefore",
+        "finally", "currently", "basically", "additionally", "unfortunately", "fortunately", "apparently", "actually",
+        "generally", "usually", "firstly", "secondly", "lastly", "similarly", "briefly", "clearly", "recently",
+        "previously", "initially", "eventually", "specifically", "alternatively", "certainly", "absolutely",
+        "definitely", "possibly", "probably", "hopefully", "luckily", "normally", "typically", "notably", "separately",
         "evet", "hayır", "tamam", "tabii", "tabi", "elbette", "peki", "olur", "anladım", "tamamdır", "bitti", "hazır",
         "şimdi", "sonra", "önce", "ayrıca", "kısaca", "özetle", "genelde", "bugün", "dün", "yarın", "burada", "orada",
         "işte", "ancak", "ama", "fakat", "yani", "maalesef", "arkada", "önde", "solda", "sağda", "ortada", "üstte",
@@ -257,7 +265,7 @@ def _speaks_to_somebody(text: str) -> bool:
     if opening is None:
         return False
     words: list[str] = [word.replace("İ", "i").casefold() for word in opening.group(1).split()]
-    return not all(word in _OPENERS or (len(word) > 5 and word.endswith("ly")) for word in words)
+    return not all(word in _OPENERS for word in words)
 
 
 def translated(reply: str, answer: str, asked: Sequence[str]) -> bool:

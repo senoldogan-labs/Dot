@@ -320,6 +320,7 @@ def test_a_reply_that_says_not_or_speaks_to_somebody_stays_beside_a_translation(
     spoken_to: str = "Ali, I fixed your bike today and it runs well now."
     about: str = "Ali'ye bisikletini bugün tamir ettiğimi söyleyen bir yazı yazdım."
     assert _finished(spoken_to, about, ("Ali'ye bir şeyler yaz.",)).restated == ()
+    assert _finished(spoken_to.replace("Ali", "Kimberly"), about, ("Bir şeyler yaz.",)).restated == ()
 
 
 # What the owner is told beside each denial below: as long, in the other language, and without the denial.
@@ -337,6 +338,8 @@ _SAID_ENGLISH: str = "I saved the note to this folder and deleted the old backup
                 "I failed to delete the old backup",
                 "the old backup couldn’t be deleted",
                 "I left without deleting the backup",
+                "access was denied for the old backup",
+                "I skipped the old backup",
             )
         ),
         *(
@@ -351,6 +354,9 @@ _SAID_ENGLISH: str = "I saved the note to this folder and deleted the old backup
                 "eski yedeği silemeyiz",
                 "eski yedeği silmeden bıraktım",
                 "eski yedek silinmemiş",
+                "silinemeyen iki dosya kaldı",
+                "silmediklerimi aşağıya yazdım",
+                "eski yedeği silmeyip bıraktım",
             )
         ),
         *(
@@ -373,6 +379,7 @@ def test_every_common_way_to_say_not_keeps_the_reply(reply: str, answer: str) ->
         ("Sure, the note is in this folder and the old backup is deleted.", _SAID_TURKISH),
         ("Finally, the note is in this folder and the old backup is deleted.", _SAID_TURKISH),
         ("Tamam, notu bu klasöre kaydettim ve en eski yedeği de tamamen sildim.", _SAID_ENGLISH),
+        ("Bu klasörü düzenlemeye başladım ve eski yedeği silmeyi de tamamladım.", _SAID_ENGLISH),
         ("İşte, bu klasör için en iyi not ve silmeden önce aldığım bir yedek daha.", _SAID_ENGLISH),
     ],
 )  # fmt: skip
