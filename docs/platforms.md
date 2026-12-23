@@ -2,7 +2,7 @@
 
 | Platform | Support |
 | --- | --- |
-| macOS 15.2 and later | **Tier 1, supported.** Dot is developed and tested on Apple silicon. It installs from source. |
+| macOS 15.2 and later | **Tier 1, supported.** Dot is developed and tested on Apple silicon. It installs from source. Dot Pair, the window that pairs a phone, needs macOS 26. |
 | Windows and Linux | **Not yet supported.** Dot's background service and Mac tools depend on macOS. Linux runs a subset of the development checks. |
 
 The iPhone app connects to Dot running on a Mac. [Phone setup](phone.md)

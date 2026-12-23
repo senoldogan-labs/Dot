@@ -67,9 +67,8 @@ app, and **Channels** wears an envelope, so no two rows share a glyph and none r
 A connected app's page in Connect apps has **Choose its actions** (item 3858, `GET /api/mcp/servers/{name}/offered`,
 `PUT …/allow`): the actions left on are the only ones offered to the tasks that start after. At least one stays on.
 
-On iPhone and iPad, open **Settings › Scheduled tasks** for **Standing orders**, **Next 7 days** and **Unscheduled**.
-Each view is also in Settings search. Back from a search result takes you to Scheduled tasks. A bot's own routines
-still show only its tasks. The row of a schedule whose last attempt failed, could not start or was cut off says so,
+On iPhone and iPad, **Settings › Scheduled tasks** leads to **Unscheduled**, which Settings search finds too; Back from
+that result takes you to Scheduled tasks. A bot's own routines still show only its tasks. The row of a schedule whose last attempt failed, could not start or was cut off says so,
 and its **History** says above the list why one that could not start did not, or that one was cut off (item 3720).
 The list follows a change made on another device or by Dot at once. A form that was opened before such a change is not
 saved over it: it says so, and shows the newer state once opened again (item 3662).
@@ -1147,7 +1146,7 @@ On a paired iPhone, Dot Next asks iOS for notification permission and registers 
 foreground. Allow notifications in iOS Settings › Notifications › Dot Next. Dot Next's own Settings › Notifications
 controls which alerts the Mac sends to this phone. A task that ends waiting on you or blocked uses
 **Dot needs you**, a regular success or failure uses **Done, failed or blocked**, and drafts, briefs and what Dot tells
-on its own use **Ready for you**. An alert naming a run of the
+on its own, the notice that the Mac goes to sleep among them, use **Ready for you**. An alert naming a run of the
 open chat shows only its badge, unless **Tell me even in the open chat** is on: that switch
 (item 3540, off until turned on) belongs to this phone alone and never goes to the Mac, and with it on the alert
 shows, with its sound, like any other run's. A notification leaves Notification Centre once its chat was opened, and
@@ -1336,10 +1335,8 @@ Mac answered (item 3741). Allow on a payment's card asks Face ID, signs
 `dot-payment:<id>` and sends the yes at once with the proof (`proof` of `POST /api/approvals/{id}/decision`), never
 through the outbox; a cancelled Face ID sends nothing. When the Mac refuses the yes with a conflict and the card is
 still open (a kept payment's yes it could not deliver, item 3724), the card keeps its buttons and says the answer could
-not be sent; a card someone else decided says so. This Mac's page lists the web UI's passkeys that wait for a phone,
-each confirmed with Face ID (`POST /api/payments/passkeys/{id}/confirm`), and shows where each was made, its name and
-when. Only the first Face ID key ever is trusted on first use (item 2342): a later one, from a new device or after a
-change of Face ID, answers `"sent": "pending"` and waits; This Mac's page of a phone that approves payments lists it,
+not be sent; a card someone else decided says so. Only the first Face ID key ever is trusted on first use (item
+2342): a later one, from a new device or after a change of Face ID, answers `"sent": "pending"` and waits; This Mac's page of a phone that approves payments lists it,
 and Face ID approves it there (`POST /api/payments/phone-keys/{id}/approve`, a signature over
 `dot-payment-key:<id>:<sha256 of the key>`). See [Safety](safety.md).
 
