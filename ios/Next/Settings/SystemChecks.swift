@@ -17,7 +17,7 @@ struct SystemChecksPage: View {
             MacGrantsSection(reading: permissions)
         }
         .task { await load() }
-        .refreshable { await load(); await permissions.refresh(model) }
+        .pullsToRefresh { await load(); await permissions.refresh(model) }
     }
 
     private func load() async {

@@ -233,3 +233,12 @@ extension View {
         modifier(ToastHost(toast: toast, seconds: seconds, act: act))
     }
 }
+
+extension View {
+    /// Reads the page again when the owner pulls it down (item 3953). SwiftUI cancels a pull's own task as soon as what it
+    /// read draws the page anew, so its next request died and the page said the Mac could not be reached. The reads run
+    /// in a task of their own, to their end; the pull waits for it.
+    func pullsToRefresh(_ again: @escaping @MainActor () async -> Void) -> some View {
+        refreshable { await Task { await again() }.value }
+    }
+}

@@ -29,7 +29,7 @@ struct BrowserSettingsPage: View {
         }
         .disabled(busy)
         .task { await load() }
-        .refreshable { if !busy { await load() } }
+        .pullsToRefresh { if !busy { await load() } }
         .fullScreenCover(item: Binding(get: { signInSession.map(SignInSessionBox.init) }, set: { signInSession = $0?.id })) { box in
             BrowserSignInSheet(session: box.id) { Task { await load() } }
         }

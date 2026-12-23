@@ -95,7 +95,7 @@ struct RunInspector: View {
             .readableColumn()
         }
         .textArea(.details)
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
         // A section brought back is read as it comes; one hidden reads nothing.
         .task(id: loadKey) { await load() }
         .onChange(of: run?.id) { undoing = nil; failure = nil }

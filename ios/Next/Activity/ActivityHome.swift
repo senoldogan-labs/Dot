@@ -172,7 +172,7 @@ struct ActivityHome: View {
         .background(Tone.ground)
         .navigationTitle(String(localized: "Activity", comment: "Title of the Activity screen"))
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await readAgain() }
+        .pullsToRefresh { await readAgain() }
         // Read when the screen opens, again when the list's stream tells a run, an ask, a draft or a queue moved (no
         // timer: the stream pushes them), and when the stream is up again after a break.
         .task(id: ActivityWake(heard: model.heard, live: model.transport == .up)) { await readOnWake() }

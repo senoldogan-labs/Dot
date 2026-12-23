@@ -834,7 +834,7 @@ struct HomeList: View {
                     .accessibilityHidden(true)
             }
         }
-        .refreshable {
+        .pullsToRefresh {
             await model.loadAgents()
             await model.loadTeams()
         }

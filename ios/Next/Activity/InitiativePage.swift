@@ -41,7 +41,7 @@ struct InitiativePage: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private func lead(_ view: InitiativeView) -> String {
@@ -242,7 +242,7 @@ struct WatchersPage: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private func row(_ watcher: WatcherView) -> some View {

@@ -32,7 +32,7 @@ struct DiagnosticsPage: View {
             }
         }
         .task { await loadSummary() }
-        .refreshable { await loadSummary() }
+        .pullsToRefresh { await loadSummary() }
     }
 
     @ViewBuilder private var summaryCard: some View {
@@ -81,7 +81,7 @@ private struct DiagnosticProcessesPage: View {
                 }
             }
         }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {
@@ -113,7 +113,7 @@ private struct DiagnosticDiskPage: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private func load() async {
@@ -148,7 +148,7 @@ private struct DiagnosticPausesPage: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private func load() async {
@@ -177,7 +177,7 @@ private struct DiagnosticLogsPage: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private func load() async {
@@ -217,7 +217,7 @@ private struct DiagnosticLogPage: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private func load() async {

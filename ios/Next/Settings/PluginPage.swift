@@ -17,7 +17,7 @@ struct PluginPage: View {
                     }
                 }
             }
-        }.disabled(store.busy).task { await store.load(model) }.refreshable { await store.load(model) }.pluginActionDialogs(store)
+        }.disabled(store.busy).task { await store.load(model) }.pullsToRefresh { await store.load(model) }.pluginActionDialogs(store)
     }
     private var pageTitle: String { store.state.value?.plugins.first(where: { $0.id == id })?.name ?? String(localized: "Plugins", comment: "Settings: the plugin gallery page's title") }
     @ViewBuilder private func content(_ plugin: GalleryPlugin) -> some View {

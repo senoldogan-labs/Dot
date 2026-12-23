@@ -168,7 +168,7 @@ struct ConnectAppsSheet: View {
             .readableColumn()
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
         .safeAreaInset(edge: .bottom) { searchCapsule }
     }
 

@@ -193,7 +193,7 @@ struct MaintenancePage: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     /// This phone's performance over the last days, as the Mac keeps it: measured by iOS and by the app, sent to the Mac

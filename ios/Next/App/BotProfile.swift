@@ -141,7 +141,7 @@ struct BotProfile: View {
             Task { await loadReview() }
             Task { await loadRecord() }
         }
-        .refreshable {
+        .pullsToRefresh {
             problem = nil
             await model.loadAgents()
             await loadSchedules()

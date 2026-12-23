@@ -59,7 +59,7 @@ struct UnscheduledPage: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private func row(_ item: UnscheduledItem) -> some View {

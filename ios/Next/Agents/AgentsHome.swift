@@ -139,7 +139,7 @@ struct AgentsHome: View {
             Text(verbatim: order.order.title)
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private func load() async {

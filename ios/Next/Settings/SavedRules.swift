@@ -38,7 +38,7 @@ struct SavedRulesSection: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
         .sheet(isPresented: $adding) { AddRuleSheet(added: load) }
     }
 

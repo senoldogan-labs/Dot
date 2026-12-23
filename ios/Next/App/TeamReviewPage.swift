@@ -97,7 +97,7 @@ struct TeamReviewPage: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
         .task(id: running) {
             // While a review is under way, it is read again every two seconds until it ends (or the page goes).
             while running && !Task.isCancelled {

@@ -70,7 +70,7 @@ struct SkillsElsewherePage: View {
             }
         }
         .task { await load() }
-        .refreshable { if !busy { await load() } }
+        .pullsToRefresh { if !busy { await load() } }
     }
 
     private func skillWords(_ skill: FoundSkill) -> String {

@@ -49,7 +49,7 @@ struct WebSearchPage: View {
         }
         .disabled(busy)
         .task { await load() }
-        .refreshable { if !busy { await load() } }
+        .pullsToRefresh { if !busy { await load() } }
         .alert(
             keying.map { String(localized: "Key for \($0.label)", comment: "Web search: the title of the key form; the argument is the engine") } ?? "",
             isPresented: Binding(get: { keying != nil }, set: { if !$0 { keying = nil } })

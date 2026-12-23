@@ -68,7 +68,7 @@ struct SystemPage: View {
         }
         .task { await load() }
         .task { await loadService() }
-        .refreshable { await refreshSystem() }
+        .pullsToRefresh { await refreshSystem() }
     }
 
     private func refreshSystem() async {

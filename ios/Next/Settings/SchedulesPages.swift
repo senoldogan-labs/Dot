@@ -434,7 +434,7 @@ struct SchedulesPage: View {
             self.readAt = wake
             await load()
         }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private var wake: ActivityWake { ActivityWake(heard: model.heard, live: model.transport == .up) }
