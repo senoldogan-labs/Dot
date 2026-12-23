@@ -18,8 +18,9 @@ from typing import Literal
 from dotagent.agent.continuity import LedgerAction, RunLedger
 from dotagent.config import AgentConfig
 from dotagent.core.text import redact_secrets, truncate_middle
-from dotagent.core.types import FrozenModel
+from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.evals import EVAL_SOURCE
+from dotagent.llm.types import ToolCall
 from dotagent.policy.types import ApprovalMode, QuestionMode
 from dotagent.proactive import UNWATCHED_SOURCES
 from dotagent.store.endings import PREFIX_STALLED
@@ -120,6 +121,18 @@ class CallSeen(FrozenModel):
     result: str
     failed: bool
     images: tuple[str, ...]
+
+
+# The tools whose ``title`` says a call to the owner and changes nothing of what it does (item 4000).
+_TITLED_TOOLS: frozenset[str] = frozenset({"shell", "terminal_open"})
+
+
+def compared_arguments(call: ToolCall) -> JsonObject:
+    """What ``call`` asks for, for telling whether it is the same call again: its arguments without the words that only
+    name it to the owner, so that a command tried again under another title is still the same command."""
+    if call.name not in _TITLED_TOOLS:
+        return call.arguments
+    return {name: value for name, value in call.arguments.items() if name != "title"}
 
 
 class Observation(FrozenModel):

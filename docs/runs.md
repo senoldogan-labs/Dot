@@ -50,8 +50,8 @@ How much of the work a chat shows is set in Dot Next ([Phone](phone.md)): Settin
 a chat's This chat sheet overrides for that chat alone. While a run works, one line under the conversation says what it
 does now, in a few words from its latest event, with the face of who works: "Typing…" while the model writes,
 "Thinking…" while it streams its thinking, and for a file, a search or a page what it is about ("Reading README.md…",
-"Searching the web for “Dot”…", "Reading github.com…", one line cut at its end). A command without a work summary or a
-note from Dot says "Working…"; the command itself stays in the detailed steps. Other work has its own words ("Working
+"Searching the web for “Dot”…", "Reading github.com…", one line cut at its end). A command is said by
+the title its model gave it (item 4000), and by "Working…" without one; the command itself stays in the steps. Other work has its own words ("Working
 on the Mac…", "Waiting for Scout…" for a message to an agent, and so on). The words change only when an event changes
 what the run does, never on a timer while the same work goes on. States of their own are said too, each from its event:
 "Waiting to start…" for a run in the queue, "Waiting for you" while an approval asks you, until it is answered (a
@@ -85,12 +85,13 @@ its own leaves no line either way. Holding an answer offers to show its steps to
 messages stay in sight whatever is chosen.
 
 With **Show steps** off (items 1915, 1976 and 2128) the chat is told as a conversation: no call, thought, restart or
-change of the memory is drawn while the run works or once it ended (a failed one neither, and no *Worked for* line);
+change of the memory is drawn while the run works or once it ended (a failed one neither, and no *Worked for* line),
+unless you open the work from the line below while it goes on (item 3999); the pictures of its steps always show;
 what the run says on the way to its calls is drawn as one of its messages and stays where it was said; a call is never
 a message of its own (the owner's word of 2026-11-27: stacked "Code run" and "Running a command" lines read as noise).
 The one line under the conversation says what the run does now, in plain words and never by a tool's name, with the
 whole minutes it has worked ("Reading README.md… · 2 min"; a tool with no phrase of its own is "Working"), and wears
-the bot's face; pressed, it opens This chat, whose switch shows the steps. The line says the call at hand rather than
+the bot's face; pressed, it opens the steps in the chat until it is pressed again or the run ends (item 3999). The line says the call at hand rather than
 words already shown above it (item 2472).
 
 While a task you started in a chat is at its own work (a call, its model typing or thinking), the line says in a few
@@ -138,7 +139,7 @@ on a channel its own ([Channels](channels.md)).
 
 The helpers are no lines of the conversation, whatever it shows of the work (item 2677, the owner's shot of
 2026-12-05): no row of a helper, no group of them ("2 helpers · 2 done · 3m 54s") and no "Message from <bot>". The
-helpers' segment of the capsule over the composer counts them while they work and opens the list of them, each opening
+**Helpers** line of the chat's ⋯ menu counts them and opens the list of them (item 3999), each opening
 its own chat (This chat › Helpers lists them too); what a helper answered still reaches the run that asked it, and a
 work order's report still stands as Dot's note. One thing of a bot's run is told in the chat (items 2719 and 2738):
 when its run ended failed or was stopped, a line says so, "Scout failed" or "Scout was stopped", in every way of
@@ -534,7 +535,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
 - What one of your bots answered for its part reaches the run that handed it the part; the chat draws no row of it
   (item 2677: until then a folded "Message from <bot>" stood there, items 668 and 2250), but for a run that failed or
   was stopped, which has no answer to show: one line, "Scout failed" or "Scout was stopped" (item 2719). Its own chat, a
-  tap away in the helpers' part of the bar over the composer, holds its words.
+  tap away in **Helpers** of the chat's ⋯ menu, holds its words.
 - A helper, or a bot another run asked for a part, whose `finish` says it did not reach its goal ends done, handed
   back (`handed_back`, item 2243): its answer says why, its own chat shows that answer and no failure notice, and the
   run that asked reads "ended as handed back" with it, a part not done (its plan step is marked failed), and decides
@@ -1126,6 +1127,8 @@ any program's new file gets (`0666` less your umask), and a file that was there 
 long file in pages of lines, including the text of a PDF, each page ending with the line to go on from. It consumes
 text in bounded chunks and refuses an image, PDF or Office file over 64 MB before handing it to its reader (item
 2512). An image goes to the model as an image, an iPhone's HEIC photo too, which macOS draws first (item 556).
+A command may carry a few words of what it does in your language (`title`, item 4000): the phone's steps show them in its
+place; what is weighed, and what a card asks you about, is the command.
 A shell command runs with the `PATH` of your login shell, in its own process
 group (cancelling a run ends the whole group) and under a timeout (`[shell] default_timeout_s`, at most
 `max_timeout_s`). A command that times out is said to be killed only once its whole group is gone; a group still there
@@ -1691,18 +1694,11 @@ restarts). As for the parent, a call interrupted while it ran holds the helper b
 have acted outside Dot (for example a payment, message, upload or release). In these cases its
 chat is then told that a restart cut it off, that it did not fail and why it was not resumed, so the run delegates the
 work again rather than taking it as a failed part. A helper the run still waited for when the daemon stopped ends with
-that run, whose own resume note names the cut `delegate` call. The bar over the
-capsule over the composer says "Waiting for N helpers" in place of Working only while the run has stopped for them
-(every call of its
-step that has no answer yet waits on a helper; while a command of the same step still runs, or the model thinks, it
-says Working and the helpers keep their own part), with no spinner, and the line over it says what the first helper
-does now; "N helpers keep working in the background" once it was released, and nothing when none work; on a phone
-(item 1383) the capsule shows only the people count, which VoiceOver reads with the wait (item 3780), and its **N helpers** segment opens a sheet whose first line it is, which also names what each helper does now and has
-**Details** and **Stop**. In a group chat the helpers are the team's members, and the owner's page says so (item 2896): the
-segment reads **N members at work** and stays after the lead's run ended, as long as a member it let go works on
-(the lead hands the parts out and ends; before, an idle-looking chat hid the members that still worked), the sheet's first line says
-"N members work on their parts at the same time" and each row names the member and what it does now, side by side; on
-a phone the Helpers sheet of a group chat leads with "N members are working at the same time" while two or more work.
+that run, whose own resume note names the cut `delegate` call. On the phone
+**Helpers** in the chat's ⋯ menu says how many of the newest run's helpers are done of all (item 3999) and opens a sheet
+that names what each does now and has **Details** and **Stop**. In a group chat the helpers are the
+team's members (item 2896): the menu counts them after the lead's run ended too, while a member it let go works on, and
+their sheet leads with "N members are working at the same time" while two or more work.
 A call of `message_agent` (item 2263) is released the same way, by your own message only (a note of Dot's from another run
 does not release it): the agent is not stopped, and its reply reaches the chat as a note that names the agent when it
 ends (item 2717). Dot Next draws that reply by where it came: in a group chat it stands as the member's own message

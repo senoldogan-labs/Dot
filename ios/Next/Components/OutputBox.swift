@@ -17,22 +17,9 @@ struct OutputBox: View {
     var maxHeight: CGFloat = Metric.toolDetailMax
 
     var body: some View {
-        Group {
-            if OutputBox.isLong(text) {
-                LongOutputText(text: text, role: role, points: points, anchorsAtEnd: anchorsAtEnd)
-                    .frame(height: Metric.toolDetailMax)
-            } else {
-                ScrollView {
-                    Text(text).textRole(role).modifier(MonoSize(points: points)).foregroundStyle(ink).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(Space.s)
-                }
-                .frame(maxHeight: maxHeight)
-                .fixedSize(horizontal: false, vertical: true)
-                .defaultScrollAnchor(anchorsAtEnd ? .bottom : .top)
-            }
-        }
-        .background(Tone.nested, in: rounded(Radius.inner))
-        .clipShape(rounded(Radius.inner))
+        OutputText(text: text, role: role, points: points, ink: ink, anchorsAtEnd: anchorsAtEnd, maxHeight: maxHeight)
+            .background(Tone.nested, in: rounded(Radius.inner))
+            .clipShape(rounded(Radius.inner))
     }
 
     private static var warmed: Bool = false
@@ -59,6 +46,31 @@ struct OutputBox: View {
             if lines > 24 { return true }
         }
         return false
+    }
+}
+
+/// What `OutputBox` holds, with no ground of its own: a step's card draws it under what was asked.
+struct OutputText: View {
+    let text: String
+    let role: TypeRole
+    let points: Double
+    let ink: Color
+    let anchorsAtEnd: Bool
+    let maxHeight: CGFloat
+
+    var body: some View {
+        if OutputBox.isLong(text) {
+            LongOutputText(text: text, role: role, points: points, anchorsAtEnd: anchorsAtEnd)
+                .frame(height: Metric.toolDetailMax)
+        } else {
+            ScrollView {
+                Text(text).textRole(role).modifier(MonoSize(points: points)).foregroundStyle(ink).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(Space.s)
+            }
+            .frame(maxHeight: maxHeight)
+            .fixedSize(horizontal: false, vertical: true)
+            .defaultScrollAnchor(anchorsAtEnd ? .bottom : .top)
+        }
     }
 }
 

@@ -108,6 +108,8 @@ func toolLine(_ entry: ToolEntry) -> String {
     if entry.kind != .helper, entry.kind != .wait, let phrase = dotToolWords(entry.tool) {
         return target.isEmpty ? phrase : "\(phrase) · \(target)"
     }
+    // A command its model named says that name, not its line (item 4000).
+    if !entry.title.isEmpty { return entry.title }
     switch entry.kind {
     case .read where !target.isEmpty: return String(localized: "Read \(target)", comment: "Tool row: a file read; the argument is its path")
     case .edit where !target.isEmpty: return String(localized: "Edited \(target)", comment: "Tool row: a file edited; the argument is its path")

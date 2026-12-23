@@ -818,38 +818,65 @@ final class WorkLogTests: XCTestCase {
         return event(id, "tool_call", ["call_id": .string(call), "tool": .string("delegate"), "args": .object(args)])
     }
 
-    /// The capsule says "Waiting for N helpers" only while the main run has stopped for them: every open call of its newest
-    /// step waits on a helper. While another call of that step runs, while it thinks or writes, or once the waits were
-    /// answered, the run works.
-    func testTheRunWaitsOnHelpersOnlyWhileEveryOpenCallIsAWaitOnOne() {
-        let step: EventRecord = event(10, "assistant", ["text": .string(""), "step": .int(1)])
-        let waits: ChatProjection = chat([run("run_a", status: "running")], [step, delegate(11, "d1", wait: nil), delegate(12, "d2", wait: true)])
-        XCTAssertTrue(waitsOnHelpers(of: waits, run: "run_a"), "two delegates open, nothing else: it waits")
+    // MARK: What the steps show and leave in sight (item 3999)
 
-        let beside: ChatProjection = chat([run("run_a", status: "running")], [step, delegate(11, "d1", wait: nil), call(12, "sh", "shell")])
-        XCTAssertFalse(waitsOnHelpers(of: beside, run: "run_a"), "a command of the same step still runs: it works")
+    private func shot(_ id: Int, _ call: String, images: [String]) -> EventRecord {
+        event(id, "tool_result", ["call_id": .string(call), "ok": .bool(true), "text": .string(""), "images": .array(images.map(JSONValue.string))])
+    }
 
-        let shellDone: ChatProjection = chat(
-            [run("run_a", status: "running")], [step, delegate(11, "d1", wait: nil), call(12, "sh", "shell"), result(13, "sh", ok: true)])
-        XCTAssertTrue(waitsOnHelpers(of: shellDone, run: "run_a"), "the command ended, the delegate is left: it waits")
-
-        let noWait: ChatProjection = chat([run("run_a", status: "running")], [step, delegate(11, "d1", wait: false)])
-        XCTAssertFalse(waitsOnHelpers(of: noWait, run: "run_a"), "a helper it asked not to wait for holds nothing")
-
-        let answered: ChatProjection = chat(
+    /// Hidden steps never hide a picture: it stands where its step stood, hidden steps in a row share one strip, a
+    /// picture shows once, and drawn steps keep their own.
+    func testAPictureStaysInSightWithoutItsStep() {
+        let chat: ChatProjection = chat(
             [run("run_a", status: "running")],
-            [step, delegate(11, "d1", wait: nil), result(12, "d1", ok: true), event(13, "assistant", ["text": .string("Next"), "step": .int(2)])])
-        XCTAssertFalse(waitsOnHelpers(of: answered, run: "run_a"), "the report came and a new step began: it works")
+            [
+                call(10, "one", "browser_screenshot"), shot(11, "one", images: ["a.png"]), call(12, "two", "read_file"), shot(13, "two", images: ["a.png", "b.png"]),
+                event(14, "assistant", ["text": .string("Looking"), "step": .int(1)]),
+                call(15, "three", "browser_screenshot"), shot(16, "three", images: ["c.png"]),
+            ])
+        let strips: ([TranscriptItem]) -> [[String]] = { items in items.compactMap { if case .seen(_, let names) = $0 { names } else { nil } } }
+        let told: [TranscriptItem] = conversation(of: chat, pending: [], streaming: true, context: .none)
+        XCTAssertEqual(strips(told), [["a.png", "b.png"], ["c.png"]])
+        XCTAssertEqual(told.map(\.id), ["u:run_a", "seen:t:one", "a:14", "seen:t:three"])
+        XCTAssertEqual(strips(transcript(of: chat, pending: [], mode: .hideAll, streaming: true, context: .none)), [["a.png", "b.png"], ["c.png"]])
+        XCTAssertEqual(strips(transcript(of: chat, pending: [], mode: .showAll, streaming: true, context: .none)), [])
+    }
 
-        var thinking: ChatProjection = waits
-        thinking.writing["run_a"] = "Reading the reports"
-        XCTAssertFalse(waitsOnHelpers(of: thinking, run: "run_a"), "words streaming: it works")
+    /// A finished run is one fold: the picture of a step it hides stands under it and does not cut it in two.
+    func testAHiddenStepsPictureDoesNotCutTheFoldOfAFinishedRun() {
+        let chat: ChatProjection = chat(
+            [run("run_a", status: "done")],
+            [
+                call(10, "one", "read_file"), result(11, "one", ok: false), call(12, "two", "browser_screenshot"), shot(13, "two", images: ["a.png"]),
+                call(14, "three", "read_file"), result(15, "three", ok: false),
+            ])
+        let rows: [TranscriptItem] = transcript(of: chat, pending: [], mode: .hideSuccessful, streaming: false, context: .none)
+        let kinds: [String] = rows.compactMap { row in
+            switch row {
+            case .work(let fold): "fold of \(fold.items.count)"
+            case .seen(_, let names): names.joined(separator: ",")
+            default: nil
+            }
+        }
+        XCTAssertEqual(kinds, ["fold of 2", "a.png"])
+    }
 
-        let idle: ChatProjection = chat([run("run_a", status: "running")], [step])
-        XCTAssertFalse(waitsOnHelpers(of: idle, run: "run_a"), "no open call: the model works on its next step")
-
-        let ended: ChatProjection = chat([run("run_a", status: "done")], [step, delegate(11, "d1", wait: nil), event(12, "run_finished", [:])])
-        XCTAssertFalse(waitsOnHelpers(of: ended, run: "run_a"))
+    /// A command keeps its whole line and the words its model gave it, after its result came too; another tool has neither.
+    func testACommandCarriesItsLineAndItsTitle() {
+        let asked: ([String: JSONValue]) -> EventRecord = { args in
+            self.event(10, "tool_call", ["call_id": .string("c"), "tool": .string("shell"), "args": .object(args)])
+        }
+        let entry: (EventRecord) -> ToolEntry? = { call in
+            transcript(
+                of: self.chat([self.run("run_a", status: "running")], [call, self.result(11, "c", ok: true)]), pending: [], mode: .showAll,
+                streaming: true, context: .none
+            ).compactMap { if case .tool(let entry) = $0 { entry } else { nil } }.first
+        }
+        let named: ToolEntry? = entry(asked(["command": .string("cd /tmp\nls"), "title": .string("List the folder\nmore")]))
+        XCTAssertEqual(named?.command, "cd /tmp\nls")
+        XCTAssertEqual(named?.title, "List the folder")
+        XCTAssertEqual(entry(asked(["command": .string("ls"), "description": .string("List files")]))?.title, "List files", "a coding agent's word for it")
+        XCTAssertEqual(callTitle(.object(["title": .string("A page"), "path": .string("/a")])), "", "only a command has one")
     }
 
     // MARK: The plan once its run ended (the owner's report of 2026-11-28)
@@ -869,19 +896,6 @@ final class WorkLogTests: XCTestCase {
         XCTAssertEqual(planCurrentStep(planAtEnd(steps, end: .failed)), 2)
         XCTAssertEqual(planCurrentStep([PlanStep(text: "a", status: "done"), PlanStep(text: "b", status: "pending")]), 2)
         XCTAssertNil(planCurrentStep([PlanStep(text: "a", status: "done"), PlanStep(text: "b", status: "skipped")]))
-    }
-
-    /// Item 3805 (the owner's shake report): a finished plan leaves the pill over the composer.
-    func testAPlanStandsOverTheComposerOnlyWhileItIsOpen() {
-        let open: [PlanStep] = [PlanStep(text: "Build", status: "done"), PlanStep(text: "Send the link", status: "in_progress")]
-        let over: [PlanStep] = [PlanStep(text: "Build", status: "done"), PlanStep(text: "Send the link", status: "skipped")]
-        for status in ["running", "blocked", "failed", "cancelled"] {
-            XCTAssertTrue(planIsOpen(open, runStatus: status, endReason: nil), status)
-            XCTAssertFalse(planIsOpen(over, runStatus: status, endReason: nil), "every step is done or skipped: \(status)")
-        }
-        XCTAssertFalse(planIsOpen(open, runStatus: "done", endReason: nil), "the run is done, a step left unticked or not")
-        XCTAssertTrue(planIsOpen(open, runStatus: "done", endReason: "owner_wait"), "it goes on once the owner answers")
-        XCTAssertFalse(planIsOpen([], runStatus: "running", endReason: nil))
     }
 
     // MARK: What the wait at work was asked, for the waiting line (item 3559)

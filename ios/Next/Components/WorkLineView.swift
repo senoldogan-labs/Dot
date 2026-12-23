@@ -15,7 +15,7 @@ func workLineWords(_ now: WorkNow) -> String? {
     case .thinking: String(localized: "Thinking", comment: "Capsule: the run's model is thinking")
     // The compact line leaves raw commands in the detailed steps, as the web's work line does.
     case .tool(let step) where ToolKind.of(step.tool) == .command:
-        String(localized: "Working", comment: "Status word: a run is at work")
+        step.line.isEmpty ? String(localized: "Working", comment: "Status word: a run is at work") : middleCut(step.line, 90)
     case .tool(let step): callPhrase(step)
     case .handoff(let agent):
         agent.isEmpty
@@ -116,10 +116,20 @@ struct WorkLineFace: Equatable {
     let look: AgentLook?
 }
 
-/// Since when the run works, for the live line of "Show steps" off (item 1976): the time beside the words
-/// ("· 3 min", whole minutes only, item 3629), as a chat with a person shows it.
-struct WorkLineSpeaker: Equatable {
+/// How long the run works beside a line about it ("· 3 min", whole minutes only and nothing in the first, item 3629). The
+/// tick stays a second so a chat reopened mid-run shows the right minute at once.
+private struct WorkedFor: View {
     let since: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: since, by: 1)) { context in
+            if let worked: String = workedFor(context.date.timeIntervalSince(since)) {
+                Text(verbatim: "· " + worked)
+                    .textRole(.footnote).monospacedDigit().foregroundStyle(Tone.tertiary).fixedSize()
+            }
+        }
+        .accessibilityHidden(true)
+    }
 }
 
 /// The name a path ends with ("README.md" of "~/work/README.md").
@@ -159,8 +169,7 @@ func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, st
 }
 
 /// The live line: the bot's face, the words shimmering with "…", a soft fade when the words change.
-/// It is a button: beside the steps a tap shows the chat's steps, a second folds them back; with "Show steps" off (a
-/// `speaker`) it opens the chat's This chat sheet, whose switch shows them (item 2128: off shows no step at all).
+/// It is a button: a tap opens the work in the chat, a second folds it back, also with "Show steps" off (item 3999).
 struct WorkLineView: View {
     let now: WorkNow
     /// The fast model's few words of what the run is doing (`workSummary`, item 2556), said in place of `now`'s own while
@@ -169,8 +178,7 @@ struct WorkLineView: View {
     let stepsShown: Bool
     /// Who works, whose face stands in the mark's place.
     let face: WorkLineFace
-    /// The time of "Show steps" off (item 1976), `nil` beside the steps.
-    let speaker: WorkLineSpeaker?
+    let since: Date
     let toggle: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
@@ -192,18 +200,9 @@ struct WorkLineView: View {
                     }
                         .id(words)
                         .transition(.opacity)
-                    if let speaker, workLineMoves(now) {
-                        // The time only, in whole minutes and nothing in the first minute (item 3629): the
-                        // words keep their shimmer and fade. The tick stays a second so a chat reopened
-                        // mid-run shows the right minute at once.
-                        TimelineView(.periodic(from: speaker.since, by: 1)) { context in
-                            if let worked: String = workedFor(context.date.timeIntervalSince(speaker.since)) {
-                                Text(verbatim: "· " + worked)
-                                    .textRole(.footnote).monospacedDigit().foregroundStyle(Tone.tertiary).fixedSize()
-                            }
-                        }
-                        .accessibilityHidden(true)
-                    }
+                    if workLineMoves(now) { WorkedFor(since: since) }
+                    // Says that the line opens (item 3999).
+                    Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph)
                     Spacer(minLength: 0)
                 }
                 // A button alone on its line: the 44 pt tap target (the design bar), as a tool row's is since item 3646.
@@ -215,9 +214,7 @@ struct WorkLineView: View {
             .haptic(.selection, trigger: stepsShown)
             .accessibilityLabel(words)
             .accessibilityHint(
-                speaker != nil
-                    ? String(localized: "Opens This chat", comment: "VoiceOver hint of the live line with Show steps off: it opens the chat's This chat sheet (item 2128)")
-                    : stepsShown
+                stepsShown
                     ? String(localized: "Hides the steps", comment: "VoiceOver hint of an open work-log group")
                     : String(localized: "Shows the steps", comment: "VoiceOver hint of a closed work-log group"))
             .accessibilityIdentifier("work.line")
@@ -240,6 +237,7 @@ func streamDrawsTheWork(_ now: WorkNow) -> Bool {
 /// The live line's place while the steps are open and the stream draws what the run does (item 2240): a still "Hide
 /// steps" that folds them back, never the run's work said a second time.
 struct HideStepsLine: View {
+    let since: Date
     let toggle: () -> Void
 
     var body: some View {
@@ -248,6 +246,7 @@ struct HideStepsLine: View {
                 Symbol(name: "chevron.up", context: .status).foregroundStyle(Tone.tertiary).frame(width: Metric.iconSlot)
                 Text(String(localized: "Hide steps", comment: "Work line with the steps open: folds the chat's steps back (item 2240)"))
                     .textRole(.footnote).lineLimit(1).foregroundStyle(Tone.secondary)
+                WorkedFor(since: since)
                 Spacer(minLength: 0)
             }
             .frame(minHeight: Metric.hit)
@@ -304,7 +303,7 @@ struct ModelWaitLine: View {
 /// for any other step (item 1909, after another coding agent's work log). The step's own line stands when it says what
 /// it waits on; a generic line ("Working", "Working…") is no line, so what the wait checks stands for it — the command,
 /// address or file — cut to 90 characters (item 3559: "Waiting · Working" named nothing). A wait with neither says
-/// "Waiting for a condition". A wait on helpers is the pill's people count, its words only in VoiceOver (item 3780). Pure.
+/// "Waiting for a condition". Pure.
 func waitingWords(_ step: HelperStep) -> String? {
     guard ToolKind.of(step.tool) == .wait else { return nil }
     let line: String = step.line.trimmingCharacters(in: .whitespacesAndNewlines)

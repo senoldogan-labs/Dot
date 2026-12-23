@@ -1,6 +1,7 @@
 #if DEBUG
     import DotEngine
     import Foundation
+    import UIKit
 
     /// The chat screen's fixtures (debug builds only): a chat as the daemon's contract would give it, decoded from JSON so
     /// it goes through the same types, for the screenshot harness and the UI tests (`-DotNextScene n2-…`). The shipped
@@ -200,6 +201,9 @@
         /// How far your messages have come (item 3801): the one a run began with and one sent into it, read; one it has not
         /// read yet, in its place right after; and two short answers of Dot's that stand together.
         case ticks = "n2-ticks"
+        /// A run in the middle of its work (item 3999): thoughts, words on the way, named commands with their output,
+        /// pictures and a helper that came back. A tap on the live line opens it. Checked in Turkish, light and dark.
+        case liveWork = "n2-live-work"
 
         /// What `n2-new-chat-kept` was handed as kept (item 3582), over the fixture daemon's Opus.
         static let keptChoices: ChatSettingsDraft = ChatSettingsDraft(
@@ -539,6 +543,7 @@
                 [{"id":1,"run_id":"run_a","ts":\(now - 180),"kind":"run_finished","data":{"status":"done","result":"Scout and the Desk team are on it."}}]
                 """
             }
+            if self == .liveWork { return Self.liveWorkEventsJSON(now: now) }
             let a: Double = now - 3000
             let b: Double = now - 2475
             var events: [String] = [
@@ -990,6 +995,59 @@
                 preconditionFailure("the group chat's team does not decode: \(error)")
             }
         }()
+    }
+
+    extension ChatFixture {
+        /// The pictures `n2-live-work`'s steps gave back, by name: one wide, two tall.
+        @MainActor static let liveWorkPictures: [String: UIImage] = [
+            "live-sheet.png": picture(CGSize(width: 1200, height: 520), hue: 0.6),
+            "live-light.png": picture(CGSize(width: 390, height: 844), hue: 0.12),
+            "live-dark.png": picture(CGSize(width: 390, height: 844), hue: 0.75),
+        ]
+
+        @MainActor private static func picture(_ size: CGSize, hue: CGFloat) -> UIImage {
+            let format: UIGraphicsImageRendererFormat = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return UIGraphicsImageRenderer(size: size, format: format).image { context in
+                UIColor(hue: hue, saturation: 0.25, brightness: 0.95, alpha: 1).setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                for row in 0..<6 {
+                    UIColor(hue: hue, saturation: 0.55, brightness: 0.55, alpha: 1).setFill()
+                    let height: CGFloat = size.height / 14
+                    UIBezierPath(
+                        roundedRect: CGRect(x: size.width * 0.08, y: size.height * (0.1 + 0.14 * CGFloat(row)), width: size.width * (row % 2 == 0 ? 0.84 : 0.55), height: height),
+                        cornerRadius: height / 3
+                    ).fill()
+                }
+            }
+        }
+
+        fileprivate static func liveWorkEventsJSON(now: Double) -> String {
+            let b: Double = now - 236
+            let command: String = #"cat > apps/site/vite.config.ts <<'EOF'\nimport { createReadStream, existsSync } from \"node:fs\";\nimport { extname, join } from \"node:path\";\nexport default { server: { port: 4173 } };\nEOF\nnpx playwright install chromium && npm run build -- --mode=production"#
+            let events: [String] = [
+                #"{"id":21,"run_id":"run_b","ts":\#(b + 3),"kind":"assistant","data":{"text":"I'll look at the booking page first, then check it on a phone screen.","thinking":"**Plan the check**\nThe page is built with Vite, so a production build comes first.\nThen a picture in light and in dark.","step":1}}"#,
+                #"{"id":22,"run_id":"run_b","ts":\#(b + 4),"kind":"tool_call","data":{"call_id":"c1","tool":"shell","args":{"command":"git status --short","title":"See what changed on the site"}}}"#,
+                #"{"id":23,"run_id":"run_b","ts":\#(b + 5),"kind":"tool_result","data":{"call_id":"c1","ok":true,"text":"[exit 0 in 0.1s]\n M booking.html"}}"#,
+                #"{"id":24,"run_id":"run_b","ts":\#(b + 6),"kind":"tool_call","data":{"call_id":"c2","tool":"read_file","args":{"path":"~/Projects/site/booking.html"}}}"#,
+                #"{"id":25,"run_id":"run_b","ts":\#(b + 7),"kind":"tool_result","data":{"call_id":"c2","ok":true,"text":"<!doctype html>"}}"#,
+                #"{"id":26,"run_id":"run_b","ts":\#(b + 8),"kind":"tool_call","data":{"call_id":"c3","tool":"shell","args":{"command":"npm test","title":"Run the site's tests"}}}"#,
+                #"{"id":27,"run_id":"run_b","ts":\#(b + 60),"kind":"tool_result","data":{"call_id":"c3","ok":true,"text":"[exit 0 in 52.0s]\n42 passed"}}"#,
+                #"{"id":28,"run_id":"run_b","ts":\#(b + 62),"kind":"assistant","data":{"text":"The tests pass. Now the pictures: light, dark and the whole page side by side.","step":2}}"#,
+                #"{"id":29,"run_id":"run_b","ts":\#(b + 63),"kind":"tool_call","data":{"call_id":"c4","tool":"read_file","args":{"path":"~/Projects/site/shots/light.png"}}}"#,
+                #"{"id":30,"run_id":"run_b","ts":\#(b + 64),"kind":"tool_result","data":{"call_id":"c4","ok":true,"text":"picture","images":["live-light.png"]}}"#,
+                #"{"id":31,"run_id":"run_b","ts":\#(b + 65),"kind":"tool_call","data":{"call_id":"c5","tool":"read_file","args":{"path":"~/Projects/site/shots/dark.png"}}}"#,
+                #"{"id":32,"run_id":"run_b","ts":\#(b + 66),"kind":"tool_result","data":{"call_id":"c5","ok":true,"text":"picture","images":["live-dark.png","live-sheet.png"]}}"#,
+                #"{"id":33,"run_id":"run_b","ts":\#(b + 70),"kind":"plan","data":{"steps":[{"text":"Build the page","status":"done"},{"text":"Look at it in light and dark","status":"in_progress"},{"text":"Publish it","status":"pending"}]}}"#,
+                #"{"id":34,"run_id":"run_b","ts":\#(b + 72),"kind":"tool_call","data":{"call_id":"c6","tool":"delegate","args":{"goal":"Fresh look at the booking page"}}}"#,
+                #"{"id":35,"run_id":"run_b","ts":\#(b + 231),"kind":"tool_result","data":{"call_id":"c6","ok":true,"text":"The dark picture reads well; the price row is too pale in light."}}"#,
+                #"{"id":36,"run_id":"run_b","ts":\#(b + 232),"kind":"assistant","data":{"text":"","thinking":"The price row needs more contrast in light. I'll darken it and build again.","step":3}}"#,
+                #"{"id":37,"run_id":"run_b","ts":\#(b + 233),"kind":"tool_call","data":{"call_id":"c7","tool":"shell","args":{"command":"\#(command)","title":"Set up the build and install the test browser"}}}"#,
+                #"{"id":38,"run_id":"run_b","ts":\#(b + 234),"kind":"tool_result","data":{"call_id":"c7","ok":true,"text":"[exit 0 in 1.0s]\nDownloading Chrome Headless Shell\n100% of 103 MiB\ndownloaded to ~/Library/Caches/ms-playwright\nok"}}"#,
+                #"{"id":39,"run_id":"run_b","ts":\#(b + 235),"kind":"tool_call","data":{"call_id":"c8","tool":"shell","args":{"command":"npm run preview -- --port 4173","title":"Open the page once more"}}}"#,
+            ]
+            return "[" + events.joined(separator: ",") + "]"
+        }
     }
 
     /// The long chat of `ChatFixture.long`: turns of a working week, each an owner's message, tool rows, Dot's words and

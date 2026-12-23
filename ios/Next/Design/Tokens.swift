@@ -197,6 +197,8 @@ enum Radius {
 enum Metric {
     /// The phone's 44 pt hit floor; `DotEngine`'s `ListRowMetrics.hit` holds the same number for list rows (item 3554).
     static let hit: CGFloat = 44
+    /// The edge of a card and the line that parts what it holds.
+    static let hair: CGFloat = 0.5
     static let row: CGFloat = 49
     static let rowWithDescription: CGFloat = 63
     /// A quiet line's visual pitch: a static work-log line, and a chip's pill drawn inside a `hit` target (item 3646).

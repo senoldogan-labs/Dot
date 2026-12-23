@@ -20,10 +20,16 @@ final class MascotTests: XCTestCase {
         for now: WorkNow in [.queued, .typing, .thinking, working, .handoff(agent: ""), .told("Checking")] {
             XCTAssertFalse(typingShown(now, showsMascot: true, line: .live), "\(now)")
             XCTAssertFalse(typingShown(now, showsMascot: false, line: .live), "\(now)")
-            for line: ChatWorkLine in [.none, .fold] {
-                XCTAssertTrue(typingShown(now, showsMascot: true, line: line), "\(now)")
-                XCTAssertFalse(typingShown(now, showsMascot: false, line: line), "\(now)")
-            }
+            XCTAssertTrue(typingShown(now, showsMascot: true, line: .none), "\(now)")
+            XCTAssertFalse(typingShown(now, showsMascot: false, line: .none), "\(now)")
+            XCTAssertFalse(typingShown(now, showsMascot: false, line: .fold), "\(now)")
+        }
+        // Item 3999: with the steps open, a call at work and a helper have a row that moves; the rest has the dots.
+        for now: WorkNow in [.queued, .typing, .thinking, .told("Checking")] {
+            XCTAssertTrue(typingShown(now, showsMascot: true, line: .fold), "\(now)")
+        }
+        for now: WorkNow in [working, .handoff(agent: "")] {
+            XCTAssertFalse(typingShown(now, showsMascot: true, line: .fold), "\(now)")
         }
         for now: WorkNow in [.writing, .waitingForYou, .waitingAway, .stopping] {
             for line: ChatWorkLine in [.none, .fold, .live] {

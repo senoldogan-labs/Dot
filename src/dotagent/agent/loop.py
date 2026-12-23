@@ -130,6 +130,7 @@ from dotagent.agent.progress import (
     checkpoint_due,
     checkpoint_passed,
     clear_window,
+    compared_arguments,
     consult_note,
     declines_questions,
     drift_alert,
@@ -1740,7 +1741,7 @@ def _calls_seen(outcomes: Sequence[ToolOutcome]) -> tuple[CallSeen, ...]:
     return tuple(
         CallSeen(
             name=outcome.call.name,
-            arguments=dumps_compact(outcome.call.arguments),
+            arguments=dumps_compact(compared_arguments(outcome.call)),
             result=outcome.result.text,
             failed=outcome.result.is_error,
             images=tuple(image_hash(image.data_b64) for image in outcome.result.images),
@@ -3321,8 +3322,9 @@ async def _refused_end(agent: AgentRun, refused: Sequence[ToolOutcome], ledger: 
 
 
 def refused_signature(call: ToolCall) -> str:
-    """What makes a call the same one again (item 2245): its tool and its arguments, whatever their order."""
-    return f"{call.name}:{json.dumps(call.arguments, sort_keys=True, default=str)}"
+    """What makes a call the same one again (item 2245): its tool and what it asks for (:func:`compared_arguments`),
+    whatever the order."""
+    return f"{call.name}:{json.dumps(compared_arguments(call), sort_keys=True, default=str)}"
 
 
 def record_refusals(agent: AgentRun, outcomes: Sequence[ToolOutcome]) -> tuple[ToolOutcome, ...]:

@@ -136,10 +136,16 @@ def kill_group(pid: int) -> None:
         os.killpg(pid, signal.SIGKILL)
 
 
+# What a command's ``title`` is for (item 4000), said to the model. The owner's phone shows it in place of the command,
+# which stays a tap away; what the policy weighs and an approval card shows is the command alone.
+COMMAND_TITLE: str = "What it does in 3-8 words of the user's language: they read this, not the command."
+
+
 class ShellArgs(ToolArgs):
     command: str = Field(description="Command line for zsh. Chain steps with &&; use absolute paths.")
     cwd: str | None = Field(default=None, description="Default: the workspace.")
     timeout_s: int | None = Field(default=None, ge=1, description="Seconds before it is killed.")
+    title: str | None = Field(default=None, description=COMMAND_TITLE)
 
 
 def reads_any_length(ctx: ToolContext) -> bool:

@@ -219,6 +219,7 @@ struct RootView: View {
                             teams: fixture == .group ? [ChatFixture.groupTeam] : nil)
                         // A fixture scene opens on its filter, or on every chat (item 3562).
                         model.homeFilter = fixture.homeFilter ?? .all
+                        if fixture == .liveWork { model.holdPictures(ChatFixture.liveWorkPictures) }
                         if fixture == .recoveredAll { model.fixtureDrafts = ChatFixture.recoveredAllDrafts }
                         if fixture == .homeFirstSteps {
                             model.fixtureFirstSteps = FirstStepsView(fresh: true, steps: [

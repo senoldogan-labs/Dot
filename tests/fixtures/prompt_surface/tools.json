@@ -2658,6 +2658,10 @@
           "description": "Seconds before it is killed.",
           "minimum": 1,
           "type": "integer"
+        },
+        "title": {
+          "description": "What it does in 3-8 words of the user's language: they read this, not the command.",
+          "type": "string"
         }
       },
       "required": [
@@ -3115,6 +3119,10 @@
         },
         "cwd": {
           "description": "Working directory. Defaults to the workspace.",
+          "type": "string"
+        },
+        "title": {
+          "description": "As shell's title.",
           "type": "string"
         }
       },

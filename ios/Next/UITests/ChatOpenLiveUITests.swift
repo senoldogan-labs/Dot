@@ -117,9 +117,7 @@ final class ChatOpenLiveUITests: XCTestCase {
         // A helper's chat from the Agents sheet: chat C's newest run waits on its helper.
         switchTo(app, chat: "Long chat C")
         assertOpensAtTheEnd(app, newest: "waithelper: the helper of chat C", "switched-to-c")
-        let helpers: XCUIElement = app.buttons["capsule.helpers"]
-        XCTAssertTrue(helpers.waitForExistence(timeout: 20), "the helpers' segment of the capsule")
-        helpers.tap()
+        chatMenuLine(app, "chat.helpers").tap()
         let helper: XCUIElement = app.descendants(matching: .any).matching(identifier: "helper.row").firstMatch
         XCTAssertTrue(helper.waitForExistence(timeout: 15), "a helper in the Agents sheet")
         helper.tap()

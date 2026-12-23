@@ -237,8 +237,8 @@ struct ChatScreen: View {
     @State private var renders: RenderMeter = RenderMeter()
     @State private var toast: ToastMessage?
     @State private var stopping: Bool = false
-    /// The steps shown for this chat from the live line (item 1769), over a tool mode that hides them; never with "Show
-    /// steps" off, which shows no step (item 2128).
+    /// The steps shown for this chat from the live line (item 1769), over a tool mode that hides them, and with "Show
+    /// steps" off for as long as the run works (item 3999): once it ended no line is left that would fold them back.
     @State private var stepsShown: Bool = false
     /// The task the tasks sheet or a toast opened (item 2013).
     @State private var openedTask: String?
@@ -315,7 +315,7 @@ struct ChatScreen: View {
     private var ownRuns: [RunRecord] { view.map(DotEngine.ownRuns(of:)) ?? [] }
     private var activeRun: RunRecord? { ownRuns.last { $0.isActive } }
     private var helpers: [HelperView] { view?.helpers ?? [] }
-    /// The helpers the chat's newest run started (item 1880): the pill counts these, never an older run's.
+    /// The helpers the chat's newest run started (item 1880): the ⋯ menu counts these, never an older run's.
     private var newestRunHelpers: [HelperView] {
         guard let run = ownRuns.last else { return [] }
         return helpers.filter { $0.parentRunId == run.id }
@@ -327,13 +327,15 @@ struct ChatScreen: View {
     private var showsSteps: Bool { model.showsSteps(of: thread, everywhere: showStepsEverywhere) }
     /// Whether the steps are hidden, so that the live line says the work (items 1769 and 1915).
     private var linesTheWork: Bool { !showsSteps || chosenMode == .hideAll || chosenMode == .zen }
-    private var mode: DotEngine.ToolCallMode { stepsShown && showsSteps && linesTheWork ? .showAll : chosenMode }
+    private var mode: DotEngine.ToolCallMode { stepsShown && linesTheWork ? .showAll : chosenMode }
+    /// Whether the chat draws steps now: its own choice, or the owner opened the work from its live line (item 3999).
+    private var drawsSteps: Bool { showsSteps || stepsShown }
 
     /// What the live line says the run does now. Every mode but Zen draws what the run says on the way to its calls as
     /// its message, right above the line, which then says the call at hand rather than those words again (item 2472);
     /// Zen folds those words away, and the line says them (item 1131).
     private func lineNow(of chat: ChatProjection, run: String) -> WorkNow? {
-        showsSteps && mode == .zen
+        drawsSteps && mode == .zen
             ? workNow(of: chat, run: run, stopping: stopping)
             : workNowBesideMessages(of: chat, run: run, stopping: stopping)
     }
@@ -401,7 +403,7 @@ struct ChatScreen: View {
         let line: ChatWorkLine = transcriptShown
             ? (asksOpen && now == .waitingForYou
                 ? .none
-                : chatWorkLine(now, activity: activity(of: chat, run: run.id), linesTheWork: linesTheWork, stepsOpen: stepsShown && showsSteps))
+                : chatWorkLine(now, activity: activity(of: chat, run: run.id), linesTheWork: linesTheWork, stepsOpen: stepsShown))
             : .none
         return ActiveWork(run: run, now: now, line: line)
     }
@@ -450,11 +452,11 @@ struct ChatScreen: View {
     /// reads it once and hands it on.
     private var built: ChatDrawn {
         // Before the chat's picture is opened (a new chat the daemon just named, item 1849) its own messages still show.
-        model.shown(thread).drawn(of: chat ?? ChatProjection(threadId: thread), key: shownKey(showsSteps ? .steps(mode) : .conversation))
+        model.shown(thread).drawn(of: chat ?? ChatProjection(threadId: thread), key: shownKey(drawsSteps ? .steps(mode) : .conversation))
     }
 
     /// Show steps off (items 1915, 1976 and 2128): the chat told as a conversation, with no step of any kind, while a run
-    /// works or once it ended; the live line's tap opens This chat, whose switch shows them.
+    /// works or once it ended, until a tap on the live line opens the work (item 3999).
     private func shownKey(_ telling: Telling) -> ShownKey {
         ShownKey(
             version: model.chatVersion(thread), pending: model.pending(in: thread), telling: telling, streaming: streaming,
@@ -656,10 +658,8 @@ struct ChatScreen: View {
             .onChange(of: quoted) { _, _ in keepExtras() }
             .onChange(of: attachments) { _, _ in keepExtras() }
             .onChange(of: dock) { _, entries in shownAsks = entries }
-            .onChange(of: activeRun?.id) { _, _ in stopping = false }
+            .modifier(StepsFold(run: activeRun?.id, showsSteps: showsSteps, stepsShown: $stepsShown, stopping: $stopping))
             .onChange(of: items.count) { _, _ in LatencyProbe.saw(items: items, model: model) }
-            .task { await model.loadModels() }
-            .task { OutputBox.warmUp() }
             .modifier(ComposerLists(thread: thread, lastRun: ownRuns.last?.id, changedFiles: $changedFiles, aside: $aside))
             .task { await LatencyProbe.run(thread: thread, model: model) }
             .modifier(FrameMeterHook(running: activeRun != nil))
@@ -810,15 +810,13 @@ struct ChatScreen: View {
                                 waitingReveal += 1
                             })
                     case .fold:
-                        HideStepsLine { stepsShown = false }
+                        HideStepsLine(since: Date(timeIntervalSince1970: run.createdAt)) { stepsShown = false }
                     case .live:
                         WorkLineView(
-                            now: work.now, summary: workSummary(of: chat, run: run.id), stepsShown: stepsShown && showsSteps,
+                            now: work.now, summary: workSummary(of: chat, run: run.id), stepsShown: stepsShown,
                             face: WorkLineFace(id: botChat?.record.id ?? dotAgentId, look: model.look(of: botChat?.record.id ?? dotAgentId)),
-                            speaker: showsSteps ? nil : WorkLineSpeaker(since: Date(timeIntervalSince1970: run.createdAt))
-                        ) {
-                            if showsSteps { stepsShown.toggle() } else { panel = .inspector }
-                        }
+                            since: Date(timeIntervalSince1970: run.createdAt)
+                        ) { stepsShown.toggle() }
                     }
                 }
                 ChatDrafts(thread: thread)
@@ -1142,6 +1140,8 @@ struct ChatScreen: View {
                 copied: {
                     toast = ToastMessage(id: UUID(), text: String(localized: "Copied", comment: "Code block header after a copy"), systemImage: "checkmark", actionTitle: nil)
                 })
+        case .seen(_, let names):
+            PictureStrip(names: names)
         case .thought(_, let text, let live):
             ThoughtRow(text: text, live: live)
         case .tool(let entry):
@@ -1152,7 +1152,7 @@ struct ChatScreen: View {
                 AnswerBody(markdown: firstWordsText(text), writing: false, thread: thread)
             }
         case .plan:
-            // The plan is the chip beside the capsule (item 1880), never a card in the stream.
+            // The plan is a line of the ⋯ menu (item 3999), never a card in the stream.
             EmptyView()
         case .decision(let anchor):
             if anchor.choices.isEmpty {
@@ -1257,18 +1257,13 @@ struct ChatScreen: View {
                     summary: WorkingSummary(
                         // A run that simply works or starts has no segment (item 2105): the live line says it.
                         status: model.visibleLink == nil && !asksOpen && capsuleStatus == .waitingOnYou ? .waitingOnYou : nil,
-                        helpersWaited: model.visibleLink == nil ? waitedHelpers : 0,
                         since: activeRun.map { Date(timeIntervalSince1970: $0.createdAt) } ?? startingSince,
                         // The chat's queue on the Mac, which the segment's sheet lists; the phone's own messages still to go
                         // say so under their bubbles ("Pending", "Waiting for the link"), item 1931.
                         queued: view?.queue.messages.count ?? 0,
-                        helpersDone: newestRunHelpers.filter { !helperState($0.status).isLive }.count, helpersTotal: newestRunHelpers.count,
-                        plan: newestPlan(items).flatMap { steps in
-                            planIsOpen(steps, runStatus: ownRuns.last?.status, endReason: ownRuns.last?.endReason) ? PlanProgress(steps: steps) : nil
-                        },
                         link: model.visibleLink, tasks: capsuleTaskCount(view?.tasks), unreadTasks: unreadTaskCount(view?.tasks), chats: chatsAttention),
                     showsScrollToBottom: showsJump, openStatus: { panel = .inspector },
-                    openPlan: { panel = .plan }, openQueue: { panel = .queue }, openHelpers: { panel = .agents }, openTasks: { panel = .tasks },
+                    openQueue: { panel = .queue }, openTasks: { panel = .tasks },
                     openChats: { panel = .chats },
                     scrollToBottom: {
                         pinned = true
@@ -1746,7 +1741,11 @@ struct ChatScreen: View {
 
     /// The sheets the ⋯ menu opens, the same in every kind of chat (item 3909).
     private var headerPanels: HeaderPanels {
-        HeaderPanels(gallery: { panel = .gallery }, files: { panel = .inspector }, helpers: { panel = .agents })
+        HeaderPanels(
+            plan: newestPlan(built.items).map { PlanProgress(steps: $0) },
+            helpers: newestRunHelpers.isEmpty
+                ? nil : PlanProgress(done: newestRunHelpers.filter { !helperState($0.status).isLive }.count, total: newestRunHelpers.count),
+            openPlan: { panel = .plan }, openHelpers: { panel = .agents }, openGallery: { panel = .gallery }, openFiles: { panel = .inspector })
     }
 
     private func startFinding() {
@@ -1834,17 +1833,8 @@ struct ChatScreen: View {
         }
     }
 
-    /// How many helpers the main run still waits for (item 3780): counted only while the main run has stopped and every
-    /// open call of its step waits on a helper (`waitsOnHelpers`, the owner's report of 2026-11-27); 0 while it works
-    /// itself, even with helpers at work beside it. The pill draws no words for the wait — the people segment's count
-    /// says it once — and VoiceOver hears it in that segment's label.
-    private var waitedHelpers: Int {
-        guard capsuleStatus == .working, let run = activeRun, let chat, waitsOnHelpers(of: chat, run: run.id) else { return 0 }
-        return newestRunHelpers.filter { helperState($0.status).isLive && $0.blocking }.count
-    }
-
     /// The plan of the chat's newest run, live as its steps are done; `nil` when that run keeps none. Zen filters the
-    /// plan out of its transcript, and the pill is its only place, so it is read from a transcript of every row.
+    /// plan out of its transcript, and the ⋯ menu is its only place, so it is read from a transcript of every row.
     private func newestPlan(_ items: [TranscriptItem]) -> [PlanStep]? {
         guard let run = ownRuns.last else { return nil }
         return plan(of: run.id, in: mode == .zen ? transcript(in: .showAll) : items)
@@ -1913,8 +1903,8 @@ struct ChatScreen: View {
     }
 }
 
-/// A transcript as the stream draws it, at its top and inside each folded run: no plan (the chip beside the capsule,
-/// item 1880). The helpers are rows of the stream again (item 1909). Pure.
+/// A transcript as the stream draws it, at its top and inside each folded run: no plan (a line of the ⋯ menu,
+/// item 3999). The helpers are rows of the stream again (item 1909). Pure.
 func streamItems(_ items: [TranscriptItem]) -> [TranscriptItem] {
     items.compactMap { item in
         switch item {
@@ -2087,6 +2077,25 @@ private struct EndHoldFollow: ViewModifier {
     }
 }
 
+/// When the steps opened from the live line fold back by themselves (item 3999): as another run begins or none works, and
+/// as "Show steps" is switched off in This chat, which says it at once over a tap on the line made before. A modifier of
+/// its own, since one more step in the chat's chain takes the compiler longer than it allows itself.
+private struct StepsFold: ViewModifier {
+    let run: String?
+    let showsSteps: Bool
+    @Binding var stepsShown: Bool
+    @Binding var stopping: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: run) { _, _ in
+                stopping = false
+                if !showsSteps { stepsShown = false }
+            }
+            .onChange(of: showsSteps) { _, shows in if !shows { stepsShown = false } }
+    }
+}
+
 /// The lists the composer's pickers read (the daemon's palette, this chat's changed files) and the side answer's alert.
 private struct ComposerLists: ViewModifier {
     let thread: String
@@ -2097,6 +2106,8 @@ private struct ComposerLists: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .task { await model.loadModels() }
+            .task { OutputBox.warmUp() }
             .task { await model.loadPalette() }
             .task(id: lastRun) {
                 if let lastRun { changedFiles = await model.changes(of: lastRun) }

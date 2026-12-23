@@ -62,13 +62,6 @@ final class StringCatalogTests: XCTestCase {
         XCTAssertEqual(turkish.localizedString(forKey: "A key file must be a PEM key (.p8, .pem, .key).", value: nil, table: nil), "Anahtar dosyası bir PEM anahtarı olmalı (.p8, .pem, .key).")
     }
 
-    func testTheBuiltTurkishHelperWaitReadsAllThreeCountsInOrder() throws {
-        let path = try XCTUnwrap(Bundle(for: AppBundleAnchor.self).path(forResource: "tr", ofType: "lproj"))
-        let turkish = try XCTUnwrap(Bundle(path: path))
-        let format = turkish.localizedString(forKey: "Waiting for %lld helpers, Helpers, %lld of %lld done", value: nil, table: nil)
-        XCTAssertEqual(String(format: format, Int64(2), Int64(3), Int64(5)), "2 yardımcı bekleniyor, 5 yardımcıdan 3 tanesi işi bitirdi")
-    }
-
     func testASecretRefusalsReasonIsLegibleInLightAndDark() {
         for variant in [PaletteVariant.light, .dark] {
             let p = Palette.of(.obsidian, variant)

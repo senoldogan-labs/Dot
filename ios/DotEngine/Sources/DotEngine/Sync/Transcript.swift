@@ -100,6 +100,10 @@ public struct ToolEntry: Sendable, Equatable, Hashable {
     public let startedAt: Double
     public let endedAt: Double?
     public let waitsAwayUpTo: Double?
+    /// The command line of a command's call, whole; empty for any other call (item 3999).
+    public private(set) var command: String = ""
+    /// What the call does in the few words its model gave it ("Run the policy tests"); empty when it gave none.
+    public private(set) var title: String = ""
 
     public init(
         id: String, tool: String, kind: ToolKind, target: String, args: String, output: String, state: ToolState, images: [String],
@@ -122,7 +126,16 @@ public struct ToolEntry: Sendable, Equatable, Hashable {
     public func waitingAway(_ seconds: Double?) -> ToolEntry {
         ToolEntry(
             id: id, tool: tool, kind: kind, target: target, args: args, output: output, state: state, images: images, startedAt: startedAt,
-            endedAt: endedAt, waitsAwayUpTo: seconds)
+            endedAt: endedAt, waitsAwayUpTo: seconds
+        ).saying(command: command, title: title)
+    }
+
+    /// The same call with the command it runs and the words its model gave it.
+    public func saying(command: String, title: String) -> ToolEntry {
+        var said: ToolEntry = self
+        said.command = command
+        said.title = title
+        return said
     }
 }
 
@@ -222,14 +235,6 @@ public func planAtEnd(_ steps: [PlanStep], end: PlanEnd) -> [PlanStep] {
 public func planCurrentStep(_ steps: [PlanStep]) -> Int? {
     if let index = steps.firstIndex(where: { ["in_progress", "failed", "stopped"].contains($0.status) }) { return index + 1 }
     return steps.firstIndex(where: { $0.status == "pending" }).map { $0 + 1 }
-}
-
-/// Whether the plan still has something to say over the composer (item 3805, the owner's shake report): while a step of
-/// it is open and its run works, waits on the owner, or ended failed or stopped short of the end. A plan with every step
-/// done is over, and so is one whose run ended done, ticked to the end or not. Pure.
-public func planIsOpen(_ steps: [PlanStep], runStatus: String?, endReason: String?) -> Bool {
-    guard planCurrentStep(steps) != nil else { return false }
-    return PlanEnd(runStatus: runStatus) != .done || endReason == ownerWait
 }
 
 /// Who settled an ask, as far as the phone can tell: this phone, another screen, an automatic decider or nobody. It is
@@ -350,6 +355,9 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
     /// The pictures a run made (`madeImages`, item 2432): one strip of them under its final answer once it ended, so
     /// that they are found without opening its steps. Names under `/api/images/`.
     case images(id: String, names: [String])
+    /// The pictures of steps that are not drawn (item 3999): a screenshot, a picture the run looked at or one it is still
+    /// making, where the step stood, so that hidden steps never hide a picture. Names under `/api/images/`.
+    case seen(id: String, names: [String])
     /// The message a routine sent into the chat (a schedule's, a watcher's or a hook's run, owner 2026-11-27): one compact
     /// row, "Routine · <its title>", whose chevron shows the whole `prompt`; never an owner's bubble.
     case automation(id: String, title: String, prompt: String)
@@ -372,7 +380,7 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
         switch self {
         case .owner(let id, _, _, _), .note(let id, _), .helperReport(let id, _), .workReport(let id, _), .taskResult(let id, _), .answer(let id, _, _, _), .thought(let id, _, _), .plan(let id, _), .ended(let id, _, _),
             .limit(let id, _), .modelSwitched(let id, _, _, _), .condensed(let id, _), .agentEnded(let id, _, _), .jobReplay(let id, _, _, _, _), .automation(let id, _, _), .page(let id, _), .chart(let id, _), .products(let id, _), .posts(let id, _), .action(let id, _), .firstWords(let id, _), .scopeAdded(let id, _),
-            .images(let id, _):
+            .images(let id, _), .seen(let id, _):
             id
         case .tool(let entry): entry.id
         case .decision(let anchor): anchor.id
@@ -577,7 +585,7 @@ private func builtRuns(
 }
 
 /// The tool whose pictures a run made (item 1969): the strip under the answer holds what it gave back.
-let generatedPictureTool: String = "generate_image"
+public let generatedPictureTool: String = "generate_image"
 
 /// The pictures run `run` made, for the strip under its answer (item 2432): the names `generate_image` gave back in its
 /// results that succeeded, among `events` (the run's own and those of the runs it delegated to), in the order they were
@@ -654,9 +662,10 @@ func withAgentsEnded(_ rows: [Built], ended: [Built]) -> [Built] {
 /// its work. The owner's words, Dot's words (those on the way to its calls too, which stay where they were said), the
 /// asks, Dot's notes and how runs ended; no step of any kind, while the run works or once it ended: no call (a failed
 /// one neither), no thought and no "Worked for" fold (the owner's test of 2026-11-28: with Show steps off, tool calls
-/// still showed, behind the fold and in the helpers' row, which no way of showing the work draws since item 2677). The
+/// still showed, behind the fold and in the helpers' row, which no way of showing the work draws since item 2677). A
+/// picture a step gave back stays in sight without its step (item 3999). The
 /// one live line says what the run does; the steps are a switch away, the chat's own Show steps in its This chat sheet. The plan stays as its one
-/// row, which the stream never draws: the capsule's plan segment reads it. Pure.
+/// row, which the stream never draws: the chat's ⋯ menu reads it. Pure.
 public func conversation(
     of chat: ChatProjection, pending: [PendingMessage], streaming: Bool, context: TranscriptContext, lines: TranscriptLines = .asShipped
 ) -> [TranscriptItem] {
@@ -676,13 +685,36 @@ public func conversation(
 /// The rows of one run in the conversation (`conversation`): every row but its steps. Pure.
 func conversed(_ built: [Built]) -> [TranscriptItem] {
     speakingOnce(
-        built.filter { row in
+        keepingPictures(built) { row in
             switch row.category {
             case .tool, .thought: false
             default: true
             }
         }
     ).map(\.item)
+}
+
+/// The rows of `built` that `shows` keeps, with the pictures of the steps it hides where those steps stood (item 3999):
+/// one strip for hidden steps with no row between them. A picture the strip under the answer holds is not shown twice.
+/// Pure.
+func keepingPictures(_ built: [Built], shows: (Built) -> Bool) -> [Built] {
+    var placed: Set<String> = Set(built.flatMap { if case .images(_, let names) = $0.item { names } else { [String]() } })
+    var out: [Built] = []
+    for row in built {
+        if shows(row) {
+            out.append(row)
+            continue
+        }
+        guard case .tool(let entry) = row.item else { continue }
+        let names: [String] = entry.images.filter { placed.insert($0).inserted }
+        guard !names.isEmpty else { continue }
+        if let last: Built = out.last, case .seen(let id, let before) = last.item {
+            out[out.count - 1] = Built(item: .seen(id: id, names: before + names), category: .images, start: last.start, end: row.end)
+        } else {
+            out.append(Built(item: .seen(id: "seen:\(entry.id)", names: names), category: .images, start: row.start, end: row.end))
+        }
+    }
+    return out
 }
 
 /// `rows` (one run's, as drawn) without Dot's first words once the run's own words are among them (item 2573): the
@@ -870,7 +902,8 @@ private func runItems(
             calls[call] = items.count
             let entry: ToolEntry = ToolEntry(
                 id: "t:\(call)", tool: step.tool, kind: ToolKind.of(step.tool), target: step.target, args: argumentLines(event.data["args"]),
-                output: "", state: .running, images: [], startedAt: event.ts, endedAt: nil, waitsAwayUpTo: nil)
+                output: "", state: .running, images: [], startedAt: event.ts, endedAt: nil, waitsAwayUpTo: nil
+            ).saying(command: commandLine(step.tool, event.data["args"]), title: callTitle(event.data["args"]))
             items.append(Built(item: .tool(entry), category: .tool(.running), start: event.ts, end: event.ts))
         case "tool_result":
             guard let call: String = event.data["call_id"]?.string, let at: Int = calls[call], case .tool(let entry) = items[at].item else { continue }
@@ -880,7 +913,8 @@ private func runItems(
             let images: [String] = (event.data["images"]?.array ?? []).compactMap(\.string)
             let done: ToolEntry = ToolEntry(
                 id: entry.id, tool: entry.tool, kind: entry.kind, target: entry.target.isEmpty ? (event.data["target"]?.string ?? "") : entry.target,
-                args: entry.args, output: output, state: state, images: images, startedAt: entry.startedAt, endedAt: event.ts, waitsAwayUpTo: nil)
+                args: entry.args, output: output, state: state, images: images, startedAt: entry.startedAt, endedAt: event.ts, waitsAwayUpTo: nil
+            ).saying(command: entry.command, title: entry.title)
             items[at] = Built(item: .tool(done), category: .tool(state), start: entry.startedAt, end: event.ts)
         case "desktop_waiting_away", "desktop_away":
             // The desktop batch at work says on its row that it waits for the owner to step away (item 2659), until
@@ -1193,6 +1227,19 @@ private func askLine(_ data: [String: JSONValue]) -> String {
     return data["summary"]?.string ?? ""
 }
 
+/// The command line a command's call runs; empty for any other tool. Pure.
+func commandLine(_ tool: String, _ args: JSONValue?) -> String {
+    guard ToolKind.of(tool) == .command else { return "" }
+    return (args?["command"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// The words a call's model gave it for the owner: Dot's `title`, a coding agent's `description`. Only a command has
+/// them; its first line. Pure.
+func callTitle(_ args: JSONValue?) -> String {
+    guard args?["command"]?.string != nil else { return "" }
+    return firstLine(args?["title"]?.string ?? args?["description"]?.string ?? "")
+}
+
 /// A tool's arguments as `key: value` lines, the long values kept whole (the detail scrolls).
 func argumentLines(_ args: JSONValue?) -> String {
     guard let fields: [String: JSONValue] = args?.object else { return "" }
@@ -1271,14 +1318,16 @@ let silentTools: Set<String> = ["ask_user", "ask_secret", "update_plan", "mark_p
 /// the owner who hides the steps reads no "Worked for" line either): an ended run keeps the rows it showed while it
 /// worked; its steps are a tap on the live line away while it works, and in Show all or Hide successful after. With
 /// the working-time switch on, a finished run in Hide all keeps the line as a fold of the steps it hid, and every row
-/// it showed stands as it did (item 3541); Zen never draws it. Fold steps (item 3575) says whether a fold starts
+/// it showed stands as it did (item 3541); Zen never draws it. The pictures of a hidden step stand under the fold they
+/// came in and never cut it in two (item 3999). Fold steps (item 3575) says whether a fold starts
 /// closed or open.
 func shaped(_ built: [Built], finished: Bool, mode: ToolCallMode, workTime: Bool, foldSteps: Bool) -> [TranscriptItem] {
     if finished, mode == .hideAll, workTime { return hideAllWithWorkTime(built, foldSteps: foldSteps) }
-    let kept: [Built] = speakingOnce(built.filter { shows($0.category, mode: mode) })
+    let kept: [Built] = speakingOnce(keepingPictures(built) { shows($0.category, mode: mode) })
     guard finished, mode != .hideAll else { return kept.map(\.item) }
     var out: [TranscriptItem] = []
     var stretch: [Built] = []
+    var pictures: [String] = []
     func flush() {
         guard !stretch.isEmpty else { return }
         let tools: [ToolEntry] = stretch.compactMap { if case .tool(let entry) = $0.item { entry } else { nil } }
@@ -1290,11 +1339,15 @@ func shaped(_ built: [Built], finished: Bool, mode: ToolCallMode, workTime: Bool
                 WorkFold(
                     id: "f:\(stretch[0].item.id)", seconds: max(0, Int((end - start).rounded())), tally: tally, items: stretch.map(\.item),
                     startsOpen: !foldSteps || tally.failed > 0)))
+        if !pictures.isEmpty { out.append(.seen(id: "seen:\(stretch[0].item.id)", names: pictures)) }
         stretch = []
+        pictures = []
     }
     for row in kept {
         if foldable(row.category) {
             stretch.append(row)
+        } else if !stretch.isEmpty, case .seen(_, let names) = row.item {
+            pictures += names
         } else {
             flush()
             out.append(row.item)
@@ -1380,28 +1433,6 @@ private func openCall(of chat: ChatProjection, run: String, where match: (String
 /// The tools whose open call holds a run until a helper ends: `delegate` (unless it asked for no wait) and the agent
 /// tools of the coding CLIs.
 public let helperWaitTools: Set<String> = ["delegate", "message_agent", "task", "agent"]
-
-/// Whether `run` of `chat` has stopped and only waits for its helpers: it writes and thinks nothing, and every call of
-/// its newest step that has no result yet waits on a helper (`helperWaitTools`; a `delegate` with `wait` false does not).
-/// `false` while any other call of that step runs, while it has no open call, and once it ended: then it works or
-/// rests. The capsule says "Waiting for N helpers" only while this holds (the owner's report of 2026-11-27). Pure.
-public func waitsOnHelpers(of chat: ChatProjection, run: String) -> Bool {
-    if let words: String = chat.writing[run], !words.isEmpty { return false }
-    if let thought: LiveThought = chat.thinking[run], !thought.text.isEmpty { return false }
-    let events: [EventRecord] = chat.runs[run]?.events ?? []
-    guard !events.contains(where: { $0.kind == "run_finished" }) else { return false }
-    let since: ArraySlice<EventRecord> = events[((events.lastIndex { $0.kind == "assistant" }) ?? -1) + 1..<events.count]
-    let done: Set<String> = Set(since.filter { $0.kind == "tool_result" }.compactMap { $0.data["call_id"]?.string })
-    let open: [EventRecord] = since.filter { event in
-        guard event.kind == "tool_call", let tool: String = event.data["tool"]?.string, !silentTools.contains(tool) else { return false }
-        guard let call: String = event.data["call_id"]?.string else { return true }
-        return !done.contains(call)
-    }
-    return !open.isEmpty && open.allSatisfy { event in
-        let tool: String = event.data["tool"]?.string?.lowercased() ?? ""
-        return helperWaitTools.contains(tool) && event.data["args"]?.object?["wait"]?.bool != false
-    }
-}
 
 /// What a work order's note to its lead carries for the pages (item 2451, the daemon's `agent/work_report.py`): the
 /// order's title, the agent that worked on it, how its attempt ended (`done`, `failed`, `cancelled`, `handed_back`, or

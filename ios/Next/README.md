@@ -23,20 +23,19 @@ first drawn (item 2618), whatever message it was left on (item 2748).
 While a run works, its step's thinking and words stream as the model writes them (the thinking in Show all and Hide
 successful, as a row of the stretch of work with its first sentence; the words at a steady pace, the newest fading in);
 in Hide all (the default) and Zen one live line under the last message says what the run does now (`WorkLineView`,
-`workNow`: typing, thinking, the command it runs, the file it reads, waiting for you), and a tap on it shows the steps;
+`workNow`: typing, thinking, the command it runs, the file it reads, waiting for you), and a tap on it opens the steps in
+the chat, also with Show steps off (item 3999);
 while those steps draw the work themselves (the live "Thinking" row, a call at work), the line is a still "Hide steps"
 and nothing more (`streamDrawsTheWork`, item 2240).
 A bot's chat has a Chats segment in the capsule over its composer (`FloatingWorkingControl`, item 2722, which replaced the
 strip of the bot's chats under the header): it counts the bot's other chats that work, wait on the owner or are unread
 (`otherChatsAttention`) and opens `BotChatsSheet`, every conversation of the bot (`botChatRows`: at work first, then
 unread, then the rest by latest move) with the bot's face, title, the bot's name and its state; a row shows that chat in
-place on the bot's screen. A group chat has the same button for the team's chats. A run's
-helpers are the capsule's people segment, whose list opens each one's chat (item 3954). Each open chat is
+place on the bot's screen. A group chat has the same button for the team's chats. A run's plan and its
+helpers are lines of the chat's ⋯ menu with how far each got (`HeaderPanels`, item 3999); the helpers' list opens each
+one's chat (item 3954). Each open chat is
 observed on its own (`AppModel.chatSlots`, item 2239): a chat streaming beside the one on screen does not draw it again.
-The floating capsule says nothing while the run simply works (item 2105: the live line says it, the composer's button stops it) and, while the run waits on the owner, "Waiting on you" with a clock that ticks every second whether events come or not, and no spinner;
-while the main run has stopped for its helpers, every open call of its step a wait on a helper (`waitsOnHelpers`,
-DotEngine), the capsule draws no waiting words (item 3780): the people segment's count stands alone and VoiceOver
-hears "Waiting for N helpers" in its label, never while it works beside them. The link to the Mac is told only when
+The floating capsule says nothing while the run simply works (item 2105: the live line says it, the composer's button stops it) and, while the run waits on the owner, "Waiting on you" with a clock that ticks every second whether events come or not, and no spinner. The link to the Mac is told only when
 it is a lasting problem, and only there: Offline, or Can't reach <the Mac> once it lasted five seconds (`linkLine`,
 `linkLineDelay`); a reconnection that mends and a chat being brought up to date show nowhere, and a bot's header pill is
 always its face and name. Dot's own tools
@@ -55,12 +54,12 @@ a service waits on the Mac. A photo goes at most 1,600 px on its long side and a
 (`Data/ImageSizing.swift`). The app's own performance record (`Data/PerfReporter.swift`: MetricKit's daily measures and
 diagnostics' counts, and the app's counters of each time it was open, `App/PerfCounters.swift`) goes to the paired Mac
 alone (`POST /api/phone/metrics`, sent when the app opens) and Settings › Maintenance shows its last seven days. A step's thinking is
-one folded line that a tap opens; the running work is one pill (plain words and clock | Stop | Plan 1/5 | queued |
-helpers done/total), whose plan and people segments open the plan's sheet (`Components/PlanSheet.swift`: "2 of 6 done", where the run
-stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `planAtEnd`; the segment
-goes once every step is done or the run ended done, `planIsOpen`, item 3805) and the
-Helpers sheet; the stream keeps
-no plan card (item 1880) and no row of a run's helpers nor a bot's "Message from" (item 2677: the pill's people segment
+one folded line, its first words, that a tap opens. An opened call is one card (`Components/StepCard.swift`, item 3999): a
+command in colour, four lines until Show more, over its output. The pictures of steps stand in the chat, their steps
+drawn or not (`PictureStrip`, `keepingPictures`). The plan's sheet (`Components/PlanSheet.swift`: "2 of 6 done", where the
+run stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `planAtEnd`) and the
+Helpers sheet open from the ⋯ menu; the stream keeps
+no plan card (item 1880) and no row of a run's helpers nor a bot's "Message from" (item 2677: the Helpers sheet
 holds them), but one note, "Scout failed" or "Scout was stopped", for a bot's run that ended so (item
 2719, `agentEndedWords`). The copy · reaction · time footer is on a run's final answer once it ended;
 what the policy allowed with nobody asked is not drawn (the inspector keeps it). The line that ends a run which did not end done

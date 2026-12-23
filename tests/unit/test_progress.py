@@ -5,6 +5,8 @@ from collections.abc import Sequence
 import pytest
 
 from dotagent.agent.continuity import LedgerAction, RunLedger
+from dotagent.agent.executor import ToolOutcome
+from dotagent.agent.loop import _calls_seen, refused_signature
 from dotagent.agent.progress import (
     SINGLE_ACTION_STEPS,
     ActCall,
@@ -18,6 +20,7 @@ from dotagent.agent.progress import (
     advance,
     can_ask_user,
     clear_window,
+    compared_arguments,
     ladder_for,
     limits_for,
     new_watch,
@@ -30,10 +33,12 @@ from dotagent.agent.progress import (
 )
 from dotagent.config import load_default_config
 from dotagent.evals import EVAL_SOURCE
+from dotagent.llm.types import ToolCall
 from dotagent.policy.types import ApprovalMode
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.server import UI_SOURCE
 from dotagent.store.endings import PREFIX_STALLED, classify_ending
+from dotagent.tools.base import ToolResult
 from dotagent.tools.delegate import DELEGATE_SOURCE
 from dotagent.tools.meta import ASK_USER_TOOL, FINISH_TOOL, MARK_PLAN_STEP_TOOL, UPDATE_PLAN_TOOL
 
@@ -343,3 +348,19 @@ def test_off_track_checkpoints_far_apart_still_reach_the_stop() -> None:
     passed = checkpoint_passed(quiet(new_watch(), 39))
     again, alert = drift_alert(quiet(passed, 39), ladder)
     assert alert.rung == "nudge" and again.drifts == 1
+
+
+def test_a_command_under_another_title_is_the_same_call() -> None:
+    """Item 4000: the title says a command to the owner; a run that renames a refused or repeated command has not tried
+    anything else. Another tool's ``title`` is part of what it asks for."""
+    first: ToolCall = ToolCall(id="a", name="shell", arguments={"command": "ls /x", "title": "List the folder"})
+    again: ToolCall = ToolCall(id="b", name="shell", arguments={"title": "Look once more", "command": "ls /x"})
+    other: ToolCall = ToolCall(id="c", name="shell", arguments={"command": "ls /y", "title": "List the folder"})
+    assert compared_arguments(first) == {"command": "ls /x"}
+    assert refused_signature(first) == refused_signature(again) != refused_signature(other)
+    said: ToolResult = ToolResult(text="a", images=(), is_error=False)
+    outcomes: list[ToolOutcome] = [ToolOutcome(call, said, 0.1, None) for call in (first, again, other)]
+    seen, once_more, elsewhere = _calls_seen(outcomes)
+    assert seen == once_more != elsewhere
+    page: ToolCall = ToolCall(id="d", name="show_page", arguments={"title": "A"})
+    assert compared_arguments(page) == {"title": "A"}
