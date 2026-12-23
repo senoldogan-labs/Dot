@@ -17,7 +17,6 @@ from dotagent.agent.loop import (
     Compaction,
     CompactionSteeredError,
     ContextTooSmallError,
-    _context_overflow,
     _effective_context_tokens,
     _fit_context,
     _note_within_the_window,
@@ -31,6 +30,7 @@ from dotagent.core.errors import ProviderError, ProviderHttpError
 from dotagent.core.text import CHARS_PER_TOKEN
 from dotagent.core.types import JsonObject
 from dotagent.llm.calls import CallOrigin
+from dotagent.llm.context_overflow import is_context_overflow
 from dotagent.llm.router import ModelRef
 from dotagent.llm.types import (
     ChatRequest,
@@ -57,7 +57,7 @@ from dotagent.llm.types import (
 )
 def test_context_overflow_matches_wrapped_provider_messages_and_codes(status: int, message: str, body: str) -> None:
     error = ProviderHttpError(message, status, {"response_body": body} if body else {})
-    assert _context_overflow(error) is True
+    assert is_context_overflow(error) is True
 
 
 @pytest.mark.parametrize(
@@ -78,7 +78,7 @@ def test_context_overflow_matches_wrapped_provider_messages_and_codes(status: in
 )
 def test_context_overflow_ignores_non_overflow_errors(status: int, message: str, body: str) -> None:
     error = ProviderHttpError(message, status, {"response_body": body} if body else {})
-    assert _context_overflow(error) is False
+    assert is_context_overflow(error) is False
 
 
 @pytest.mark.parametrize(
@@ -201,7 +201,7 @@ def _fit_agent(note_tokens: int, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, 
             bus=SimpleNamespace(emit=emit),
             store=SimpleNamespace(rewrite_messages=rewrite),
         ),
-        run=SimpleNamespace(id="run-1", thread_id="thread-1"),
+        run=SimpleNamespace(id="run-1", thread_id="thread-1", model="ollama:qwen"),
         gate=SimpleNamespace(rewrite_from_outside=lambda: None),
         inbox=RunInbox(),
     )

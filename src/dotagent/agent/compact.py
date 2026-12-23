@@ -8,6 +8,7 @@ from dotagent.core.text import CHARS_PER_TOKEN, redact_secrets, truncate_middle
 from dotagent.core.types import JsonObject
 from dotagent.llm.images import recent_image_drops, with_omitted_note
 from dotagent.llm.types import Message, ToolCall, ToolSpec, own_call_id
+from dotagent.llm.wire import get_str
 
 # Characters per token in the estimate; the loop calibrates the estimate against the provider's own counts.
 _TOKENS_PER_IMAGE: int = 1400
@@ -18,16 +19,43 @@ _MISSING_RESULT: str = "[no result was recorded: the run was interrupted before 
 _STEP_CALL_CHARS: int = 300
 _STEP_RESULT_CHARS: int = 400
 _STEP_TEXT_CHARS: int = 600
+# The fields of a replayed block that hold what the provider reads back and Dot does not show (Responses' encrypted
+# reasoning, a thinking block's signature, a redacted one's data). A block's words, calls and names stand in the
+# message's own fields, which are counted there.
+_OPAQUE_FIELDS: tuple[str, ...] = ("encrypted_content", "signature", "data")
 
 
-def estimate_tokens(messages: Sequence[Message], tools: Sequence[ToolSpec]) -> int:
-    """A cheap overestimate of the prompt size; calibrated against provider usage by the caller."""
+def _replayed_chars(message: Message, origin: str) -> int:
+    """The characters ``message`` carries back to the model ``origin`` beside its text, thinking and calls (item 3654):
+    the opaque state of its raw blocks and of its calls, which goes back only to the model that sent it."""
+    blocks: int = (
+        sum(len(get_str(block, field)) for block in message.raw for field in _OPAQUE_FIELDS)
+        if message.raw_origin == origin
+        else 0
+    )
+    calls: int = sum(
+        len(dumps_compact(call.extra)) for call in message.tool_calls if call.extra and call.extra_origin == origin
+    )
+    return blocks + calls
+
+
+def message_chars(message: Message, origin: str) -> int:
+    """The characters of ``message`` as the model ``origin`` (``provider:model``) is sent it, its images left out."""
+    return (
+        len(message.content)
+        + len(message.thinking or "")
+        + sum(len(call.name) + len(dumps_compact(call.arguments)) for call in message.tool_calls)
+        + _replayed_chars(message, origin)
+    )
+
+
+def estimate_tokens(messages: Sequence[Message], tools: Sequence[ToolSpec], origin: str) -> int:
+    """A cheap overestimate of the prompt size on the model ``origin`` (``provider:model``); calibrated against
+    provider usage by the caller."""
     characters: int = sum(len(dumps_compact(tool.model_dump(mode="json"))) for tool in tools)
     images: int = 0
     for message in messages:
-        characters += len(message.content) + len(message.thinking or "")
-        for call in message.tool_calls:
-            characters += len(call.name) + len(dumps_compact(call.arguments))
+        characters += message_chars(message, origin)
         images += len(message.images)
     return round(characters / CHARS_PER_TOKEN) + images * _TOKENS_PER_IMAGE
 
@@ -202,10 +230,13 @@ def pending_calls(messages: Sequence[Message]) -> tuple[ToolCall, ...]:
     return tuple(pending)
 
 
-def split_for_summary(messages: Sequence[Message], max_tail_tokens: int) -> tuple[list[Message], list[Message]]:
+def split_for_summary(
+    messages: Sequence[Message], max_tail_tokens: int, origin: str
+) -> tuple[list[Message], list[Message]]:
     """Split into (older part to summarise, recent part to keep) at a point that never separates a tool exchange.
 
-    The recent part is the newest messages that come to at most ``max_tail_tokens`` estimated tokens, however many
+    The recent part is the newest messages that come to at most ``max_tail_tokens`` tokens estimated for the model
+    ``origin``, however many
     they are (item 155), but never less than the newest exchange: the newest assistant message and what follows it. A
     history without one has nothing to summarise.
     """
@@ -213,7 +244,9 @@ def split_for_summary(messages: Sequence[Message], max_tail_tokens: int) -> tupl
     # The earliest cut whose tail fits: a later cut keeps fewer messages, so the estimate only falls as the cut moves
     # on.
     cut: int = bisect_left(
-        range(len(messages) + 1), True, key=lambda start: estimate_tokens(messages[start:], ()) <= max_tail_tokens
+        range(len(messages) + 1),
+        True,
+        key=lambda start: estimate_tokens(messages[start:], (), origin) <= max_tail_tokens,
     )
     while cut < newest and messages[cut].role == "tool":
         cut += 1

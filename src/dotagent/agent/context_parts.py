@@ -10,7 +10,7 @@ from collections.abc import Sequence
 
 from pydantic import Field
 
-from dotagent.agent.compact import estimate_tokens
+from dotagent.agent.compact import estimate_tokens, message_chars
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.text import CHARS_PER_TOKEN
 from dotagent.core.types import FrozenModel
@@ -63,16 +63,9 @@ def _section_texts(prompt: str) -> dict[str, str]:
     return sections
 
 
-def _message_chars(message: Message) -> int:
-    return (
-        len(message.content)
-        + len(message.thinking or "")
-        + sum(len(call.name) + len(dumps_compact(call.arguments)) for call in message.tool_calls)
-    )
-
-
-def parts_of(request: ChatRequest) -> ContextParts:
-    """The parts of ``request``, whose first message is the system prompt."""
+def parts_of(request: ChatRequest, origin: str) -> ContextParts:
+    """The parts of ``request``, whose first message is the system prompt, as the model ``origin``
+    (``provider:model``) is sent them."""
     messages: Sequence[Message] = request.messages
     sections: dict[str, str] = _section_texts(messages[0].content) if messages and messages[0].role == "system" else {}
     system: dict[str, int] = {name: len(text) for name, text in sections.items()}
@@ -83,13 +76,13 @@ def parts_of(request: ChatRequest) -> ContextParts:
     tools: dict[str, int] = {group: len(text) for group, text in schemas.items()}
     history: dict[str, int] = {}
     for message in messages[1:] if system else messages:
-        history[message.role] = history.get(message.role, 0) + _message_chars(message)
+        history[message.role] = history.get(message.role, 0) + message_chars(message, origin)
     return ContextParts(
         system=system,
         tools=tools,
         tools_offered=len(request.tools),
         history=history,
-        tokens=estimate_tokens(messages, request.tools),
+        tokens=estimate_tokens(messages, request.tools, origin),
         system_hashes={name: _digest(text) for name, text in sections.items()},
         tools_hashes={group: _digest(text) for group, text in schemas.items()},
     )

@@ -15,6 +15,7 @@ from dotagent.llm.http import SseEvent
 from dotagent.llm.pricing import Price, use_cost
 from dotagent.llm.provider_errors import classify_anthropic, classify_openai
 from dotagent.llm.router import ModelRef, _answered
+from dotagent.llm.sent_size import SentSize
 from dotagent.llm.types import ChatRequest, ModelReply
 from dotagent.store.db import Store
 
@@ -189,7 +190,9 @@ async def test_a_run_prices_only_the_hour_writes_at_twice_its_input_rate(
         run = await store.create_run(
             thread.id, "Use", "task", ref.label, None, "ui", None, "standard", None, "ask", False, None, None
         )
-        call = _answered(ref, request, CallOrigin(run_id=run.id, purpose="step"), 0.1, None, reply)
+        call = _answered(
+            ref, request, CallOrigin(run_id=run.id, purpose="step"), 0.1, None, reply, SentSize(bytes=None)
+        )
         await store.add_event(run.id, "model_call", call_event_data(call))
         await store.add_run_tokens(run.id, 120, 0)
         uses = (await store.token_uses_of_runs([run.id], ()))[run.id]

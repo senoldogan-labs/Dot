@@ -26,7 +26,8 @@ def test_a_request_is_parted_by_section_group_and_role() -> None:
         _request(
             "You are Dot.\n# How to work\nPlan.\n# Trust and safety\nAsk.\n",
             ("read_file", "browser_open", "mcp__linear__find"),
-        )
+        ),
+        "ollama:qwen",
     )
     assert parts.system == {OPENING: 13, "How to work": 20, "Trust and safety": 24}
     assert set(parts.tools) == {"core", "browser", "mcp__linear"} and parts.tools_offered == 3
@@ -35,7 +36,9 @@ def test_a_request_is_parted_by_section_group_and_role() -> None:
 
 
 def test_a_comment_in_a_fenced_block_is_no_section() -> None:
-    parts: ContextParts = parts_of(_request("# Skills\n```\n# install deps\nnpm i\n```\n# Web\nRead.\n", ()))
+    parts: ContextParts = parts_of(
+        _request("# Skills\n```\n# install deps\nnpm i\n```\n# Web\nRead.\n", ()), "ollama:qwen"
+    )
     assert list(parts.system) == ["Skills", "Web"]
 
 

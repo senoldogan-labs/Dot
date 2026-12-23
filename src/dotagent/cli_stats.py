@@ -47,6 +47,7 @@ from dotagent.store.stats import (
     read_context_parts,
     read_kv,
 )
+from dotagent.store.stats_sizes import PromptSizes, collect_prompt_sizes
 
 _DAY_S: float = 86400.0
 # The tools listed: the ones whose calls took the most seconds in all.
@@ -422,6 +423,7 @@ async def cmd_stats(command: StatsCommand) -> int:
     if command.by in ("model", "all"):
         context: list[str] = await asyncio.to_thread(read_context_parts, db_path(), since, _CONTEXT_RUNS)
         lines.extend(render_context(context))
+        lines.extend(render_prompt_sizes(await asyncio.to_thread(collect_prompt_sizes, db_path(), since)))
         spend: TokenSpend = await asyncio.to_thread(collect_spend, db_path(), since, _COSTLIEST)
         lines.extend(render_spend(spend))
         stuck: StuckWork = await asyncio.to_thread(collect_stuck, db_path())
@@ -456,6 +458,38 @@ def render_spend(spend: TokenSpend) -> list[str]:
             f"{title or chat.thread_id} ({chat.thread_id}){mark}"
         )
     return lines
+
+
+def _measured(count: int | None) -> str:
+    return "-" if count is None else _count(count)
+
+
+def render_prompt_sizes(sizes: Sequence[PromptSizes]) -> list[str]:
+    """How large the steps' prompts were by model (item 3654): the bytes sent, Dot's estimate and the provider's count,
+    how the two compare, the cached share and the calls refused as longer than the window."""
+    if not sizes:
+        return []
+    width: int = max(len("model"), *(len(entry.model) for entry in sizes))
+    rows: list[str] = []
+    for entry in sizes:
+        spread: str = (
+            "-"
+            if entry.counted_share is None or entry.share_lowest is None or entry.share_highest is None
+            else f"{entry.counted_share:.2f} ({entry.share_lowest:.2f} to {entry.share_highest:.2f})"
+        )
+        rows.append(
+            f"  {entry.model:<{width}}  {entry.calls:>6}  {_measured(entry.bytes_median):>8}  "
+            f"{_measured(entry.estimated_median):>9}  {_measured(entry.counted_median):>8}  {spread:>21}  "
+            f"{_share(entry.cached_share):>6}  {entry.over_window:>8}"
+        )
+    return [
+        "",
+        "Prompt size of the steps by model, medians (counted/estimated: the provider's tokens for each Dot estimated,",
+        "with the lowest and the highest call; too long: calls refused as longer than the model's window):",
+        f"  {'model':<{width}}  {'calls':>6}  {'bytes':>8}  {'estimated':>9}  {'counted':>8}  "
+        f"{'counted/estimated':>21}  {'cached':>6}  {'too long':>8}",
+        *rows,
+    ]
 
 
 # The runs whose first step ``dotx stats`` reads for what it carries (item 735), and how many of its largest parts each

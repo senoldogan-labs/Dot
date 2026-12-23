@@ -190,6 +190,9 @@ class ChatRequest(FrozenModel):
     cache_read: int | None = None
     # Set by the router from what the call is for (:func:`dotagent.llm.calls.rank_of`).
     rank: CallRank = "work"
+    # Dot's own estimate of the prompt before its calibration (item 3654): recorded beside what the provider counts,
+    # sent to none.
+    estimated_tokens: int | None = None
 
 
 class ModelReply(FrozenModel):

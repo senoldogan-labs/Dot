@@ -214,6 +214,14 @@ scheduled run of the owner's sent 50,000 to 61,000 tokens before any work on 202
 pull request does not run, so the pre-push hook runs it when the pushed change touches the prompt surface or the budget
 (item 1997) and stops the push with the measured numbers when the first step is over.
 
+**How close the estimate comes** (item 3654): every `model_call` event records the bytes of the request Dot sent
+(`request_bytes`; null for a model reached through a program), Dot's estimate of the prompt before it is fitted to the
+provider's count (`estimated_tokens`; null for a call that is no step of the run's own model) and whether the provider
+refused it as longer than its window (`over_window`). `dotx stats` compares them by model over the steps of its window:
+the median bytes, estimate and count, the provider's tokens for each estimated one with the lowest and the highest
+call, the share read from the cache and the calls refused as too long. The estimate counts the state a model is sent
+back (encrypted reasoning, a thinking block's signature) once, and only for the model that sent it.
+
 The tools have a budget of their own (item 2768): how many there are and how many characters their descriptions hold,
 at the full surface with the desktop on, may not grow. `tests/fixtures/tool_budget.json` holds the ceiling and the
 target (60 tools, 20,000 characters); `tests/unit/test_tool_budget.py` reads them against the checked-in

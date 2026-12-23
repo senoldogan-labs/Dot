@@ -37,6 +37,7 @@ from dotagent.llm.http import (
 )
 from dotagent.llm.provider_errors import StatusClassifier
 from dotagent.llm.reach import cannot_connect, out_of_reach
+from dotagent.llm.sent_size import note_sent
 from dotagent.llm.types import DeltaSink, ModelReply, StreamDelta
 
 log = get_logger(__name__)
@@ -101,6 +102,7 @@ async def stream_model_reply[S](
 ) -> ModelReply:
     """POST ``body`` and fold the SSE events into a reply, forwarding text and reasoning to ``sink`` as they arrive."""
     state: S = codec.initial(model)
+    note_sent(body)
     try:
         async with client.stream("POST", url, content=body, headers=headers) as response:
             await raise_for_provider_status(response, context, classify)

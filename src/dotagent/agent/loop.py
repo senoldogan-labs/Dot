@@ -302,10 +302,10 @@ from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.help.listed import SkillListing, listed_skills, skill_text, tools_in_order
 from dotagent.help.meaning import HelpVectorsCold
 from dotagent.llm.calls import CallOrigin
+from dotagent.llm.context_overflow import is_context_overflow, wire_and_message
 from dotagent.llm.decisions import ChoiceAnswer
 from dotagent.llm.http import hearing_stream, is_retryable_provider_error, retry_after_hint
 from dotagent.llm.ollama import is_cloud_model, num_ctx_for
-from dotagent.llm.provider_errors import WireError, parse_wire_error, wire_error_from_object
 from dotagent.llm.reach import OFFLINE, host_of, out_of_reach
 from dotagent.llm.router import ModelRef, offers_fast_mode, parse_model_ref, unavailable_reason
 from dotagent.llm.traits import effective_effort
@@ -1106,7 +1106,7 @@ async def _compact(
         f"written by you, {writer.label}" if writer.label == own.label else f"written by the main model {writer.label}"
     )
     note: Message = user_message(continuity_note(ledger, plan, part_chars, summary, author, check), ())
-    note_tokens: int = estimate_tokens([note], ())
+    note_tokens: int = estimate_tokens([note], (), own.label)
     if note_tokens > room_tokens:
         log.warning("summary_over_the_window", run_id=agent.run.id, model=writer.label, tokens=note_tokens)
         return without_a_model("the summary did not fit beside the newest messages")
@@ -1268,11 +1268,11 @@ def _too_small(window: int, needed: int) -> ContextTooSmallError:
     )
 
 
-def _shrink_tail(tail: Sequence[Message], max_tokens: int) -> list[Message]:
+def _shrink_tail(tail: Sequence[Message], max_tokens: int, origin: str) -> list[Message]:
     """``tail`` cut down to ``max_tokens`` estimated tokens by shortening its largest tool results (each at most by
     half at a time, none below :data:`_TAIL_RESULT_FLOOR` characters), or as near to it as that brings it."""
     current: list[Message] = list(tail)
-    while estimate_tokens(current, ()) > max_tokens:
+    while estimate_tokens(current, (), origin) > max_tokens:
         index: int | None = max(
             (
                 i
@@ -1292,46 +1292,23 @@ def _shrink_tail(tail: Sequence[Message], max_tokens: int) -> list[Message]:
 
 
 def _kept_beside_a_note(
-    head: Sequence[Message], tail: Sequence[Message], wanted: int, most: int
+    head: Sequence[Message], tail: Sequence[Message], wanted: int, most: int, origin: str
 ) -> tuple[list[Message], list[Message], int]:
     """The messages to summarise, the ones to keep and the estimated tokens of those kept: ``tail`` shortened towards
     the ``wanted`` tokens an ordinary compaction leaves it. One that stays over ``most``, what the window holds beside
     the instructions and a note, keeps only what the user said last, and the answer before it is summarised with the
     rest: a long message after a long answer still goes on (item 3750). The caller compares the size with ``most``."""
-    kept: list[Message] = _shrink_tail(tail, wanted)
-    size: int = estimate_tokens(kept, ())
+    kept: list[Message] = _shrink_tail(tail, wanted, origin)
+    size: int = estimate_tokens(kept, (), origin)
     if size <= most:
         return list(head), kept, size
     said_from: int = max((index + 1 for index, message in enumerate(tail) if message.role != "user"), default=0)
     if said_from in (0, len(tail)):
         return list(head), kept, size
     said: list[Message] = list(tail[said_from:])
-    return [*head, *tail[:said_from]], said, estimate_tokens(said, ())
+    return [*head, *tail[:said_from]], said, estimate_tokens(said, (), origin)
 
 
-_QUOTA_OR_RATE_WORDS: re.Pattern[str] = re.compile(
-    r"\b(?:tokens? per minute|requests? per minute|per (?:minute|second|hour|day)|tpm|rpm|rate[- ]?limit|quota)\b",
-    re.IGNORECASE,
-)
-_CONTEXT_CODES: frozenset[str] = frozenset(
-    {
-        "context_length_exceeded",
-        "model_context_window_exceeded",
-        "prompt_too_long",
-        "input_too_long",
-        "request_too_large",
-        "too_many_tokens",
-    }
-)
-_CONTEXT_WORDS: re.Pattern[str] = re.compile(
-    r"(?:context (?:length|window) exceeded\b|prompt is too long\b|"
-    r"(?:this (?:model|endpoint)'s )?maximum context length is \d|"
-    r"(?:the )?input (?:is too long\b|length exceeds the context length\b|"
-    r"token count \(\d+\) exceeds the maximum number of tokens allowed\b)|"
-    r"exceeds (?:the )?(?:model(?:'s)? )?(?:maximum )?context (?:length|window|limit)\b|"
-    r"request (?:is )?too large\b.*\btokens?\b)",
-    re.IGNORECASE,
-)
 _CONTEXT_LIMIT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"maximum context length is (\d[\d,]*)", re.IGNORECASE),
     re.compile(r">\s*(\d[\d,]*)\s+maximum\b", re.IGNORECASE),
@@ -1345,39 +1322,11 @@ _CONTEXT_LIMIT_PATTERNS: tuple[re.Pattern[str], ...] = (
 _MIN_REPORTED_CONTEXT: int = 4_096
 
 
-def _wire_and_message(error: ProviderHttpError) -> tuple[WireError | None, str]:
-    body: JsonValue = error.context.get("response_body")
-    stream: JsonValue = error.context.get("stream_error")
-    wire: WireError | None = (
-        wire_error_from_object({"error": stream})
-        if isinstance(stream, dict)
-        else parse_wire_error(body)
-        if isinstance(body, str)
-        else None
-    )
-    message: str = wire.message if wire is not None and wire.message else error.message
-    if message.startswith("provider answered HTTP "):
-        message = message.partition(": ")[2]
-    return wire, message.strip()
-
-
-def _context_overflow(error: DotError) -> bool:
-    """A provider rejected the input length, rather than a rate limit, output cap or unrelated bad request."""
-    if not isinstance(error, ProviderHttpError) or error.status not in (400, 413, 422):
-        return False
-    wire, message = _wire_and_message(error)
-    if _QUOTA_OR_RATE_WORDS.search(message) is not None:
-        return False
-    if wire is not None and (wire.code in _CONTEXT_CODES or wire.kind in _CONTEXT_CODES):
-        return True
-    return _CONTEXT_WORDS.search(message) is not None
-
-
 def _reported_context_limit(error: DotError) -> int | None:
     """The provider's stated context window in tokens when a context-overflow error names one, else ``None``."""
     if not isinstance(error, ProviderHttpError):
         return None
-    _, message = _wire_and_message(error)
+    _, message = wire_and_message(error)
     for pattern in _CONTEXT_LIMIT_PATTERNS:
         match: re.Match[str] | None = pattern.search(message)
         if match is None:
@@ -1430,15 +1379,17 @@ async def _fit_context(
     that a compaction leaves room for the steps after it. :class:`CompactionSteeredError` when a message to the run
     arrived while the summary was written: the history, stored and given, is then as it was."""
     config: AgentConfig = agent.runtime.config.agent
+    origin: str = agent.run.model
     current: list[Message] = drop_old_images(history, config.keep_recent_screenshots)
-    estimated: int = round(estimate_tokens([system, *current], specs) * ratio)
+    estimated: int = round(estimate_tokens([system, *current], specs, origin) * ratio)
     if estimated > context_tokens * config.context_elide_share:
         current = shrink_old_tool_results(current, config.keep_recent_tool_results)
-        estimated = round(estimate_tokens([system, *current], specs) * ratio)
+        estimated = round(estimate_tokens([system, *current], specs, origin) * ratio)
     summarise_at: float = context_tokens * config.context_summarise_share
     if estimated > summary_point(summarise_at, ledger.compacted_at, context_tokens):
-        tail_tokens: int = kept_tail_tokens(summarise_at, ratio, estimate_tokens([system], specs), context_tokens)
-        head, tail = split_for_summary(current, tail_tokens)
+        fixed: int = estimate_tokens([system], specs, origin)
+        tail_tokens: int = kept_tail_tokens(summarise_at, ratio, fixed, context_tokens)
+        head, tail = split_for_summary(current, tail_tokens, origin)
         if not head and context_tokens < CONTEXT_TOKENS and estimated > context_tokens * _SURELY_OVER:
             # Nothing older to summarise, and a small window's server may cut the prompt without a word: the run says
             # so instead of answering a message it was not given whole (item 3750).
@@ -1446,9 +1397,8 @@ async def _fit_context(
         if head:
             # The kept messages are cut to what a compaction can leave standing before anything is summarised, so
             # that a summary no window could hold is not paid for.
-            fixed: int = estimate_tokens([system], specs)
             most: int = round(context_tokens / ratio * (1 - 2 * _SUMMARY_SHARE)) - fixed
-            head, tail, kept_tokens = _kept_beside_a_note(head, tail, tail_tokens, most)
+            head, tail, kept_tokens = _kept_beside_a_note(head, tail, tail_tokens, most, origin)
             if kept_tokens > most:
                 raise _too_small(context_tokens, round(context_tokens + (kept_tokens - most) * ratio))
             room_tokens: int = int(context_tokens / ratio) - fixed - kept_tokens
@@ -1464,7 +1414,7 @@ async def _fit_context(
             agent.gate.rewrite_from_outside()
             before: int = estimated
             current = [compaction.note, *tail]
-            estimated = round(estimate_tokens([system, *current], specs) * ratio)
+            estimated = round(estimate_tokens([system, *current], specs, origin) * ratio)
             if estimated > context_tokens:
                 # Only a prompt still over the window stops the run (item 3788). One that stands above the point
                 # of summary but inside the window keeps its compaction: the summary is already paid for, and
@@ -2205,7 +2155,7 @@ async def _estimated_after_skill_reads(
     (:func:`_complete_skill_reads`): the estimate again when a read was made, else ``estimated``."""
     names: tuple[str, ...] = _needed_skill_names(history, goal, named)
     if await _complete_skill_reads(agent, history, registry, context, offered, names, can_see, attempted):
-        return round(estimate_tokens([system, *history], specs) * ratio)
+        return round(estimate_tokens([system, *history], specs, agent.run.model) * ratio)
     return estimated
 
 
@@ -4195,7 +4145,7 @@ async def _shrunk_for_overflow(
     learned: dict[str, int] | None = None,
     model_label: str = "",
 ) -> int | None:
-    """The prompt's new estimate when the provider rejected the step's input as too long (:func:`_context_overflow`)
+    """The prompt's new estimate when the provider rejected the step's input as too long (:func:`is_context_overflow`)
     and ``fit`` cut the history to a smaller budget: the stated provider ceiling when smaller than ``estimated``, half
     the estimate, or gentler cuts when half squeezes below the fixed prompt floor (item 2925). Records the learned
     ceiling in ``learned`` for ``model_label`` so later steps of the run compact proactively instead of overflowing
@@ -4203,7 +4153,7 @@ async def _shrunk_for_overflow(
     answer, handled as any other. A step already asked again so (``retried``) is not again. ``estimated`` itself when a
     message to the run ended the cut (:class:`CompactionSteeredError`): nothing was cut, and the step is asked again
     with the message."""
-    if retried or not _context_overflow(error):
+    if retried or not is_context_overflow(error):
         return None
     reported: int | None = _reported_context_limit(error)
     if learned is not None and model_label and reported is not None:
@@ -4938,7 +4888,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         if ledger.compactions > compactions_before:
             await _keep_loop()
             again: str = await _notes_after_compaction(history, goal, started_text, listed_since, recalled_now)
-            noted: int = estimated + round(estimate_tokens([user_message(again, ())], ()) * ratio)
+            noted: int = estimated + round(estimate_tokens([user_message(again, ())], (), agent.run.model) * ratio)
             note: Message | None = await _note_within_the_window(agent, again, noted, window)
             if note is not None:
                 history.append(note)
@@ -5129,10 +5079,14 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             cache_read=other_mark,
             prompt_reuse="conversation",
             cache_ttl=cache_ttl,
+            # The estimate is of the prompt as the run's own model is sent it: a routed step's is another.
+            estimated_tokens=round(estimated / ratio) if step_ref == ref else None,
         )
         if not parts_told:
             parts_told = True
-            await runtime.bus.emit(run.id, CONTEXT_PARTS_EVENT, parts_of(request).model_dump(mode="json"), True)
+            await runtime.bus.emit(
+                run.id, CONTEXT_PARTS_EVENT, parts_of(request, step_ref.label).model_dump(mode="json"), True
+            )
         steps += 1
         asked_at: float = time.monotonic()
         # The secrets Dot holds, masked in what the step streams and in the message it stores (item 551).

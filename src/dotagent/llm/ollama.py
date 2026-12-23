@@ -42,6 +42,7 @@ from dotagent.llm.kept_facts import FACTS_TTL_S, KeptFacts
 from dotagent.llm.ollama_local import ends_pull, full_name
 from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import WireError, classify_ollama, error_from_ollama_stream, wire_error_from_object
+from dotagent.llm.sent_size import note_sent
 from dotagent.llm.traits import effort_ladder, is_known_label, label_rank
 from dotagent.llm.types import (
     ChatRequest,
@@ -650,8 +651,10 @@ class OllamaProvider:
         self, url: str, payload: JsonObject, context: JsonObject, model: str, sink: DeltaSink
     ) -> ModelReply:
         state: StreamState = initial_state(model)
+        body: str = json.dumps(payload)
+        note_sent(body)
         try:
-            async with self._client.stream("POST", url, content=json.dumps(payload), headers=self._headers) as response:
+            async with self._client.stream("POST", url, content=body, headers=self._headers) as response:
                 await raise_for_provider_status(response, context, classify_ollama)
                 async with aclosing(
                     reply_parts(iter_ndjson(response, context, cut=selected_json_cut), context, mask_error=None)
