@@ -253,7 +253,7 @@ connection that breaks meanwhile (a Mac that wakes) is part of that wait. The ti
 ("cannot answer (usage window spent)"), when it asks again and until when. What does not come back by itself is not
 waited for, whatever its provider calls it or the time it names (a gateway may name one on every answer): a month's plan
 (Ollama's "used all included Pro usage" and "reached your monthly usage limit", item 789; its hourly or weekly
-limit is a window, waited for), spent credits, a spend limit, any other quota. A wait still not over when its
+limit is a window, waited for; Anthropic's "reached your API usage limits", item 3964), spent credits, a spend limit, any other quota. A wait still not over when its
 time is ends the run with the provider's words. A waiting run keeps its place among `max_concurrent_runs`, as one
 waiting for a model out of reach does, and a stop ends the wait at once.
 
