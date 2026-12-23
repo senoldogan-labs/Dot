@@ -5,6 +5,37 @@ enum RunNavigation: Equatable {
     case awaitingHost(URL)
     case requested(RunRequest)
     case anotherMac(UUID)
+    case place(PlaceRequest)
+}
+
+/// The page a notification that is about no chat opens (item 3930): the Mac names it as the route of its own pages.
+struct PlaceRequest: Equatable {
+    enum Place: Equatable {
+        case chats
+        case settings([SettingsPage])
+    }
+
+    let place: Place
+    let id: UUID = UUID()
+
+    init(_ place: Place) { self.place = place }
+
+    /// `nil` for a route this app has no page for: the tap then only brings the app to the front.
+    static func place(inRoute route: String) -> Place? {
+        switch route {
+        case "#/", "#/runs": .chats
+        case "#/agents": .settings([.agents])
+        case "#/memory", "#/settings/memory": .settings(settingsTrail(.memory))
+        case "#/settings": .settings([])
+        case "#/settings/schedules": .settings([.schedules])
+        case "#/settings/keys": .settings([.keys])
+        case "#/settings/phone": .settings([.mac])
+        case "#/settings/diagnostics": .settings([.maintenance])
+        case "#/settings/repair": .settings([.problems])
+        case "#/settings/plugins", "#/settings/connectors": .settings(settingsTrail(.plugins))
+        default: nil
+        }
+    }
 }
 
 struct RunRequest: Equatable {

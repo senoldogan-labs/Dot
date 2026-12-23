@@ -140,10 +140,8 @@ async def test_a_phone_saves_checks_and_removes_a_key_that_never_comes_back(
             answers: str = saved.text + checked.text + listed.text + removed.text
             assert KEY not in answers and KEY[:-4] not in answers
     # Each change was told to the owner: the provider and the phone, nothing of the key.
-    assert [title for title, _, _ in tells] == [
-        "The OpenRouter key was saved from a phone",
-        "The OpenRouter key was removed from a phone",
-    ]
+    assert [title for title, _, _ in tells] == ["An AI service key was changed from a phone"] * 2
+    assert "saved the OpenRouter key" in tells[0][1] and "removed the OpenRouter key" in tells[1][1], tells
     assert all(url == "#/settings/keys" and "iPhone" in text for _, text, url in tells), tells
     assert not any(KEY[-8:] in title + text for title, text, _ in tells)
     logged: str = repr(logs)

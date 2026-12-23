@@ -19,6 +19,7 @@ from typing import Literal
 import structlog
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from py_vapid import Vapid, b64urlencode
+from pydantic import Field
 
 from dotagent.agent.approvals import QUESTION_LEFT_EVENT
 from dotagent.core.errors import DotError
@@ -28,6 +29,7 @@ from dotagent.events import DAEMON_RESTARTED_EVENT, SYSTEM_RUN_ID, DaemonRestart
 from dotagent.notify.hosts import endpoint_host, push_host_problem, without_endpoint
 from dotagent.notify.keys import keys_problem
 from dotagent.notify.owner import OWNER_TOLD_EVENT, OwnerTold
+from dotagent.notify.phone_titles import TOLD_TITLES, told_phone_title
 from dotagent.scheduler import (
     SCHEDULE_FOLLOWS_EVENT,
     SCHEDULE_MISSED_EVENT,
@@ -74,7 +76,11 @@ _FINISHED_TITLE: dict[str, str] = {
     "cancelled": "A task was stopped",
     "partial": "A task is partly done",
 }
+_ENDED_TITLE: str = "A task has ended"
 _DRAFT_TITLE: dict[str, str] = {"mail": "Dot drafted an email", "message": "Dot drafted a message"}
+_MISSED_TITLE: str = "A schedule did not run"
+_SWITCHED_OFF_TITLE: str = "A schedule was switched off"
+_RESTARTED_TITLE: str = "Dot restarted after an unexpected stop"
 type PushState = Literal["idle", "waiting", "done", "failed"]
 # What sending one message to one subscription came to: taken, refused or unreachable (kept), or deleted.
 type PushOutcome = Literal["sent", "failed", "removed"]
@@ -89,7 +95,7 @@ _GROUP_OF: dict[str, PushGroup] = {
     **{kind: "needs_you" for kind in _ASKED_KINDS},
     # Dot's own work broke, which the owner is to look at: a schedule that did not run or was switched off, a restart
     # after an unexpected stop. They remain in their own group so they can be switched
-    # independently of task ends. DotNext's APNs topic takes only task alerts.
+    # independently of task ends.
     SCHEDULE_MISSED_EVENT: "needs_you",
     SCHEDULE_STOPPED_EVENT: "needs_you",
     DAEMON_RESTARTED_EVENT: "needs_you",
@@ -122,9 +128,12 @@ class PushKeys(FrozenModel):
 
 
 class PushMessage(FrozenModel):
-    """What the phone shows: the same words as the web UI's desktop notifications, and the route a tap opens."""
+    """What the phone shows: the same words as the web UI's desktop notifications, and the route a tap opens.
+    ``phone_title`` is what an alert through Apple says in place of ``title`` (item 3930): one of Dot's fixed titles, a
+    key of the phone's string catalogue. A web push, which is encrypted to its browser, does not carry it."""
 
     title: str
+    phone_title: str = Field(exclude=True)
     body: str
     route: str
     state: PushState
@@ -171,8 +180,10 @@ def _cut_off(runs: int) -> str:
 
 def finished_message(status: str, result: str, run_id: str) -> PushMessage:
     """The end of a scheduled run: how it ended and the first line of its answer, at the schedule's own notice level."""
+    title: str = _FINISHED_TITLE.get(status, _ENDED_TITLE)
     return PushMessage(
-        title=_FINISHED_TITLE.get(status, "A task has ended"),
+        title=title,
+        phone_title=title,
         body=_shorten(_first_line(result)),
         route=f"#/runs/{run_id}",
         state=_FINISHED_STATE.get(status, "idle"),
@@ -192,6 +203,19 @@ _TASK_NOTICE_TR: dict[str, str] = {
     "A task is not verified": "Bir görev doğrulanmadı",
     "A task is partly done": "Bir görev kısmen bitti",
 }
+# Every title an alert through Apple may have.
+PHONE_TITLES: frozenset[str] = frozenset(
+    {
+        *_TASK_NOTICE_TR,
+        *_FINISHED_TITLE.values(),
+        *_DRAFT_TITLE.values(),
+        *TOLD_TITLES,
+        _ENDED_TITLE,
+        _MISSED_TITLE,
+        _SWITCHED_OFF_TITLE,
+        _RESTARTED_TITLE,
+    }
+)
 _TASK_NOTICE_BODY: str = "Open Dot to see it."
 _TASK_NOTICE_BODY_TR: str = "Görmek için Dot'u açın."
 
@@ -199,6 +223,7 @@ _TASK_NOTICE_BODY_TR: str = "Görmek için Dot'u açın."
 def task_notice(title: str, run_id: str, state: PushState) -> PushMessage:
     return PushMessage(
         title=title,
+        phone_title=title,
         body=_TASK_NOTICE_BODY,
         route=f"#/runs/{run_id}",
         state=state,
@@ -260,6 +285,7 @@ def push_message(event: EventRecord, run: RunRecord) -> PushMessage | None:
         about: str = draft.subject if draft.channel == "mail" else draft.body
         return PushMessage(
             title=_DRAFT_TITLE[draft.channel],
+            phone_title=_DRAFT_TITLE[draft.channel],
             body=_shorten(f"To {', '.join(draft.to)}: {about}"),
             route=f"#/runs/{run.id}",
             state="waiting",
@@ -301,11 +327,18 @@ def notice_message(event: EventRecord) -> PushMessage | None:
     cleanly, and what Dot tells the owner on its own (items 570 and 571)."""
     if event.kind == OWNER_TOLD_EVENT:
         owner: OwnerTold = OwnerTold.model_validate(event.data)
-        return PushMessage(title=owner.title, body=_shorten(owner.text), route=owner.url, state="idle")
+        return PushMessage(
+            title=owner.title,
+            phone_title=told_phone_title(owner.title, owner.kind),
+            body=_shorten(owner.text),
+            route=owner.url,
+            state="idle",
+        )
     if event.kind == SCHEDULE_MISSED_EVENT:
         missed: ScheduleMissed = ScheduleMissed.model_validate(event.data)
         return PushMessage(
-            title="A schedule did not run",
+            title=_MISSED_TITLE,
+            phone_title=_MISSED_TITLE,
             body=_shorten(f"{missed.name}: {missed.status}"),
             route="#/settings/schedules",
             state="failed",
@@ -320,7 +353,8 @@ def notice_message(event: EventRecord) -> PushMessage | None:
         room: int = _BODY_CHARS - len(tail)
         name: str = stopped.name if len(stopped.name) <= room else f"{stopped.name[: room - 1]}…"
         return PushMessage(
-            title="A schedule was switched off",
+            title=_SWITCHED_OFF_TITLE,
+            phone_title=_SWITCHED_OFF_TITLE,
             body=_shorten(f"{name}{tail}"),
             route="#/settings/schedules",
             state="failed",
@@ -328,7 +362,8 @@ def notice_message(event: EventRecord) -> PushMessage | None:
     if event.kind == DAEMON_RESTARTED_EVENT:
         restarted: DaemonRestarted = DaemonRestarted.model_validate(event.data)
         return PushMessage(
-            title="Dot restarted after an unexpected stop",
+            title=_RESTARTED_TITLE,
+            phone_title=_RESTARTED_TITLE,
             body=_cut_off(restarted.runs_cut_off),
             route="#/runs",
             state="failed",

@@ -142,7 +142,7 @@ async def _tell_phone_change(ctx: ServerContext, phones: PairedPhones, phone: st
     name: str = phone_label(phones.listed(), phone)
     await tell_owner(
         ctx.runtime.bus,
-        f"The {label} key was {done} from a phone",
+        "An AI service key was changed from a phone",
         f"{name} (phone {phone}) {done} the {label} key. If it was not you, remove that phone on your Mac and put "
         "your own key back.",
         KEYS_ROUTE,

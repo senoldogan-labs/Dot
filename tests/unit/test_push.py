@@ -210,6 +210,7 @@ def test_an_event_becomes_the_message_the_phone_shows_or_none(
             },
             PushMessage(
                 title="A schedule did not run",
+                phone_title="A schedule did not run",
                 body="Morning digest: skipped: 125 minutes overdue (Dot was off or the Mac slept)",
                 route="#/settings/schedules",
                 state="failed",
@@ -220,6 +221,7 @@ def test_an_event_becomes_the_message_the_phone_shows_or_none(
             {"runs_cut_off": 0},
             PushMessage(
                 title="Dot restarted after an unexpected stop",
+                phone_title="Dot restarted after an unexpected stop",
                 body="No task was cut off.",
                 route="#/runs",
                 state="failed",
@@ -230,6 +232,7 @@ def test_an_event_becomes_the_message_the_phone_shows_or_none(
             {"runs_cut_off": 1},
             PushMessage(
                 title="Dot restarted after an unexpected stop",
+                phone_title="Dot restarted after an unexpected stop",
                 body="1 task was cut off.",
                 route="#/runs",
                 state="failed",
@@ -240,6 +243,7 @@ def test_an_event_becomes_the_message_the_phone_shows_or_none(
             {"runs_cut_off": 3},
             PushMessage(
                 title="Dot restarted after an unexpected stop",
+                phone_title="Dot restarted after an unexpected stop",
                 body="3 tasks were cut off.",
                 route="#/runs",
                 state="failed",
@@ -253,13 +257,20 @@ def test_an_event_becomes_the_message_the_phone_shows_or_none(
                 "status": "failed",
                 "result": "\nThe site moved.\nTried twice.",
             },
-            PushMessage(title="A task failed", body="The site moved.", route="#/runs/run_1", state="failed"),
+            PushMessage(
+                title="A task failed",
+                phone_title="A task failed",
+                body="The site moved.",
+                route="#/runs/run_1",
+                state="failed",
+            ),
         ),
         (
             "schedule_stopped",
             {"schedule_id": "sch_1", "name": "weekly report", "failures": 3},
             PushMessage(
                 title="A schedule was switched off",
+                phone_title="A schedule was switched off",
                 body="weekly report: its last 3 tasks failed. Switch it back on in Scheduled tasks.",
                 route="#/settings/schedules",
                 state="failed",
@@ -270,6 +281,7 @@ def test_an_event_becomes_the_message_the_phone_shows_or_none(
             {"schedule_id": "sch_1", "name": "x" * 200, "failures": 5},
             PushMessage(
                 title="A schedule was switched off",
+                phone_title="A schedule was switched off",
                 body="x" * 75 + "…: its last 5 tasks failed. Switch it back on in Scheduled tasks.",
                 route="#/settings/schedules",
                 state="failed",
@@ -477,7 +489,7 @@ async def test_a_busy_push_service_is_asked_once_more(tmp_path: Path, monkeypatc
     subscription: PushSubscription = PushSubscription(
         endpoint="https://push.example/busy", p256dh=p256dh, auth=auth, created_at=_NOW
     )
-    message: PushMessage = PushMessage(title="t", body="b", route="#/runs", state="failed")
+    message: PushMessage = PushMessage(title="t", phone_title="p", body="b", route="#/runs", state="failed")
     await push.send_push(keys, subscription, message)
     assert taken == ["https://push.example/busy"]
     answers.extend([503, 503])
@@ -546,7 +558,7 @@ async def test_a_push_is_signed_with_a_subject_apple_takes_and_a_refusal_keeps_i
     subscription: PushSubscription = PushSubscription(
         endpoint="https://web.push.apple.com/a", p256dh=p256dh, auth=auth, created_at=_NOW
     )
-    message: PushMessage = PushMessage(title="t", body="b", route="#/runs", state="failed")
+    message: PushMessage = PushMessage(title="t", phone_title="p", body="b", route="#/runs", state="failed")
     with pytest.raises(PushError) as refused:
         await push.send_push(keys, subscription, message)
     assert claims == [{"sub": push.SUBJECT}]
@@ -584,7 +596,7 @@ async def test_a_push_is_signed_by_pywebpush_itself_with_the_project_page_as_its
     subscription: PushSubscription = PushSubscription(
         endpoint="https://web.push.apple.com/a", p256dh=p256dh, auth=auth, created_at=_NOW
     )
-    message: PushMessage = PushMessage(title="t", body="b", route="#/runs", state="failed")
+    message: PushMessage = PushMessage(title="t", phone_title="p", body="b", route="#/runs", state="failed")
     await push.send_push(keys, subscription, message)
     token: str = posted[0]["authorization"].removeprefix("vapid t=").split(",")[0]
     payload: str = token.split(".")[1]

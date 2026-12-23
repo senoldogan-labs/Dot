@@ -1482,15 +1482,16 @@ When the app is open and its live list shows no task at work, it ends a card non
 minute itself, so a lost end cannot leave the card saying "Working". A long task on the Mac can start a card by push, with
 the silent announcement Apple requires for remote starts.
 
-DotNext shows task alerts for a question or approval, a stored successful or failed end, and an end the goal check
-found blocked. A low- or medium-risk approval can be answered from its notification (items 3603 and 3726): **Refuse this
+DotNext shows an alert for a question or approval, a stored successful or failed end, an end the goal check
+found blocked, and what Dot tells on its own (item 3930): the end of a scheduled task, a draft, the morning brief, a
+watcher's find, a schedule that did not run, a warning. A low- or medium-risk approval can be answered from its notification (items 3603 and 3726): **Refuse this
 step**, and **Allow once** only where the notification shows the step's summary, which takes **Private task previews**
 (below). Both work only with the device unlocked, send the decision to the daemon and a local notification
 says how it ended; without **Allow once** a tap opens the chat, where the card shows the step. A question, a secret, a
 hand-off and a high-risk step have neither action and open the chat so the owner reads the ask before answering. The
 phone's language selects the English or Turkish task notice. The web uses Settings › General's language for the same task
-notices. In the clear the alert contains fixed copy and the chat's route, and an answerable approval's id. A stopped task
-stays quiet.
+notices. In the clear the alert contains fixed copy and a route, and an answerable approval's id: a watcher's name, a
+draft's receiver and the words of a brief stay in Dot. A task you stopped stays quiet.
 
 An alert that surely did not go (no connection to APNs was made, or it answered 429, 500 or 503) is tried three more
 times, the first 10 seconds later, then within 40 seconds of the one before, each phone on its own (item 3880). One that
@@ -1498,8 +1499,8 @@ may have reached APNs is not sent again, so that it does not come twice. A resta
 Any push APNs refuses because Dot's sending token has expired, of a Live Activity too, is sent once more at once with a
 new token (item 3663).
 
-The web also carries routine warnings and ends, drafts, the morning brief and watcher notices.
-Dot Next's notification switches cover questions and approvals and the three task outcomes above.
+A tap opens what the notice is about: the chat, or the page of Settings its route names (schedules, AI services,
+Devices, Maintenance, Problems, Memory, Plugins, Agents), or the chats.
 
 The daemon defaults to `[apns].topic = "dev.dotagent.phone.next"` (item 2307). If your config explicitly sets the
 retired app's topic (`dev.dotagent.phone`), update it and restart the daemon. Pair and open Dot Next to register its
@@ -1508,13 +1509,15 @@ the retired app's pairing and local drafts do not transfer.
 
 On a paired iPhone, Dot Next asks iOS for notification permission and registers with APNs when it comes to the
 foreground. Allow notifications in iOS Settings › Notifications › Dot Next. Dot Next's own Settings › Notifications
-controls which task alerts the Mac sends to this phone. A task that ends waiting on you or blocked uses
-**Dot needs you**, and a regular success or failure uses **Done, failed or blocked**. An alert naming a run of the
+controls which alerts the Mac sends to this phone. A task that ends waiting on you or blocked uses
+**Dot needs you**, a regular success or failure uses **Done, failed or blocked**, and drafts, briefs and what Dot tells
+on its own use **Ready for you**. An alert naming a run of the
 open chat shows only its badge, unless **Tell me even in the open chat** is on: that switch
 (item 3540, off until turned on) belongs to this phone alone and never goes to the Mac, and with it on the alert
 shows, with its sound, like any other run's. A notification leaves Notification Centre once its chat was opened, and
 an approval's also when Dot Next comes to the front and the Mac says that step waits no more (item 3744). Leaving the
-Mac takes its notifications and the number on the app's icon with it. Settings › Notifications also says when iOS hides
+Mac takes its notifications and the number on the app's icon with it. While the app is connected, that number is how
+many chats wait for you, so it goes once none does. Settings › Notifications also says when iOS hides
 Dot Next's banners, or its previews while private previews are on. A bot profile's Notifications switch controls counts on the
 phone's home. When Dot checks for useful work on its own and finds nothing to add to its list, the check
 still appears in its chat but doesn't send a Done notification on the web or the phone. Checks you
@@ -1645,8 +1648,7 @@ Errors: 403 for the Mac's token; 422 for a `PUT` that is not the three booleans 
 phone removed while its `PUT` was on its way. Web push to a browser has its own switch (Settings › General ›
 Notifications) and is not changed by these.
 
-Dot Next uses this endpoint for its [task notification settings](#dotnext-push-and-live-activities). The `ready`
-field remains part of the API for compatibility.
+Dot Next's Settings › Notifications has a switch for each ([its alerts](#dotnext-push-and-live-activities)).
 
 ### POST /api/phone/metrics and GET /api/phone/metrics
 
@@ -2283,10 +2285,11 @@ An **alert** (`alert_payload`):
 - `title` is one of: "Dot asks for approval", "Dot has a question", "Dot needs your help" (a hand-off, item 1423), "A task
   is done", "A task failed", "A task is blocked", "Dot is waiting for you" (a run that ended waiting on you, item 2070, or failed having said what it needs), "Dot drafted an email",
   "Dot drafted a message", "A schedule did not run", "A schedule was switched off", "Dot
-  restarted after an unexpected stop" and, for a message Dot wrote to you, "Dot has a message for you" (never its own
-  words). Schedule notices can also say that a scheduled task stopped or ended. The tap follows `route` to one of
+  restarted after an unexpected stop" and, for what Dot tells you on its own, a fixed title of
+  `src/dotagent/notify/phone_titles.py` ("Your morning brief", "A watcher has news for you"), or "Dot has a message for
+  you" where it has none (never the words themselves). Schedule notices can also say that a scheduled task stopped or ended. The tap follows `route` to one of
   Dot's pages, always starting `#/`: `#/runs/<run id>`, `#/settings/schedules`,
-  `#/settings/memory` or `#/runs`. DotNext task alerts use `title-loc-key` and `loc-key` so iOS resolves the
+  `#/settings/keys`, `#/memory`, `#/` or another that `PlaceRequest.place(inRoute:)` knows. DotNext's alerts use `title-loc-key` and `loc-key` so iOS resolves the
   title and body in the app's language.
 - `#/runs/<run id>` and `#/runs` in push `route` fields and `/api/activity` row `href`s are a phone wire contract
   independent of the web interface (item 3396): `DotEngine` decodes `#/runs/<run id>` directly (`PhoneRunLink` and

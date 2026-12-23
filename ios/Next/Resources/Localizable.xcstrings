@@ -2199,6 +2199,18 @@
         }
       }
     },
+    "A model cannot answer: payment needed": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir model yanıt veremiyor: ödeme gerekiyor"
+          }
+        }
+      }
+    },
     "A new chat each time": {
       "comment": "Schedule edit: starts in a fresh chat for every firing",
       "localizations": {
@@ -2206,6 +2218,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Her seferinde yeni sohbet"
+          }
+        }
+      }
+    },
+    "A new device asks to approve payments": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni bir cihaz ödemeleri onaylamak istiyor"
           }
         }
       }
@@ -2250,6 +2274,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fotoğraflar'dan bir resim okunamadı."
+          }
+        }
+      }
+    },
+    "A plugin's server waits for you": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir eklentinin sunucusu seni bekliyor"
+          }
+        }
+      }
+    },
+    "A program could not be updated": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir program güncellenemedi"
           }
         }
       }
@@ -2306,6 +2354,42 @@
           "stringUnit": {
             "state": "translated",
             "value": "Simgesiz bir satır"
+          }
+        }
+      }
+    },
+    "A schedule did not run": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamanlanmış bir görev çalışmadı"
+          }
+        }
+      }
+    },
+    "A schedule was switched off": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamanlanmış bir görev kapatıldı"
+          }
+        }
+      }
+    },
+    "A schedule's task was not tried again": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamanlanmış bir görev yeniden denenmedi"
           }
         }
       }
@@ -2377,6 +2461,18 @@
         }
       }
     },
+    "A task has ended": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir görev sona erdi"
+          }
+        }
+      }
+    },
     "A task is blocked": {
       "comment": "Remote notification: fixed words shown by iOS",
       "extractionState": "manual",
@@ -2425,6 +2521,18 @@
         }
       }
     },
+    "A task makes no progress": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir görev ilerlemiyor"
+          }
+        }
+      }
+    },
     "A task wants to change a note you wrote or approved. Your words stay until you choose.": {
       "comment": "Memory: what a proposal is",
       "localizations": {
@@ -2432,6 +2540,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir görev senin yazdığın ya da onayladığın bir notu değiştirmek istiyor. Sen seçene kadar senin sözlerin kalır."
+          }
+        }
+      }
+    },
+    "A task was stopped": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir görev durduruldu"
           }
         }
       }
@@ -2487,6 +2607,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "Doğrulanmış sonuç başına: %1$@ sözcük parçası, %2$@"
+          }
+        }
+      }
+    },
+    "A watcher has news for you": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir izleyiciden haber var"
+          }
+        }
+      }
+    },
+    "A work order needs you": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir iş emri seni bekliyor"
           }
         }
       }
@@ -2997,6 +3141,18 @@
         }
       }
     },
+    "Agents are handing work to each other": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajanlar işi birbirine devredip duruyor"
+          }
+        }
+      }
+    },
     "Agents at work": {
       "comment": "Tool row of Dot's own tool: what the agents do now",
       "localizations": {
@@ -3275,6 +3431,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "American Express"
+          }
+        }
+      }
+    },
+    "An AI service key was changed from a phone": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir yapay zekâ servisinin anahtarı telefondan değiştirildi"
           }
         }
       }
@@ -7786,6 +7954,18 @@
         }
       }
     },
+    "Dot did something on its own": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot kendiliğinden bir iş yaptı"
+          }
+        }
+      }
+    },
     "Dot does a task by itself, every morning or once at a time you pick.": {
       "comment": "Schedules: what one is",
       "localizations": {
@@ -7793,6 +7973,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot bir işi kendi başına yapar: her sabah ya da seçtiğin bir zamanda bir kez."
+          }
+        }
+      }
+    },
+    "Dot drafted a message": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot bir mesaj taslağı yazdı"
+          }
+        }
+      }
+    },
+    "Dot drafted an email": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot bir e-posta taslağı yazdı"
+          }
+        }
+      }
+    },
+    "Dot has a message for you": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un sana bir mesajı var"
+          }
+        }
+      }
+    },
+    "Dot has a problem after its update": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncellemeden sonra Dot'ta sorun var"
           }
         }
       }
@@ -7954,6 +8182,30 @@
         }
       }
     },
+    "Dot let go of a thing": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot bir işi bıraktı"
+          }
+        }
+      }
+    },
+    "Dot let go of a thing you said not to do": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot yapma dediğin bir işi bıraktı"
+          }
+        }
+      }
+    },
     "Dot looks people up in your contacts, while Dot Next is open, when a task needs a number, an email or an address.": {
       "comment": "Access: the contacts given",
       "localizations": {
@@ -8050,6 +8302,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot artık kendi başına çalışmıyor."
+          }
+        }
+      }
+    },
+    "Dot noticed a problem of its own": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot kendinde bir sorun fark etti"
+          }
+        }
+      }
+    },
+    "Dot now comes to you": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot artık sana kendisi de gelecek"
           }
         }
       }
@@ -8153,6 +8429,18 @@
         }
       }
     },
+    "Dot restarted after an unexpected stop": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot beklenmedik şekilde durdu ve yeniden başladı"
+          }
+        }
+      }
+    },
     "Dot restarted while this task worked.": {
       "comment": "Run end card: a restart of Dot cut the run off",
       "localizations": {
@@ -8186,6 +8474,18 @@
         }
       }
     },
+    "Dot stopped a chain of its own work": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot kendi başlattığı bir iş zincirini durdurdu"
+          }
+        }
+      }
+    },
     "Dot stops getting a second look at the clicks and steps no rule knows, and at what a task in goal mode claims. Steps the checker would have asked about may go ahead without asking you.": {
       "comment": "Rules: what stops happening when the extra checker goes off",
       "localizations": {
@@ -8204,6 +8504,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Önem verdiğin bir posta, etkinlik ya da GitHub bildirimi geldiğinde Dot sana haber verir."
+          }
+        }
+      }
+    },
+    "Dot updated a program": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot bir programı güncelledi"
           }
         }
       }
@@ -8457,6 +8769,18 @@
         }
       }
     },
+    "Dot's nightly health report": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un gece sağlık raporu"
+          }
+        }
+      }
+    },
     "Dot's note: %@": {
       "comment": "VoiceOver: a note of Dot's in the chat; the argument is its words",
       "localizations": {
@@ -8519,6 +8843,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Adımlar arasında Dot'un kendi işi"
+          }
+        }
+      }
+    },
+    "Dot's restart is waiting": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un yeniden başlaması bekliyor"
           }
         }
       }
@@ -8629,6 +8965,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Taslaklar"
+          }
+        }
+      }
+    },
+    "Drafts, briefs and what Dot tells you on its own": {
+      "comment": "Push kind description",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taslaklar, özetler ve Dot'un kendiliğinden söyledikleri"
           }
         }
       }
@@ -13378,6 +13725,18 @@
         }
       }
     },
+    "Memory is on word search": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bellek yalnız kelime araması yapıyor"
+          }
+        }
+      }
+    },
     "Message": {
       "comment": "Draft: an iMessage\nHome search: a result is a message in a chat",
       "localizations": {
@@ -17293,6 +17652,18 @@
         }
       }
     },
+    "Owner instructions changed": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'a verdiğin talimatlar değişti"
+          }
+        }
+      }
+    },
     "Page couldn't load.": {
       "comment": "A page in the chat failed to load",
       "localizations": {
@@ -19030,6 +19401,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hazır"
+          }
+        }
+      }
+    },
+    "Ready for you": {
+      "comment": "Push kind: a draft, the brief or a watcher's find",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senin için hazır"
           }
         }
       }
@@ -24605,6 +24987,18 @@
         }
       }
     },
+    "The daily check found a problem in Dot": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Günlük kontrolde Dot'ta sorun var"
+          }
+        }
+      }
+    },
     "The date and clock time you pick will use this time zone.": {
       "comment": "Schedule edit: a new one-time date is read in the newly selected zone",
       "localizations": {
@@ -25052,6 +25446,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fotoğraf Mac’ine ulaşmadı. Yeniden denemek için Dot’a Göster’e dokun."
+          }
+        }
+      }
+    },
+    "The plugin scout cannot read GitHub: renew the token": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklenti keşifçisi GitHub'ı okuyamıyor: anahtarı yenile"
+          }
+        }
+      }
+    },
+    "The plugin scout's night failed": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklenti keşifçisinin gece turu başarısız oldu"
           }
         }
       }
@@ -28765,6 +29183,18 @@
         }
       }
     },
+    "Wrong sign-in codes were tried": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yanlış giriş kodları denendi"
+          }
+        }
+      }
+    },
     "Wrong: reaches the running task at its next step": {
       "comment": "Reaction menu: what 👎 does",
       "localizations": {
@@ -29117,6 +29547,18 @@
         }
       }
     },
+    "Your Mac's disk is nearly full": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inin diski dolmak üzere"
+          }
+        }
+      }
+    },
     "Your Mac's screen, live": {
       "comment": "VoiceOver: the mini player of the Mac's screen",
       "localizations": {
@@ -29216,6 +29658,18 @@
         }
       }
     },
+    "Your evening check-in": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akşam değerlendirmen"
+          }
+        }
+      }
+    },
     "Your first chat with Dot will show up here.": {
       "comment": "Chat list empty state detail",
       "localizations": {
@@ -29245,6 +29699,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mesajın kutuda bekliyor: %@"
+          }
+        }
+      }
+    },
+    "Your morning brief": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabah özetin"
           }
         }
       }

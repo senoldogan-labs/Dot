@@ -63,14 +63,12 @@ from dotagent.notify.apns_watch import (
     START_AFTER_S,
     START_AT_ONCE,
     START_EVERY_S,
-    TOLD_TITLE,
     ApnsWatch,
     ApprovalAlert,
     RowChange,
     follows_live,
     row_change,
     run_alert,
-    system_alert,
     wake_phones,
 )
 from dotagent.notify.live_now import LiveNow, tool_now
@@ -415,7 +413,7 @@ async def test_a_message_dot_wrote_goes_with_a_fixed_title(tmp_path: Path) -> No
         await watch.on_event(EventRecord(id=0, run_id=SYSTEM_RUN_ID, ts=_NOW, kind=OWNER_TOLD_EVENT, data=told), _NOW)
         url, _, alert = apple.posted[-1]
         assert url.startswith("https://api.push.apple.com/")
-        assert alert["aps"]["alert"]["title"] == TOLD_TITLE and "rent" not in json.dumps(alert)  # type: ignore[index]  # a JSON payload read back
+        assert alert["aps"]["alert"]["title"] == "A watcher has news for you" and "rent" not in json.dumps(alert)  # type: ignore[index]  # a JSON payload read back
     finally:
         await store.close()
 
@@ -1616,12 +1614,7 @@ def _sample_run(status: RunStatus, source: str = "chat") -> RunRecord:
     )
 
 
-def test_on_event_pure_helpers_classify_system_alerts_approvals_and_row_transitions() -> None:
-    assert system_alert(_system("daemon_ready", {})) is None
-    told: JsonObject = {"title": "Your rent is due", "text": "Pay it", "url": "#/", "kind": "watcher", "subject": "w1"}
-    notice = system_alert(_system(OWNER_TOLD_EVENT, told))
-    assert notice is not None and notice.title == TOLD_TITLE
-
+def test_on_event_pure_helpers_classify_approvals_and_row_transitions() -> None:
     working: RunRecord = _sample_run("running")
     ended: RunRecord = _sample_run("done")
     asked: EventRecord = _event("run-1", "approval_requested", {"approval_id": "apr_1", "severity": "low"})

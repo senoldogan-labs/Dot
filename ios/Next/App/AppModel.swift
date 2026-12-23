@@ -166,6 +166,10 @@ final class AppModel {
         guard case .requested(let request) = runNavigation else { return nil }
         return request
     }
+    var requestedPlace: PlaceRequest? {
+        guard case .place(let request) = runNavigation else { return nil }
+        return request
+    }
     var anotherMacLink: UUID? {
         guard case .anotherMac(let id) = runNavigation else { return nil }
         return id
@@ -757,8 +761,14 @@ final class AppModel {
     }
 
     func openNotification(route: String?) {
-        guard let route, let run = PhoneRunLink.run(inRoute: route) else { return }
-        requestRun(run, source: .notification)
+        guard let route else { return }
+        if let run = PhoneRunLink.run(inRoute: route) {
+            requestRun(run, source: .notification)
+        } else if let place = PlaceRequest.place(inRoute: route) {
+            hold(.place(PlaceRequest(place)))
+        } else {
+            PhonePush.log.warning("a notification named a page this app does not have route=\(route, privacy: .public)")
+        }
     }
 
     /// A notification of a Mac this phone left was tapped (item 3657): its run is not on the paired Mac, so nothing opens
@@ -787,6 +797,10 @@ final class AppModel {
 
     func finishRunRequest(_ request: RunRequest) {
         if requestedRun == request { runNavigation = nil }
+    }
+
+    func finishPlaceRequest(_ request: PlaceRequest) {
+        if requestedPlace == request { runNavigation = nil }
     }
 
     func finishAnotherMacLink(_ id: UUID) {
