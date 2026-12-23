@@ -2005,6 +2005,8 @@ private struct EndHoldFollow: ViewModifier {
     @Binding var atEnd: Bool
     @State private var hold: EndHold = EndHold()
     @State private var settleTick: Int = 0
+    /// Counts the times the keyboard went.
+    @State private var keyboardTick: Int = 0
 
     static let endID: String = "chat.transcript.end"
 
@@ -2064,6 +2066,12 @@ private struct EndHoldFollow: ViewModifier {
                 if hold.take(pinned: pinned, ownerScrolls: ownerScrolls, atEnd: atEnd) {
                     reader.scrollTo(Self.endID, anchor: .bottom)
                 }
+            }
+            // The keyboard over a tall ask leaves the transcript no height, and once it goes a chat that follows its end
+            // stood a screen above it (item 3938). Its scroll tells of no smaller inset then, so the keyboard says it.
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in keyboardTick += 1 }
+            .task(id: keyboardTick) {
+                if keyboardTick > 0 { await showEnd(reader) }
             }
             .task(id: end) { await showEnd(reader) }
             .task(id: reveal) {

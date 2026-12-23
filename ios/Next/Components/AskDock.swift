@@ -51,6 +51,8 @@ struct AskDock: View {
     /// The asks' scroll: back at the top whenever the shown ask changes (paging, or an answered ask leaving), so that a
     /// short ask never shows from where a tall one was scrolled to.
     @State private var scroll: ScrollPosition = ScrollPosition(edge: .top)
+    /// The height of the tallest ask, once laid out; the dock's scroll takes no more than that.
+    @State private var askHeight: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
@@ -84,12 +86,15 @@ struct AskDock: View {
                             .accessibilityHidden(!shown)
                         }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { askHeight = $0 }
                 }
                 .scrollPosition($scroll)
                 .scrollBounceBehavior(.basedOnSize)
                 // The dock is bounded (B1) and scrolls inside; at the accessibility sizes it may take more of the screen.
-                .frame(maxHeight: dynamicTypeSize.isAccessibilitySize ? 560 : 420)
-                .fixedSize(horizontal: false, vertical: true)
+                // Its words give way to the room there is: at their own height with the keyboard up, the dock ran under
+                // the chat's head and its Submit under the keyboard.
+                .frame(maxHeight: min(dynamicTypeSize.isAccessibilitySize ? 560 : 420, askHeight ?? .infinity))
+                .fixedSize(horizontal: false, vertical: askHeight == nil)
             }
             if showsQuestion, !folded {
                 // One Submit for every question answered (§21), ink when there is something to send.
@@ -135,8 +140,8 @@ struct AskDock: View {
         .accessibilityIdentifier("ask.dock")
     }
 
-    /// The owner's shot (§21): a quiet uppercase eyebrow, then a bold title while a question shows, the controls at the
-    /// trailing edge. Any other card carries its one heading in the card itself (item 3586).
+    /// The owner's shot (§21): a quiet uppercase eyebrow with the controls at the trailing edge, then a bold title while a
+    /// question shows. Any other card carries its one heading in the card itself (item 3586).
     @ViewBuilder private var header: some View {
         let eyebrow: some View = Text(String(localized: "User input needed", comment: "Ask dock header: Dot waits for the owner's answer"))
             .dotRole(.sectionHeader).foregroundStyle(Tone.tertiary)
@@ -148,13 +153,14 @@ struct AskDock: View {
                 controlsRow
             }
         } else {
-            HStack(alignment: .top, spacing: Space.xs) {
-                VStack(alignment: .leading, spacing: Space.xxs) {
+            // The title has the card's whole width under the row: beside the count and the arrows it was cut.
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: Space.xs) {
                     eyebrow
-                    if !folded { headerTitle }
+                    Spacer(minLength: 0)
+                    controlsRow
                 }
-                Spacer(minLength: 0)
-                controlsRow
+                if !folded { headerTitle }
             }
         }
     }
@@ -164,7 +170,7 @@ struct AskDock: View {
     @ViewBuilder private var headerTitle: some View {
         if showsQuestion {
             Text(String(localized: "Fill in the pending answers", comment: "Ask dock title while a question shows"))
-                .dotRole(.sheetTitle).foregroundStyle(Tone.text)
+                .dotRole(.sheetTitle).foregroundStyle(Tone.text).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -404,10 +410,16 @@ struct AskCard: View {
     private var secretField: some View {
         let value: String = secret.trimmingCharacters(in: .whitespacesAndNewlines)
         let short: Bool = !value.isEmpty && value.count < secretLeastCharacters
+        let save: () -> Void = {
+            actions.giveSecret(ask, value)
+            secret = ""
+        }
         return VStack(alignment: .leading, spacing: Space.xs) {
             SecureField(ask.text, text: $secret)
                 .textContentType(.password).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .focused($secretFocused)
+                // With the keyboard up the card may have no room for its button: Return saves too.
+                .submitLabel(.send).onSubmit { if value.count >= secretLeastCharacters { save() } }
                 .textRole(.body).padding(Space.s).frame(minHeight: Metric.hit).background(Tone.nested, in: rounded(Radius.inner))
                 .accessibilityLabel(ask.text)
             Text(String(localized: "Sent once to your Mac, held for this chat's commands; never kept on this phone.", comment: "Ask dock: where a secret goes"))
@@ -425,10 +437,7 @@ struct AskCard: View {
             }
             stacked(
                 primary: String(localized: "Save securely", comment: "Ask dock: sends a secret to the Mac"),
-                approve: {
-                    actions.giveSecret(ask, value)
-                    secret = ""
-                }, extra: nil,
+                approve: save, extra: nil,
                 deny: (String(localized: "Decline", comment: "Ask dock: refuses to give a secret"), { actions.decide(ask, false, "", false) }),
                 primaryEnabled: value.count >= secretLeastCharacters)
         }
