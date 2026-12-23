@@ -131,9 +131,11 @@ private final class VaultReply: URLProtocol, @unchecked Sendable {
 
         owner.unlocks = false
         await passwords.show(login)
+        #expect(passwords.problem == nil)
         owner.unlocks = true
         owner.inFront = false
         await passwords.show(login)
+        #expect(passwords.problem == englishWords.passwords.notInFront)
         #expect(VaultReply.lines.isEmpty)
         #expect(passwords.shown == nil)
         #expect(owner.asked == ["show a saved password", "show a saved password"])
@@ -182,6 +184,7 @@ private final class VaultReply: URLProtocol, @unchecked Sendable {
         pasteboard.put("pw-SECRET-1")
         #expect(board.string(forType: .string) == "pw-SECRET-1")
         #expect(board.types?.contains(SecretPasteboard.concealed) == true)
+        #expect(board.string(forType: NSPasteboard.PasteboardType("dev.dotagent.saved-password")) == "1", "the engine's name for it")
         try await Task.sleep(for: .milliseconds(500))
         #expect(board.string(forType: .string) == nil)
 

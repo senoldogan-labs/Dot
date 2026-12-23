@@ -103,7 +103,11 @@ final class PasswordsModel {
         do {
             unlocking = true
             defer { unlocking = false }
-            guard try await gate.unlock(words.passwords.unlockReason), await gate.frontmost() else { return }
+            guard try await gate.unlock(words.passwords.unlockReason) else { return }
+            guard await gate.frontmost() else {
+                problem = words.passwords.notInFront
+                return
+            }
         } catch {
             problem = error.localizedDescription
             return

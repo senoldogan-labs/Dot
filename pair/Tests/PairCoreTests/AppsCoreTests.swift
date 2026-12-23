@@ -27,6 +27,8 @@ private func offered(_ id: String, added: Bool, phone: Bool) -> AppService {
     #expect(service(named: "aws", in: listing)?.id == "aws")
     #expect(service(named: "kubernetes", in: listing)?.id == "kubernetes")
     #expect(appsState(listing) == .on)
+    #expect(replacesAnApp("aws", in: listing))
+    #expect(!replacesAnApp("time", in: listing) && !replacesAnApp("kubernetes", in: listing))
 }
 
 /// A server of the owner's own named as a service is not that service: it gets none of its fields.

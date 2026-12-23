@@ -52,6 +52,8 @@ class TimedEvent:
     pause_s: float
 
 
+# Dot Pair's mark on a saved password it copied (``SecretPasteboard.swift``).
+SAVED_PASSWORD_TYPE: str = "dev.dotagent.saved-password"
 # How many events are posted between two looks at the emergency stop (item 683): a fiftieth of a second of typing.
 _CHECK_EVERY: int = 5
 _DOWN_EVENTS: frozenset[int] = frozenset(
@@ -307,7 +309,18 @@ def _restore_pasteboard(pasteboard: PasteboardLike, snapshot: PasteboardSnapshot
 
 def read_clipboard() -> str | None:
     """The plain text on the clipboard, or ``None`` when it holds something else."""
-    pasteboard: PasteboardLike = NSPasteboard.generalPasteboard()
+    return clipboard_text(NSPasteboard.generalPasteboard())
+
+
+def clipboard_text(pasteboard: PasteboardLike) -> str | None:
+    """The plain text ``pasteboard`` holds, or ``None``; a password of the vault copied in Dot Pair is refused, as no
+    tool gives a run the vault's values (item 3881)."""
+    if pasteboard.stringForType_(SAVED_PASSWORD_TYPE) is not None:
+        raise DesktopError(
+            "the clipboard holds a saved password the user copied in Dot Pair, which is not read to a task; it leaves "
+            "the clipboard within a minute",
+            {},
+        )
     text: str | None = pasteboard.stringForType_(_PLAIN_TEXT_TYPE)
     return None if text is None else str(text)
 
