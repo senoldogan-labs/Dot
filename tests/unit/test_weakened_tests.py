@@ -42,7 +42,7 @@ def test_a_removed_or_changed_assertion_is_a_weakening_and_a_moved_or_reflowed_o
         "assertion removed or changed"
     ]
     moved: str = _diff("tests/unit/test_a.py", ["    assert count == 2"], []) + _diff(
-        "tests/unit/test_b.py", [], ["        assert count==2"]
+        "tests/unit/test_a.py", [], ["        assert count==2"]
     )
     assert _kinds(moved) == []
     for line in ["await expect(page.locator('#x')).toBeVisible();", "XCTAssertEqual(a, b)", "#expect(a == b)"]:
@@ -82,15 +82,94 @@ def test_a_mark_that_guards_a_new_test_or_moved_with_its_test_or_written_as_data
     assert _kinds(_new_file("ios/DotUITests/BotsLiveUITests.swift", ['        throw XCTSkip("run by e2e")'])) == []
     new_test: list[str] = ["@pytest.mark.timeout(30)", "def test_rg() -> None:", "    pytest.skip('no rg')"]
     assert _kinds(_diff("tests/unit/test_a.py", [], new_test)) == []
-    moved: str = _diff("tests/unit/test_a.py", ["@pytest.mark.skipif(LINUX, reason='mac')"], []) + _diff(
-        "tests/unit/test_b.py", [], ["@pytest.mark.skipif(LINUX, reason='mac')"]
-    )
+    moved: str = _diff(
+        "tests/unit/test_a.py", ["@pytest.mark.skipif(LINUX, reason='mac')", "def test_mac() -> None:"], []
+    ) + _diff("tests/unit/test_b.py", [], ["@pytest.mark.skipif(LINUX, reason='mac')", "def test_mac() -> None:"])
     assert _kinds(moved) == []
     data: list[str] = [
         """    ('@pytest.mark.skip(reason="flaky")', "skip or xfail added"),""",
         "    words = 'test.skip(' + name  # pytest.mark.xfail is named here, not used",
     ]
     assert _kinds(_diff("tests/unit/test_a.py", [], data)) == []
+
+
+def test_a_skip_decorating_an_existing_test_is_not_exempted_by_a_dummy_test_in_its_hunk() -> None:
+    """Item 3973: the guard exemption was the whole hunk's, so a dummy test inserted with a skip decorator for the
+    existing test below the hunk passed; a renamed file's new skip passed the same way through ``diff.new``."""
+    dummy: list[str] = ["def test_new() -> None:", "    pass", "", "@pytest.mark.skip(reason='flaky')"]
+    assert _kinds(_diff("tests/unit/test_a.py", [], dummy)) == ["skip or xfail added"]
+    nested: list[str] = ["    pytest.skip('flaky')", "    def test_new() -> None:", "        pass"]
+    assert _kinds(_diff("tests/unit/test_a.py", [], nested)) == ["skip or xfail added"]
+    renamed: str = _diff("tests/unit/test_a.py", ["def test_real() -> None:", "    assert count == 2"], []) + _new_file(
+        "tests/unit/test_b.py",
+        ["@pytest.mark.skip(reason='flaky')", "def test_real() -> None:", "    assert count == 2"],
+    )
+    assert _kinds(renamed) == ["skip or xfail added"]
+    moved_mark: str = _diff(
+        "tests/unit/test_a.py",
+        ["@pytest.mark.skipif(LINUX, reason='mac')", "def test_real() -> None:", "    assert count == 2"],
+        [],
+    ) + _new_file(
+        "tests/unit/test_b.py",
+        ["@pytest.mark.skipif(LINUX, reason='mac')", "def test_real() -> None:", "    assert count == 2"],
+    )
+    assert _kinds(moved_mark) == []
+    guarded: list[str] = [
+        "@pytest.mark.skipif(LINUX, reason='mac')",
+        "def test_new() -> None:",
+        "    assert count == 2",
+    ]
+    assert _kinds(_diff("tests/unit/test_a.py", [], guarded)) == []
+    for guard in ["    if None is config:", "    if 0 == len(items):", "    if False or ready:"]:
+        assert _kinds(_diff("tests/unit/test_a.py", [], [guard, "        pytest.skip('maybe')"])) == [
+            "skip or xfail added"
+        ], guard
+    for words in ['    words = \'"""\'', '    # """', "    words = '''don't'''", '    words = """Say "hi there."""']:
+        assert _kinds(_diff("tests/unit/test_a.py", [], [words, "    pytest.skip('flaky')"])) == [
+            "skip or xfail added"
+        ], words
+    quoted_skip: list[str] = ['    words = """', "@pytest.mark.skip(reason='words')", '    """']
+    assert _kinds(_diff("tests/unit/test_a.py", [], quoted_skip)) == []
+
+
+def test_an_assertion_or_test_readded_dead_or_elsewhere_does_not_cancel_its_removal() -> None:
+    """Item 3973: an identical line re-added anywhere under ``tests/`` cancelled a removal, even under ``if False:``,
+    in a string, or in another file's dummy test; kept only as a comment or with an operator suffix it passed too."""
+    dead: str = _diff("tests/unit/test_a.py", ["def test_real() -> None:", "    assert count == 2"], []) + _diff(
+        "tests/unit/test_b.py", [], ["if False:", "    def test_real() -> None:", "        assert count == 2"]
+    )
+    assert _kinds(dead) == ["test removed", "assertion removed or changed"]
+    quoted: str = _diff(
+        "tests/unit/test_a.py", ["    assert count == 2"], ["    words = '''", "assert count == 2", "'''"]
+    )
+    assert _kinds(quoted) == ["assertion removed or changed"]
+    elsewhere: str = _diff("tests/unit/test_a.py", ["    assert count == 2"], []) + _diff(
+        "tests/unit/test_b.py", [], ["def test_dummy() -> None:", "    count = 2", "    assert count == 2"]
+    )
+    assert _kinds(elsewhere) == ["assertion removed or changed"]
+    assert _kinds(_diff("tests/unit/test_a.py", ["    assert count == 2"], ["    # assert count == 2"])) == [
+        "assertion removed or changed"
+    ]
+    assert _kinds(_diff("tests/unit/test_a.py", ["    assert count == 2"], ["    assert count == 2 - 1"])) == [
+        "assertion removed or changed"
+    ]
+    moved_together: str = _diff(
+        "tests/unit/test_a.py", ["def test_real() -> None:", "    assert count == 2"], []
+    ) + _new_file("tests/unit/test_b.py", ["def test_real() -> None:", "    assert count == 2"])
+    assert _kinds(moved_together) == []
+    reflowed: list[str] = ["    assert describe(", '        label, "ready now"', "    ) == text"]
+    assert _kinds(_diff("tests/unit/test_a.py", ['    assert describe(label, "ready now") == text'], reflowed)) == []
+    for guard in ["    if None is config:", "    if 0 == len(items):", "    if False or ready:"]:
+        live: list[str] = [guard, "        assert count == 2"]
+        assert _kinds(_diff("tests/unit/test_a.py", ["    assert count == 2"], live)) == [], guard
+    for guard in ["if False:", "while 0:", "if (false) {", "if False:  # off"]:
+        assert _kinds(_diff("tests/unit/test_a.py", ["    assert count == 2"], [guard, "    assert count == 2"])) == [
+            "assertion removed or changed"
+        ], guard
+    assert _kinds(_diff("tests/unit/test_a.py", ["    assert ready"], ["    assert ready == False"])) == [
+        "assertion removed or changed"
+    ]
+    assert _kinds(_diff("tests/unit/test_a.py", ["    assert ready"], ['    assert ready, "ready"'])) == []
 
 
 def test_an_assertion_wrapped_over_lines_in_its_hunk_is_a_reflow_and_one_changed_is_not() -> None:
