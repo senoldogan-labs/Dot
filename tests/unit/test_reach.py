@@ -80,6 +80,18 @@ async def test_only_an_address_asked_through_a_proxy_counts_as_reached_unseen(
 
 
 @pytest.mark.asyncio
+async def test_a_host_the_proxy_list_leaves_out_with_its_port_is_asked_directly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 3927: only the host's name was looked up, so such a server that was off counted as reached."""
+    port: int = _closed_port()
+    proxies: dict[str, str] = {"http": "http://proxy:1", "no": f"127.0.0.1:{port}"}
+    monkeypatch.setattr(reach, "getproxies", lambda: proxies)
+    assert await reaches(f"http://127.0.0.1:{port}/v1") is False
+    assert await reaches(f"http://127.0.0.1:{_closed_port()}/v1") is True
+
+
+@pytest.mark.asyncio
 @pytest.mark.usefixtures("no_proxy")
 async def test_a_lookup_that_fails_after_its_check_is_let_go_without_a_word(monkeypatch: pytest.MonkeyPatch) -> None:
     failed: asyncio.Event = asyncio.Event()

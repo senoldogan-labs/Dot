@@ -39,7 +39,7 @@ from dotagent.llm.http import (
     wrap_transport_error,
 )
 from dotagent.llm.kept_facts import FACTS_TTL_S, KeptFacts
-from dotagent.llm.ollama_local import ends_pull
+from dotagent.llm.ollama_local import ends_pull, full_name
 from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import WireError, classify_ollama, error_from_ollama_stream, wire_error_from_object
 from dotagent.llm.traits import effort_ladder, is_known_label, label_rank
@@ -619,7 +619,9 @@ class OllamaProvider:
         """Forget what the server said of its models before ``model`` was pulled: it may be another build under its
         name, and it is there now."""
         self._facts.forget()
-        self._retired.forget(self._config.base_url, model)
+        # A name without a tag is ``:latest`` on the server, however a run asked for it.
+        for name in {model, full_name(model), full_name(model).removesuffix(":latest")}:
+            self._retired.forget(self._config.base_url, name)
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         """One reply. A model known as retired is refused with the service's words, unasked (item 3759)."""

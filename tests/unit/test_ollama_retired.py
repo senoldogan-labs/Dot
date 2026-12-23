@@ -192,6 +192,21 @@ async def test_a_model_retired_after_it_was_described_is_remembered_from_its_cha
         await provider.aclose()
 
 
+@pytest.mark.parametrize("pulled", ["foo", "foo:latest"])
+async def test_a_pull_brings_a_model_back_however_its_latest_tag_was_written(pulled: str) -> None:
+    """Item 3927: ``foo`` and ``foo:latest`` are one model of the server; only the name as pulled was forgotten."""
+    held: RetiredModels = RetiredModels()
+    provider: OllamaProvider = _provider(_Server(), held)
+    base: str = load_default_config().providers.ollama.base_url
+    for name in ("foo", "foo:latest", "foo:7b"):
+        held.note(base, name, _WORDS)
+    try:
+        provider.pulled(pulled)
+        assert [one.model for one in provider.retired()] == ["foo:7b"]
+    finally:
+        await provider.aclose()
+
+
 def test_the_doctor_says_which_role_names_a_retired_model_and_what_to_use(monkeypatch: pytest.MonkeyPatch) -> None:
     base: AppConfig = load_default_config()
     # A configuration that names the retired model nowhere.

@@ -45,8 +45,10 @@ class KeptFacts[T]:
                 del self._reading[model]
 
     def replace(self, facts: Mapping[str, T]) -> None:
-        """Take ``facts``, a whole list the provider gave, for all that was kept: a model it lacks is forgotten."""
+        """Take ``facts``, a whole list the provider gave, for all that was kept: a model it lacks is forgotten, and a
+        read that began before the list keeps nothing."""
         until: float = self._clock() + self._ttl_s
+        self._reading = {}
         self._held = {model: (until, one) for model, one in facts.items()}
 
     def forget(self) -> None:

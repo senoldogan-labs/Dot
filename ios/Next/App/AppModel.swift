@@ -1019,6 +1019,8 @@ final class AppModel {
                 push?.show(list)
                 Task { await tellAccess() }
                 await engine.supervisor.enterForeground()
+                // What was told while the app was away of the chat that stands open is read now (item 3927).
+                if let thread: String = visiblePushThread { await DeliveredNotices.removeRead(runs: runs(of: thread)) }
                 await recoverAllRewinds()
                 // The record of the times away goes now, with the app open: nothing is sent from the background.
                 await perf.send(with: engine.api)

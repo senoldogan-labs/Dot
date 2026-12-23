@@ -109,7 +109,7 @@ def named_ollama_models(models: ModelsConfig, review: CodeReviewConfig) -> tuple
     return tuple(names)
 
 
-def _full_name(name: str) -> str:
+def full_name(name: str) -> str:
     """``name`` as Ollama lists it: a name without a tag is ``:latest``. The colon of a registry's port
     (``localhost:5000/model``) is no tag's."""
     return name if ":" in name.rpartition("/")[2] else f"{name}:latest"
@@ -117,5 +117,5 @@ def _full_name(name: str) -> str:
 
 def missing_models(named: tuple[str, ...], installed: tuple[str, ...]) -> tuple[str, ...]:
     """The models of ``named`` the server's ``installed`` list lacks."""
-    have: set[str] = {_full_name(one) for one in installed}
-    return tuple(name for name in named if _full_name(name) not in have)
+    have: set[str] = {full_name(one) for one in installed}
+    return tuple(name for name in named if full_name(name) not in have)

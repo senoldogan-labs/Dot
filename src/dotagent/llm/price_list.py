@@ -14,7 +14,7 @@ from pathlib import Path
 import httpx
 from pydantic import JsonValue, ValidationError
 
-from dotagent.core.errors import PricingError
+from dotagent.core.errors import LostPricesError, PricingError
 from dotagent.core.files import write_whole
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import prices_path
@@ -28,7 +28,8 @@ TIMEOUT_S: float = 30.0
 # The book is fetched again once it is this old, and a failed fetch is tried again after the second.
 REFRESH_AFTER_S: float = 24 * 3600.0
 RETRY_AFTER_S: float = 3600.0
-# How long a list that lost prices is taken for a broken one. A provider the catalogue really dropped is let go then.
+# How long lists that lost prices are taken for broken ones, from the first of them. A provider the catalogue really
+# dropped is let go then.
 DOUBT_S: float = 7 * 24 * 3600.0
 _SHOWN_CHARS: int = 300
 
@@ -52,10 +53,13 @@ def write_book(path: Path, book: PriceBook) -> None:
 
 
 def _check_whole(book: PriceBook, before: PriceBook | None) -> None:
-    """A :class:`PricingError` when ``book`` prices less than half of the models of a provider that ``before`` priced: a
-    list served empty or in part would make their estimates unknown, or stand as today's prices (item 3767). After
-    :data:`DOUBT_S` of such lists the catalogue is believed."""
-    if before is None or before.source != book.source or book.fetched_at - before.fetched_at > DOUBT_S:
+    """A :class:`LostPricesError` when ``book`` prices less than half of the models of a provider that ``before``
+    priced: a list served empty or in part would make their estimates unknown, or stand as today's prices (item 3767).
+    :data:`DOUBT_S` after the first of such lists the catalogue is believed; an old book alone proves nothing, the Mac
+    may have been off (item 3927)."""
+    if before is None or before.source != book.source:
+        return
+    if before.doubted_at is not None and book.fetched_at - before.doubted_at > DOUBT_S:
         return
     lost: dict[str, JsonValue] = {
         name: f"{len(book.prices.get(name, {}))} of {len(models)}"
@@ -63,7 +67,7 @@ def _check_whole(book: PriceBook, before: PriceBook | None) -> None:
         if 2 * len(book.prices.get(name, {})) < len(models)
     }
     if lost:
-        raise PricingError("the price list lost most of a provider's models", {"url": book.source, "lost": lost})
+        raise LostPricesError("the price list lost most of a provider's models", {"url": book.source, "lost": lost})
 
 
 async def _fetch_once(client: httpx.AsyncClient, url: str, before: PriceBook | None, now: float) -> PriceBook:
@@ -74,7 +78,7 @@ async def _fetch_once(client: httpx.AsyncClient, url: str, before: PriceBook | N
         headers["If-None-Match"] = before.etag
     response: httpx.Response = await client.get(url, headers=headers)
     if response.status_code == 304 and before is not None:
-        return before.model_copy(update={"fetched_at": now})
+        return before.model_copy(update={"fetched_at": now, "doubted_at": None})
     if response.status_code != 200:
         raise PricingError(
             "the price list answered with an error",
@@ -144,8 +148,14 @@ class PriceList:
 
     async def refresh(self, now: float) -> PriceBook:
         """Fetch the book again and keep it; a :class:`PricingError` when it could not be fetched (the old book stays)
-        or written (the new one is read until Dot ends)."""
-        book: PriceBook = await fetch_book(self._url, self._book, now)
+        or written (the new one is read until Dot ends). The first list that lost prices is dated on the old book."""
+        try:
+            book: PriceBook = await fetch_book(self._url, self._book, now)
+        except LostPricesError:
+            if self._book is not None and self._book.doubted_at is None:
+                self._book = self._book.model_copy(update={"doubted_at": now})
+                await asyncio.to_thread(write_book, self._path, self._book)
+            raise
         self._book = book
         await asyncio.to_thread(write_book, self._path, book)
         log.info("prices_fetched", url=self._url, providers=len(book.prices), etag=book.etag)
