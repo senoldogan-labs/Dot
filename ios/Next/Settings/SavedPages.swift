@@ -129,7 +129,7 @@ struct SavedPage: View {
                 state = .loading
             }
             search = text
-        }), prompt: String(localized: "Search Saved", comment: "Saved: search by name"))
+        }), placement: .navigationBarDrawer(displayMode: .always), prompt: String(localized: "Search Saved", comment: "Saved: search by name"))
         .task(id: reads.searchVersion) {
             // A pause after the last key, as the web's search.
             if !savedQuery(search).isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
