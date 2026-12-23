@@ -1,0 +1,35 @@
+# The locked environment of an Intel Mac, kept for the pull requests (item 3945). Their macOS smoke tests run on one
+# (item 3939), where `cryptography` has no ready build and is compiled for three and a half minutes. A pull request's
+# run only restores caches, and no other run of main's is on an Intel Mac, so this one saves what they restore: after a
+# change of the locked packages, and each morning in case the cache was evicted or the image's Python moved. With the
+# cache in place it ends in about a minute and saves nothing.
+name: intel-cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - uv.lock
+      - pyproject.toml
+      - .python-version
+      - .github/actions/prepare/action.yml
+      - .github/workflows/intel-cache.yml
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intel-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  environment:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: $/.github/actions/prepare
+        with:
+          ripgrep: true
