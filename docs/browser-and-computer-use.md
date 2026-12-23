@@ -917,7 +917,8 @@ reports a prolonged wait once, and once for each read or removal of a receipt st
 on waiting for. A stuck observation does not hold up shutdown; an already admitted receipt removal
 that fails to return keeps input paused. Once shutdown has begun no new recheck starts, and one asked for then leaves
 agent input paused. The check cannot see work that changes
-groups, creates a new session, or is handed to another application. The command checks of `wait_until` run as `shell`'s
+groups, creates a new session, or is handed to another application. How the receipts could be kept out of reach of such
+work is written down, not built (item 3584). The command checks of `wait_until` run as `shell`'s
 commands do, under all of this ([waits](runs.md)).
 Actions already handed to apps, terminal and CLI calls, and daemon scripts for drafts,
 channels and notifications are outside this guard. A failsafe file written outside the Stop route does not revoke
