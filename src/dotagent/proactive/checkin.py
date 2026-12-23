@@ -38,6 +38,7 @@ from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.scheduler.history import Digest
 from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule, edit_schedule, schedule_zone
 from dotagent.scheduler.timing import format_local
+from dotagent.scheduler.told import tell_schedules_changed
 from dotagent.store.db import Store
 from dotagent.store.models import RunRecord, ScheduleOptions, ScheduleRecord
 
@@ -190,6 +191,7 @@ async def set_checkin(runtime: Runtime, request: CheckinRequest, now: float) -> 
             schedule_id=state.schedule_id if record is None else record.id, time=request.time, days=request.days
         )
         await store.kv_set(CHECKIN_KEY, kept.model_dump_json())
+    await tell_schedules_changed(runtime.bus)
     return await checkin_view(runtime)
 
 

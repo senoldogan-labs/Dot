@@ -107,13 +107,25 @@ extension Loadable {
 
 /// How many drafts the tab reads at most.
 private let draftsRead: Int = 50
-/// How long Activity waits after a lifecycle event for the next before it reads, in milliseconds.
+/// How long a page waits after a lifecycle event for the next before it reads, in milliseconds.
 private let wakeSettle: Int = 400
 
-/// What makes Activity read again: a lifecycle event heard, or the list's stream up again.
-private struct ActivityWake: Equatable {
+/// What makes Activity and the lists of schedules read again: a lifecycle event heard, or the list's stream up again.
+struct ActivityWake: Equatable {
     let heard: Int
     let live: Bool
+
+    /// Waits until a burst of events is over; false when another one came meanwhile, whose own wait reads.
+    static func settled() async -> Bool {
+        do {
+            try await Task.sleep(for: .milliseconds(wakeSettle))
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            preconditionFailure("Task.sleep throws only CancellationError: \(error)")
+        }
+    }
 }
 
 struct ActivityHome: View {
@@ -338,13 +350,7 @@ struct ActivityHome: View {
     /// Reads everything again; a burst of events (a run's start, its queue, its asks) is read once, after it settles.
     private func readOnWake() async {
         if !picture.cold {
-            do {
-                try await Task.sleep(for: .milliseconds(wakeSettle))
-            } catch is CancellationError {
-                return
-            } catch {
-                preconditionFailure("Task.sleep throws only CancellationError: \(error)")
-            }
+            guard await ActivityWake.settled() else { return }
         }
         await load()
     }
@@ -455,8 +461,7 @@ struct ActivityHome: View {
 
     private func setBrief(_ brief: BriefView, _ on: Bool) async {
         picture.brief = .loaded(brief.switched(on))
-        let change: BriefChange = BriefChange(enabled: on, time: brief.time, days: brief.days, lines: brief.lines)
-        switch await model.write({ api throws(DaemonRequestError) in try await api.changeBrief(change) }) {
+        switch await model.write({ api throws(DaemonRequestError) in try await api.switchBrief(brief, on: on) }) {
         case .success(let saved):
             dismissWriteIssue(.brief)
             picture.brief = .loaded(saved)
@@ -482,8 +487,7 @@ struct ActivityHome: View {
 
     private func setCheckin(_ checkin: CheckinView, _ on: Bool) async {
         picture.checkin = .loaded(checkin.switched(on))
-        let change: CheckinChange = CheckinChange(enabled: on, time: checkin.time, days: checkin.days)
-        switch await model.write({ api throws(DaemonRequestError) in try await api.changeCheckin(change) }) {
+        switch await model.write({ api throws(DaemonRequestError) in try await api.switchCheckin(checkin, on: on) }) {
         case .success(let saved):
             dismissWriteIssue(.checkin)
             picture.checkin = .loaded(saved)

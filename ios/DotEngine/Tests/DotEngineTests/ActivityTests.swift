@@ -104,6 +104,19 @@ final class ActivityTests: XCTestCase {
         XCTAssertNil(checkin.scheduleId)
     }
 
+    /// Item 3662: a switch says nothing of the time, the days or the lines, which may have changed on the Mac since.
+    func testTheBriefAndTheCheckinAreSwitchedAlone() async throws {
+        ActivityDaemon.answer("POST /api/schedules/sch_mwvofvpd_52ba77/disable", 200, Answers.schedule)
+        ActivityDaemon.answer("GET /api/brief", 200, Answers.brief)
+        ActivityDaemon.answer("PUT /api/checkin", 200, Answers.checkin)
+        let brief: BriefView = try JSONDecoder().decode(BriefView.self, from: Data(Answers.brief.utf8))
+        _ = try await api().switchBrief(brief, on: false)
+        XCTAssertEqual(ActivityDaemon.seen.map(\.line), ["POST /api/schedules/sch_mwvofvpd_52ba77/disable", "GET /api/brief"])
+        let checkin: CheckinView = try JSONDecoder().decode(CheckinView.self, from: Data(Answers.checkin.utf8))
+        _ = try await api().switchCheckin(checkin, on: true)
+        XCTAssertEqual(ActivityDaemon.seen.last?.line, "PUT /api/checkin", "one never made has no schedule to switch")
+    }
+
     func testTheInitiativeListAndItsActions() async throws {
         ActivityDaemon.answer("GET /api/initiative", 200, Answers.initiative)
         ActivityDaemon.answer("POST /api/initiative/todos/todo_1/drop", 200, Answers.initiative)
@@ -260,6 +273,9 @@ private enum Answers {
 """#
     static let brief: String = #"""
 {"enabled":true,"time":"07:30","days":"weekdays","custom":false,"cron":"30 7 * * 1-5","lines":["The roof repair"],"zone":"Europe/Helsinki","schedule_id":"sch_mwvofvpd_52ba77","next_local":"Wed 2026-11-25 07:30","last_local":null,"last_status":"","last_run_id":null,"accounts":0}
+"""#
+    static let schedule: String = #"""
+{"record":{"id":"sch_mwvofvpd_52ba77","name":"Morning brief","cron":"30 7 * * 1-5","run_at":null,"goal":"g","mode":"research","enabled":false,"last_run_at":null,"next_run_at":null,"last_status":"","options":{},"runs_failed_in_row":0,"thread_id":null},"when":"cron 30 7 * * 1-5","next_local":null,"last_local":null,"run_at_input":null,"zone":"Europe/Helsinki","agent":null,"revision":"0f3a"}
 """#
     static let checkin: String = #"""
 {"enabled":false,"time":"18:00","days":"every","custom":false,"cron":null,"zone":"Europe/Helsinki","schedule_id":null,"next_local":null,"last_local":null,"last_run_id":null}

@@ -35,6 +35,7 @@ from dotagent.events import (
 )
 from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.scheduler import SCHEDULE_MISSED_EVENT, SCHEDULE_RUN_ENDED_EVENT, SCHEDULE_STOPPED_EVENT
+from dotagent.scheduler.told import SCHEDULES_CHANGED_EVENT
 from dotagent.server.context import ServerContext
 from dotagent.server.routes_data import RULES_CHANGED_EVENT
 from dotagent.store.db import Store
@@ -84,6 +85,7 @@ LIFECYCLE_KINDS: frozenset[str] = frozenset(
         SCHEDULE_RUN_ENDED_EVENT,
         OWNER_TOLD_EVENT,
         RULES_CHANGED_EVENT,
+        SCHEDULES_CHANGED_EVENT,
         CHAT_REWOUND_EVENT,
         CHAT_TITLED_EVENT,
         REACTION_ADDED_EVENT,

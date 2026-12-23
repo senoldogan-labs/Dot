@@ -47,6 +47,7 @@ from dotagent.scheduler.plans import (
     schedule_zone,
 )
 from dotagent.scheduler.timing import format_local
+from dotagent.scheduler.told import tell_schedules_changed
 from dotagent.server import REVIEW_SOURCE
 from dotagent.store.db import Store
 from dotagent.store.models import (
@@ -314,6 +315,7 @@ async def set_brief(runtime: Runtime, request: BriefRequest, now: float) -> Brie
     lines: tuple[str, ...] = clean_lines(request.lines)
     async with _SETTING:
         await _keep(runtime, request, lines, now)
+    await tell_schedules_changed(runtime.bus)
     return await brief_view(runtime)
 
 

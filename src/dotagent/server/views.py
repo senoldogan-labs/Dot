@@ -1041,6 +1041,9 @@ class ScheduleUpdateRequest(FrozenModel):
     # Left out (item 723), the schedule stays switched on or off as it is now: a form opened before the owner switched
     # it in the list put its old state back when it was saved.
     enabled: bool | None = None
+    # The ``revision`` of the schedule the form was opened on (item 3662): 409 when it was changed since, so an old form
+    # never puts back what a newer edit changed. Left out, as by a client from before it, the edit is made.
+    revision: str | None = Field(default=None, max_length=32)
 
 
 class BrowserModeRequest(FrozenModel):
@@ -1885,6 +1888,8 @@ class ScheduleView(FrozenModel):
     # What its History holds beside its runs (item 3732): the firings it skipped, its switch-off and the tasks not tried
     # again, the newest first.
     notes: tuple[ScheduleNote, ...] = ()
+    # What an edit sends back to say which state it was made on (item 3662).
+    revision: str = ""
 
 
 class ThreadAutomation(FrozenModel):

@@ -2592,6 +2592,11 @@
         "record": {
           "$ref": "#/$defs/ScheduleRecord"
         },
+        "revision": {
+          "default": "",
+          "title": "Revision",
+          "type": "string"
+        },
         "run_at_input": {
           "anyOf": [
             {

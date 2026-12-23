@@ -17,6 +17,7 @@ from pydantic import BaseModel, JsonValue
 
 from dotagent.browser.teach import Recording
 from dotagent.core.errors import NotFoundError
+from dotagent.scheduler.told import tell_schedules_changed
 from dotagent.server.context import ServerContext
 from dotagent.server.stream import KEEPALIVE, encode_frame, event_stream
 from dotagent.server.views import ScheduleRepeatView
@@ -114,6 +115,7 @@ async def _save_skill(stopped: dict[str, Recording], thread_id: str, skill: Taug
 async def _repeat_skill(ctx: ServerContext, thread_id: str, request: RepeatRequest) -> ScheduleRepeatView:
     await ctx.runtime.store.get_thread(thread_id)
     record: ScheduleRecord = await repeat_taught_skill(ctx.runtime, thread_id, request.name, request.cron)
+    await tell_schedules_changed(ctx.runtime.bus)
     return ScheduleRepeatView(id=record.id, name=record.name, cron=record.cron or request.cron)
 
 

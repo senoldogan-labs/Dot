@@ -70,6 +70,7 @@ from dotagent.policy.chat_permits import key_of_record, may_remember
 from dotagent.proactive import INITIATIVE_SOURCE
 from dotagent.scheduler.loops import LoopRhythm, loop_goal, loop_name, loop_rhythm
 from dotagent.scheduler.plans import ScheduleRequest, create_schedule, plan_schedule
+from dotagent.scheduler.told import tell_schedules_changed
 from dotagent.secrets import known_secrets
 from dotagent.server import UI_SOURCE
 from dotagent.server.actions import action_steps, file_edits, outside_steps
@@ -362,9 +363,11 @@ async def _make_loop(
         for kept in await store.list_schedules():
             if (kept.thread_id, kept.enabled, kept.cron, kept.goal) == wanted:
                 return kept
-        return await create_schedule(
+        made: ScheduleRecord = await create_schedule(
             store, ctx.runtime.config.scheduler, ctx.runtime.schedule_zone, plan, time.time(), owner.thread_id
         )
+    await tell_schedules_changed(ctx.runtime.bus)
+    return made
 
 
 async def _after_run_admission(ctx: ServerContext, run: RunRecord, request: StartRunRequest) -> None:

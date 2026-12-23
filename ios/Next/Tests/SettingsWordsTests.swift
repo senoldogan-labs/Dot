@@ -64,7 +64,7 @@ final class SettingsWordsTests: XCTestCase {
                     id: "s", name: "Brief", cron: "0 8 * * *", runAt: nil, goal: "g", mode: "task", enabled: enabled, lastRunAt: now.timeIntervalSince1970 - 3600,
                     nextRunAt: now.timeIntervalSince1970 + 3600, lastStatus: status, options: ScheduleOptions(model: nil, effort: nil, approvals: nil, goalMode: nil, timezone: nil, watch: nil, command: nil),
                     runsFailedInRow: failed, threadId: nil),
-                when: "Every day at 08:00", nextLocal: nil, lastLocal: nil, runAtInput: nil, zone: "Europe/Helsinki", agent: nil, lastResult: nil, notes: nil, ranOnce: ranOnce)
+                when: "Every day at 08:00", nextLocal: nil, lastLocal: nil, runAtInput: nil, zone: "Europe/Helsinki", agent: nil, lastResult: nil, notes: nil, ranOnce: ranOnce, revision: nil)
         }
         let app: Bundle = Bundle(for: AppBundleAnchor.self)
         func word(_ key: String.LocalizationValue) -> String { String(localized: key, bundle: app) }
@@ -80,6 +80,14 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertTrue(next.hasPrefix(word("Every day at \("08:00")") + " · ") && next.contains("in 1 hour"), next)
     }
 
+    /// Item 3662: a save refused because the schedule changed meanwhile says so in the owner's language, by the Mac's words.
+    func testAnEditOverANewerOneSaysWhatToDo() {
+        let refused: SettingsFailure = settingsFailure(
+            .status(path: "/api/schedules/s", code: 409, body: #"{"message":"this schedule was changed meanwhile; read it again before you change it","context":{}}"#))
+        XCTAssertNotEqual(scheduleEditFailure(refused), refused)
+        XCTAssertEqual(scheduleEditFailure(.other("no room")), .other("no room"))
+    }
+
     /// Item 3720: a time that started no task and a task cut off read as failures on the row and in the History.
     func testAScheduleThatDidNotDoItsWorkReadsAsFailed() {
         let now: Date = Date(timeIntervalSince1970: 1_800_000_000)
@@ -92,7 +100,7 @@ final class SettingsWordsTests: XCTestCase {
                         id: "s", name: "Brief", cron: "0 8 * * *", runAt: nil, goal: "g", mode: "task", enabled: true, lastRunAt: now.timeIntervalSince1970 - 3600,
                         nextRunAt: now.timeIntervalSince1970 + 3600, lastStatus: status, options: ScheduleOptions(model: nil, effort: nil, approvals: nil, goalMode: nil, timezone: nil, watch: nil, command: nil),
                         runsFailedInRow: failed, threadId: nil),
-                    when: "Every day at 08:00", nextLocal: nil, lastLocal: nil, runAtInput: nil, zone: "Europe/Helsinki", agent: nil, lastResult: nil, notes: nil, ranOnce: nil),
+                    when: "Every day at 08:00", nextLocal: nil, lastLocal: nil, runAtInput: nil, zone: "Europe/Helsinki", agent: nil, lastResult: nil, notes: nil, ranOnce: nil, revision: nil),
                 now: now, locale: english)
         }
         for status in ["failed to fire: no zone", "failed to start: no model"] {

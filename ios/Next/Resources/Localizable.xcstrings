@@ -29554,6 +29554,17 @@
         }
       }
     },
+    "it was changed somewhere else after you opened it. Close this form and open it again.": {
+      "comment": "Schedule edit: a save was refused because the schedule changed meanwhile",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sen açtıktan sonra başka bir yerden değiştirildi. Bu formu kapatıp yeniden aç."
+          }
+        }
+      }
+    },
     "its credits are spent": {
       "comment": "Why a model cannot answer: the account's credits are spent",
       "localizations": {
