@@ -20,7 +20,7 @@ process outside the sandbox (a yolo run, a run while ``[shell] sandbox = false``
 path to it, which the profile does not name; so the daemon refuses to start, and refuses to switch the sandbox on,
 while a sealed file has a name outside the sealed places (:func:`refuse_hard_linked`, items 561 and 3466), and only
 logs it while both ``[shell] sandbox`` and ``sandbox_unattended`` are off. ``[shell] sandbox = false`` starts the
-processes of the owner's runs without it, and Settings › Rules switches it while the daemon runs
+processes of the owner's runs without it, and it is switched while the daemon runs
 (:class:`SwitchedSandbox`); ``[shell] sandbox_unattended = false`` has the runs nobody started follow that switch
 and yolo as the owner's do. While the owner's free mode is on, a run they started outside yolo
 starts in the same profile with its file rules left out (item 3479, ``paths_open``): the gate decides such a run's
@@ -542,7 +542,7 @@ async def probe_sandbox_exec() -> SandboxExecProbe:
 
 class SwitchedSandbox:
     """Where the processes of a run start. A run the owner started: outside yolo, in the sandbox while ``[shell]
-    sandbox`` says so at the daemon's start or as the owner switched it since in Settings › Rules (item 262). A run
+    sandbox`` says so at the daemon's start or as the owner switched it since (item 262). A run
     nobody started (a schedule's, a watcher's, Dot's own initiative: item 2016): in the sandbox in every
     mode, yolo and free mode too, whatever that switch says, while ``[shell] sandbox_unattended`` holds
     (``unattended``). While free mode is on, a run the owner started outside yolo starts in ``paths_open`` instead

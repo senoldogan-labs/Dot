@@ -8,7 +8,8 @@ import Foundation
 /// The message this phone signs to approve the payment card `approval`.
 public func paymentMessage(approval: String) -> Data { Data("dot-payment:\(approval)".utf8) }
 
-/// The message this phone signs to confirm the passkey `passkey`, which then approves payments in the web UI.
+/// The message this phone signs to confirm the passkey `passkey`, a page's passkey, which no page of Dot
+/// makes any more (item 3926 removes it).
 public func passkeyMessage(passkey: String) -> Data { Data("dot-passkey:\(passkey)".utf8) }
 
 /// What a registered phone's Face ID signs to approve the waiting key `publicKey` (base64) of the phone `phone`.
@@ -66,7 +67,7 @@ public struct PaymentProofBody: Codable, Sendable, Equatable {
     }
 }
 
-/// A passkey of the web UI: confirmed by a phone (`confirmedBy`) or waiting for one.
+/// A passkey a page made (item 3926 removes them): confirmed by a phone (`confirmedBy`) or waiting for one.
 public struct PaymentPasskey: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let label: String

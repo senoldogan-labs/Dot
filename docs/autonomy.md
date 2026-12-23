@@ -253,9 +253,8 @@ done (whole words such as "don't stop", "keep going", "never stop", "until it is
 kadar", "tamamlanana kadar"; not "don't stop the server", "wait until it is done" or "bitene kadar bekle"), or names a
 condition it is not to come back without ("bulmadan gelme", "bulana kadar", "don't come back without", "until you
 find", "don't give up", "pes etme"; not "eve gelme saati" or "wait until you find it"), the run is
-in goal mode when nothing was chosen for it, and the facts under the panel's More show "On, asked not to stop"; goal
-mode turned off for the run stands over the words (item 3128). Its goal check
-is told that you asked: it accepts a finish only when every part of the goal is done and the evidence shows it, and a
+in goal mode when nothing was chosen for it; goal mode turned off for the run stands over the words (item 3128). Its
+goal check is told that you asked: it accepts a finish only when every part of the goal is done and the evidence shows it, and a
 stop to report progress is `continue`, unless what is left waits on time and a run scheduled in the chat picks it up
 (`scheduled`): work the run could do now never waits for that run. A run that ends so with no run scheduled is sent
 back to schedule one. Such a run with a limit (`run_max_minutes` or `run_max_tokens`, item 2200) is held to your words

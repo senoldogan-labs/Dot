@@ -106,7 +106,7 @@ private struct FleetPushBody: Encodable, Sendable {
     let token: String
 }
 
-/// Notification and lock-screen links point at a daemon run, which the phone resolves to its chat.
+/// Notification, lock-screen and copied links point at a daemon run, which the phone resolves to its chat.
 public enum PhoneRunLink {
     public static func run(inRoute route: String) -> String? {
         let prefix: String = "#/runs/"
@@ -127,18 +127,9 @@ public enum PhoneRunLink {
         return URL(string: "dotnext://run/\(run)")
     }
 
-    /// The link a chat's menu copies (item 3450): the web's own, `origin + pathname + #/runs/<latest run id>`
-    /// (`sidebar.js` `copyLink`), so it opens the same run in a browser signed in to this Mac and on this phone.
-    /// `nil` for a run id no link may carry.
-    public static func webLink(origin: URL, run: String) -> String? {
-        guard validated(run) != nil else { return nil }
-        let base: String = origin.absoluteString
-        return (base.hasSuffix("/") ? base : base + "/") + "#/runs/" + run
-    }
-
-    /// Where a link the phone was given leads (item 3450, pure): this app's own run link and the web's chat link
-    /// (`https://<Mac>/#/runs/<id>`, a query after the id kept from older links) open the run on the paired Mac;
-    /// the web's link for another Mac is `anotherMac`, so the phone says so on Home instead of asking its own Mac
+    /// Where a link the phone was given leads (item 3450, pure): this app's own run link and the chat link an older
+    /// Dot wrote (`https://<Mac>/#/runs/<id>`, a query after the id allowed) open the run on the paired Mac;
+    /// such a link for another Mac is `anotherMac`, so the phone says so on Home instead of asking its own Mac
     /// for a run that is not there. Anything else is not a chat link.
     public static func route(url: URL, pairedHost: String?) -> ChatLinkRoute {
         if let run: String = run(inURL: url) { return .open(run: run) }

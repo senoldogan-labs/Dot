@@ -359,7 +359,7 @@ async def test_a_phone_switches_free_mode_on_only_confirmed_and_the_mac_is_told(
         assert "free = true" in (own_home / "config.toml").read_text(encoding="utf-8")
         assert len(told) == 1 and told[0][0] == "Free mode is being switched on"
         # The pairing's User-Agent is no phone's, so the daemon calls it "Phone".
-        assert "Your Phone asked" in told[0][1] and "Settings › Rules" in told[0][1]
+        assert "Your Phone asked" in told[0][1] and "Settings › Access › How Dot asks" in told[0][1]
         # Item 2496: a payment is asked in free mode too (item 2140), and the notice says so.
         assert "nothing but a payment" in told[0][1] and "payments included" not in told[0][1]
         # Item 2652: a task started by voice still waits for a tap before it reaches others, and the notice says so.
