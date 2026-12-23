@@ -44,12 +44,20 @@ extension DotFleetAttributes.ContentState {
     /// How long a row is new (item 3246): a card the daemon just started by push may show a run the app's list has not
     /// heard of yet.
     static let newRowSeconds: Double = 60
+    /// How long a card may go without word from the Mac before iOS calls it stale: `STALE_AFTER_S` in `notify/apns.py`.
+    static let staleSeconds: Double = 4 * 3600
 
-    /// Whether a card showing this state is left over once the app's live list has no run at work (item 3246): none of
-    /// its rows started in the last `newRowSeconds`. The daemon ends the card by push, and an end that never reached the
-    /// phone left it saying "Working" for hours.
-    func isLeftOver(at now: Double) -> Bool {
-        !rows.contains { now - $0.startedAt < Self.newRowSeconds }
+    /// Whether a card showing this state may be left over (items 3246 and 3745): none of its rows is one of the runs at
+    /// work the app's live list names (`running`), and none started in the last `newRowSeconds`. The daemon ends the card
+    /// by push, and an end that never reached the phone left it saying "Working" for hours. The list names no task Dot
+    /// started from a chat in one of its own, so the Mac is asked before such a card is ended.
+    func mayBeLeftOver(running: Set<String>, at now: Double) -> Bool {
+        !rows.contains { running.contains($0.runId) || now - $0.startedAt < Self.newRowSeconds }
+    }
+
+    /// The runs the card says are at work.
+    var workingRuns: [String] {
+        rows.filter { $0.status == "working" || $0.status == "waiting" }.map(\.runId)
     }
 
     /// The run a tap on the card opens: the one that waits for the owner first (it asks something), else one at work, else

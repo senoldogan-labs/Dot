@@ -15383,6 +15383,17 @@
         }
       }
     },
+    "Not up to date. Open Dot.": {
+      "comment": "Live Activity: the Mac has sent no word for hours",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncel değil. Dot'u aç."
+          }
+        }
+      }
+    },
     "Not verified": {
       "comment": "Status word: the run ended, but Dot never checked part of what it did",
       "localizations": {

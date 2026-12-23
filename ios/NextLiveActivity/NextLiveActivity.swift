@@ -11,7 +11,7 @@ struct NextLiveActivity: Widget {
             return VStack(alignment: .leading, spacing: 8) {
                 Label("Dot", systemImage: "circle.inset.filled")
                     .font(.headline)
-                rows(state)
+                rows(state, stale: context.isStale)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
@@ -19,7 +19,7 @@ struct NextLiveActivity: Widget {
         } dynamicIsland: { context in
             let state: DotFleetAttributes.ContentState = context.state.drawn(UserDefaults(suiteName: nextAppGroup))
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.bottom) { rows(state) }
+                DynamicIslandExpandedRegion(.bottom) { rows(state, stale: context.isStale) }
             } compactLeading: {
                 Image(systemName: "circle.inset.filled")
             } compactTrailing: {
@@ -42,7 +42,12 @@ struct NextLiveActivity: Widget {
     }
 
     @ViewBuilder
-    private func rows(_ state: DotFleetAttributes.ContentState) -> some View {
+    private func rows(_ state: DotFleetAttributes.ContentState, stale: Bool) -> some View {
+        if stale {
+            Text(String(localized: "Not up to date. Open Dot.", comment: "Live Activity: the Mac has sent no word for hours"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
         if state.rows.isEmpty {
             Text(String(localized: "Starting…", comment: "Live Activity: waiting for the first task update"))
                 .font(.subheadline)
@@ -55,11 +60,14 @@ struct NextLiveActivity: Widget {
                 }
                 .lineLimit(2)
                 Spacer(minLength: 8)
-                Text(Date(timeIntervalSince1970: row.startedAt), style: .timer)
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 80, alignment: .trailing)
+                // A clock that runs on says that the task does, which nobody has heard for hours.
+                if !stale {
+                    Text(Date(timeIntervalSince1970: row.startedAt), style: .timer)
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                        .frame(maxWidth: 80, alignment: .trailing)
+                }
             }
         }
     }

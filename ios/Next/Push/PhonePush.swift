@@ -126,6 +126,10 @@ final class PhonePush {
     private var activityWatch: Task<Void, Never>?
     private var activityID: String?
     private var offeredRuns: Set<String> = []
+    /// The cards a newer one took the place of: iOS may name one again before it is gone.
+    private var replacedCards: Set<String> = []
+    private var leftOverCheck: Task<Void, Never>?
+    private var leftOverAsked: Date = .distantPast
     private weak var model: AppModel?
 
     func bind(to model: AppModel) {
@@ -452,6 +456,9 @@ final class PhonePush {
         let paired: DaemonAPI? = api
         api = nil
         offeredRuns = []
+        leftOverCheck?.cancel()
+        leftOverCheck = nil
+        leftOverAsked = .distantPast
         registration.disconnect()
         startRegistration?.stop()
         startRegistration = nil
@@ -615,7 +622,7 @@ final class PhonePush {
     }
 
     private func observe(_ activity: Activity<DotFleetAttributes>) {
-        guard let api, activityID != activity.id,
+        guard let api, activityID != activity.id, !replacedCards.contains(activity.id),
             activity.activityState == .active || activity.activityState == .stale
         else { return }
         // A Mac this phone left can still start a card on it (item 3657).
@@ -623,12 +630,10 @@ final class PhonePush {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
             return
         }
-        // A remote start can arrive while a foreground card is still getting its update token. Keep one card.
-        if let activityID, Activity<DotFleetAttributes>.activities.contains(where: {
-            $0.id == activityID && ($0.activityState == .active || $0.activityState == .stale)
-        }) {
-            Task { await activity.end(nil, dismissalPolicy: .immediate) }
-            return
+        // One card stands, the newest (item 3745): the Mac starts one when it knows of none it can update.
+        for older in Activity<DotFleetAttributes>.activities where older.id != activity.id && older.id == activityID {
+            replacedCards.insert(older.id)
+            Task { await older.end(nil, dismissalPolicy: .immediate) }
         }
         let previous = retireCard?()
         activityStateWatch?.cancel()
@@ -663,10 +668,17 @@ final class PhonePush {
         }
         retireCard = retire
         activityStateWatch = Task { @MainActor in
-            if activity.activityState == .active || activity.activityState == .stale {
-                for await state in activity.activityStateUpdates where state == .ended || state == .dismissed { break }
+            var last: ActivityState = activity.activityState
+            if last == .active || last == .stale {
+                for await state in activity.activityStateUpdates where state == .ended || state == .dismissed {
+                    last = state
+                    break
+                }
             }
             guard !Task.isCancelled else { return }
+            // iOS ends a card after eight hours, and its runs may still be at work: they are offered one again. The Mac
+            // ends one whose runs are over, and a card the owner swiped away does not come back.
+            if last == .ended, !activity.content.state.workingRuns.isEmpty { self.offeredRuns = [] }
             _ = retire()
         }
     }
@@ -685,7 +697,7 @@ final class PhonePush {
     }
 
     /// Sources excluded from the daemon's fleet in notify/apns_watch.py.
-    private static let unwatchedSources: Set<String> = ["schedule", "watcher", "initiative", "reply", "eval"]
+    private static let unwatchedSources: Set<String> = ["schedule", "watcher", "initiative", "reply", "eval", "review"]
 
     /// Starts one fleet card from a fresh connected list. The daemon owns its live updates and ending; the app ends only a
     /// card left over once nothing is at work (item 3246).
@@ -696,8 +708,8 @@ final class PhonePush {
             let summary: ThreadSummary = $0.summary
             return !Self.unwatchedSources.contains(summary.source) && (summary.latestStatus == "running" || summary.latestStatus == "blocked")
         }
-        if running.isEmpty { endLeftOverCards() }
         let ids: Set<String> = Set(running.map(\.summary.latestRunId))
+        endLeftOverCards(running: ids)
         offeredRuns.formIntersection(ids)
         guard UIApplication.shared.applicationState == .active, !ids.subtracting(offeredRuns).isEmpty,
             ActivityAuthorizationInfo().areActivitiesEnabled
@@ -717,7 +729,7 @@ final class PhonePush {
                 DotFleetAttributes.ContentState(active: running.count, rows: rows), defaults: .standard)
             let activity: Activity<DotFleetAttributes> = try Activity.request(
                 attributes: DotFleetAttributes(fleetId: fleetActivityId),
-                content: ActivityContent(state: state, staleDate: nil),
+                content: ActivityContent(state: state, staleDate: Date(timeIntervalSinceNow: DotFleetAttributes.ContentState.staleSeconds)),
                 pushType: .token)
             observe(activity)
         } catch {
@@ -725,14 +737,37 @@ final class PhonePush {
         }
     }
 
-    /// Ends the cards a live list with no run at work shows are left over (item 3246). Each end is seen by `observe`, which
-    /// tells the Mac to forget the card's token.
-    private func endLeftOverCards() {
-        let now: Double = Date().timeIntervalSince1970
-        for activity in Activity<DotFleetAttributes>.activities
-        where (activity.activityState == .active || activity.activityState == .stale) && activity.content.state.isLeftOver(at: now) {
-            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+    /// Ends the cards of runs that are over (items 3246 and 3745), once the Mac has said of each run that it is, at most
+    /// once a minute. Each end is seen by `observe`, which tells the Mac to forget the card's token.
+    private func endLeftOverCards(running: Set<String>) {
+        let now: Date = Date()
+        guard let api, leftOverCheck == nil, now.timeIntervalSince(leftOverAsked) >= 60 else { return }
+        let cards: [Activity<DotFleetAttributes>] = Activity<DotFleetAttributes>.activities.filter {
+            ($0.activityState == .active || $0.activityState == .stale)
+                && $0.content.state.mayBeLeftOver(running: running, at: now.timeIntervalSince1970)
         }
+        guard !cards.isEmpty else { return }
+        leftOverAsked = now
+        leftOverCheck = Task { [weak self] in
+            for card in cards where await !Self.anyWorks(card.content.state.workingRuns, api: api) {
+                guard !Task.isCancelled else { return }
+                await card.end(nil, dismissalPolicy: .immediate)
+            }
+            guard !Task.isCancelled else { return }
+            self?.leftOverCheck = nil
+        }
+    }
+
+    /// Whether the Mac says one of `runs` is at work; a run it cannot be asked about may be.
+    private static func anyWorks(_ runs: [String], api: DaemonAPI) async -> Bool {
+        for run in runs {
+            do throws(DaemonRequestError) {
+                if try await api.runHead(run).run.isActive { return true }
+            } catch {
+                if error.statusCode != 404 { return true }
+            }
+        }
+        return false
     }
 
     /// The API makes one request per attempt. APNs tokens and daemon response bodies stay out of push logs.
