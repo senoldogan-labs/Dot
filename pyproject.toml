@@ -45,7 +45,7 @@ dependencies = [
     # Linux (gate.yml, item 1270); the package still runs on macOS alone, and the tests that need it stay there.
     "pyobjc-core>=12.2.2; sys_platform == 'darwin'",
     # PyObjC 13's CoreMedia does not load on an Intel Mac: it names a Swift library with no path to it (item 3939).
-    "pyobjc-core<13; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "pyobjc-core<14; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     "pyobjc-framework-applicationservices>=12.2.2; sys_platform == 'darwin'",
     "pyobjc-framework-cocoa>=12.2.2; sys_platform == 'darwin'",
     "pyobjc-framework-coremedia>=12.2.2; sys_platform == 'darwin'",
