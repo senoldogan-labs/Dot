@@ -13560,6 +13560,17 @@
         }
       }
     },
+    "Manage scheduled tasks": {
+      "comment": "Tasks: opens the page of all scheduled tasks",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamanlanmış görevleri yönet"
+          }
+        }
+      }
+    },
     "Managed on your Mac": {
       "comment": "Plugins: set up in the Mac's configuration",
       "localizations": {

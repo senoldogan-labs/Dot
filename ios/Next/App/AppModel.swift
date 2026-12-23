@@ -765,11 +765,14 @@ final class AppModel {
         if let run = PhoneRunLink.run(inRoute: route) {
             requestRun(run, source: .notification)
         } else if let place = PlaceRequest.place(inRoute: route) {
-            hold(.place(PlaceRequest(place)))
+            open(place: place)
         } else {
             PhonePush.log.warning("a notification named a page this app does not have route=\(route, privacy: .public)")
         }
     }
+
+    /// Brings the owner to a page from outside it: a notification's tap, or a row of another root.
+    func open(place: PlaceRequest.Place) { hold(.place(PlaceRequest(place))) }
 
     /// A notification of a Mac this phone left was tapped (item 3657): its run is not on the paired Mac, so nothing opens
     /// and Home says so. An unpaired phone shows its pairing screen alone.

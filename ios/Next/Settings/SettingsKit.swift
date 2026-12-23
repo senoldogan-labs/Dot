@@ -197,6 +197,7 @@ struct FailureBanner: View {
     let failure: SettingsFailure
     let retry: (() -> Void)?
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.openDiagnosis) private var openDiagnosis: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
@@ -204,8 +205,9 @@ struct FailureBanner: View {
             HStack(spacing: Space.s) {
                 switch failure {
                 case .unreachable, .notDotsAnswer:
-                    NavigationLink(value: SettingsPage.mac) {
-                        Text(String(localized: "Diagnose", comment: "Settings: opens the connection's diagnosis"))
+                    let diagnose: Text = Text(String(localized: "Diagnose", comment: "Settings: opens the connection's diagnosis"))
+                    Group {
+                        if let openDiagnosis { Button(action: openDiagnosis) { diagnose } } else { NavigationLink(value: SettingsPage.mac) { diagnose } }
                     }
                     .buttonStyle(SecondaryButtonStyle())
                     if let retry { retryButton(retry) }
@@ -236,6 +238,8 @@ struct FailureBanner: View {
 extension EnvironmentValues {
     /// Only opted-in destination builders read this. It never changes the chrome of a root by itself.
     @Entry var clearNestedPushes: Bool = false
+    /// Opens the connection's page of Settings from a failure on a page whose stack has no page of Settings to push.
+    @Entry var openDiagnosis: (() -> Void)?
 }
 
 extension View {
