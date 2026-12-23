@@ -77,17 +77,21 @@ private func suffixBySound(_ word: String) -> String {
 }
 
 /// The last word said of a number written in digits: its last non-zero place ("12" "iki", "20" "yirmi",
-/// "300" "yüz", "1000" "bin"), "sıfır" for zero.
+/// "300" "yüz", "1000" "bin", "1000000" "milyon"), "sıfır" for zero.
 private func turkishSpokenTail(_ digits: String) -> String {
     let ones: [String] = ["sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz"]
     let tens: [String] = ["", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan"]
     let values: [Int] = digits.compactMap(\.wholeNumberValue)
-    guard let unit: Int = values.last else { return "sıfır" }
-    if unit != 0 || values.count == 1 { return ones[unit] }
-    let ten: Int = values.count >= 2 ? values[values.count - 2] : 0
-    if ten != 0 { return tens[ten] }
-    let hundred: Int = values.count >= 3 ? values[values.count - 3] : 0
-    return hundred != 0 ? "yüz" : "bin"
+    guard let last: Int = values.lastIndex(where: { $0 != 0 }) else { return ones[0] }
+    switch values.count - 1 - last {
+    case 0: return ones[values[last]]
+    case 1: return tens[values[last]]
+    case 2: return "yüz"
+    case 3...5: return "bin"
+    case 6...8: return "milyon"
+    case 9...11: return "milyar"
+    default: return "trilyon"
+    }
 }
 
 /// A tool call's line: the plain verb of its kind and its target ("Read /src/app.py", "Ran git status"); one of Dot's
