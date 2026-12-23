@@ -266,6 +266,6 @@ private struct GalleryRow<Trailing: View>: View {
                 Text(subtitle).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(lines)
             }.accessibilityElement(children: .combine)
             Spacer(minLength: Space.s)
-        }.contentShape(Rectangle())
+        }.frame(minHeight: Metric.hit).contentShape(Rectangle())
     }
 }

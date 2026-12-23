@@ -92,7 +92,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   keeps the label it asked for, so cancel a run that still waits for a Mac and start a new one (push to the pull
   request, or `gh workflow run`). The split walks then take two GitHub slots besides the night's two;
   `gh variable set IOS_SPLIT_WALKS --body false` folds them back into the night's two. A
-  branch's whole night before it merges: `gh workflow run ios.yml --ref <branch>` and `gh workflow run smoke-macos.yml
+  branch's whole night before it merges: `gh workflow run ios.yml --ref <branch>` (one part of it alone with
+  `-f part=<part>`) and `gh workflow run smoke-macos.yml
   --ref <branch>` (`gh workflow run browser.yml --ref <branch>` runs every browser test of the branch on GitHub's runners;
   on main it also runs each night); its gate's macOS jobs: `gh workflow run gate.yml
   --ref <branch>`. In a burst of merges less than six minutes apart no run reaches macOS until the burst ends: a deploy

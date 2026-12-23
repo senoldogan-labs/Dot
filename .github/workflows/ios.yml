@@ -37,6 +37,11 @@ on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+    inputs:
+      part:
+        description: "On a branch, one part alone, such as chat-detail; empty runs every part and the end to end"
+        type: string
+        default: ""
   repository_dispatch:
     types: [ios-ten-merges]
 
@@ -91,14 +96,20 @@ jobs:
         if: ${{ github.event_name != 'pull_request' }}
         env:
           SPLIT: ${{ vars.IOS_SPLIT_WALKS == 'true' && github.ref == 'refs/heads/main' }}
+          # One part says nothing of a commit as a whole: main, whose runs the deploy reads, always runs every part.
+          PART: ${{ github.ref != 'refs/heads/main' && inputs.part || '' }}
         run: |
           matrix='{"include":[{"part":"chat3"},{"part":"controls"},{"part":"settings"},{"part":"chat2"},{"part":"settings-detail"},{"part":"chat1"},{"part":"chat-detail"},{"part":"rows"}]}'
           if [ "$SPLIT" = true ]; then
             matrix=$(jq -c '.include |= map(select(.part != "controls" and .part != "rows"))' <<< "$matrix")
           fi
+          if [ -n "$PART" ]; then
+            matrix=$(jq -ce --arg part "$PART" '.include |= map(select(.part == $part)) | select(.include != [])' <<< "$matrix") || {
+              echo "::error::no part is named $PART"; exit 1; }
+          fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "walks=$SPLIT" >> "$GITHUB_OUTPUT"
-          echo "parts=8" >> "$GITHUB_OUTPUT"
+          echo "parts=$(jq '.include | length' <<< "$matrix")" >> "$GITHUB_OUTPUT"
           echo "build=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ github.event_name == 'pull_request' }}
@@ -330,7 +341,7 @@ jobs:
           case "$PART" in
             chat1|chat2|chat3) ONLY=$(python3 scripts/ios_chat_shards.py only "$PART") ;;
             settings) ONLY="-only-testing:DotNextTests -only-testing:DotNextUITests/ChatSettingsUITests -only-testing:DotNextUITests/SettingsUITests -only-testing:DotNextUITests/VaultUITests" ;;
-            chat-detail) ONLY="-only-testing:DotNextUITests/ChoiceCardUITests -only-testing:DotNextUITests/InspectorSheetUITests" ;;
+            chat-detail) ONLY="-only-testing:DotNextUITests/AccessibilityAuditUITests -only-testing:DotNextUITests/ChoiceCardUITests -only-testing:DotNextUITests/InspectorSheetUITests" ;;
             settings-detail) ONLY="-only-testing:DotNextUITests/GlobalSettingsUITests -only-testing:DotNextUITests/ReachSettingsUITests -only-testing:DotNextUITests/SettingsDesignUITests -only-testing:DotNextUITests/ThemeUITests -only-testing:DotNextUITests/ToolsSettingsUITests" ;;
             controls) ONLY="-only-testing:DotNextUITests/SettingsControlsUITests/testEveryControlOfTheNativePagesDoesSomething" ;;
             rows) ONLY="-only-testing:DotNextUITests/SettingsControlsUITests/testEveryRowOfSettingsOpensItsPage" ;;
@@ -406,7 +417,7 @@ jobs:
     # After the tests, so alone, and whatever they gave: a whole run reports its end to end even when a part failed.
     needs: [build, tests, walks]
     if: >-
-      !cancelled() && needs.build.result == 'success' &&
+      !cancelled() && needs.build.result == 'success' && (!inputs.part || github.ref == 'refs/heads/main') &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: macos-26
     timeout-minutes: 60
@@ -489,7 +500,7 @@ jobs:
 
   # Each event requires its own jobs. Pull requests read the build conclusion directly.
   ios:
-    if: ${{ always() && github.event_name != 'pull_request' }}
+    if: ${{ always() && github.event_name != 'pull_request' && (!inputs.part || github.ref == 'refs/heads/main') }}
     needs: [select, engine, build, tests, walks, batch, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 5

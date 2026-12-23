@@ -1,14 +1,16 @@
 """The night selects the UI classes from audit #1962, with a localhost-only daemon for the live walk."""
 
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
 
 _ROOT = Path(__file__).resolve().parents[2]
 _FIXTURE_CLASSES = {
-    "chat-detail": {"ChoiceCardUITests", "InspectorSheetUITests"},
+    "chat-detail": {"AccessibilityAuditUITests", "ChoiceCardUITests", "InspectorSheetUITests"},
     "settings-detail": {
         "GlobalSettingsUITests",
         "ReachSettingsUITests",
@@ -37,6 +39,27 @@ def test_the_fixture_shards_exist_and_select_the_covered_classes() -> None:
         assert set(re.findall(r"-only-testing:DotNextUITests/(\w+)", line)) == expected
         for test_class in expected:
             assert (_ROOT / f"ios/Next/UITests/{test_class}.swift").is_file()
+
+
+def _asked_for(part: str) -> subprocess.CompletedProcess[str]:
+    """What the `select` job says of a run asked for by hand for one part."""
+    workflow = yaml.safe_load((_ROOT / ".github/workflows/ios.yml").read_text(encoding="utf-8"))
+    whole = next(step for step in workflow["jobs"]["select"]["steps"] if step.get("id") == "whole")
+    env = {**os.environ, "GITHUB_OUTPUT": "/dev/stdout", "SPLIT": "false", "PART": part}
+    return subprocess.run(["bash", "-ec", whole["run"]], env=env, text=True, capture_output=True, check=False)
+
+
+def test_a_run_by_hand_can_ask_for_one_part_and_then_speaks_for_no_commit() -> None:
+    """Item 3916: one suite of a branch took the machines of all eight parts. A run of one part gives no `ios` verdict,
+    and main, whose runs the deploy reads, runs whole whatever is asked."""
+    asked = _asked_for("chat-detail").stdout.splitlines()
+    assert 'matrix={"include":[{"part":"chat-detail"}]}' in asked and "parts=1" in asked
+    assert "parts=8" in _asked_for("").stdout.splitlines()
+    assert _asked_for("no-such-part").returncode == 1
+    jobs = yaml.safe_load((_ROOT / ".github/workflows/ios.yml").read_text(encoding="utf-8"))["jobs"]
+    whole = next(step for step in jobs["select"]["steps"] if step.get("id") == "whole")
+    assert whole["env"]["PART"] == "${{ github.ref != 'refs/heads/main' && inputs.part || '' }}"
+    assert all("(!inputs.part || github.ref == 'refs/heads/main')" in jobs[name]["if"] for name in ("e2e", "ios"))
 
 
 def test_the_settings_end_to_end_job_selects_the_local_daemon_walk() -> None:
