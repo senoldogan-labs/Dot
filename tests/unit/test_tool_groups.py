@@ -401,8 +401,8 @@ def test_a_step_turns_on_the_groups_of_the_off_tools_it_called_and_of_use_tools_
         _outcome("5", "read_file", {"path": "notes.md"}, ok("text")),
         _outcome("6", "browser_open", {"url": "https://example.com"}, fail("did not run")),
     ]
-    assert _turned_on(outcomes, hidden, frozenset({CORE_GROUP})) == ("browser", "desktop")
-    assert _turned_on(outcomes, {}, frozenset({CORE_GROUP, "desktop"})) == ()
+    assert _turned_on(outcomes, TASK_TOOLS, hidden, frozenset({CORE_GROUP})) == ("browser", "desktop")
+    assert _turned_on(outcomes, TASK_TOOLS, {}, frozenset({CORE_GROUP, "desktop"})) == ()
     assert groups_event(3, ("core", "browser", "desktop"), frozenset({"core", "desktop"}), ("desktop",), "") == {
         "step": 3,
         "on": ["core", "desktop"],
@@ -449,7 +449,14 @@ def test_use_tools_takes_a_group_as_a_model_writes_it() -> None:
     assert asked_group("travel", tools) is None and asked_group("o", tools) is None
     assert asked_group("notes", ["mcp__notes-a__x", "mcp__notes-b__x"]) is None
     meant: ToolOutcome = _outcome("1", "use_tools", {"group": "gmail"}, ok("on"))
-    assert _turned_on([meant], {"mcp__gmail__send": "mcp__gmail"}, frozenset({CORE_GROUP})) == ("mcp__gmail",)
+    off: dict[str, str] = {"mcp__gmail__send": "mcp__gmail", "mcp__browser-use__open": "mcp__browser-use"}
+    assert _turned_on([meant], tools, off, frozenset({CORE_GROUP})) == ("mcp__gmail",)
+    # A tool of a server keeps its capitals, which the argument loses.
+    assert asked_group("mcp__linear__listissues", ["mcp__linear__ListIssues"]) == "mcp__linear"
+    # A group that is on is not taken for an off one with a name like it.
+    again: ToolOutcome = _outcome("1", "use_tools", {"group": "browser"}, ok("on"))
+    near: list[str] = [*tools, "mcp__browser-use__open"]
+    assert _turned_on([again], near, off, frozenset({CORE_GROUP, "browser"})) == ()
 
 
 async def test_a_stored_run_that_turns_on_the_safari_group_is_told_safari_control_was_removed() -> None:

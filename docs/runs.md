@@ -1284,7 +1284,7 @@ where it landed, is not given back (the request for it may have been sent: a red
 send one, which a plain request would not), and the crawl's reading in the run's own tab holds the page it landed on to
 it likewise. A host that refused a plain request once is remembered for the run, and the next fetch of that host goes to
 the browser first. A long document comes in parts, the end of each saying where the next one starts; the run keeps
-the last eight documents it read, 6,000,000 characters in all, and a call with a `start` takes the next part from the
+the last 64 documents it read (item 3959), 6,000,000 characters in all, and a call with a `start` takes the next part from the
 text the run was shown, not from a new download, whose text may be shorter (a page read in the browser comes back as
 its JavaScript shell); the first line of such a result says so, and a call without `start` reads the document anew
 (item 956). A `start` for a document the run does not hold is refused, with nothing downloaded. A PDF's text is cut at

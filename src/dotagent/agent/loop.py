@@ -1768,23 +1768,21 @@ def _run_tools(registry: ToolRegistry, mode: RunMode, specs: Sequence[ToolSpec])
     )
 
 
-def _meant_group(asked: str, hidden: Mapping[str, str]) -> str:
-    """The group a use_tools call turns on: one that is off, or ``asked`` as it stands for one that is on already."""
-    group: str | None = asked_group(asked, tuple(hidden))
-    return asked if group is None else group
-
-
-def _turned_on(outcomes: Sequence[ToolOutcome], hidden: Mapping[str, str], on: frozenset[str]) -> tuple[str, ...]:
+def _turned_on(
+    outcomes: Sequence[ToolOutcome], tools: Sequence[str], hidden: Mapping[str, str], on: frozenset[str]
+) -> tuple[str, ...]:
     """The tool groups that the calls of a step turn on, in the order of the calls: the group of a call of a tool whose
-    group was off, and the group a use_tools call that succeeded meant (:func:`asked_group`, item 3958)."""
-    named: tuple[str, ...] = tuple(
+    group was off, and the group a use_tools call that succeeded meant (:func:`asked_group`, item 3958)
+    among all of the run's ``tools``, as the tool itself read it: among those that are off alone, a group that is on
+    already could be taken for another with a name like it."""
+    named: tuple[str | None, ...] = tuple(
         hidden[outcome.call.name]
         if outcome.call.name in hidden
-        else _meant_group(UseToolsArgs.model_validate(outcome.call.arguments).group, hidden)
+        else asked_group(UseToolsArgs.model_validate(outcome.call.arguments).group, tools)
         for outcome in outcomes
         if outcome.call.name in hidden or (outcome.call.name == USE_TOOLS_TOOL and not outcome.result.is_error)
     )
-    return tuple(dict.fromkeys(group for group in named if group not in on))
+    return tuple(dict.fromkeys(group for group in named if group is not None and group not in on))
 
 
 async def opening_text(opening: RunOpening, offered: Sequence[Skill], room: int, providers: Mapping[str, str]) -> str:
@@ -5311,7 +5309,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 continue
             used_tools = True
             nudges, noted_replies = _after_dispatch(outcomes, questions, nudges, noted_replies)
-            turned_on: tuple[str, ...] = _turned_on(outcomes, hidden, on)
+            turned_on: tuple[str, ...] = _turned_on(outcomes, [spec.name for spec in specs], hidden, on)
             if turned_on:
                 on = on | frozenset(turned_on)
                 await runtime.bus.emit(run.id, GROUPS_EVENT, groups_event(steps, groups, on, turned_on, ""), True)

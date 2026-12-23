@@ -154,8 +154,9 @@ def asked_group(asked: str, tools: Sequence[str]) -> str | None:
     groups: tuple[str, ...] = (CORE_GROUP, *groups_of(tools))
     if asked in groups:
         return asked
-    if asked in tools:
-        return group_of(asked)
+    named: str | None = next((tool for tool in tools if tool.lower() == asked.lower()), None)
+    if named is not None:
+        return group_of(named)
     plain: str = _plain(asked)
     same: list[str] = [group for group in groups if _plain(group) == plain]
     close: list[str] = same or [group for group in groups if len(plain) >= 4 and plain in _plain(group)]
