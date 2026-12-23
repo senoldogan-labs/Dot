@@ -55,6 +55,11 @@ final class AnswerInlineTests: XCTestCase {
         XCTAssertEqual(markStarts(fading).compactMap { $0 }.count, 1)
     }
 
+    func testAMarksGapNeverBreaksTheLine() {
+        // Item 4013: the gap is a narrow no-break space, so a service's mark and its linked name stay together.
+        XCTAssertEqual(Array(referenceMarkGap.unicodeScalars), ["\u{202F}"])
+    }
+
     func testLiteralTableCellsNeedNoMarkupOrReferenceParsing() throws {
         for words in ["Part", "part 140", "127 ms", "0", "Mac", "A mixed Case 42"] {
             XCTAssertTrue(isLiteralTableCell(words), words)

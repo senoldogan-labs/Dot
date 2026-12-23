@@ -208,7 +208,7 @@ struct ReferenceText: View {
         for (run, mark) in zip(text.runs, markStarts(text)) {
             if let mark {
                 parts.append(markText(mark))
-                parts.append(Text(verbatim: "\u{2009}"))
+                parts.append(Text(verbatim: referenceMarkGap))
             }
             parts.append(Text(AttributedString(text[run.range])))
         }
@@ -238,6 +238,11 @@ struct ReferenceText: View {
         }
     }
 }
+
+/// The gap between a reference's mark and its words (item 4013): a narrow no-break space, as narrow as the thin
+/// space it replaces and never a line break, so the mark and the name it stands for stay on one line together
+/// instead of the mark ending a line and its name starting the next.
+let referenceMarkGap: String = "\u{202F}"
 
 /// For each run of `text`, the mark drawn before it: a reference's mark before the first run of its words, nil before
 /// the others. Neighbouring runs with the same mark and the same link are one reference. Pure.

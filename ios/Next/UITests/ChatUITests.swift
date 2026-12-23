@@ -801,9 +801,8 @@ final class ChatUITests: XCTestCase {
         words.name = "answer-inline-references"
         words.lifetime = .keepAlways
         add(words)
-        // In Dot's bubble (item 2122) the file's symbol ends one line and its name starts the next: the link's frame
-        // spans both lines, and its middle is the words between them. The tap goes to the start of its last line.
-        file.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 1)).withOffset(CGVector(dx: 20, dy: -10)).tap()
+        // The file's symbol and its name stay on one line together (item 4013): the tap goes to the link's middle.
+        file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Node 22 is pinned on CI.")).firstMatch.waitForExistence(timeout: 5))
         let sheet: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         sheet.name = "answer-file-sheet"
