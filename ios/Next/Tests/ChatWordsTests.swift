@@ -224,6 +224,46 @@ final class ChatWordsTests: XCTestCase {
         let search: ToolEntry = ToolEntry(id: "s", tool: "web_search", kind: .search, target: "x", args: "", output: "", state: .done, images: [], startedAt: 0, endedAt: 1, waitsAwayUpTo: nil)
         let other: ToolEntry = ToolEntry(id: "o", tool: "notify", kind: .other, target: "", args: "", output: "", state: .done, images: [], startedAt: 0, endedAt: 1, waitsAwayUpTo: nil)
         XCTAssertEqual(toolGroupWords([other, search], locale: english), "Used 1 tool and searched the web 1 time")
+        XCTAssertEqual(groupSymbol([search, search]), toolSymbol(.search), "a group of one kind wears that kind's symbol")
+        XCTAssertEqual(groupSymbol(entries), "hammer")
+    }
+
+    /// Item 3999: what the opened work says while the run writes it. A helper stands alone between the groups, a thought
+    /// is one line of its words, a picture shows once, and no picture of a strip is too wide or too narrow for a phone.
+    func testTheOpenedWorkReadsAsLinesAndShowsItsPictures() {
+        let step: (String, String, DotEngine.ToolKind, [String]) -> ToolEntry = { id, tool, kind, images in
+            ToolEntry(id: id, tool: tool, kind: kind, target: "x", args: "", output: "", state: .done, images: images, startedAt: 0, endedAt: 1, waitsAwayUpTo: nil)
+        }
+        let read: ToolEntry = step("r", "read_file", .read, ["a.png", "b.png"])
+        let made: ToolEntry = step("m", generatedPictureTool, .other, ["c.png"])
+        let helper: ToolEntry = step("h", "delegate", .helper, [])
+        XCTAssertEqual(StepGroup.of([.tool(read), .tool(made), .tool(helper), .tool(read)]).map(\.id), ["tools:r", "h", "r"])
+        XCTAssertEqual(stepPictures([read, made, read], leavesMade: false), ["a.png", "b.png", "c.png"])
+        XCTAssertEqual(stepPictures([read, made], leavesMade: true), ["a.png", "b.png"], "the answer's own strip has the made one")
+
+        XCTAssertEqual(thoughtPreview("\n**The price** is pale.\nI'll darken it.", live: false), "The price is pale.")
+        XCTAssertEqual(thoughtPreview("First line.\nSecond line.\nThe thi", live: true), "Second line.", "the newest whole line")
+        XCTAssertNil(thoughtPreview("Half a li", live: true))
+
+        XCTAssertEqual(stripTileWidth(CGSize(width: 3000, height: 1000)), ThumbSize.stripWidth.upperBound)
+        XCTAssertEqual(stripTileWidth(CGSize(width: 100, height: 1000)), ThumbSize.stripWidth.lowerBound)
+        XCTAssertEqual(stripTileWidth(CGSize(width: 100, height: 100)), ThumbSize.stripHeight)
+    }
+
+    /// Item 3999: a call goes by the few words its model gave it.
+    func testACommandGoesByTheWordsItsModelGaveIt() {
+        let command: ToolEntry = ToolEntry(
+            id: "c", tool: "shell", kind: .command, target: "pytest -q", args: "", output: "", state: .done, images: [], startedAt: 0, endedAt: 1, waitsAwayUpTo: nil)
+        XCTAssertEqual(toolLine(command.saying(command: "pytest -q", title: "Run the policy tests")), "Run the policy tests")
+        XCTAssertNotEqual(toolLine(command), "")
+        XCTAssertEqual(workLineWords(.tool(HelperStep(tool: "shell", target: "pytest -q", line: "Run the policy tests", at: 0))), "Run the policy tests")
+    }
+
+    /// Item 3999: a command that went well shows what it wrote; one that failed keeps the line that says how.
+    func testACommandsCardLeavesOutTheLineOfASuccess() {
+        XCTAssertEqual(commandSaid("[exit 0 in 52.0s]\n42 passed"), "42 passed")
+        XCTAssertEqual(commandSaid("[exit 0 in 0.1s]"), "")
+        XCTAssertEqual(commandSaid("[exit 1 in 0.1s]\nno such file"), "[exit 1 in 0.1s]\nno such file")
     }
 
     /// Item 1932: a line that waits on the owner or for a stop is still; only work shimmers (the asks scene held the

@@ -583,7 +583,7 @@
       }
     },
     "%@ s": {
-      "comment": "Speed › Day by day: seconds; the argument is the figure",
+      "comment": "Speed › Day by day: seconds; the argument is the figure\nSpeed: a time in seconds, short; the argument is the number",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -11185,17 +11185,6 @@
         }
       }
     },
-    "Helpers, %lld of %lld done": {
-      "comment": "VoiceOver: the capsule segment of the run's helpers; the arguments are the helpers that ended and all of them",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yardımcılar, %lld / %lld bitti"
-          }
-        }
-      }
-    },
     "Hexagon": {
       "comment": "Bot shape",
       "localizations": {
@@ -17229,17 +17218,6 @@
         }
       }
     },
-    "Opens This chat": {
-      "comment": "VoiceOver hint of the live line with Show steps off: it opens the chat's This chat sheet (item 2128)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu sohbet sayfasını açar"
-          }
-        }
-      }
-    },
     "Opens its chat": {
       "comment": "VoiceOver: a schedule's run opens its chat",
       "localizations": {
@@ -18128,6 +18106,17 @@
         }
       }
     },
+    "Pictures of the work": {
+      "comment": "VoiceOver: the strip of the pictures a run's steps gave back, in the chat",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşin görselleri"
+          }
+        }
+      }
+    },
     "Pin": {
       "comment": "Memory: a pinned note never rests\nSwipe and context action: keeps a chat at the top",
       "localizations": {
@@ -18238,17 +18227,6 @@
         }
       }
     },
-    "Plan %lld/%lld": {
-      "comment": "The plan chip beside the working capsule; the arguments are the steps done and all steps",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Plan %lld/%lld"
-          }
-        }
-      }
-    },
     "Plan first": {
       "comment": "Chat settings row: the next message writes its plan and asks before it changes anything",
       "localizations": {
@@ -18256,17 +18234,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Önce plan"
-          }
-        }
-      }
-    },
-    "Plan, %lld of %lld steps done": {
-      "comment": "VoiceOver: the plan chip beside the working capsule; the arguments are the steps done and all steps",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Plan, %lld / %lld adım bitti"
           }
         }
       }
@@ -22173,12 +22140,23 @@
       }
     },
     "Show less": {
-      "comment": "Agents: folds an agent's long instructions again\nChats list and Home: folds a section's rows behind Show more again\nUnder a long owner's message: folds it again",
+      "comment": "Agents: folds an agent's long instructions again\nChats list and Home: folds a section's rows behind Show more again\nUnder a long owner's message: folds it again\nUnder a step's long command: folds it again",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "Daha az göster"
+          }
+        }
+      }
+    },
+    "Show more": {
+      "comment": "Under the first lines of a step's long command: shows all of it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devamını göster"
           }
         }
       }
@@ -27788,35 +27766,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld yardımcı bekleniyor"
-          }
-        }
-      }
-    },
-    "Waiting for %lld helpers, Helpers, %lld of %lld done": {
-      "comment": "VoiceOver: how many helpers the run waits for, how many finished and how many there are in total",
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Waiting for %lld helper, Helpers, %lld of %lld done"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Waiting for %lld helpers, Helpers, %lld of %lld done"
-                }
-              }
-            }
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld yardımcı bekleniyor, %3$lld yardımcıdan %2$lld tanesi işi bitirdi"
           }
         }
       }

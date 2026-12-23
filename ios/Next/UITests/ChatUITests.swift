@@ -226,7 +226,7 @@ final class ChatUITests: XCTestCase {
         let pullRequest: XCUIElement = app.links["#1012"]
         XCTAssertTrue(pullRequest.exists)
         XCTAssertGreaterThan(pullRequest.frame.minY, top, "the answer is clear of the navigation bar and the helpers' strip")
-        XCTAssertLessThan(pullRequest.frame.maxY, app.buttons["capsule.plan"].frame.minY, "the answer is clear of the capsule")
+        XCTAssertLessThan(pullRequest.frame.maxY, app.descendants(matching: .any).matching(identifier: "composer.field").firstMatch.frame.minY, "the answer is clear of the composer")
         let start: CGVector = CGVector(dx: pullRequest.frame.maxX + 30, dy: pullRequest.frame.midY)
         origin.withOffset(start).press(forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: start.dx + 200, dy: start.dy)))
         XCTAssertTrue(chip.waitForExistence(timeout: 10), "a swipe on Dot's message quotes it")
@@ -331,12 +331,13 @@ final class ChatUITests: XCTestCase {
     /// the composer's button, the field empty, is the one Stop, a tap away.
     func testAWorkingRunHasNoStatusOrStopInTheCapsuleAndTheComposerIsItsStop() {
         let app: XCUIApplication = launch("n2-chat")
-        let plan: XCUIElement = app.buttons["capsule.plan"]
-        XCTAssertTrue(plan.waitForExistence(timeout: 10), "the capsule keeps what else it has to say")
+        let send: XCUIElement = app.buttons["composer.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["capsule.status"].exists, "no Working segment")
         XCTAssertFalse(app.buttons["capsule.stop"].exists, "no Stop in the capsule")
-        let send: XCUIElement = app.buttons["composer.send"]
-        XCTAssertTrue(send.exists)
+        for segment in ["capsule.plan", "capsule.helpers"] {
+            XCTAssertFalse(app.buttons[segment].exists, "\(segment): the plan and the helpers are lines of the ⋯ menu (item 3999)")
+        }
         XCTAssertEqual(send.label, "Stop", "the composer's button stops the run")
         XCTAssertFalse(app.buttons["work.stop"].exists, "the live line has no Stop")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
@@ -373,32 +374,6 @@ final class ChatUITests: XCTestCase {
             return now != label
         }
         return now
-    }
-
-    /// Item 3780 (the owner's shake report): while the main run has stopped for its helpers (`n2-helpers`: its step's one
-    /// open call is a delegate) the capsule draws no "Waiting for N helpers" words beside the people count — the count
-    /// stands once, and VoiceOver hears the wait in the people segment's label. While it works beside its helper
-    /// (`n2-chat`) the label is the count alone. No spinner in the capsule.
-    func testTheCapsuleCountsHelpersOnceAndKeepsTheWaitInVoiceOver() {
-        let waits: XCUIApplication = launch("n2-helpers")
-        let people: XCUIElement = waits.buttons["capsule.helpers"]
-        XCTAssertTrue(people.waitForExistence(timeout: 10))
-        XCTAssertFalse(waits.buttons["capsule.status"].exists, "no waiting words beside the count")
-        XCTAssertEqual(people.label, "Waiting for 1 helper, Helpers, 1 of 2 done")
-        XCTAssertFalse(waits.buttons["capsule.stop"].exists)
-        let spinners: [XCUIElement] = waits.activityIndicators.allElementsBoundByIndex.filter { $0.frame.intersects(people.frame) }
-        XCTAssertTrue(spinners.isEmpty, "no spinner in the capsule: \(spinners.map { $0.frame })")
-        print("capsule n2-helpers: helpers \(people.frame)")
-        let shot: XCTAttachment = XCTAttachment(screenshot: waits.screenshot())
-        shot.name = "capsule-n2-helpers"
-        shot.lifetime = .keepAlways
-        add(shot)
-        waits.terminate()
-        let beside: XCUIApplication = launch("n2-chat")
-        XCTAssertTrue(beside.buttons["capsule.helpers"].waitForExistence(timeout: 10))
-        XCTAssertFalse(beside.buttons["capsule.status"].exists, "working beside its helper: no status")
-        XCTAssertEqual(beside.buttons["capsule.helpers"].label, "Helpers, 1 of 2 done")
-        beside.terminate()
     }
 
     /// Item 3783 (the owner's shake report): in `n2-notices` the refused secret card and the "Waiting for you" end
@@ -534,38 +509,29 @@ final class ChatUITests: XCTestCase {
             }
             XCTAssertFalse(app.buttons["Changes and files"].exists, "\(scene): only in the menu")
             parts[2].tap()
-            for line in ["Gallery", "Changes and files", "Helpers"] {
+            for line in ["Gallery", "chat.files", "chat.helpers"] {
                 XCTAssertTrue(app.buttons[line].waitForExistence(timeout: 5), "\(scene): \(line)")
             }
             app.terminate()
         }
     }
 
-    /// Item 1880: the plan is a segment of the one working pill, never a card in the stream; a tap opens its checklist.
-    /// The design bar: the pill's segments stand on one line, as tall as each other, centred on the same y, 44 pt tall.
-    func testThePlanIsAChipBesideTheCapsuleThatOpensItsChecklist() {
+    /// Items 1880 and 3999: the plan is no card in the stream and nothing over the composer; the ⋯ menu holds it, with how
+    /// far it got, and the helpers under it. A tap opens its checklist.
+    func testThePlanAndTheHelpersAreLinesOfTheMenu() {
         let app: XCUIApplication = launch("n2-chat")
-        let chip: XCUIElement = app.buttons["capsule.plan"]
-        XCTAssertTrue(chip.waitForExistence(timeout: 10))
-        XCTAssertEqual(chip.label, "Plan, 1 of 3 steps done")
+        XCTAssertTrue(app.buttons["composer.send"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["1 of 3 done"].exists, "no plan card in the stream")
-        let people: XCUIElement = app.buttons["capsule.helpers"]
-        XCTAssertTrue(people.exists)
-        let segments: [XCUIElement] = [chip, people]
-        let measured: String = segments.map { "\($0.identifier) \($0.frame)" }.joined(separator: "; ") + "; window \(app.windows.firstMatch.frame)"
-        add(XCTAttachment(string: measured))
-        for segment in segments {
-            XCTAssertEqual(segment.frame.midY, chip.frame.midY, accuracy: 1, measured)
-            XCTAssertEqual(segment.frame.height, chip.frame.height, accuracy: 1, measured)
-            XCTAssertGreaterThanOrEqual(segment.frame.height, 44, measured)
-        }
-        XCTAssertLessThan(chip.frame.maxX, people.frame.minX + 1, "one line, in order: \(measured)")
-        XCTAssertLessThanOrEqual(people.frame.maxX, app.windows.firstMatch.frame.maxX, "inside the screen: \(measured)")
-        let bar: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
-        bar.name = "plan-chip"
-        bar.lifetime = .keepAlways
-        add(bar)
-        chip.tap()
+        let plan: XCUIElement = chatMenuLine(app, "chat.plan")
+        XCTAssertTrue(plan.label.contains("1 of 3 done"), plan.label)
+        let helpers: XCUIElement = app.buttons["chat.helpers"]
+        XCTAssertTrue(helpers.label.contains("1 of 2 done"), helpers.label)
+        XCTAssertLessThan(plan.frame.midY, helpers.frame.midY, "the plan first")
+        let menu: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        menu.name = "plan-menu"
+        menu.lifetime = .keepAlways
+        add(menu)
+        plan.tap()
         // The owner's report of 2026-11-28: a head with the count, where the run stands and a bar; the steps on a line.
         XCTAssertTrue(app.staticTexts["1 of 3 done"].waitForExistence(timeout: 5), "the plan in a sheet")
         XCTAssertEqual(app.staticTexts["plan.state"].label, "Working on step 2")
@@ -801,9 +767,7 @@ final class ChatUITests: XCTestCase {
             ("ax3", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]),
         ] {
             let app: XCUIApplication = launch("n2-failed", defaults: extra)
-            let chip: XCUIElement = app.buttons["capsule.plan"]
-            XCTAssertTrue(chip.waitForExistence(timeout: 10), name)
-            chip.tap()
+            chatMenuLine(app, "chat.plan").tap()
             let state: XCUIElement = app.staticTexts["plan.state"]
             XCTAssertTrue(state.waitForExistence(timeout: 5), name)
             XCTAssertEqual(state.label, "Failed at step 2", name)
@@ -883,15 +847,15 @@ final class ChatUITests: XCTestCase {
         }
     }
 
-    /// Item 1880: the helpers are no card in the stream; the capsule's people segment opens the Helpers sheet, where a
+    /// Item 1880: the helpers are no card in the stream; the ⋯ menu's Helpers line opens their sheet, where a
     /// working helper's row says what it does in plain words beside its state, clock and model.
-    func testTheHelpersLiveBehindTheCapsuleNotInTheStream() {
+    func testTheHelpersLiveInTheMenuNotInTheStream() {
         let app: XCUIApplication = launch("n2-chat")
-        XCTAssertTrue(app.buttons["capsule.plan"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["composer.send"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "helpers ·")).firstMatch.exists, "no helper card in the stream")
         XCTAssertFalse(app.buttons["helpers.group"].exists, "no helpers' row in the stream (item 2677)")
-        let people: XCUIElement = app.buttons["capsule.helpers"]
-        XCTAssertEqual(people.label, "Helpers, 1 of 2 done")
+        let people: XCUIElement = chatMenuLine(app, "chat.helpers")
+        XCTAssertTrue(people.label.contains("1 of 2 done"), people.label)
         people.tap()
         XCTAssertTrue(app.navigationBars["Helpers"].waitForExistence(timeout: 5))
         // The sheet's row, not the helper's row in the work log under the sheet (item 1909), which no tap reaches. It
@@ -971,15 +935,14 @@ final class ChatUITests: XCTestCase {
     }
 
     /// Item 2019: the helper's chat shows its steps as the chat that started it does unless it chose itself. The stream
-    /// has no helpers row (item 2677), so the capsule's Helpers sheet opens it, with the parent's Show steps on or off.
+    /// has no helpers row (item 2677), so the ⋯ menu's Helpers sheet opens it, with the parent's Show steps on or off.
     func testAHelperShowsItsStepsAsItsParent() {
         for parentShows in [false, true] {
             let overrides: String = "<dict><key>thr_fixture</key><\(parentShows)/></dict>"
             let app: XCUIApplication = launch("n2-chat", defaults: ["-toolCallMode", "showAll", "-showSteps", "YES", "-stepsOverrides", overrides])
-            let people: XCUIElement = app.buttons["capsule.helpers"]
-            XCTAssertTrue(people.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["composer.send"].waitForExistence(timeout: 10))
             XCTAssertFalse(app.buttons["helpers.group"].exists, "no helpers' row in the stream (\(parentShows))")
-            people.tap()
+            chatMenuLine(app, "chat.helpers").tap()
             let row: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier == 'helper.row' AND label BEGINSWITH %@", "Clinic Scheduler")).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 5))
             row.tap()
@@ -1115,14 +1078,13 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 3), .completed, "folded, the line says the work again")
     }
 
-    /// Item 3954: no strip of chips stands under the header of a chat whose run has two helpers; the capsule's people open
+    /// Item 3954: no strip of chips stands under the header of a chat whose run has two helpers; the ⋯ menu's Helpers opens
     /// the list of them, and a row of it the helper's chat.
-    func testAChatsHelpersAreReachedFromTheCapsuleAlone() {
+    func testAChatsHelpersAreReachedFromTheMenuAlone() {
         let app: XCUIApplication = launch("n2-chat")
-        let people: XCUIElement = app.buttons["capsule.helpers"]
-        XCTAssertTrue(people.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["composer.send"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.scrollViews["switcher"].exists, "no strip of the helpers' chats under the header")
-        people.tap()
+        chatMenuLine(app, "chat.helpers").tap()
         let row: XCUIElement = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Clinic Scheduler")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the list names the bot at work")
         // Only a chat pushed in the sheet has a way back named after the list; the sheet's own bar has its close alone.
@@ -1196,14 +1158,15 @@ final class ChatUITests: XCTestCase {
 
     /// Item 2758 (the owner's shot of 2026-12-07): a group chat draws no strip under its header, though its run has two
     /// helpers; the composer's Chats button, as a bot's chat has it (item 2722), counts the team's other chat that is
-    /// unread and opens the sheet of the team's chats; its Agents segment still holds the helpers.
+    /// unread and opens the sheet of the team's chats; its ⋯ menu holds the helpers.
     func testAGroupChatHasTheChatsButtonAndNoStrip() {
         let app: XCUIApplication = launch("n2-group")
         let chats: XCUIElement = app.buttons["capsule.chats"]
         XCTAssertTrue(chats.waitForExistence(timeout: 10), "the Chats button on the group chat's composer")
         XCTAssertEqual(chats.label, "Chats, 1 at work or unread", "the team's other chat is unread")
+        XCTAssertGreaterThanOrEqual(chats.frame.height, 44, "a segment of the capsule keeps its tap target")
+        XCTAssertLessThanOrEqual(chats.frame.maxX, app.windows.firstMatch.frame.maxX, "inside the screen")
         XCTAssertFalse(app.scrollViews["switcher"].exists, "no strip of the helpers' chats under the header")
-        XCTAssertTrue(app.buttons["capsule.helpers"].exists, "the helpers stay a tap away in the capsule")
         chats.tap()
         // Since item 2983 the sheet is the chat list a bot's chats have, scoped to the team's chats (`ChatListView`):
         // its rows are the list's own, which name the chat and how it stands, not the team.
@@ -1221,7 +1184,7 @@ final class ChatUITests: XCTestCase {
         rows.element(boundBy: 0).tap()
         XCTAssertTrue(chats.waitForExistence(timeout: 5), "a row closes the sheet")
         // A helper's chat opened from the list keeps the button (items 3596 and 3954): the one over the sheet can be tapped.
-        app.buttons["capsule.helpers"].tap()
+        chatMenuLine(app, "chat.helpers").tap()
         let helper: XCUIElement = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Clinic Scheduler")).firstMatch
         XCTAssertTrue(helper.waitForExistence(timeout: 5), "the list names the bot at work")
         helper.tap()
@@ -1410,7 +1373,7 @@ final class ChatUITests: XCTestCase {
     }
 
     /// Item 1909, after another coding agent's work log: consecutive tool calls are one line in plain words, the helpers
-    /// are no row of it (item 2677: the capsule's helpers segment holds them), and while the run waits one quiet line says
+    /// are no row of it (item 2677: the ⋯ menu's Helpers sheet holds them), and while the run waits one quiet line says
     /// on what, with Details and no Stop of its own (the pill has it).
     func testTheWorkLogGroupsToolsLeavesTheHelpersOutAndSaysWhatItWaitsOn() {
         // The queue's fixture: its run waits in `wait_until` and writes nothing meanwhile. It opens its queue's sheet:
@@ -1426,7 +1389,6 @@ final class ChatUITests: XCTestCase {
         // The wait is a wait_until: the X that ends it stands beside Details (item 2754).
         XCTAssertTrue(app.buttons["waiting.end"].exists, "a wait_until at work has the X that ends it")
         XCTAssertFalse(app.buttons["helpers.group"].exists, "no helpers' row at the stream's end")
-        XCTAssertTrue(app.buttons["capsule.helpers"].exists, "the capsule holds the helpers")
         let shotWaiting: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shotWaiting.name = "work-log-waiting"
         shotWaiting.lifetime = .keepAlways
@@ -1450,8 +1412,8 @@ final class ChatUITests: XCTestCase {
 
     /// Item 3559 (issues #2879 and #2881): while the run waits in `wait_until` the line names the command it waits on,
     /// never "Working"; the line is one centred row, a tap on it opens what the wait was asked under it, beside Details
-    /// and the X that ends the wait (which stood above the line). Item 3569: the opened box stays clear of the floating
-    /// plan pill and the composer; the `n2-waiting` scene opens with the detail shown, at the default and the largest
+    /// and the X that ends the wait (which stood above the line). Item 3569: the opened box stays clear of the
+    /// composer; the `n2-waiting` scene opens with the detail shown, at the default and the largest
     /// text sizes.
     @MainActor
     func testTheWaitingLineNamesItsCommandAndOpensItInPlace() {
@@ -1470,13 +1432,13 @@ final class ChatUITests: XCTestCase {
         waiting.tap()
         XCTAssertTrue(asked.waitForExistence(timeout: 5), "a tap opens what the wait was asked under the line")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "every_s: 15")).firstMatch.exists)
-        assertDetail(asked, restsAbovePillIn: app, note: "tapped at the default size")
+        assertDetail(asked, restsAboveTheComposerIn: app, note: "tapped at the default size")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "waiting-line-open"
         shot.lifetime = .keepAlways
         add(shot)
         app.terminate()
-        // The scene itself, opened at launch, at the default and the largest text sizes: the detail is whole above the pill.
+        // The scene itself, opened at launch, at the default and the largest text sizes: the detail is whole above the composer.
         for (name, extra) in [
             ("waiting-line-open-scene", [String]()),
             ("waiting-line-open-ax3", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXLarge"]),
@@ -1485,7 +1447,7 @@ final class ChatUITests: XCTestCase {
             let box: XCUIElement = scene.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "command: test -f /tmp/export.done")).firstMatch
             XCTAssertTrue(box.waitForExistence(timeout: 15), "\(name): the scene opens with the wait's detail")
             XCTAssertTrue(scene.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "within_minutes: 20")).firstMatch.exists, "\(name): every line of the detail")
-            assertDetail(box, restsAbovePillIn: scene, note: name)
+            assertDetail(box, restsAboveTheComposerIn: scene, note: name)
             let sceneShot: XCTAttachment = XCTAttachment(screenshot: scene.screenshot())
             sceneShot.name = name
             sceneShot.lifetime = .keepAlways
@@ -1494,20 +1456,17 @@ final class ChatUITests: XCTestCase {
         }
     }
 
-    /// Item 3569: the opened waiting detail ends above the floating plan pill and the composer once the stream's reveal
+    /// Item 3569: the opened waiting detail ends above the composer once the stream's reveal
     /// has settled (the 380 ms disclosure is followed by four scroll passes), and it starts on the screen.
     @MainActor
-    private func assertDetail(_ detail: XCUIElement, restsAbovePillIn app: XCUIApplication, note: String) {
-        let pill: XCUIElement = app.buttons["capsule.plan"]
-        XCTAssertTrue(pill.waitForExistence(timeout: 10), "\(note): the floating plan pill")
+    private func assertDetail(_ detail: XCUIElement, restsAboveTheComposerIn app: XCUIApplication, note: String) {
         let composer: XCUIElement = app.descendants(matching: .any).matching(identifier: "composer.field").firstMatch
-        XCTAssertTrue(composer.exists, "\(note): the composer")
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), "\(note): the composer")
         let deadline: Date = Date().addingTimeInterval(6)
-        while Date() < deadline, detail.frame.maxY > pill.frame.minY || detail.frame.maxY > composer.frame.minY {
+        while Date() < deadline, detail.frame.maxY > composer.frame.minY {
             usleep(100_000)
         }
         XCTAssertGreaterThan(detail.frame.height, 0, "\(note): the detail has its lines")
-        XCTAssertLessThanOrEqual(detail.frame.maxY, pill.frame.minY, "\(note): the detail ends above the plan pill: detail \(detail.frame) pill \(pill.frame)")
         XCTAssertLessThanOrEqual(detail.frame.maxY, composer.frame.minY, "\(note): the detail ends above the composer: detail \(detail.frame) composer \(composer.frame)")
         XCTAssertGreaterThanOrEqual(detail.frame.minY, app.windows.firstMatch.frame.minY, "\(note): the detail starts on the screen: detail \(detail.frame)")
     }
@@ -1632,7 +1591,8 @@ final class ChatUITests: XCTestCase {
 
     /// Items 1996 and 2128 (the owner's test of 2026-11-28: with Show steps off, tool calls still showed): no step row
     /// shows, a failed one neither, while a run works and once it ended, and after the chat is opened again; a finished
-    /// run has no "Worked for" line, and the failure that ended it is its end line. The live line opens This chat.
+    /// run has no "Worked for" line, and the failure that ended it is its end line. A tap on the live line opens the work
+    /// in the chat, also here (item 3999), and a second tap folds it back.
     func testShowStepsOffShowsNoStepAndNoWorkedForAFailedOneNeither() {
         let off: [String] = ["-showSteps", "NO", "-stepsOverrides", "{}", "-toolCallMode", "showAll"]
         let working: XCUIApplication = launch("n2-chat", defaults: off)
@@ -1645,7 +1605,11 @@ final class ChatUITests: XCTestCase {
         let line: XCUIElement = working.buttons["work.line"]
         if line.exists {
             line.tap()
-            XCTAssertTrue(working.navigationBars["This chat"].waitForExistence(timeout: 5), "the live line opens This chat, not the steps")
+            let step: XCUIElement = working.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", ["tools.row", "tools.group", "thought.row"])).firstMatch
+            XCTAssertTrue(step.waitForExistence(timeout: 5), "the live line opens the steps")
+            XCTAssertFalse(working.navigationBars["This chat"].exists, "in the chat, over no sheet")
+            line.tap()
+            XCTAssertTrue(step.waitForNonExistence(timeout: 5), "a second tap folds them back")
         }
         working.terminate()
         for pass in ["ended", "reopened"] {

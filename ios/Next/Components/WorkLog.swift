@@ -65,8 +65,8 @@ enum StepGroup: Identifiable, Equatable {
         }
     }
 
-    /// The lines of `rows`: two or more consecutive tool calls that all ended well become one line; a call at work or
-    /// one that failed stands alone, so neither is hidden in a fold. Pure.
+    /// The lines of `rows`: two or more consecutive tool calls that all ended well become one line; a call at work, one
+    /// that failed and a helper's (item 3999: its row says who did what in how long) stand alone. Pure.
     static func of(_ rows: [TranscriptItem]) -> [StepGroup] {
         var groups: [StepGroup] = []
         var run: [ToolEntry] = []
@@ -75,7 +75,7 @@ enum StepGroup: Identifiable, Equatable {
             run = []
         }
         for row in rows {
-            if case .tool(let entry) = row, entry.state == .done {
+            if case .tool(let entry) = row, entry.state == .done, entry.kind != .helper {
                 run.append(entry)
             } else {
                 flush()
@@ -108,7 +108,7 @@ struct StepRun: View {
 }
 
 /// Consecutive tool calls that ended well as one quiet line in plain words, "Ran 3 commands and read 2 files", with the
-/// terminal's symbol when all are commands and a hammer otherwise; a tap opens each of them as its own row (item 1909).
+/// symbol of what they all did and a hammer when they did several things; a tap opens each of them as its own row (item 1909).
 struct ToolGroupRow: View {
     let entries: [ToolEntry]
     @State private var open: Bool
@@ -129,7 +129,7 @@ struct ToolGroupRow: View {
                 open.toggle()
             } label: {
                 HStack(spacing: Space.xs) {
-                    Symbol(name: entries.allSatisfy { $0.kind == .command } ? toolSymbol(.command) : "hammer", context: .tool)
+                    Symbol(name: groupSymbol(entries), context: .tool)
                         .foregroundStyle(Tone.secondary).frame(width: Metric.iconSlot)
                     Text(words).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1)
                     Spacer(minLength: Space.xs)
@@ -150,14 +150,24 @@ struct ToolGroupRow: View {
                 }
                 .padding(.leading, Space.xs)
                 .transition(.opacity)
+            } else {
+                // A folded group never hides a picture (item 3999).
+                let pictures: [String] = stepPictures(entries, leavesMade: false)
+                if !pictures.isEmpty { PictureStrip(names: pictures).padding(.bottom, Space.xs) }
             }
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
     }
 }
 
+/// The symbol of a folded group: that of what every call of it did, a hammer when they did several things. Pure.
+func groupSymbol(_ entries: [ToolEntry]) -> String {
+    guard let first: ToolKind = entries.first?.kind, entries.allSatisfy({ $0.kind == first }) else { return "hammer" }
+    return toolSymbol(first)
+}
+
 /// A tool call as one quiet line on a 44 pt target (item 3646): a shimmer while it runs, a red ✕ when it failed; a tap opens what it was
-/// asked and what it said (monospaced, scrolling past 210 pt) with its screenshots; a long press copies both.
+/// asked and what it said in one card (`StepCard`), its pictures under the row open or closed; a long press copies both.
 struct WorkToolRow: View {
     let entry: ToolEntry
     @AppStorage(PrefKey.terminalFontSize) private var terminalSize: Double = 0
@@ -173,6 +183,12 @@ struct WorkToolRow: View {
         [entry.args, entry.output].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
+    /// The first line of what a helper that is done brought back.
+    private var helperSaid: String {
+        guard entry.kind == .helper, entry.state == .done else { return "" }
+        return plainWords(entry.output.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
+    }
+
     /// The run whose wait this row's X ends: a `wait_until` at work, in the chat's run at work (item 2754).
     private var endsWaitOf: String? {
         entry.tool == "wait_until" && entry.state == .running ? waitingRun : nil
@@ -184,21 +200,36 @@ struct WorkToolRow: View {
                 transcriptPinned?.wrappedValue = false
                 open.toggle()
             } label: {
-                HStack(spacing: Space.xs) {
-                    line
-                    Spacer(minLength: Space.xs)
-                    if entry.state == .failed {
-                        Symbol(name: "xmark", context: .status).foregroundStyle(Tone.failure)
-                    } else if entry.state == .steered {
-                        // Dot's rule sent the call another way (item 2452): no failure, so no red mark.
-                        Symbol(name: "arrow.turn.up.right", context: .status).foregroundStyle(Tone.tertiary)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: Space.xs) {
+                        if entry.kind == .helper {
+                            HelperCallLine(entry: entry)
+                        } else {
+                            line
+                            Spacer(minLength: Space.xs)
+                        }
+                        if entry.state == .failed {
+                            Symbol(name: "xmark", context: .status).foregroundStyle(Tone.failure)
+                        } else if entry.state == .steered {
+                            // Dot's rule sent the call another way (item 2452): no failure, so no red mark.
+                            Symbol(name: "arrow.turn.up.right", context: .status).foregroundStyle(Tone.tertiary)
+                        }
+                        if !detail.isEmpty {
+                            Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph)
+                                .rotationEffect(.degrees(open ? 180 : 0))
+                        }
                     }
-                    if !detail.isEmpty || !entry.images.isEmpty {
-                        Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph)
-                            .rotationEffect(.degrees(open ? 180 : 0))
+                    .frame(minHeight: Metric.hit)
+                    if !helperSaid.isEmpty {
+                        // Under the line and not in it, so that the line's marks stand level with its title.
+                        Text(helperSaid).textRole(.label).foregroundStyle(Tone.secondary)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                            .multilineTextAlignment(.leading)
+                            .padding(.leading, Metric.iconSlot + Space.xs)
+                            // Up to a title of one line; a title that wraps at the large sizes fills the row and needs the room.
+                            .padding(.top, dynamicTypeSize.isAccessibilitySize ? 0 : -Space.s).padding(.bottom, Space.s)
                     }
                 }
-                .frame(minHeight: Metric.hit)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -216,25 +247,17 @@ struct WorkToolRow: View {
                 // Beside the row's own button, not in it: a tap ends the wait and does not open the row.
                 if let run = endsWaitOf { EndWaitButton(run: run).padding(.trailing, Space.l) }
             }
-            if !entry.images.isEmpty, !open {
-                screenshots.padding(.leading, Metric.iconSlot + Space.xs).padding(.bottom, Space.xxs)
-            }
             // The files the call wrote or says it made, read once per drawing of the row.
             let files: [String] = stepFiles(entry)
             if !files.isEmpty {
                 fileChips(files).padding(.leading, Metric.iconSlot + Space.xs).padding(.bottom, Space.xxs)
             }
-            if open {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    if !detail.isEmpty {
-                        OutputBox(text: detail, role: .code, points: terminalSize, ink: Tone.secondary, anchorsAtEnd: false)
-                    }
-                    if !entry.images.isEmpty { screenshots }
-                }
-                .padding(.leading, Metric.iconSlot + Space.xs)
-                .padding(.bottom, Space.xs)
-                .transition(.opacity)
+            if open, !detail.isEmpty {
+                StepCard(entry: entry, points: terminalSize)
+                    .padding(.bottom, Space.xs)
+                    .transition(.opacity)
             }
+            if !entry.images.isEmpty { PictureStrip(names: entry.images).padding(.bottom, Space.xs) }
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
         .sheet(item: $shownFile) { file in FilePreviewSheet(path: file.path, close: { shownFile = nil }) }
@@ -280,17 +303,6 @@ struct WorkToolRow: View {
         if entry.state == .running { content.modifier(Shimmer()) } else { content.foregroundStyle(Tone.secondary) }
     }
 
-    private var screenshots: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: Space.xs) {
-                ForEach(entry.images, id: \.self) { name in
-                    DaemonImageThumb(name: name, label: String(localized: "Screenshot", comment: "VoiceOver: a screenshot a tool step returned"))
-                }
-            }
-        }
-        .scrollIndicators(.hidden)
-    }
-
     private var accessibilityWords: String {
         let line: String = toolLine(entry)
         let words: String = isExperimentalTool(entry.tool) ? "\(line), \(ExperimentalBadge.label)" : line
@@ -303,11 +315,33 @@ struct WorkToolRow: View {
     }
 }
 
+/// A call that handed work to a helper, as its row says it (item 3999): the job in ink and, once it came back, the first
+/// words of what it said under it, how long it took and a ✓; its clock runs while the helper works.
+private struct HelperCallLine: View {
+    let entry: ToolEntry
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            Symbol(name: "person.2", context: .tool).foregroundStyle(entry.state == .running ? Tone.live : Tone.secondary)
+                .frame(width: Metric.iconSlot)
+            Text(entry.target.isEmpty ? toolLine(entry) : shortTitle(entry.target))
+                .textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HelperClock(start: Date(timeIntervalSince1970: entry.startedAt), end: entry.endedAt.map(Date.init(timeIntervalSince1970:)))
+            if entry.state == .done { Symbol(name: "checkmark", context: .status).foregroundStyle(ChangeTone.addedSign) }
+        }
+        .multilineTextAlignment(.leading)
+    }
+}
+
 /// A picture a tool returned (a screenshot, or one the run made), loaded over the phone's key once it shows; a tap shows
 /// it whole. `label` is what VoiceOver and the whole picture's sheet call it.
 struct DaemonImageThumb: View {
     let name: String
     let label: String
+    let size: ThumbSize
     @Environment(AppModel.self) private var model: AppModel
     @State private var image: UIImage?
     @State private var whole: Bool = false
@@ -316,15 +350,10 @@ struct DaemonImageThumb: View {
         Button {
             whole = image != nil
         } label: {
-            Group {
-                if let image {
-                    Image(uiImage: image).resizable().scaledToFill()
-                } else {
-                    Tone.nested.overlay { ProgressView().controlSize(.small) }
-                }
-            }
-            .frame(width: 120, height: 76)
-            .clipShape(rounded(Radius.inner))
+            drawn
+                .clipShape(rounded(Radius.inner))
+                .overlay { rounded(Radius.inner).strokeBorder(Tone.separator, lineWidth: Metric.hair) }
+                .contentShape(rounded(Radius.inner))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -337,6 +366,33 @@ struct DaemonImageThumb: View {
             }
         }
     }
+
+    @ViewBuilder private var drawn: some View {
+        switch size {
+        case .strip:
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(width: stripTileWidth(image.size), height: ThumbSize.stripHeight, alignment: .top)
+            } else {
+                waiting.frame(width: ThumbSize.stripHeight * 4 / 3, height: ThumbSize.stripHeight)
+            }
+        case .alone:
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+                    .frame(maxWidth: image.size.width, maxHeight: ThumbSize.aloneHeight)
+            } else {
+                waiting.frame(width: ThumbSize.aloneHeight, height: ThumbSize.aloneHeight * 2 / 3)
+            }
+        }
+    }
+
+    private var waiting: some View { Tone.nested.overlay { ProgressView().controlSize(.small) } }
+}
+
+/// How wide a picture of `size` stands in a strip: as its shape asks, within `ThumbSize.stripWidth`. Pure.
+func stripTileWidth(_ size: CGSize) -> CGFloat {
+    guard size.height > 0 else { return ThumbSize.stripWidth.lowerBound }
+    return min(max(ThumbSize.stripHeight * size.width / size.height, ThumbSize.stripWidth.lowerBound), ThumbSize.stripWidth.upperBound)
 }
 
 /// A finished stretch of work as one 44 pt line (plan §4.1): "Worked for 2 dk 14 sn · read 3 files, ran 2 commands";
@@ -386,13 +442,18 @@ struct WorkFoldView: View {
                 }
                 .padding(.leading, Space.xs)
                 .transition(.opacity)
+            } else {
+                // The fold hides steps, never their pictures (item 3999).
+                let pictures: [String] = stepPictures(
+                    fold.items.compactMap { if case .tool(let entry) = $0 { entry } else { nil } }, leavesMade: true)
+                if !pictures.isEmpty { PictureStrip(names: pictures).padding(.bottom, Space.xs) }
             }
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
     }
 }
 
-/// How far a run's plan got, for the plan chip beside the working capsule (item 1880).
+/// How far a run's plan got, for its line in the chat's ⋯ menu (items 1880 and 3999).
 struct PlanProgress: Equatable, Sendable {
     let done: Int
     let total: Int
@@ -756,11 +817,12 @@ struct ThoughtRow: View {
             } label: {
                 HStack(spacing: Space.xs) {
                     Symbol(name: "brain", context: .tool).foregroundStyle(Tone.tertiary).frame(width: Metric.iconSlot)
+                    // Folded it shows a line of what was thought (item 3999, the owner's word of 2026-12-23), opened its name.
+                    let words: String = (open ? nil : thoughtPreview(text, live: live)) ?? name
                     if live {
-                        Text(String(localized: "Thinking", comment: "Capsule: the run's model is thinking")).textRole(.footnote).modifier(Shimmer())
+                        Text(words).textRole(.footnote).lineLimit(1).modifier(Shimmer())
                     } else {
-                        // Only the word once the step is stored (item 1904, the owner): the thinking is read opened.
-                        Text(String(localized: "Thought", comment: "Work log: a step's thinking, folded")).textRole(.footnote).foregroundStyle(Tone.secondary)
+                        Text(words).textRole(.footnote).lineLimit(1).foregroundStyle(Tone.secondary)
                     }
                     Spacer(minLength: Space.xs)
                     Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph).rotationEffect(.degrees(open ? 180 : 0))
@@ -770,18 +832,31 @@ struct ThoughtRow: View {
             }
             .buttonStyle(.plain)
             .haptic(.selection, trigger: open)
-            .accessibilityLabel(live ? String(localized: "Thinking", comment: "Capsule: the run's model is thinking") : String(localized: "Thought", comment: "Work log: a step's thinking, folded"))
+            .accessibilityLabel(name)
             .accessibilityIdentifier("thought.row")
             .accessibilityValue(open ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure") : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
             .accessibilityHint(String(localized: "Shows the whole thinking", comment: "VoiceOver hint of a thinking row"))
             if open {
-                OutputBox(text: text, role: .footnote, points: 0, ink: Tone.secondary, anchorsAtEnd: live)
+                Group {
+                    if OutputBox.isLong(text) {
+                        OutputBox(text: text, role: .footnote, points: 0, ink: Tone.secondary, anchorsAtEnd: live)
+                    } else {
+                        Text(thoughtWords(text)).textRole(.footnote).foregroundStyle(Tone.text).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
                 .padding(.leading, Metric.iconSlot + Space.xs)
-                .padding(.bottom, Space.xs)
+                .padding(.bottom, Space.s)
                 .transition(.opacity)
             }
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
+    }
+
+    private var name: String {
+        live
+            ? String(localized: "Thinking", comment: "Capsule: the run's model is thinking")
+            : String(localized: "Thought", comment: "Work log: a step's thinking, folded")
     }
 }
 

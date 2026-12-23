@@ -236,12 +236,14 @@ func mascotStateWords(_ state: DotEngine.MascotState) -> String {
     }
 }
 
-/// The mascot's dots never repeat a live status line for the same run (item 3139).
+/// The mascot's dots never repeat a live status line for the same run (item 3139), nor the row of a call at work or of a
+/// helper, which moves by itself while the steps are open (item 3999).
 func typingShown(_ now: WorkNow, showsMascot: Bool, line: ChatWorkLine) -> Bool {
     guard showsMascot, line != .live else { return false }
     return switch now {
     case .writing, .waitingForYou, .waitingAway, .modelWait, .stopping: false
-    case .queued, .typing, .thinking, .tool, .handoff, .told, .compacting: true
+    case .tool, .handoff: line != .fold
+    case .queued, .typing, .thinking, .told, .compacting: true
     }
 }
 

@@ -1409,10 +1409,7 @@ TR: dict[str, str] = {
     "What %@ did": "%@ ne yaptı",
     "What should it do?": "Ne yapmalı?",
     # D2: the plan chip beside the working capsule (item 1880).
-    "Plan %lld/%lld": "Plan %lld/%lld",
-    "Plan, %lld of %lld steps done": "Plan, %lld / %lld adım bitti",
     "Waiting for a helper": "Bir yardımcıyı bekliyor",
-    "Helpers, %lld of %lld done": "Yardımcılar, %lld / %lld bitti",
     "Browsed dentist.example/booking": "dentist.example/booking sayfasına bakıldı",
     # C2 (items 1768-1769): Dot's own tools' phrases (the web's tr.js), the live work line, Appearance's code and terminal.
     "Finish": "Bitir",
@@ -2126,10 +2123,6 @@ TR.update(
 EN_PLURALS.update(
     {
         "Waiting for %lld helpers": ("Waiting for %lld helper", "Waiting for %lld helpers"),
-        "Waiting for %lld helpers, Helpers, %lld of %lld done": (
-            "Waiting for %lld helper, Helpers, %lld of %lld done",
-            "Waiting for %lld helpers, Helpers, %lld of %lld done",
-        ),
     }
 )
 # A group chat's members side by side (item 2896).
@@ -2561,7 +2554,6 @@ TR.update(
 # Landed from #1366.
 TR.update(
     {
-        "Opens This chat": "Bu sohbet sayfasını açar",
         "Task history": "Görev geçmişi",
         "Model for this task": "Bu görevin modeli",
         "Status unknown": "Durum bilinmiyor",

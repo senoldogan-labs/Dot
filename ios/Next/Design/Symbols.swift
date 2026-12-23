@@ -200,6 +200,25 @@ struct AppMenuLabel: View {
     }
 }
 
+/// A menu line with a quiet second line under its title ("Plan" over "1 of 3 done"), as the system draws one from two texts.
+struct AppMenuDetailLabel: View {
+    let title: String
+    let detail: String
+    let systemImage: String
+
+    init(_ title: String, detail: String, systemImage: String) {
+        self.title = title
+        self.detail = detail
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        Text(title)
+        Text(detail)
+        AppSymbol.menuImage(systemImage)
+    }
+}
+
 /// What a system symbol name the app uses draws as (item 3067): Dot's own icon, or the system symbol kept by
 /// design. The table is item 3066's mapping (`roadmap/3066.md`) for every name the iPhone interface uses, plus
 /// `checklist.checked`, `graduationcap` and `macwindow`, which that table missed. It is explicit, not a silent

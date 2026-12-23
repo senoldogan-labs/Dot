@@ -241,6 +241,11 @@ final class AppModel {
             }
         }
 
+        /// Pictures a scene's steps name, held as if the Mac had sent them (item 3999).
+        func holdPictures(_ pictures: [String: UIImage]) {
+            for (name, picture) in pictures { images.setObject(picture, forKey: name as NSString, cost: imageCost(picture)) }
+        }
+
         /// Draws a fixture's snapshot with no engine (the screenshot harness and the UI tests). `teams` is the fixture's
         /// own team list when its scene carries one; `nil` reads the fixture daemon's teams.
         func showFixture(_ fixture: EngineSnapshot, mac: String, teams kept: [TeamSummary]?) {

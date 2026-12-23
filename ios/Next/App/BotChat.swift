@@ -545,7 +545,7 @@ struct TaskHeader: ToolbarContent {
             HeaderPill(
                 name: title, line: line,
                 hint: String(localized: "Opens what this chat changed", comment: "VoiceOver hint of the pill in a task chat's header"),
-                open: panels.files
+                open: panels.openFiles
             ) {
                 LivingBotFace(id: faceId, look: look, size: 32, alive: alive)
             }
@@ -564,9 +564,14 @@ struct TaskHeader: ToolbarContent {
 
 /// The sheets of a chat its "⋯" menu opens, the same in every kind of chat.
 struct HeaderPanels {
-    let gallery: () -> Void
-    let files: () -> Void
-    let helpers: () -> Void
+    /// How far the newest run's plan got; `nil` when it keeps none, and the menu then has no Plan line (item 3999).
+    let plan: PlanProgress?
+    /// How many of the newest run's helpers ended, of all of them; `nil` when it started none.
+    let helpers: PlanProgress?
+    let openPlan: () -> Void
+    let openHelpers: () -> Void
+    let openGallery: () -> Void
+    let openFiles: () -> Void
 }
 
 /// A face, a name and one line under it on glass: the middle of every chat's header but Dot's own with its mascot.
@@ -662,11 +667,29 @@ private struct PanelMenuLines: View {
     let panels: HeaderPanels
 
     var body: some View {
-        Button(action: panels.gallery) { AppMenuLabel(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") }
-        Button(action: panels.files) { AppMenuLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder") }
+        if let plan = panels.plan {
+            Button(action: panels.openPlan) {
+                AppMenuDetailLabel(
+                    String(localized: "Plan", comment: "Inspector section: the run's plan"),
+                    detail: String(localized: "\(plan.done) of \(plan.total) done", comment: "Plan sheet head; the arguments are the steps done and all steps"),
+                    systemImage: "checklist")
+            }
+            .accessibilityIdentifier("chat.plan")
+        }
+        Button(action: panels.openHelpers) {
+            let title: String = String(localized: "Helpers", comment: "Chat header quick panel: the chat's helpers")
+            if let helpers = panels.helpers {
+                AppMenuDetailLabel(
+                    title, detail: String(localized: "\(helpers.done) of \(helpers.total) done", comment: "Plan sheet head; the arguments are the steps done and all steps"),
+                    systemImage: "person.2")
+            } else {
+                AppMenuLabel(title, systemImage: "person.2")
+            }
+        }
+        .accessibilityIdentifier("chat.helpers")
+        Button(action: panels.openGallery) { AppMenuLabel(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") }
+        Button(action: panels.openFiles) { AppMenuLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder") }
             .accessibilityIdentifier("chat.files")
-        Button(action: panels.helpers) { AppMenuLabel(String(localized: "Helpers", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2") }
-            .accessibilityIdentifier("chat.helpers")
     }
 }
 

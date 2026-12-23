@@ -918,20 +918,10 @@ struct WorkingSummary: Equatable, Sendable {
     /// The chat's state while it is more than work: it waits on the owner (item 1769: never what the run does, which
     /// the transcript's live line says); `nil` while the run simply works.
     let status: ChatStatus?
-    /// How many helpers the main run still waits for while it only waits for them (item 3780); 0 while it takes a step
-    /// of its own. The pill draws no words for it — the people segment's count says it once — and only VoiceOver
-    /// hears it, in that segment's label.
-    let helpersWaited: Int
     /// Since when the run works, which the clock beside "Waiting on you" counts every second, whether events come or
     /// not.
     let since: Date?
     let queued: Int
-    /// The helpers the run started that ended, and all of them ("2/3" in the people segment).
-    let helpersDone: Int
-    let helpersTotal: Int
-    /// The plan of the chat's newest run (item 1880) while it is open (`planIsOpen`, item 3805); `nil` when that run
-    /// keeps none or the plan is over.
-    let plan: PlanProgress?
     /// How the link to the Mac stands while it is not live, in the status's place (item 1931); `nil` while the chat is
     /// live.
     let link: LinkLine?
@@ -947,34 +937,21 @@ struct WorkingSummary: Equatable, Sendable {
     /// The pill opens with the link's words or the status.
     var leads: Bool { status != nil || link != nil }
 
-    /// The people segment's VoiceOver label: the wait on helpers first while the run waits for them (item 3780), then
-    /// how many ended of all of them; the drawn segment is only the icon and the count.
-    var helpersLabel: String {
-        if helpersWaited > 0 {
-            return String(
-                localized: "Waiting for \(helpersWaited) helpers, Helpers, \(helpersDone) of \(helpersTotal) done",
-                comment: "VoiceOver: how many helpers the run waits for, how many finished and how many there are in total")
-        }
-        return String(localized: "Helpers, \(helpersDone) of \(helpersTotal) done", comment: "VoiceOver: the capsule segment of the run's helpers; the arguments are the helpers that ended and all of them")
-    }
-    var isEmpty: Bool { !leads && queued == 0 && helpersTotal == 0 && plan == nil && tasks == 0 && chats == nil }
+    var isEmpty: Bool { !leads && queued == 0 && tasks == 0 && chats == nil }
 }
 
 /// The working capsule and the scroll-to-bottom circle in one glass container, so the two merge (plan §4.1, R-a §3).
 /// The capsule is one pill for everything about the chat's work, thin dividers between its segments (item 1880, the
-/// owner's reference app): "Waiting on you, 1m 50s" | Plan 1/5 | queued | helpers done/total. A wait on helpers draws no words of its own
-/// (item 3780): the people count says it once, and VoiceOver hears the wait in its label.
+/// owner's reference app): "Waiting on you, 1m 50s" | queued | tasks | Chats. The plan and the helpers are lines of the ⋯
+/// menu (item 3999).
 /// A run that simply works has no segment and the pill no Stop (item 2105): the live line says it, the composer's
 /// button stops it. Each segment is its own button, at least 44 pt each way. It stays one line at the default text
-/// size: in words where they fit, else the plan and the queue as their glyphs with the numbers (the smallest iPhone with
-/// every segment shown). No segment spins. At the accessibility sizes the segments stack, as glyphs.
+/// size: in words where they fit, else as their glyphs with the numbers (the smallest iPhone with every segment shown). No segment spins. At the accessibility sizes the segments stack, as glyphs.
 struct FloatingWorkingControl: View {
     let summary: WorkingSummary
     let showsScrollToBottom: Bool
     let openStatus: () -> Void
-    let openPlan: () -> Void
     let openQueue: () -> Void
-    let openHelpers: () -> Void
     let openTasks: () -> Void
     let openChats: () -> Void
     let scrollToBottom: () -> Void
@@ -987,8 +964,8 @@ struct FloatingWorkingControl: View {
                     if compact {
                         capsule(glyphs: true)
                     } else {
-                        // One line always: in words where they fit, else the plan and the queue as their glyphs (the
-                        // smallest iPhone with every segment shown).
+                        // One line always: in words where they fit, else as glyphs (the smallest iPhone with every
+                        // segment shown).
                         ViewThatFits(in: .horizontal) {
                             capsule(glyphs: false)
                             capsule(glyphs: true)
@@ -1013,7 +990,7 @@ struct FloatingWorkingControl: View {
 
     private var compact: Bool { dynamicTypeSize.isAccessibilitySize }
 
-    /// The pill; with `glyphs`, the plan and the queue are their glyphs with the numbers, and the segments sit closer.
+    /// The pill; with `glyphs`, the segments are their glyphs with the numbers, and the segments sit closer.
     private func capsule(glyphs: Bool) -> some View {
         let inset: CGFloat = glyphs ? Space.xs : Space.s
         let layout: AnyLayout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
@@ -1046,46 +1023,16 @@ struct FloatingWorkingControl: View {
                     .accessibilityIdentifier("capsule.status")
                 }
             }
-            if let plan = summary.plan {
-                if summary.leads { divider }
-                segment(
-                    action: openPlan,
-                    label: String(localized: "Plan, \(plan.done) of \(plan.total) steps done", comment: "VoiceOver: the plan chip beside the working capsule; the arguments are the steps done and all steps"),
-                    inset: inset
-                ) {
-                    Label {
-                        Text(verbatim: glyphs ? "\(plan.done)/\(plan.total)" : String(localized: "Plan \(plan.done)/\(plan.total)", comment: "The plan chip beside the working capsule; the arguments are the steps done and all steps"))
-                            .lineLimit(1).fixedSize()
-                    } icon: {
-                        Image(systemName: plan.done == plan.total ? "checklist.checked" : "checklist")
-                    }
-                    .textRole(.label).fontWeight(.medium).tabularNumbers()
-                    .foregroundStyle(Tone.secondary)
-                }
-                .accessibilityIdentifier("capsule.plan")
-            }
             if summary.queued > 0 {
-                if summary.leads || summary.plan != nil { divider }
+                if summary.leads { divider }
                 segment(action: openQueue, label: String(localized: "\(summary.queued) queued", comment: "VoiceOver: the capsule segment of queued messages; the argument is their count"), inset: inset) {
                     Label { Text(verbatim: "\(summary.queued)").lineLimit(1).fixedSize() } icon: { Image(systemName: "list.number") }.textRole(.label).fontWeight(.medium)
                         .tabularNumbers().foregroundStyle(Tone.secondary)
                 }
                 .accessibilityIdentifier("capsule.queue")
             }
-            if summary.helpersTotal > 0 {
-                if summary.leads || summary.plan != nil || summary.queued > 0 { divider }
-                segment(
-                    action: openHelpers,
-                    label: summary.helpersLabel,
-                    inset: inset
-                ) {
-                    Label { Text(verbatim: "\(summary.helpersDone)/\(summary.helpersTotal)").lineLimit(1).fixedSize() } icon: { Image(systemName: "person.2") }
-                        .textRole(.label).fontWeight(.medium).tabularNumbers().foregroundStyle(Tone.secondary)
-                }
-                .accessibilityIdentifier("capsule.helpers")
-            }
             if summary.tasks > 0 {
-                if summary.leads || summary.plan != nil || summary.queued > 0 || summary.helpersTotal > 0 { divider }
+                if summary.leads || summary.queued > 0 { divider }
                 let words: String = String(localized: "\(summary.tasks) tasks", comment: "The capsule segment of the chat's tasks at work or waiting on the owner; the argument is their count")
                 let unread: String = String(localized: "task.unread", defaultValue: "Unread", comment: "Tasks sheet and capsule: a task whose end the owner has not seen")
                 segment(action: openTasks, label: summary.unreadTasks > 0 ? "\(words), \(unread)" : words, inset: inset) {
@@ -1103,7 +1050,7 @@ struct FloatingWorkingControl: View {
                 .accessibilityIdentifier("capsule.tasks")
             }
             if let chats = summary.chats {
-                if summary.leads || summary.plan != nil || summary.queued > 0 || summary.helpersTotal > 0 || summary.tasks > 0 { divider }
+                if summary.leads || summary.queued > 0 || summary.tasks > 0 { divider }
                 let words: String = String(localized: "Chats", comment: "Title of the chat list")
                 let label: String =
                     chats > 0

@@ -1,7 +1,8 @@
 import Foundation
 
 /// What a helper's stored tool call says it does now, as the daemon's `step_of` (`thread_sync.py`) reads it: the tool and
-/// a short target of its arguments. `line` stays empty: the app says the step in the owner's language from `tool`.
+/// a short target of its arguments. `line` is the few words a command's model gave it (item 3999), else empty: the app
+/// says the step in the owner's language from `tool`.
 public func helperStep(of event: EventRecord) -> HelperStep? {
     guard event.kind == "tool_call", let tool: String = event.data["tool"]?.string else { return nil }
     var target: String = ""
@@ -13,7 +14,7 @@ public func helperStep(of event: EventRecord) -> HelperStep? {
             }
         }
     }
-    return HelperStep(tool: tool, target: target, line: "", at: event.ts)
+    return HelperStep(tool: tool, target: target, line: ToolKind.of(tool) == .command ? callTitle(event.data["args"]) : "", at: event.ts)
 }
 
 /// `text` at most `limit` characters, the middle taken out with an ellipsis.

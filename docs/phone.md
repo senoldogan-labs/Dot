@@ -339,9 +339,8 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    counting the owner's other chats exactly as the owner's screen counts them, and a tap there opens the same list;
    choosing a chat goes back to the owner's screen and opens it there, never pushed on the pushed chat.
    A group chat has the same button, listing the team's chats (item 2758): its team's bots working for a run
-   are the capsule's Helpers: its people segment is the icon and the done/total count alone, even while the run waits
-   on them — no "Waiting for N helpers" words beside it (item 3780); VoiceOver announces the waiting, finished and total counts in a single localized label.
-   Any chat's helpers are reached from that segment alone (item 3954): its list names each with its face and how it
+   are the helpers of its ⋯ menu, whose Helpers line says how many are done of all (item 3999).
+   Any chat's helpers are reached from that line alone (item 3954): its list names each with its face and how it
    stands, and a row opens the helper's chat in the sheet; no strip of chips stands under the header.
    The chats with something unread or waiting on you are reached from the home
    narrowed to them, a chat's row each with its face, title, last line and time (items 2731, 2756 and 3127: the one
@@ -656,15 +655,23 @@ after launch the app makes the chat screen once, unseen (item 2637).
 
 Over the composer there is one row and nothing stacked (item 1383): a capsule of glass with its segments divided by
 hairlines, and the way down a round button beside it. Its segments are the run's status while it is more than work
-(**Waiting for you**, **Waiting for 2 helpers** while the run has stopped for them, or a lost link), its plan (only
-until the run is done or its last step is, item 3805), the queued messages, the helpers (done of all), the chat's tasks
+(**Waiting for you** or a lost link), the queued messages, the chat's tasks
 (item 2013) and, for a bot with another chat, **Chats** (item 2722: the number of its other chats that work, wait for
 you or are unread), each there only while it has something to say; with none the capsule is not drawn at all. A tap on a
 segment opens its detail as a sheet. A run that simply works has no status segment, and the capsule no Stop (item 2105:
 the run's Stop is the composer's send while its box is empty, item 2982). What Dot asks, and the Continue of a task that
 was cut off, are cards of their own directly over the capsule, never folded into it.
 
-In Dot Next, Hide all and Zen hide failed steps while the task works. The live line says what the task is doing —
+The plan and the helpers are lines of the chat's ⋯ menu and stand nowhere over the box (item 3999): **Plan**, once the
+newest task made one, and **Helpers**, each with how many are done of all.
+
+In Dot Next, Hide all and Zen hide failed steps while the task works. A tap on the live line opens the work in the chat,
+also with **Show steps** off (item 3999), and a second folds it back; with **Show steps** off the end of the task folds
+it too. Steps one after another read as one line ("Ran 3
+commands and read 1 file"). A thought is its first words until it is opened. A command goes by the few words its model
+gave it; opened, it is a card with the command in colour, its first four lines until **Show more**, and its output. A
+helper's line is its job, the first words of its answer, its time and a ✓. A picture a step made, took or read stands in
+the chat whether the steps show or not. The live line says what the task is doing —
 with **Show steps** off, how long it has worked in whole minutes only, nothing in the first minute, never counted
 seconds (item 3629) — and normally has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
 When the model cannot answer, the line instead shows why it is waiting, when the next attempt is scheduled if known,
@@ -738,8 +745,8 @@ name and state in the header. While a task works, a word under the name says wha
 “Thinking” caption (item 3139). Another bot's or a group chat's header is its face and name with one line under it: what
 it is at, in the same words, else the bot's role or the group's bots (item 3802). A task's chat and a helper's have the same header (item 3909): the
 face of who works in it, the chat's title and one line, and a tap opens **This chat**. In every chat the call and ⋯
-follow, and ⋯ holds **Gallery**, **Changes and files** and **Helpers**. Opening the steps can replace the live line with **Hide steps**; then the dots can
-show again. Settings › Chat › **Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back,
+follow, and ⋯ holds the task's **Plan** (item 3999), **Helpers**, **Gallery** and **Changes and files**. Opening the steps can replace the live line with **Hide steps**; then the dots can
+show again, but not while a call or a helper is at work, whose own row moves. Settings › Chat › **Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back,
 and leaves the live line in place. Settings › Chat › **Moving faces** (item 3548, on until turned off, kept on this
 phone alone and never sent to the Mac) holds the mascot and every bot's face still while it is off, as Reduce Motion
 does; Reduce Motion holds them still whatever the switch says.
