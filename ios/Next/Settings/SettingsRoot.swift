@@ -86,11 +86,10 @@ struct SettingsSheet: View {
     }
 
     private func readOwner() async {
-        switch await model.read({ api throws(DaemonRequestError) in try await api.assistant() }) {
+        switch await model.readAssistant() {
         case .loaded(let assistant):
             owner = assistant.owner
             ownerProblem = nil
-            model.keep(assistant)
         case .failed(let failure): ownerProblem = failure
         case .loading: break
         }

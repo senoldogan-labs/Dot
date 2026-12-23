@@ -83,7 +83,7 @@ extension AppModel {
 
     /// Reads Dot and the agents again; a failure keeps what was read and is said on the home (`agentsProblem`).
     func loadAgents() async {
-        let read = await readPaired({ api throws(DaemonRequestError) in try await api.agents() })
+        let read = await readPaired(.agents, { api throws(DaemonRequestError) in try await api.agents() })
         keepAgentsRead(read)
     }
 
@@ -177,7 +177,7 @@ extension AppModel {
     /// Reads the owner's teams again, for the home's group chats; a failure keeps what was read and is said on the home
     /// (`agentsProblem`, whose Try again reads both).
     func loadTeams() async {
-        let read = await readPaired({ api throws(DaemonRequestError) in try await api.teams() })
+        let read = await readPaired(.teams, { api throws(DaemonRequestError) in try await api.teams() })
         keepTeamsRead(read)
     }
 
