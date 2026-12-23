@@ -7,6 +7,8 @@ from pathlib import Path
 
 NEXT: Path = Path(__file__).resolve().parents[2] / "ios" / "Next"
 LOCALIZED: re.Pattern[str] = re.compile(r'localized:\s*"([^"]+)",\s*comment:\s*"([^"]+)"')
+# An interpolation in a Swift string (`\(newChatWords)`) is `%@` in the catalog's key.
+INTERPOLATION: re.Pattern[str] = re.compile(r"\\\([^()]*\)")
 # Some changed sentences still name the Mac for the part that really needs it. The Watchers page names no Mac step at
 # all since item 3443 (the phone adds, edits and deletes a watcher), so it has no row here.
 _GUIDANCE: tuple[tuple[str, str, str], ...] = (
@@ -14,7 +16,7 @@ _GUIDANCE: tuple[tuple[str, str, str], ...] = (
     (
         "Agents/AgentsHome.swift",
         "New agents are made on your Mac.",
-        "tap the write button on Chats, then New bot.",
+        "tap the %@ button on Chats, then %@.",
     ),
     ("App/Words.swift", "by you on the Mac or the web", "by you elsewhere"),
     (
@@ -33,7 +35,11 @@ def test_phone_guidance_matches_the_localized_source() -> None:
     for file, retired, expected in _GUIDANCE:
         source = (NEXT / file).read_text(encoding="utf-8")
         assert retired not in source, f"{file} still describes the old guidance: {retired}"
-        matches = [(key, comment) for key, comment in LOCALIZED.findall(source) if expected in key]
+        matches = [
+            (INTERPOLATION.sub("%@", key), comment)
+            for key, comment in LOCALIZED.findall(source)
+            if expected in INTERPOLATION.sub("%@", key)
+        ]
         assert len(matches) == 1, f"{file} must give one localized instruction containing {expected!r}"
         key, comment = matches[0]
         assert catalog[key]["comment"] == comment
