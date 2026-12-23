@@ -392,14 +392,7 @@ struct ChatScreen: View {
             hasScheduledRun: activeRun?.source == "schedule",
             streamedCharacters: activeRun.flatMap { chat?.writing[$0.id]?.count } ?? 0,
             runEnds: ownRuns.map { MascotFeed.RunEnd(runId: $0.id, status: $0.status, endReason: $0.endReason) },
-            memoryCalls: recent.flatMap { run in
-                (chat?.runs[run.id]?.events ?? []).compactMap { event in
-                    event.kind == "tool_call" && (event.data["tool"]?.string == "memory"
-                        || (event.data["tool"]?.string?.hasSuffix("__memory") ?? false))
-                        ? MascotFeed.MemoryCall(eventId: event.id, runId: run.id, action: event.data["args"]?["action"]?.string)
-                        : nil
-                }
-            }.suffix(20).map { $0 })
+            memoryCalls: model.shown(thread).memoryCalls(of: chat, runs: recent.map(\.id)).suffix(20).map { $0 })
     }
 
     /// One snapshot for the header, typing bubble and row, all for the same run (item 3139).
