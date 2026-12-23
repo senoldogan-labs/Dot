@@ -771,7 +771,9 @@ hidden while the run works, shows in every way of showing the steps, and leaves 
 screenshots.
 
 In the work log, the small mark beside Dot's own tools uses its saved shape and colour, or an ink circle if no
-look was set. Its two eyes scale with the mark. The tool name still identifies the row to VoiceOver (item 3627).
+look was set. Its two eyes scale with the mark. It keeps the small mark's shape and colour at every text size, in
+light and dark alike (item 3970). The tool name still identifies the row to
+VoiceOver (item 3627).
 Every work-log row that answers a tap — a step, its group, a thought — is a 44 pt target, and a file or reaction
 chip keeps its small pill inside one (item 3646).
 

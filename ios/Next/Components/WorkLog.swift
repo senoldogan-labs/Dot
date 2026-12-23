@@ -786,12 +786,13 @@ struct ThoughtRow: View {
 }
 
 /// Dot's own tools carry its saved face, as large as the tool symbols on the rows around it (item 3811) and scaled with
-/// the text as they are.
+/// the text as they are. It is a mark at every text size (item 3970): the size crosses `BotFaceDrawing.markSize` a
+/// quarter of the way up the text sizes, and the small treatment must not fall away there.
 struct DotMark: View {
     @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = SymbolContext.tool.iconSize
 
     var body: some View {
-        DotFace(size: size)
+        DotFace(size: size, mark: true)
             .accessibilityHidden(true)
     }
 }

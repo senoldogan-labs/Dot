@@ -6,9 +6,11 @@ import SwiftUI
 /// ink circle of this app's mark before. Agents other than Dot get a neutral disc with a symbol; never a hue taken from an id.
 struct DotFace: View {
     let size: CGFloat
+    /// A mark beside symbols and words (item 3970): the small treatment at every text size (`BotFaceDrawing.mark`).
+    var mark: Bool = false
 
     var body: some View {
-        DotFaceDrawing(size: size, pose: .rest)
+        DotFaceDrawing(size: size, pose: .rest, mark: mark)
     }
 }
 
@@ -17,10 +19,12 @@ struct DotFace: View {
 struct DotFaceDrawing: View {
     let size: CGFloat
     let pose: FacePose
+    /// A mark beside symbols and words (item 3970): the small treatment at every text size (`BotFaceDrawing.mark`).
+    var mark: Bool = false
     @Environment(AppModel.self) private var model: AppModel
 
     var body: some View {
-        BotFaceDrawing(id: dotAgentId, look: model.look(of: dotAgentId), size: size, pose: pose)
+        BotFaceDrawing(id: dotAgentId, look: model.look(of: dotAgentId), size: size, pose: pose, mark: mark)
     }
 }
 

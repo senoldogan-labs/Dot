@@ -99,6 +99,46 @@ final class VectorBotFaceTests: XCTestCase {
         XCTAssertLessThan(BotShape.squircle.markScale, 1)
     }
 
+    /// Item 3970: a mark beside the work log's symbols keeps the small treatment at every text size. Its size is
+    /// the tool symbols' 16 pt scaled with the footnote text, so it crosses `markSize` a quarter of the way up
+    /// the text sizes; the shape's weight and the small body colour must not fall away there. A face that is no
+    /// mark keeps the size's own rule, so a picture of a face is drawn as before. Both halves are asserted on
+    /// the helpers the drawing itself fills from (`radii`, `bodyColour`), the colour resolved in light and dark.
+    @MainActor
+    func testAMarkKeepsTheSmallTreatmentPastTheMarkSize() {
+        let below: CGFloat = SymbolContext.tool.iconSize
+        let above: CGFloat = BotFaceDrawing.markSize * 2
+        XCTAssertLessThan(below, BotFaceDrawing.markSize)
+        for shape in BotShape.allCases {
+            XCTAssertTrue(BotFaceDrawing.isSmall(size: below, mark: true), "\(shape)")
+            XCTAssertTrue(BotFaceDrawing.isSmall(size: above, mark: true), "\(shape)")
+            XCTAssertEqual(
+                BotFaceDrawing.radii(of: shape, size: below, mark: true),
+                BotFaceDrawing.radii(of: shape, size: above, mark: true), "\(shape) jumps at the mark size")
+            XCTAssertEqual(
+                BotFaceDrawing.radii(of: shape, size: above, mark: true),
+                shape.radii.map { $0 * shape.markScale }, "\(shape) loses the circle's weight")
+            XCTAssertTrue(BotFaceDrawing.isSmall(size: below, mark: false), "\(shape)")
+            XCTAssertFalse(BotFaceDrawing.isSmall(size: above, mark: false), "\(shape)")
+            XCTAssertEqual(BotFaceDrawing.radii(of: shape, size: above, mark: false), shape.radii, "\(shape)")
+        }
+        for colour in BotColour.allCases {
+            for style in [UIUserInterfaceStyle.light, .dark] {
+                let traits = UITraitCollection(userInterfaceStyle: style)
+                func resolved(_ drawn: Color) -> UIColor { UIColor(drawn).resolvedColor(with: traits) }
+                XCTAssertEqual(
+                    resolved(BotFaceDrawing.bodyColour(of: colour, size: above, mark: true)),
+                    resolved(colour.smallColor), "\(colour) \(style) loses the small colour past the mark size")
+                XCTAssertEqual(
+                    resolved(BotFaceDrawing.bodyColour(of: colour, size: below, mark: true)),
+                    resolved(colour.smallColor), "\(colour) \(style)")
+                XCTAssertEqual(
+                    resolved(BotFaceDrawing.bodyColour(of: colour, size: above, mark: false)),
+                    resolved(colour.color), "\(colour) \(style) a face that is no mark keeps its own colour")
+            }
+        }
+    }
+
     /// The eyes stay visible on the darker bodies of the small faces.
     func testTheEyesOfASmallFaceReadOnItsBody() {
         for theme in AppTheme.allCases {
