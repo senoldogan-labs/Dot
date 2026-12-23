@@ -155,7 +155,9 @@ struct LiveViewer<Foot: View>: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            LiveCanvasView(picture: picture, pictureSize: pictureSize, control: control, onWatchTap: toggleChrome, fitToken: fitToken)
+            LiveCanvasView(
+                picture: picture, pictureSize: pictureSize, control: control, spokenValue: "\(title), \(status)", onWatchTap: toggleChrome,
+                fitToken: fitToken)
                 .ignoresSafeArea()
                 .opacity(state == .live || state == .idle ? 1 : 0.35)
             FeedPlaceholder(state: state, connecting: connecting, retry: retry)

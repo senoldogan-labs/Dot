@@ -29722,6 +29722,17 @@
         }
       }
     },
+    "Zoom in": {
+      "comment": "VoiceOver action: zooms the live picture in",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yakınlaştır"
+          }
+        }
+      }
+    },
     "Zoom of pages": {
       "comment": "Browser: page zoom percentage",
       "localizations": {
@@ -29729,6 +29740,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sayfa yakınlaştırması"
+          }
+        }
+      }
+    },
+    "Zoom out": {
+      "comment": "VoiceOver action: zooms the live picture out",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uzaklaştır"
           }
         }
       }

@@ -63,7 +63,7 @@ final class WatchLiveUITests: XCTestCase {
         // On the picture of the play page (its image, fitted in the canvas), measured on its shot: the "Press me" button
         // at 12 % across and 33 % down, the field at 32 % across and 40 % down. Two taps a second apart stay two single
         // clicks (a double click is two within 0.35 s); a tap on the field gives it the focus the typing goes to.
-        let picture: XCUIElement = app.scrollViews["Live picture"].images.firstMatch
+        let picture: XCUIElement = app.images["live.picture"]
         XCTAssertTrue(picture.waitForExistence(timeout: 5))
         let button: XCUICoordinate = picture.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.33))
         button.tap()
