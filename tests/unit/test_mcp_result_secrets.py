@@ -259,6 +259,9 @@ PRETTY: str = json.dumps(json.dumps({"password": FIELD, "count": 2}, indent=2))
         f"{{'password': (Rf'{FIELD}',), 'count': 2}}",
         f'{{\'password\': fr"""{FIELD}"""}}',
         f"password: F'{FIELD}'",
+        # A call or a list with no quotes around the name (item 3917).
+        f"password: bytearray(b'{FIELD}')",
+        f"password: ['one', '{FIELD}']",
         # The same with its end cut off, and with other words after it.
         f"{{'signing_key': 'some words '\n                '{FIELD}",
         f"{{'signing_key': b'some words '\n                b\"it's {FIELD}\\",

@@ -80,6 +80,16 @@ _MASKED: list[tuple[str, str]] = [
     ("api_key=<abc12345>", "api_key=***"),
     ("token=%tok3n%", "token=***"),
     ("token=${secrets.Tok3n}", "token=***}"),
+    # A value of a program that is no string (item 3917): to the bracket that closes it, or to its line's
+    # end where none does.
+    ("password: bytearray(b'S3CR3T'), next", "password: ***, next"),
+    ("password: Key(id=(1, [2]), value='S3)R3T') next", "password: *** next"),
+    ("password: foo(bar, baz) next", "password: *** next"),
+    ("password: ['one', 'S3CR3T']\nnext", "password: ***\nnext"),
+    ('{"password": {"a": "S3CR3T"}, "count": 2}', '{"password": ***, "count": 2}'),
+    ("password: <Kind.KEY: 'S3>R3T'> next", "password: *** next"),
+    ("password: foo('S3CR3T\nnext", "password: ***\nnext"),
+    ("api_key=Secret('S3CR3T')", "api_key=***"),
 ]
 _KEPT: list[str] = [
     '"max_tokens": 4096',
@@ -115,6 +125,7 @@ _KEPT: list[str] = [
     "password=<your password> api_key=<your-api-key> token=<API_KEY>",
     "password=******** token=xxxxxxxx secret=.... key=…",
     "token={{ token }} secret=${{ secrets.DEPLOY }}",
+    'the token: (see "the help page") and more',
 ]
 
 
