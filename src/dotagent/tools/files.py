@@ -192,6 +192,13 @@ def _not_opened(path: Path, error: OSError) -> ToolExecutionError:
     return ToolExecutionError(f"a folder on the path cannot be opened: {error.strerror}", {"path": str(path)})
 
 
+def missing_path(path: Path) -> dict[str, JsonValue]:
+    """What the error of a ``path`` that is not there says (item 3959): the path, and the nearest folder above it that
+    is there, which shows the part that is wrong. It names nothing in that folder: the call was allowed the path alone.
+    Blocking."""
+    return {"path": str(path), "nearest_existing_folder": str(next(up for up in path.parents if up.is_dir()))}
+
+
 def _opened(path: Path) -> int:
     """A descriptor of the regular file at the resolved ``path`` to read, opened with no link followed along it (item
     681): a link a command of the run put on the way since the call was allowed, a named pipe, a device or a folder is
@@ -199,14 +206,14 @@ def _opened(path: Path) -> int:
     try:
         folder: int = held_folder(path.parent)
     except FileNotFoundError as exc:
-        raise ToolExecutionError("file does not exist", {"path": str(path)}) from exc
+        raise ToolExecutionError("file does not exist", missing_path(path)) from exc
     except OSError as exc:
         raise _not_opened(path, exc) from exc
     try:
         try:
             status: os.stat_result = os.stat(path.name, dir_fd=folder, follow_symlinks=False)
         except FileNotFoundError as exc:
-            raise ToolExecutionError("file does not exist", {"path": str(path)}) from exc
+            raise ToolExecutionError("file does not exist", missing_path(path)) from exc
         if stat.S_ISDIR(status.st_mode):
             raise ToolExecutionError("path is a directory; use list_dir", {"path": str(path)})
         try:
@@ -759,7 +766,7 @@ def _needs_parent_link_check(error: OSError) -> bool:
 def _list_open_error(root: Path, error: OSError, *, root_is_link: bool, parent_is_link: bool) -> ToolExecutionError:
     """Why ``list_dir`` could not open ``root``: missing, moved behind a link, a file, or another folder error."""
     if isinstance(error, FileNotFoundError):
-        return ToolExecutionError("path does not exist", {"path": str(root)})
+        return ToolExecutionError("path does not exist", missing_path(root))
     if root_is_link or (parent_is_link and error.errno in (errno.ELOOP, errno.ENOTDIR)):
         return ToolExecutionError(_MOVED, {"path": str(root), "error": str(error)})
     if isinstance(error, NotADirectoryError) and not parent_is_link:
@@ -1125,7 +1132,7 @@ def _search_matches_text(lines: list[str], *, capped: bool, unread: Unread | Non
 def _search_rg_error(code: int | None, stderr: str, pattern: str, target: Path) -> ToolExecutionError | ToolInputError:
     """The tool error for a failed ``search_files`` ripgrep exit once unreadable-path exits are ruled out."""
     if code == _RG_ERROR and _missing(stderr, target):
-        return ToolExecutionError("path does not exist", {"path": str(target)})
+        return ToolExecutionError("path does not exist", missing_path(target))
     if code == _RG_ERROR and (fault := _pattern_fault(stderr)) is not None:
         # The model's pattern, not a failure of ripgrep's own (item 1988): told as an error of the call's input.
         return ToolInputError(
@@ -1196,7 +1203,7 @@ def _find_files_tool() -> RegisteredTool:
             )
             return ok(_with_unread(found, unread))
         if code == _RG_ERROR and _missing(stderr, target):
-            raise ToolExecutionError("path does not exist", {"path": str(target)})
+            raise ToolExecutionError("path does not exist", missing_path(target))
         if code != 0:
             raise ToolExecutionError("ripgrep failed", {"exit": code, "stderr": stderr[:500], "glob": args.glob})
         return ok(_capped(sorted(stdout.splitlines()), "files") + cut)

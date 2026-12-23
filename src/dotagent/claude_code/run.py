@@ -224,6 +224,7 @@ from dotagent.process_groups import forget_group, record_group
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.secrets import known_secrets
+from dotagent.server import REVIEW_SOURCE
 from dotagent.skills.types import Skill
 from dotagent.store.endings import PREFIX_CUT_SHORT, PREFIX_MODEL_REFUSED, RESULT_EMPTY_REPLIES
 from dotagent.store.models import NO_PICKS, EventRecord, RunMode, RunRecord
@@ -279,7 +280,7 @@ _HARNESS: str = (
     "server {door} (mcp__{door}__<tool>): {tools}. "
     # Item 1201: with only the names in the prompt (item 1053), runs called browser_find and search_files with a
     # `query` they had guessed, which neither takes.
-    "The definitions of the core ones are in your prompt; look any other up with "
+    "The definitions of the ones you need most are in your prompt; look any other up with "
     + SEARCH_TOOL
     + " (select:mcp__{door}__<tool>, several at once with commas) before your first call of it, and call it with "
     "the parameters its definition names; never guess them. Claude Code's own tools, slash commands and skills are "
@@ -458,14 +459,29 @@ SEARCH_ENV: dict[str, str] = {"ENABLE_TOOL_SEARCH": "true"}
 # with ``id`` for its ``schedule_id`` (the name recall's argument has), not looked up, each refused and sent again.
 LOADED_TOOLS: frozenset[str] = frozenset({"terminal_open", "wait_until", "schedule_delete"})
 
+# The core tools a run looks up all the same (item 3957): in two weeks of the owner's runs (1,905) each was called in
+# two at most, and their definitions, a fifth of the core group's, were sent again with every step of every run.
+LOOKED_UP_CORE: frozenset[str] = frozenset(
+    {"ask_secret", "assign_work", "close_question", "consult", "find_help", "review_work", "work_orders"}
+)
 
-def loaded_tools(names: Iterable[str]) -> frozenset[str]:
-    """The tools of ``names`` whose definitions are in the prompt from the start: :data:`LOADED_TOOLS` and every tool of
-    Dot's core group (item 1692), as Dot's own loop gives a run whose tools come in groups the core ones whole and the
+# What a code review's run (the pre-push review) starts with (item 3957): 99.5 % of the calls of 1,475 reviews in two
+# weeks were of these; it can look up every other tool it is given.
+REVIEW_LOADED: frozenset[str] = frozenset({"read_file", "search_files", "find_files", "list_dir", "finish"})
+
+
+def loaded_tools(names: Iterable[str], source: str) -> frozenset[str]:
+    """The tools of ``names`` whose definitions are in the prompt of a run of ``source`` from the start: a code review's
+    :data:`REVIEW_LOADED`; any other's :data:`LOADED_TOOLS` and every tool of Dot's core group (item 1692) but
+    :data:`LOOKED_UP_CORE`, as Dot's own loop gives a run whose tools come in groups the core ones whole and the
     others by use_tools. The audit of 2026-11-24 measured "Invalid arguments" in 24 of 124 runs on the plan (19 %)
     against 10 of 162 in Dot's own loop (6 %), most of them core tools called before they were looked up (delegate's
-    step as a string, notify without its title); the 29 core tools add about 27,000 characters to the prompt."""
-    return frozenset(name for name in names if name in LOADED_TOOLS or group_of(name) == CORE_GROUP)
+    step as a string, notify without its title)."""
+    if source == REVIEW_SOURCE:
+        return REVIEW_LOADED & frozenset(names)
+    return frozenset(
+        name for name in names if name in LOADED_TOOLS or (group_of(name) == CORE_GROUP and name not in LOOKED_UP_CORE)
+    )
 
 
 def dot_tool(tool: str, door: str) -> str | None:
@@ -2344,7 +2360,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     door: Door = new_door(
         CLAUDE_DOOR,
         door_specs(_offered_specs(run, tools)),
-        loaded_tools(tools.tools),
+        loaded_tools(tools.tools, run.source),
         partial(
             _watched_call,
             quiet,

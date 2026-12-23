@@ -405,6 +405,7 @@ from dotagent.tools.groups import (
     GROUPS_EVENT,
     REPLIES_GROUP,
     TODOS_GROUP,
+    asked_group,
     group_of,
     groups_event,
     groups_of,
@@ -1767,13 +1768,19 @@ def _run_tools(registry: ToolRegistry, mode: RunMode, specs: Sequence[ToolSpec])
     )
 
 
+def _meant_group(asked: str, hidden: Mapping[str, str]) -> str:
+    """The group a use_tools call turns on: one that is off, or ``asked`` as it stands for one that is on already."""
+    group: str | None = asked_group(asked, tuple(hidden))
+    return asked if group is None else group
+
+
 def _turned_on(outcomes: Sequence[ToolOutcome], hidden: Mapping[str, str], on: frozenset[str]) -> tuple[str, ...]:
     """The tool groups that the calls of a step turn on, in the order of the calls: the group of a call of a tool whose
-    group was off, and the group of a use_tools call that succeeded."""
+    group was off, and the group a use_tools call that succeeded meant (:func:`asked_group`, item 3958)."""
     named: tuple[str, ...] = tuple(
         hidden[outcome.call.name]
         if outcome.call.name in hidden
-        else UseToolsArgs.model_validate(outcome.call.arguments).group
+        else _meant_group(UseToolsArgs.model_validate(outcome.call.arguments).group, hidden)
         for outcome in outcomes
         if outcome.call.name in hidden or (outcome.call.name == USE_TOOLS_TOOL and not outcome.result.is_error)
     )

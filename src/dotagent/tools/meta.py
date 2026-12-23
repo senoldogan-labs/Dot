@@ -57,7 +57,7 @@ from dotagent.tools.base import ALL_MODES, RegisteredTool, ToolArgs, ToolResult,
 from dotagent.tools.context import ToolContext
 from dotagent.tools.delegate import DELEGATE_TOOL
 from dotagent.tools.fan_out import FannedOut, fan_out, ready_steps
-from dotagent.tools.groups import CORE_GROUP, groups_of, tools_in
+from dotagent.tools.groups import CORE_GROUP, asked_group, groups_of, tools_in
 
 _log = get_logger(__name__)
 
@@ -763,7 +763,7 @@ def _mark_plan_step_tool() -> RegisteredTool:
 
 class UseToolsArgs(ToolArgs):
     group: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1)] = Field(
-        description="The name of the tool group, as the tool groups in your instructions list it."
+        description="The name of the tool group, as your instructions list it, or of a tool in it."
     )
 
 
@@ -780,20 +780,20 @@ def _use_tools_tool() -> RegisteredTool:
             for name, tool in ctx.runtime.registry.tools.items()
             if ctx.mode in tool.modes and (ctx.run_tools is None or name in ctx.run_tools)
         )
-        if args.group == CORE_GROUP:
+        group: str | None = asked_group(args.group, tools)
+        if group == CORE_GROUP:
             return ok("The core tools are always on.")
         if args.group == "proof":
             return fail("The proof tool was removed (item 3242); the owner sets a check with --proof instead.")
         if args.group == "safari":
             return fail("Safari control was removed (item 3241); use the browser or desktop tools instead.")
-        members: tuple[str, ...] = tools_in(tools, args.group)
-        if not members:
+        if group is None:
             return fail(
                 f"There is no tool group '{args.group}' in this run. Its tool groups: {', '.join(groups_of(tools))}."
             )
         return ok(
-            f"The tool group {args.group} is on: {', '.join(members)}. Their definitions are in your tool list from "
-            "your next step on."
+            f"The tool group {group} is on: {', '.join(tools_in(tools, group))}. Their definitions are in your tool "
+            "list from your next step on."
         )
 
     return make_tool(
