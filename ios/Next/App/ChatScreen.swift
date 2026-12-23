@@ -221,6 +221,8 @@ struct ChatScreen: View {
     @State private var dockFolded: Bool = false
     @State private var shownAsks: [DockEntry] = []
     @State private var dismissedAsks: Set<String> = []
+    /// The cards that stood open before the owner, each once it was the one shown: a typed yes may answer them (item 3620).
+    @State private var seenAsks: Set<String> = []
     @State private var position: ScrollPosition = ScrollPosition()
     /// The transcript follows new words (the owner is at its end, or went back to it).
     @State private var pinned: Bool = true
@@ -493,6 +495,7 @@ struct ChatScreen: View {
             allowPayment: { ask in model.approvePayment(ask, allowing: true) },
             giveSecret: { ask, value in model.giveSecret(ask, value: value) },
             giveSecrets: { ask, answers in model.giveSecrets(ask, answers: answers) },
+            showed: { id in seenAsks.insert(id) },
             dismiss: { id in dismissedAsks.insert(id) },
             stop: activeRun == nil ? nil : { stop() })
     }
@@ -1431,6 +1434,11 @@ struct ChatScreen: View {
             let typed: String = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
             let files: [OutgoingAttachment] = attachments.compactMap(\.outgoing)
             guard !keepingMessage, files.count == attachments.count, !typed.isEmpty || !files.isEmpty else { return }
+            if files.isEmpty, quoted == nil, let ask = approvedByWords(typed, entries: dockWithChoices, seen: seenAsks) {
+                composer.text = ""
+                askActions.decide(ask, true, "", false)
+                return
+            }
             // A command the composer does itself (PLAN §22) leaves the draft only once it is done or understood.
             switch composerCommand(typed) {
             case .stop:
