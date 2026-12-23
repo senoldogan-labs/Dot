@@ -502,7 +502,10 @@ struct NotificationsPage: View {
                         systemImage: "checkmark.circle", title: String(localized: "Done, failed or blocked", comment: "Push kind: a task ended"),
                         description: String(localized: "A task you started ended", comment: "Push kind description"), isOn: binding(settings, \.done), footnote: nil)
                 }
-                GroupedSection(header: nil, footer: nil) {
+                GroupedSection(
+                    header: nil,
+                    footer: String(localized: "On the lock screen a notification stays generic, and the Live Activity shows no names. In iPhone Settings, previews must be set to When Unlocked.", comment: "Notifications: what private previews need and leave out")
+                ) {
                     ToggleRow(
                         systemImage: "bell.badge",
                         title: String(localized: "Tell me even in the open chat", comment: "Notifications: show a run's alert while its chat is on screen"),
@@ -511,7 +514,7 @@ struct NotificationsPage: View {
                     ToggleRow(
                         systemImage: "lock.shield",
                         title: String(localized: "Private task previews", comment: "Notifications: display a private preview"),
-                        description: String(localized: "Show the bot and a short outcome when iPhone previews are set to When Unlocked. A notification that arrives while the phone is locked stays generic, and the Live Activity shows no names.", comment: "Notifications: requirement for private previews"),
+                        description: String(localized: "Names the bot and the outcome while the phone is unlocked.", comment: "Notifications: requirement for private previews"),
                         isOn: privatePreviewBinding,
                         footnote: PreviewKeyStore.stillSending(
                             on: privatePreviews, revocationPending: previewRevocationPending, keyFailed: previewKeyFailed,

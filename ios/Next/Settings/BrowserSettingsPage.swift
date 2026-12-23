@@ -82,7 +82,7 @@ struct BrowserSettingsPage: View {
                 Task { _ = await change { api throws(DaemonRequestError) in try await api.setBrowserRaise(value) } }
             }), footnote: nil)
             ToggleRow(systemImage: nil, title: String(localized: "Use the page from the screen while I hold the task", comment: "Browser: enables input in a page while a task is held"),
-                      description: String(localized: "On, a task you took over can be used from the screen that shows its page: your taps, scrolls and keys go to the page while the task waits. Nothing you type is kept.", comment: "Browser: explains input on a held page"),
+                      description: String(localized: "Your taps and keys go to the page. Nothing you type is kept.", comment: "Browser: explains input on a held page"),
                       isOn: Binding(get: { state.value?.remoteInput == true }, set: { value in
                 Task { _ = await change { api throws(DaemonRequestError) in try await api.setBrowserRemoteInput(value) } }
             }), footnote: nil)
@@ -98,6 +98,9 @@ struct BrowserSettingsPage: View {
                     ListRow(systemImage: "person.crop.circle", title: profileWords(profile), description: nil,
                             accessory: settings.profile == profile.name ? .detail(String(localized: "In use", comment: "Browser: the profile in use")) : .none)
                 }
+                // The group draws its own chevron at its edge: it stands where the other rows' chevrons do.
+                .tint(Tone.glyph)
+                .padding(.trailing, Space.groupedGutter)
             }
             Button { name = ""; adding = true } label: {
                 ListRow(systemImage: "plus", title: String(localized: "Add profile", comment: "Browser: adds a profile"),
