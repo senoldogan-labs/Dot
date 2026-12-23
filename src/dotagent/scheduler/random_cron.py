@@ -54,8 +54,8 @@ def _fixed(cron: str, due: float | None, zone: ZoneInfo) -> str:
 
 def _resolution(record: ScheduleRecord, fallback: ZoneInfo, minimum: int, now: float) -> tuple[str, str | None] | None:
     cron = record.cron
-    if cron is None or not has_random_field(cron) or command_unreadable(record):
-        return None  # The owner corrected it, or its unreadable command already carries the stop reason.
+    if cron is None or not has_random_field(cron):
+        return None  # The owner corrected it.
     due = record.next_run_at
     try:
         zone = named_zone(record.options.timezone) if record.options.timezone is not None else fallback
@@ -64,8 +64,12 @@ def _resolution(record: ScheduleRecord, fallback: ZoneInfo, minimum: int, now: f
         if record.enabled and plan.first_run != due:
             raise ToolInputError("the saved firing does not match the fixed expression", {})
     except (ToolInputError, ValueError, OverflowError, OSError) as exc:
-        prior = record.last_status + "; " if record.last_status.startswith("switched off:") else "switched off: "
-        return cron, f"{prior}edit the random cron expression: {exc}"
+        # An unreadable command is said anew at every read of the row, so its words are not kept in it: they would stay
+        # after the owner gave the schedule a new command.
+        stopped = record.last_status.startswith("switched off:") and not command_unreadable(record)
+        prior = record.last_status + "; " if stopped else "switched off: "
+        reason = exc.message if isinstance(exc, ToolInputError) else str(exc)
+        return cron, f"{prior}edit the random cron expression: {reason}"
     return fixed, None
 
 
@@ -73,5 +77,5 @@ async def stabilize_crons(
     store: Store, records: list[ScheduleRecord], fallback: ZoneInfo, minimum: int, now: float
 ) -> None:
     for record in records:
-        if record.cron is not None and has_random_field(record.cron) and not command_unreadable(record):
+        if record.cron is not None and has_random_field(record.cron):
             await store.stabilize_schedule_cron(record.id, lambda current: _resolution(current, fallback, minimum, now))
