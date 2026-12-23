@@ -66,6 +66,7 @@ struct AgentsHome: View {
                     ) {
                         if let orderProblem {
                             FailureBanner(failure: orderProblem, retry: nil)
+                                .padding([.top, .horizontal], Space.xs)
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("agents.workOrders.failure")
                         }

@@ -98,9 +98,7 @@ struct BrowserSettingsPage: View {
                     ListRow(systemImage: "person.crop.circle", title: profileWords(profile), description: nil,
                             accessory: settings.profile == profile.name ? .detail(String(localized: "In use", comment: "Browser: the profile in use")) : .none)
                 }
-                // The group draws its own chevron at its edge: it stands where the other rows' chevrons do.
-                .tint(Tone.glyph)
-                .padding(.trailing, Space.groupedGutter)
+                .disclosureGroupStyle(DetailFoldStyle())
             }
             Button { name = ""; adding = true } label: {
                 ListRow(systemImage: "plus", title: String(localized: "Add profile", comment: "Browser: adds a profile"),

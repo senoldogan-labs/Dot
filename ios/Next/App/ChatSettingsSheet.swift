@@ -70,7 +70,7 @@ struct ChatSettingsSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Tone.sheet)
-            .safeAreaInset(edge: .bottom) { ModelSearchBar(query: $query, scope: .composer($lane)) }
+            .safeAreaInset(edge: .bottom) { ModelSearchBar(query: $query, scope: .composer($lane)).modifier(FloatingFootGround(ground: Tone.sheet)) }
             .navigationTitle(String(localized: "Chat settings", comment: "Title of the chat's settings sheet: model, reasoning, approvals"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

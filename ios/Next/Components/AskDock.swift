@@ -36,6 +36,9 @@ enum AskDockPlacement: ViewModifier {
 /// The ask dock (plan §13 B1, §20): one bounded, collapsible panel in the composer's place with every ask waiting, a
 /// count, a stable order and Previous/Next; approvals, questions, hand-offs and secrets share it. Stop stays in it
 /// while the run can be stopped. The composer's draft lives on beneath it, untouched.
+///
+/// The dock stands on the screen's foot, so what must not move under the thumb is in its last row (item 3967): the
+/// arrows, Skip and Submit. Above them the dock is as tall as the ask it shows, never as tall as the tallest one.
 struct AskDock: View {
     let entries: [DockEntry]
     /// Who the chat is with (Dot, an agent): a step on a known service is asked for by name.
@@ -51,7 +54,7 @@ struct AskDock: View {
     /// The asks' scroll: back at the top whenever the shown ask changes (paging, or an answered ask leaving), so that a
     /// short ask never shows from where a tall one was scrolled to.
     @State private var scroll: ScrollPosition = ScrollPosition(edge: .top)
-    /// The height of the tallest ask, once laid out; the dock's scroll takes no more than that.
+    /// The height of the ask shown, once laid out; the dock's scroll takes no more than that.
     @State private var askHeight: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
@@ -59,7 +62,8 @@ struct AskDock: View {
     private var submittable: [(ask: Ask, answer: String)] { submittedAnswers(entries, drafts: drafts) }
     /// The questions still to answer: Submit sends them together once each has an answer (item 2001).
     private var openQuestions: Int { entries.filter { $0.ask.kind == .question && $0.phase.answerable }.count }
-    private var showsQuestion: Bool { entries.indices.contains(index) && entries[index].ask.kind == .question }
+    /// The question the dock shows; `nil` while it shows another kind of ask.
+    private var question: DockEntry? { entries.indices.contains(index) && entries[index].ask.kind == .question ? entries[index] : nil }
 
     private var index: Int {
         guard let current, let at = entries.firstIndex(where: { $0.id == current }) else { return 0 }
@@ -71,9 +75,7 @@ struct AskDock: View {
             header
             if !folded, entries.indices.contains(index) {
                 ScrollView {
-                    // Every ask is laid out, the shown one alone visible: the dock takes the tallest one's height, so
-                    // that its header and Previous/Next stay where they are while the owner pages (a dock that shrank
-                    // to a short page moved its arrows from under the finger).
+                    // Every ask stays laid out, what was typed in it with it; the shown one alone takes room.
                     ZStack(alignment: .topLeading) {
                         ForEach(entries) { entry in
                             let shown: Bool = entry.id == entries[index].id
@@ -81,6 +83,7 @@ struct AskDock: View {
                                 entry: entry, actor: actor, allowAll: allowAllGroup(shown: entry, entries: entries), actions: actions,
                                 draft: Binding(get: { drafts[entry.id] ?? .empty }, set: { drafts[entry.id] = $0 })
                             )
+                            .frame(height: shown ? nil : 0, alignment: .top)
                             .opacity(shown ? 1 : 0)
                             .allowsHitTesting(shown)
                             .accessibilityHidden(!shown)
@@ -96,34 +99,14 @@ struct AskDock: View {
                 .frame(maxHeight: min(dynamicTypeSize.isAccessibilitySize ? 560 : 420, askHeight ?? .infinity))
                 .fixedSize(horizontal: false, vertical: askHeight == nil)
             }
-            if showsQuestion, !folded {
-                // One Submit for every question answered (§21), ink when there is something to send.
-                Button {
-                    for (ask, answer) in submittable { actions.decide(ask, true, answer, false) }
-                } label: {
-                    Text(
-                        openQuestions > 1
-                            ? String(localized: "Submit answers", comment: "Ask dock: sends the answers of every question at once")
-                            : String(localized: "Submit answer", comment: "Ask dock: sends the answer of the question")
-                    )
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                // Every question answered first (item 2001): one Submit sends them all, none is left behind unanswered.
-                .disabled(submittable.isEmpty || submittable.count < openQuestions)
-                .accessibilityIdentifier("ask.submit")
-            }
-            if let stop = actions.stop, !folded {
-                Button(action: stop) {
-                    AppLabel(String(localized: "Stop", comment: "Composer and ask dock: stops the run at work"), systemImage: "stop.fill", textStyle: .body).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(DestructiveButtonStyle())
-                    .accessibilityHint(String(localized: "Stops the whole task", comment: "VoiceOver hint of Stop: stops the whole task (ask dock and composer)"))
+            if !folded {
+                if question != nil || entries.count > 1 { foot }
+                // Beside the arrows where a question's Skip and Submit do not stand there, else on a line of its own.
+                if let stop = actions.stop, !stopsInFoot { stopButton(stop, wide: .infinity) }
             }
         }
         .padding(Space.m)
         .modifier(placement)
-        .overlay(alignment: .top) { Capsule().fill(Tone.warn).frame(width: 36, height: 3).padding(.top, 5).accessibilityHidden(true) }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: folded)
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: index)
         .onChange(of: entries.indices.contains(index) ? entries[index].id : nil) { scroll.scrollTo(edge: .top) }
@@ -140,70 +123,128 @@ struct AskDock: View {
         .accessibilityIdentifier("ask.dock")
     }
 
-    /// The owner's shot (§21): a quiet uppercase eyebrow with the controls at the trailing edge, then a bold title while a
-    /// question shows. Any other card carries its one heading in the card itself (item 3586).
-    @ViewBuilder private var header: some View {
-        let eyebrow: some View = Text(String(localized: "User input needed", comment: "Ask dock header: Dot waits for the owner's answer"))
-            .dotRole(.sectionHeader).foregroundStyle(Tone.tertiary)
-        if dynamicTypeSize.isAccessibilitySize {
-            // At the accessibility sizes the words stand on their own lines, the controls under them.
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                eyebrow
-                headerTitle
-                controlsRow
+    /// One quiet line over the ask (item 3967): that Dot waits, and what a question is about. The ask's own words are the
+    /// dock's one heading, so the head carries none.
+    private var header: some View {
+        HStack(spacing: Space.xs) {
+            Text(String(localized: "User input needed", comment: "Ask dock header: Dot waits for the owner's answer"))
+                .foregroundStyle(Tone.warn).fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
+            if !folded, let topic = question?.ask.topic, !topic.isEmpty, !dynamicTypeSize.isAccessibilitySize {
+                Text(topic).foregroundStyle(Tone.secondary).lineLimit(1)
             }
-        } else {
-            // The title has the card's whole width under the row: beside the count and the arrows it was cut.
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: Space.xs) {
-                    eyebrow
-                    Spacer(minLength: 0)
-                    controlsRow
-                }
-                if !folded { headerTitle }
-            }
+            Spacer(minLength: 0)
+            if folded, entries.count > 1 { count }
+            foldButton
         }
+        .textRole(.label).fontWeight(.medium)
     }
 
-    /// The dock's one heading while a question shows (item 3586): an approval, secret or hand-off titles itself in its
-    /// own card above, never a second time in the dock's head.
-    @ViewBuilder private var headerTitle: some View {
-        if showsQuestion {
-            Text(String(localized: "Fill in the pending answers", comment: "Ask dock title while a question shows"))
-                .dotRole(.sheetTitle).foregroundStyle(Tone.text).fixedSize(horizontal: false, vertical: true)
+    private var count: some View {
+        Text(String(localized: "\(index + 1) / \(entries.count)", comment: "Ask dock: which ask is shown, \"1 / 3\"; the arguments are its place and the count"))
+            .textRole(.label).foregroundStyle(Tone.secondary).tabularNumbers().lineLimit(1).fixedSize()
+    }
+
+    /// The dock's last row: the arrows with the count between them, then what answers a question. At the accessibility
+    /// sizes each stands on a line of its own.
+    @ViewBuilder private var foot: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                if let question { submit; skip(question.ask) }
+                if entries.count > 1 { pager }
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.xs) {
+                    if entries.count > 1 { pager }
+                    Spacer(minLength: 0)
+                    if let question {
+                        skip(question.ask)
+                        submit
+                    } else if let stop = actions.stop {
+                        stopButton(stop, wide: nil)
+                    }
+                }
+                // A small phone, or longer words: the arrows and Skip share a line, Submit takes the one under it.
+                VStack(alignment: .trailing, spacing: Space.xs) {
+                    HStack(spacing: Space.xs) {
+                        if entries.count > 1 { pager }
+                        Spacer(minLength: 0)
+                        if let question { skip(question.ask) } else if let stop = actions.stop { stopButton(stop, wide: nil) }
+                    }
+                    if question != nil { submit }
+                }
+            }
         }
     }
 
     // Each control takes the touch on its whole 44 pt frame: a plain button is hit only where its glyph draws, so Next
     // and Previous were an 8.7 × 15 pt chevron whose middle (where a tap at its centre lands) draws nothing.
-    private var controlsRow: some View {
-        HStack(spacing: Space.xs) {
-            if entries.count > 1 {
-                Text(String(localized: "\(index + 1) / \(entries.count)", comment: "Ask dock: which ask is shown, \"1 / 3\"; the arguments are its place and the count"))
-                    .textRole(.label).foregroundStyle(Tone.secondary).tabularNumbers().lineLimit(1).fixedSize()
-            }
-            if dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            if entries.count > 1, !folded {
-                Button { move(-1) } label: { Symbol(name: "chevron.left", context: .toolbar).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).disabled(index == 0)
-                    .accessibilityLabel(String(localized: "Previous ask", comment: "Ask dock: shows the ask before"))
-                Button { move(1) } label: { Symbol(name: "chevron.right", context: .toolbar).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).disabled(index >= entries.count - 1)
-                    .accessibilityLabel(String(localized: "Next ask", comment: "Ask dock: shows the ask after"))
-            }
-            Button { folded.toggle() } label: {
-                HStack(spacing: 0) {
-                    if folded {
-                        Text(String(localized: "Answer", comment: "Agents: answer a work order")).textRole(.label).foregroundStyle(Tone.action)
-                    }
-                    Symbol(name: "chevron.down", context: .toolbar).rotationEffect(.degrees(folded ? 180 : 0)).frame(width: Metric.hit, height: Metric.hit)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(folded ? String(localized: "Show what Dot asked", comment: "Ask dock: unfolds it") : String(localized: "Fold what Dot asked", comment: "Ask dock: folds it to its header"))
+    private var pager: some View {
+        HStack(spacing: 0) {
+            Button { move(-1) } label: { Symbol(name: "chevron.left", context: .toolbar).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle()) }
+                .buttonStyle(.plain).disabled(index == 0).opacity(index == 0 ? 0.35 : 1)
+                .accessibilityLabel(String(localized: "Previous ask", comment: "Ask dock: shows the ask before"))
+            count
+            Button { move(1) } label: { Symbol(name: "chevron.right", context: .toolbar).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle()) }
+                .buttonStyle(.plain).disabled(index >= entries.count - 1).opacity(index >= entries.count - 1 ? 0.35 : 1)
+                .accessibilityLabel(String(localized: "Next ask", comment: "Ask dock: shows the ask after"))
         }
         .foregroundStyle(Tone.secondary)
+        .padding(.leading, -Space.s)
+    }
+
+    private var stopsInFoot: Bool { question == nil && entries.count > 1 && !dynamicTypeSize.isAccessibilitySize }
+
+    private func stopButton(_ stop: @escaping () -> Void, wide: CGFloat?) -> some View {
+        Button(action: stop) {
+            AppLabel(String(localized: "Stop", comment: "Composer and ask dock: stops the run at work"), systemImage: "stop.fill", textStyle: .body).frame(maxWidth: wide)
+        }
+        .buttonStyle(DestructiveButtonStyle())
+        .accessibilityHint(String(localized: "Stops the whole task", comment: "VoiceOver hint of Stop: stops the whole task (ask dock and composer)"))
+    }
+
+    /// Lets the question shown go without an answer.
+    private func skip(_ ask: Ask) -> some View {
+        Button(String(localized: "Skip", comment: "Ask dock: skips a question or a kept step")) { actions.decide(ask, false, "", false) }
+            .textRole(.body).fontWeight(.medium).foregroundStyle(Tone.secondary)
+            .padding(.horizontal, Space.xs)
+            .frame(minHeight: Metric.hit).contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "Skip this question", comment: "Ask dock: skips one question without an answer"))
+            .accessibilityIdentifier("ask.skip")
+    }
+
+    /// One Submit for every question answered (§21), ink when there is something to send.
+    private var submit: some View {
+        Button {
+            for (ask, answer) in submittable { actions.decide(ask, true, answer, false) }
+        } label: {
+            Text(
+                openQuestions > 1
+                    ? String(localized: "Submit answers", comment: "Ask dock: sends the answers of every question at once")
+                    : String(localized: "Submit answer", comment: "Ask dock: sends the answer of the question")
+            )
+            .lineLimit(1)
+        }
+        .buttonStyle(PrimaryButtonStyle())
+        // Every question answered first (item 2001): one Submit sends them all, none is left behind unanswered.
+        .disabled(submittable.isEmpty || submittable.count < openQuestions)
+        .accessibilityIdentifier("ask.submit")
+    }
+
+    private var foldButton: some View {
+        Button { folded.toggle() } label: {
+            HStack(spacing: 0) {
+                if folded {
+                    Text(String(localized: "Answer", comment: "Agents: answer a work order")).textRole(.label).foregroundStyle(Tone.action)
+                }
+                Symbol(name: "chevron.down", context: .toolbar).rotationEffect(.degrees(folded ? 180 : 0)).frame(width: Metric.hit, height: Metric.hit)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Tone.secondary)
+        .accessibilityLabel(folded ? String(localized: "Show what Dot asked", comment: "Ask dock: unfolds it") : String(localized: "Fold what Dot asked", comment: "Ask dock: folds it to its header"))
     }
 
     private func move(_ step: Int) {
@@ -238,11 +279,12 @@ struct AskCard: View {
         VStack(alignment: .leading, spacing: Space.s) {
             if let service = ask.service {
                 serviceHead(service)
-            } else {
+            } else if ask.kind != .question || ask.fromHelper {
                 kindHead
             }
             if !ask.text.isEmpty {
-                Text(ask.text).textRole(.body).foregroundStyle(ask.service == nil ? Tone.text : Tone.secondary).textSelection(.enabled)
+                // A question is the dock's heading; any other ask's words follow the heading of its kind (item 3967).
+                Text(ask.text).textRole(ask.kind == .question ? .headline : .body).foregroundStyle(ask.service == nil ? Tone.text : Tone.secondary).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !ask.why.isEmpty {
@@ -287,10 +329,7 @@ struct AskCard: View {
 
     private var kindHead: some View {
         HStack(spacing: Space.xs) {
-            // A question's topic label (§21), else what kind of ask it is.
-            Text(ask.kind == .question ? ask.topic : askTitle(ask)).textRole(.label).fontWeight(.semibold)
-                .textCase(ask.kind == .question ? .uppercase : nil).tracking(ask.kind == .question ? 1.2 : 0)
-                .foregroundStyle(ask.kind == .question ? Tone.tertiary : Tone.warn)
+            Text(askTitle(ask)).textRole(.headline).foregroundStyle(Tone.text)
             if ask.fromHelper {
                 Text(String(localized: "· a helper asks", comment: "Ask dock: the ask is a helper's")).textRole(.label).foregroundStyle(Tone.secondary)
             }
@@ -355,7 +394,7 @@ struct AskCard: View {
     }
 
     /// A question as the owner's shot (§21): the full question, each choice a tonal card with its bold label (the
-    /// recommended first, "(Recommended)") and its description, the field for an own answer; Submit is the dock's.
+    /// recommended first, "(Recommended)") and its description, the field for an own answer; Skip and Submit are the dock's.
     private var question: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             if ask.multiple {
@@ -402,8 +441,6 @@ struct AskCard: View {
             .textRole(.body).lineLimit(1...5).padding(Space.m).background(Tone.nested, in: rounded(Radius.inner))
             .accessibilityIdentifier("ask.written")
             .accessibilityLabel(String(localized: "Your answer", comment: "Ask dock: the field of a question's answer"))
-            Button(String(localized: "Skip this question", comment: "Ask dock: skips one question without an answer")) { actions.decide(ask, false, "", false) }
-                .textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary).frame(minHeight: Metric.hit)
         }
     }
 

@@ -562,9 +562,6 @@ struct ChatScreen: View {
                 model.galleryShow = nil
             }
             .task(id: galleryFocus) { if let item = galleryFocus { await focusGallery(item) } }
-            // The debug scene of a recovery keeps its toast standing: a slow run's first look at it comes more than
-            // 4 s after the launch (item 3893).
-            .toastHost($toast, seconds: showsRecoveredWords ? 60 : 4) { _ in }
             // The queue sheet, while it is up, says them itself: this toast would stand under it.
             .onChange(of: model.refusedDoings(in: thread), initial: true) { _, refused in
                 if panel != .queue, let said = model.tellRefused(refused) { toast = said }
@@ -909,6 +906,10 @@ struct ChatScreen: View {
             pinned: $pinned, isCovered: isCovered, left: { model.leftSight(thread) }, cameBack: { model.cameInSight(thread) }))
         // Before the bars, so that the fade reaches the transcript alone.
         .modifier(EndsUnderHead(line: clearance > 0 ? headEnds : 0))
+        // Inside the inset of the composer, so that a toast stands over it and never on the words being written (item 3967).
+        // The debug scene of a recovery keeps its toast standing: a slow run's first look at it comes more than 4 s after
+        // the launch (item 3893).
+        .toastHost($toast, seconds: showsRecoveredWords ? 60 : 4) { _ in }
         .safeAreaInset(edge: .bottom) { bottom(items) }
         // A bar, not an inset (item 3570): the scroll-edge effect extends under a `safeAreaBar`, so the hard
         // edge's band covers the header's mascot head where it hangs below the navigation bar (`headerClearance`)

@@ -18,13 +18,13 @@ struct ShownChartCard: View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                 Text(chart.title)
-                    .dotRole(.cardTitle).foregroundStyle(Tone.text)
+                    .textRole(.headline).foregroundStyle(Tone.text)
                     .fixedSize(horizontal: false, vertical: true)
                 ExperimentalBadge()
             }
             if let axes {
                 Text(axes)
-                    .dotRole(.cardMeta).foregroundStyle(Tone.secondary)
+                    .textRole(.footnote).foregroundStyle(Tone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ChartPlot(chart: chart, points: points)

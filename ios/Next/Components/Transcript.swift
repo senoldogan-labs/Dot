@@ -247,15 +247,14 @@ struct CodeBlock: View {
                     AppLabel(showsCopied ? String(localized: "Copied", comment: "Code block header after a copy") : String(localized: "Copy", comment: "Code block header button that copies the code"), systemImage: showsCopied ? "checkmark" : "doc.on.doc", textStyle: .caption)
                         .textRole(.caption).fontWeight(.medium)
                         .foregroundStyle(Tone.secondary)
-                        .frame(minWidth: Metric.hit, minHeight: Metric.hit)
+                        .frame(minWidth: Metric.hit, minHeight: Metric.hit, alignment: .trailing)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .haptic(.light, trigger: copied)
                 .accessibilityLabel(showsCopied ? String(localized: "Copied", comment: "Code block header after a copy") : String(localized: "Copy code", comment: "VoiceOver: the code block's copy button"))
             }
-            .padding(.leading, Space.m)
-            .padding(.trailing, Space.xxs)
+            .padding(.horizontal, Space.m)
             .frame(minHeight: 32)
             if wordBreak {
                 codeText.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)

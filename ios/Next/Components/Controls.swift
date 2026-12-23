@@ -62,6 +62,78 @@ struct DestructiveButtonStyle: ButtonStyle {
     }
 }
 
+/// A quiet action of a card (item 3967): a short word on a small capsule, drawn 34 pt tall on a 44 pt
+/// target. Several stand side by side in a `WrappingRow`.
+struct ChipButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .textRole(.footnote).fontWeight(.medium)
+            .foregroundStyle(isEnabled ? Tone.text : Tone.tertiary)
+            .padding(.horizontal, Space.m)
+            .frame(minHeight: 34)
+            .background(Tone.nested, in: Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .frame(minHeight: Metric.hit)
+            .contentShape(Rectangle())
+    }
+}
+
+/// The ground of a search bar that floats over a list's foot (item 3967): what scrolls under the bar fades into the
+/// page before it gets there, so no words show through the glass or between the bar and the edge.
+struct FloatingFootGround: ViewModifier {
+    let ground: Color
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.top, Space.xl)
+            .background {
+                LinearGradient(
+                    stops: [.init(color: ground.opacity(0), location: 0), .init(color: ground.opacity(0.94), location: 0.42), .init(color: ground, location: 1)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+            }
+    }
+}
+
+/// Its views side by side at their own widths, going on in a next line where one no longer fits (item 3967).
+struct WrappingRow: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let placed: [CGRect] = frames(subviews, width: proposal.width ?? .infinity)
+        return CGSize(width: placed.map(\.maxX).max() ?? 0, height: placed.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(subviews, width: bounds.width)) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func frames(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
+        var placed: [CGRect] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var line: CGFloat = 0
+        for subview in subviews {
+            let size: CGSize = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if x > 0, x + size.width > width {
+                x = 0
+                y += line
+                line = 0
+            }
+            placed.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            x += size.width + spacing
+            line = max(line, size.height)
+        }
+        return placed
+    }
+}
+
 /// What a small control answers to, and what VoiceOver outlines: its bounds grown evenly to 44 by 44 pt (item 3895).
 /// Given to `contentShape`, it moves nothing that is drawn.
 struct HitArea: Shape {

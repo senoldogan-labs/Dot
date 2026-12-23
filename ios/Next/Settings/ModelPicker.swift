@@ -89,7 +89,7 @@ struct ModelPickerSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Tone.sheet)
-            .safeAreaInset(edge: .bottom) { ModelSearchBar(query: $query, scope: .groups($filter)) }
+            .safeAreaInset(edge: .bottom) { ModelSearchBar(query: $query, scope: .groups($filter)).modifier(FloatingFootGround(ground: Tone.sheet)) }
             .navigationTitle(pick.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

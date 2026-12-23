@@ -18,6 +18,8 @@ struct ListRow: View {
     let title: String
     let description: String?
     let accessory: RowAccessory
+    /// Every glyph stands in one width, a wider one centred over it, so that the titles under each other start on one line (item 3967).
+    @ScaledMetric(relativeTo: .body) private var iconSlot: CGFloat = Metric.iconSlot
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @Environment(\.listDensity) private var density: ListDensity
 
@@ -27,7 +29,7 @@ struct ListRow: View {
             if let systemImage {
                 Symbol(name: systemImage, context: .row)
                     .foregroundStyle(Tone.text)
-                    .frame(minWidth: Metric.iconSlot)
+                    .frame(width: iconSlot)
             }
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: Space.xxs) {
@@ -210,10 +212,11 @@ struct ExperimentalBadge: View {
     var body: some View {
         Text(Self.label)
             .textRole(.caption).fontWeight(.medium)
-            .foregroundStyle(Tone.warn)
+            // Quiet (item 3967): it says how far a feature is proven, it asks nothing of the owner as amber does.
+            .foregroundStyle(Tone.secondary)
             .padding(.horizontal, Space.xs)
             .padding(.vertical, 1)
-            .background(Tone.attentionFill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(Tone.nested, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .accessibilityLabel(String(localized: "Experimental: not yet proven, it may not work as described", comment: "VoiceOver: the Experimental badge"))
             .accessibilityIdentifier("experimental.badge")
     }
@@ -265,6 +268,7 @@ struct ToggleRow: View {
     @Binding var isOn: Bool
     let footnote: String?
     var experimental: Bool = false
+    @ScaledMetric(relativeTo: .body) private var iconSlot: CGFloat = Metric.iconSlot
     @Environment(\.listDensity) private var density: ListDensity
 
     var body: some View {
@@ -284,7 +288,7 @@ struct ToggleRow: View {
             HStack(spacing: Space.s) {
                 if let systemImage {
                     Symbol(name: systemImage, context: .row).foregroundStyle(Tone.text)
-                        .frame(minWidth: Metric.iconSlot)
+                        .frame(width: iconSlot)
                 }
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(title).textRole(.body).foregroundStyle(Tone.text)

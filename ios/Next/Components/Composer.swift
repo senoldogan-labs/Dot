@@ -693,8 +693,8 @@ extension ComposerView {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.xs) {
                         ForEach(sections) { section in
-                            Text(pickerHeader(section.kind)).dotRole(.sectionHeader)
-                                .foregroundStyle(Tone.tertiary).padding(.horizontal, Space.m).padding(.top, Space.xs)
+                            Text(pickerHeader(section.kind)).textRole(.label).fontWeight(.medium)
+                                .foregroundStyle(Tone.secondary).padding(.horizontal, Space.m).padding(.top, Space.xs)
                                 .accessibilityAddTraits(.isHeader)
                             ForEach(section.items) { item in
                                 Button { pickSuggestion(item) } label: {
