@@ -126,6 +126,15 @@ async def _changed(frames: AsyncIterator[Frame], thread_id: str) -> dict[str, ob
     raise AssertionError("the stream ended")
 
 
+async def _changed_after(frames: AsyncIterator[Frame], thread_id: str, revision: int) -> dict[str, object]:
+    """The data of the first ``thread_changed`` of the chat past ``revision``. The daemon looks for moved chats once a
+    beat, so a stream just opened may first hear of a change the chat's view already held (item 3956)."""
+    while True:
+        change: dict[str, object] = await _changed(frames, thread_id)
+        if int(change["revision"]) > revision:  # type: ignore[call-overload]  # JSON
+            return change
+
+
 def _rename_elsewhere(database: Path, thread_id: str) -> None:
     """A write of another process (a dotx command): a connection of its own, no store, no bus."""
     connection: sqlite3.Connection = sqlite3.connect(database, timeout=10)
@@ -195,8 +204,8 @@ async def test_a_chats_view_holds_its_state_at_a_revision_that_every_writer_move
             newest: int = await store.newest_thread_revision()
             assert (opened.kind, opened.event.data) == ("synchronized", {"revision": newest, "runs": {}})
             assert (await http.patch(f"/api/threads/{chat.id}", json={"title": "Renamed"})).status_code == 204
-            renamed: dict[str, object] = await _changed(frames, chat.id)
-            assert int(renamed["revision"]) > first and renamed["deleted"] is False  # type: ignore[call-overload]
+            renamed: dict[str, object] = await _changed_after(frames, chat.id, first)
+            assert renamed["deleted"] is False
             assert (await http.patch(f"/api/threads/{chat.id}", json={"pinned": True})).status_code == 204
             pinned: dict[str, object] = await _changed(frames, chat.id)
             assert int(pinned["revision"]) > int(renamed["revision"])  # type: ignore[call-overload]
