@@ -57,7 +57,8 @@ on, and the step offers it as **Turn on secure connections**, then Set up again.
 daemon answers to it from its next start, and **Restart Dot** starts it again once you say yes, and says when runs
 going on would stop with it (`GET /api/phone` reads the state). The card's switch **Keep this Mac awake while it
 charges** (`[server] keep_awake`, `POST /api/phone/awake`) has the daemon hold macOS's `/usr/bin/caffeinate -s`, which
-keeps the Mac from sleeping on power while the daemon runs; a closed lid still puts a MacBook to sleep. Under it, **Set
+keeps the Mac from sleeping on power while the daemon runs; a closed lid still puts a MacBook to sleep, and when that
+stops a task the phone is told *Your Mac is going to sleep* (item 3934). Under it, **Set
 up a phone** has the phone's four steps (install Tailscale on it, open Dot in Safari, add it to the home screen, sign in
 with a code) beside one QR code that a choice, **Tailscale app** or **Open Dot**, sets to Tailscale's download page for
 the phone or, once Dot answers to its name, to its address (also there to type, or to **Copy**), both made by macOS's

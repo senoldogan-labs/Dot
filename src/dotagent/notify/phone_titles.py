@@ -38,6 +38,7 @@ _AS_SAID: frozenset[str] = frozenset(
         "The plugin scout cannot read GitHub: renew the token",
         "The plugin scout's night failed",
         "Wrong sign-in codes were tried",
+        "Your Mac is going to sleep",
         "Your Mac's disk is nearly full",
     }
 )

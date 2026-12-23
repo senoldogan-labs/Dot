@@ -10,7 +10,7 @@ import socket
 import sqlite3
 import stat
 import time
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Iterator, Sequence
 from contextlib import AsyncExitStack
 from functools import partial
 from pathlib import Path
@@ -51,8 +51,11 @@ from dotagent.notify.needs_you import needs_you_count
 from dotagent.notify.owner import tell_owner
 from dotagent.notify.private_preview import PreviewKeys
 from dotagent.notify.push import PUSH_KINDS, watch_pushes
+from dotagent.notify.sleeping import GIVE_UP_S, SEND_S, on_loop, tell_sleeping
 from dotagent.notify.tell_ledger import TELL_SOURCE_KINDS, watch_tells
 from dotagent.oauth.accounts import keep_revoking
+from dotagent.platform.capabilities import detect_capabilities
+from dotagent.platform.sleep import SleepListener
 from dotagent.proactive.defaults import give_defaults_safely
 from dotagent.proactive.watching import emergency_stop_engaged, watch_loop, watcher_due_by
 from dotagent.runtime import Runtime, build_runtime, close_runtime, reconcile_shell_startup
@@ -513,7 +516,20 @@ def _start_state_watches(cleanup: AsyncExitStack, runtime: Runtime, manager: Run
         _keep_task(cleanup, space, _log_space_end)
 
 
-def _start_work_watches(
+async def _hear_sleep(cleanup: AsyncExitStack, runtime: Runtime, manager: RunManager) -> None:
+    """Tell the owner when the Mac goes to sleep while tasks run (item 3934), on a Mac."""
+    if not detect_capabilities().keep_awake:
+        return
+    tell: Callable[[], Coroutine[None, None, None]] = partial(
+        tell_sleeping, runtime.bus, manager.active_run_ids, SEND_S
+    )
+    listener: SleepListener = SleepListener(on_loop(asyncio.get_running_loop(), tell, GIVE_UP_S))
+    if not await asyncio.to_thread(listener.start):
+        log.error("sleep_messages_not_heard")
+    cleanup.push_async_callback(asyncio.to_thread, listener.stop)
+
+
+async def _start_work_watches(
     cleanup: AsyncExitStack,
     runtime: Runtime,
     manager: RunManager,
@@ -521,7 +537,9 @@ def _start_work_watches(
     config: AppConfig,
     stopping: asyncio.Event,
 ) -> None:
-    """Hold the Mac awake around work and run proactive watchers when enabled (items 1671 and 571)."""
+    """Hold the Mac awake around work, hear when it goes to sleep all the same, and run proactive watchers when enabled
+    (items 1671, 3934 and 571)."""
+    await _hear_sleep(cleanup, runtime, manager)
     if config.daemon.keep_awake:
         awake_task: asyncio.Task[None] = asyncio.create_task(
             keep_awake_while_working(
@@ -639,7 +657,7 @@ async def run_daemon(config: AppConfig) -> int:
             deploy_check: asyncio.Task[None] = asyncio.create_task(_check_deploy(runtime, manager), name="deploy-check")
             deploy_check.add_done_callback(_log_deploy_check_end)
             cleanup.push_async_callback(_cancelled, deploy_check)
-            _start_work_watches(cleanup, runtime, manager, scheduler, config, stopping)
+            await _start_work_watches(cleanup, runtime, manager, scheduler, config, stopping)
             # The models' prices (item 1856), fetched once a day from the public price list, for the estimates in
             # dollars.
             pricing: asyncio.Task[None] = asyncio.create_task(keep_prices(runtime.prices, stopping), name="prices")
