@@ -70,6 +70,14 @@ def test_the_kept_documents_hold_a_budget_of_characters(monkeypatch: pytest.Monk
     assert within_budget(whole, 100) is whole
 
 
+def test_a_run_that_reads_fifty_pages_can_still_go_on_with_the_first() -> None:
+    """Item 3959: a run read 48 pages, then asked for the next part of each; all but the last eight were gone."""
+    kept: ReadDocuments = ReadDocuments()
+    for number in range(50):
+        kept.keep(f"{_URL}/{number}", _read(f"{_URL}/{number}", "text"))
+    assert kept.held(f"{_URL}/0") is not None
+
+
 def test_a_cut_text_is_said_and_the_title_and_address_come_out_of_the_part() -> None:
     address: str = f"{_URL}?{'q' * 5000}"
     readable: ReadableText = ReadableText(title="T" * 5000, description="D" * 400, text="word " * 4000, text_cut=True)

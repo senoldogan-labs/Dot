@@ -133,7 +133,10 @@ def test_walk_pure_helpers_classify_open_errors_order_skip_and_cap_entries(tmp_p
     target: Path = tmp_path / "notes"
     no_file: OSError = FileNotFoundError(errno.ENOENT, "No such file", str(target))
     missing: ToolExecutionError = files._list_open_error(target, no_file, root_is_link=False, parent_is_link=False)
-    assert (missing.message, missing.context) == ("path does not exist", {"path": str(target)})
+    assert (missing.message, missing.context) == (
+        "path does not exist",
+        {"path": str(target), "nearest_existing_folder": str(tmp_path)},
+    )
     loop: OSError = OSError(errno.ELOOP, "Too many levels of symbolic links")
     moved: ToolExecutionError = files._list_open_error(target, loop, root_is_link=False, parent_is_link=True)
     assert "is a link now" in moved.message and moved.context["path"] == str(target)
@@ -186,7 +189,8 @@ def test_search_files_pure_helpers_build_args_format_matches_and_classify_errors
     missing_stderr: str = f"rg: {target}: No such file or directory (os error 2)\n"
     missing_err: Exception = files._search_rg_error(2, missing_stderr, "needle", target)
     assert isinstance(missing_err, ToolExecutionError)
-    assert (missing_err.message, missing_err.context) == ("path does not exist", {"path": str(target)})
+    assert (missing_err.message, missing_err.context) == ("path does not exist", files.missing_path(target))
+    assert files.missing_path(tmp_path / "gone" / "a.py")["nearest_existing_folder"] == str(tmp_path)
     syntax_err: Exception = files._search_rg_error(2, "rg: regex parse error:\nerror: unclosed group\n", "(", target)
     assert isinstance(syntax_err, ToolInputError) and "unclosed group" in syntax_err.message
     literal_stderr: str = 'rg: the literal "\\n" is not allowed in a regex\n'

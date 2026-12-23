@@ -31,6 +31,8 @@ from dotagent.claude_code.models import (
 from dotagent.claude_code.renew import Renewal, seeded
 from dotagent.claude_code.run import (
     LOADED_TOOLS,
+    LOOKED_UP_CORE,
+    REVIEW_LOADED,
     answered_all,
     claude_argv,
     claude_env,
@@ -96,6 +98,7 @@ from dotagent.opencode.bridge import Door, new_door
 from dotagent.opencode.run import meanwhile
 from dotagent.store.models import RunPicks, RunRecord
 from dotagent.tools.base import ToolResult, ok
+from dotagent.tools.groups import CORE_GROUP, group_of
 from dotagent.tools.shell import build_shell_tool
 
 DOOR: str = "dot_1a2b3c4d"
@@ -233,7 +236,7 @@ def test_schedule_delete_is_in_the_prompt_from_the_start() -> None:
     called it not looked up with ``id`` for its ``schedule_id`` (7 of 30 calls on the owner's Mac), each refused and
     sent again; its definition is in the prompt from the start."""
     assert "schedule_delete" in LOADED_TOOLS
-    assert loaded_tools(["schedule_delete", "schedule_create", "schedule_watch"]) == {"schedule_delete"}
+    assert loaded_tools(["schedule_delete", "schedule_create", "schedule_watch"], "ui") == {"schedule_delete"}
 
 
 def test_the_core_tools_are_in_the_prompt_whole_and_the_others_are_looked_up() -> None:
@@ -241,7 +244,17 @@ def test_the_core_tools_are_in_the_prompt_whole_and_the_others_are_looked_up() -
     Dot's own loop); their definitions are in the prompt from the start, as Dot's own loop gives the core group, and a
     tool of another group is still looked up."""
     names: list[str] = ["delegate", "notify", "memory", "finish", "browser_open", "terminal_open", "mcp__notes__x"]
-    assert loaded_tools(names) == {"delegate", "notify", "memory", "finish", "terminal_open"}
+    assert loaded_tools(names, "ui") == {"delegate", "notify", "memory", "finish", "terminal_open"}
+
+
+def test_rare_core_tools_are_looked_up_and_a_review_starts_with_the_tools_that_read() -> None:
+    """Item 3957: a core tool almost no run calls is not sent with every step, and a code review starts with the five
+    tools that make nearly all of its calls; every other tool stays on its door, to be looked up."""
+    names: list[str] = [*LOOKED_UP_CORE, *REVIEW_LOADED, "shell", "delegate", "wait_until"]
+    assert all(group_of(name) == CORE_GROUP and door_tool(name, False) for name in LOOKED_UP_CORE | REVIEW_LOADED)
+    assert loaded_tools(names, "ui") == {*REVIEW_LOADED, "shell", "delegate", "wait_until"}
+    assert loaded_tools(names, "review") == REVIEW_LOADED
+    assert loaded_tools(["shell", "finish"], "review") == {"finish"}
 
 
 def test_the_prompt_names_finish_only_to_a_run_that_has_it() -> None:

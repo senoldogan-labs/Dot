@@ -562,9 +562,12 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   and `wait_until`, which the shell's description sends the model to, are in the prompt whole from the start, marked
   `anthropic/alwaysLoad` in the door's list, as the model called them by their names alone, with no arguments or
   guessed ones, item 1341; so is `schedule_delete`, which the prompt's schedules section names, as the model called
-  it with `id` for its `schedule_id` in 7 of 30 calls, item 2693; so is every tool of Dot's core group, as Dot's own loop gives a run whose tools come in
+  it with `id` for its `schedule_id` in 7 of 30 calls, item 2693; so is every tool of Dot's core group but
+  seven that almost no run calls (`LOOKED_UP_CORE`, item 3957), as Dot's own loop gives a run whose tools come in
   groups the core ones whole, item 1692: "Invalid arguments" came in 19 % of the plan's runs against 6 % of the loop's,
-  most of them core tools called before they were looked up; about 27,000 characters more in the prompt), no settings
+  most of them core tools called before they were looked up; about 25,000 characters more in the prompt; a pre-push
+  code review starts with `finish` and the four tools that read files alone, about 4,000 characters, item 3957), no
+  settings
   file of yours, a project's or the workspace's
   (`--setting-sources ""`: no hook runs, no `CLAUDE.md` or `AGENTS.md` is read), no MCP server but the door
   (`--strict-mcp-config`), no slash command, and a permission mode that refuses whatever the door and the search do

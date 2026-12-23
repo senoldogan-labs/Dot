@@ -3442,7 +3442,7 @@
       "additionalProperties": false,
       "properties": {
         "group": {
-          "description": "The name of the tool group, as the tool groups in your instructions list it.",
+          "description": "The name of the tool group, as your instructions list it, or of a tool in it.",
           "minLength": 1,
           "type": "string"
         }

@@ -19,6 +19,7 @@ from dotagent.runtime import _tool_groups
 from dotagent.tools.base import ToolResult, fail, ok
 from dotagent.tools.groups import (
     CORE_GROUP,
+    asked_group,
     group_lines,
     group_of,
     groups_event,
@@ -437,6 +438,18 @@ async def test_use_tools_turns_on_only_a_group_of_the_tools_the_run_was_given() 
     assert "browser" not in refused.text.split("Its tool groups:")[1]
     assert not (await _use_tools("desktop", given)).is_error
     assert not (await _use_tools("browser", None)).is_error
+
+
+def test_use_tools_takes_a_group_as_a_model_writes_it() -> None:
+    """Item 3958: every call of use_tools that failed on the owner's Mac meant an MCP server's group."""
+    tools: list[str] = ["read_file", "browser_open", "mcp__tor-gateway-x__tor_scan", "mcp__gmail__send", "mail_search"]
+    for asked in ("mcp__tor-gateway-x", "tor-gateway-x", "tor_gateway_x", "gateway", "mcp__tor-gateway-x__tor_scan"):
+        assert asked_group(asked, tools) == "mcp__tor-gateway-x"
+    assert asked_group("browser_open", tools) == "browser" and asked_group("read_file", tools) == CORE_GROUP
+    assert asked_group("travel", tools) is None and asked_group("o", tools) is None
+    assert asked_group("notes", ["mcp__notes-a__x", "mcp__notes-b__x"]) is None
+    meant: ToolOutcome = _outcome("1", "use_tools", {"group": "gmail"}, ok("on"))
+    assert _turned_on([meant], {"mcp__gmail__send": "mcp__gmail"}, frozenset({CORE_GROUP})) == ("mcp__gmail",)
 
 
 async def test_a_stored_run_that_turns_on_the_safari_group_is_told_safari_control_was_removed() -> None:

@@ -8,8 +8,9 @@ from dataclasses import dataclass, replace
 from dotagent.web.types import FetchedDocument
 
 # How many documents a run keeps, and how many characters they hold in all (two of the largest pages); the oldest
-# read goes first.
-KEPT_DOCUMENTS: int = 8
+# read goes first. The characters bound the memory; the count is far above what a run reads side by side (item 3959:
+# with 8, a run that read 48 pages in turns had let each go before it asked for the next part, 36 failed calls).
+KEPT_DOCUMENTS: int = 64
 KEPT_CHARS: int = 6_000_000
 
 

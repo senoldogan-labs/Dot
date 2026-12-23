@@ -141,6 +141,27 @@ def groups_of(tools: Sequence[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(group for group in map(group_of, tools) if group != CORE_GROUP))
 
 
+def _plain(name: str) -> str:
+    """A group's name as a model may write it: with or without the mark of an MCP server, with ``-`` or ``_``."""
+    return name.strip().lower().removeprefix(PREFIX).replace("_", "-")
+
+
+def asked_group(asked: str, tools: Sequence[str]) -> str | None:
+    """The group of ``tools`` that ``asked`` means (item 3958): a group's name, the name of a tool in one, an MCP
+    server's name without its mark, or the one group whose name holds ``asked``; ``None`` when it is none or could be
+    several. In two weeks of the owner's runs 6 of 31 calls of use_tools failed, each on an MCP server's group: written
+    without ``mcp__``, with ``_`` for ``-``, cut short, or as a tool of it."""
+    groups: tuple[str, ...] = (CORE_GROUP, *groups_of(tools))
+    if asked in groups:
+        return asked
+    if asked in tools:
+        return group_of(asked)
+    plain: str = _plain(asked)
+    same: list[str] = [group for group in groups if _plain(group) == plain]
+    close: list[str] = same or [group for group in groups if len(plain) >= 4 and plain in _plain(group)]
+    return close[0] if len(close) == 1 else None
+
+
 def tools_in(tools: Sequence[str], group: str) -> tuple[str, ...]:
     """The tools of ``tools`` that are in ``group``."""
     return tuple(tool for tool in tools if group_of(tool) == group)
