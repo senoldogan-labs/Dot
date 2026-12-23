@@ -63,7 +63,7 @@
     },
     "PendingKey": {
       "additionalProperties": false,
-      "description": "A Face ID key a paired phone sent while another was registered: it answers nothing until a registered key's Face\nID approves it.",
+      "description": "A Face ID key a paired phone sent after a key was trusted: it answers nothing until a registered key's Face ID\napproves it, or, while none is registered or the same key is under another phone's id, the owner trusts it in Dot\nPair (item 3947).",
       "properties": {
         "added_at": {
           "title": "Added At",
