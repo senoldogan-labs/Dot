@@ -26,22 +26,23 @@ struct PairingView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: Space.xl) {
-                    VStack(spacing: Space.m) {
-                        DotFace(size: 72)
-                        Text(String(localized: "Pair with your Mac", comment: "Title of the pairing screen")).dotRole(.screenTitle).foregroundStyle(Tone.text)
-                            .multilineTextAlignment(.center)
-                        Text(String(localized: "Open Dot Pair on your Mac for a code. Connect over Tailscale.", comment: "Pairing screen: the one line under the title"))
-                            .textRole(.body).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
-                    }
-                    .padding(.top, Space.xxl)
+                    // What just happened comes before how to pair (item 3884).
                     if model.tapNotOpened {
                         Notice(
                             tone: .info,
                             message: String(
-                                localized: "The link or notification you tapped was not opened, because this iPhone is not paired.",
+                                localized: "Pair this iPhone with your Mac first. The link or notification you tapped was not opened.",
                                 comment: "Pairing screen: a tap made while not paired is not kept"),
                             dismiss: { model.dismissTapNotOpened() })
                     }
+                    VStack(spacing: Space.m) {
+                        DotFace(size: 72)
+                        Text(String(localized: "Pair with your Mac", comment: "Title of the pairing screen")).dotRole(.screenTitle).foregroundStyle(Tone.text)
+                            .multilineTextAlignment(.center)
+                        Text(String(localized: "Open Dot Pair on your Mac for a code.", comment: "Pairing screen: the one line under the title"))
+                            .textRole(.body).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
+                    }
+                    .padding(.top, Space.xxl)
                     if let waiting = model.pairingStartWaiting, case .link(let host, let linkCode) = waiting {
                         linkCard(host: host, code: linkCode)
                     } else {
@@ -83,16 +84,16 @@ struct PairingView: View {
     /// The two ways: scan (primary) and type (secondary, which opens the fields).
     @ViewBuilder private var ways: some View {
         VStack(spacing: Space.s) {
-            Button { scanning = true } label: { AppLabel(String(localized: "Scan the code on your Mac", comment: "Pairing screen: the primary way, the camera on the Mac's code"), systemImage: "qrcode.viewfinder", textStyle: .body) }
+            Button { scanning = true } label: { AppLabel(String(localized: "Scan the code on your Mac", comment: "Pairing screen: the primary way, the camera on the Mac's code"), systemImage: "qrcode.viewfinder", textStyle: .body).frame(maxWidth: .infinity) }
                 .buttonStyle(PrimaryButtonStyle())
-                .frame(maxWidth: .infinity)
             if !typing {
-                Button(String(localized: "Enter the code", comment: "Pairing screen: the second way, typing the address and the code")) {
+                Button {
                     typing = true
                     focus = address.isEmpty ? .address : .code
+                } label: {
+                    Text(String(localized: "Enter the code", comment: "Pairing screen: the second way, typing the address and the code")).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(SecondaryButtonStyle())
-                .frame(maxWidth: .infinity)
             }
         }
         if typing {
@@ -125,10 +126,10 @@ struct PairingView: View {
                         if working { ProgressView().tint(Tone.onAction) }
                         Text(working ? String(localized: "Pairing…", comment: "Pairing screen: the pairing is under way") : String(localized: "Pair", comment: "Pairing screen: the button that pairs the phone"))
                     }
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(working || address.trimmingCharacters(in: .whitespaces).isEmpty || normalizedPairingCode(code) == nil)
-                .frame(maxWidth: .infinity)
             }
         }
     }
@@ -151,13 +152,15 @@ struct PairingView: View {
                     if working { ProgressView().tint(Tone.onAction) }
                     Text(working ? String(localized: "Pairing…", comment: "Pairing screen: the pairing is under way") : String(localized: "Pair with this Mac", comment: "Pairing screen: one tap pairs with a link's Mac"))
                 }
+                .frame(maxWidth: .infinity)
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(working)
-            .frame(maxWidth: .infinity)
-            Button(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits")) {
+            Button {
                 model.pairingStartWaiting = nil
                 problem = nil
+            } label: {
+                Text(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits")).frame(maxWidth: .infinity)
             }
             .buttonStyle(SecondaryButtonStyle())
             .disabled(working)
@@ -168,7 +171,9 @@ struct PairingView: View {
         VStack(alignment: .leading, spacing: Space.s) {
             Notice(tone: .failure, message: pairingWords(problem), dismiss: { self.problem = nil })
             if case .reach(.nameNotFound) = problem {
-                Button(String(localized: "Open Tailscale", comment: "Pairing screen: opens the Tailscale app")) { openTailscale() }
+                Button { openTailscale() } label: {
+                    Text(String(localized: "Open Tailscale", comment: "Pairing screen: opens the Tailscale app")).frame(maxWidth: .infinity)
+                }
                     .buttonStyle(SecondaryButtonStyle())
             }
         }

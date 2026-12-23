@@ -36,9 +36,9 @@ TR: dict[str, str] = {
     # Item 3446: editing a scheduled task’s time zone.
     "The date and clock time you pick will use this time zone.": "Seçtiğin tarih ve saat bu saat dilimine göre yorumlanır.",
     "Time zone": "Saat dilimi",
-    "Use the Mac’s time zone": "Mac’in saat dilimini kullan",
+    "Use the Mac’s time zone": "Mac'in saat dilimini kullan",
     "If you leave the date unchanged, the saved time (%@) uses this zone unless it already includes an offset.": "Tarihi değiştirmezsen kayıtlı saat (%@), belirli bir saat farkı içermiyorsa bu saat dilimine göre yorumlanır.",
-    "Dot could not turn off private previews. Try again, or set Show Previews to Never in iPhone Settings.": "Dot özel önizlemeleri kapatamadı. Tekrar dene veya iPhone Ayarları’nda Önizlemeleri Göster’i Asla olarak ayarla.",
+    "Dot could not turn off private previews. Try again, or set Show Previews to Never in iPhone Settings.": "Dot özel önizlemeleri kapatamadı. Tekrar dene veya iPhone Ayarları'nda Önizlemeleri Göster'i Asla olarak ayarla.",
     "Task finished.": "Görev tamamlandı.",
     "Made an image.": "Bir görsel oluşturdu.",
     "The task failed.": "Görev başarısız oldu.",
@@ -57,16 +57,16 @@ TR: dict[str, str] = {
     "Developer mode": "Geliştirici modu",
     # Item 3430: read-only Mac grants in Health checks.
     "Mac permissions": "Mac izinleri",
-    "Mac program": "Mac’teki program",
+    "Mac program": "Mac'teki program",
     "Posting input events": "Giriş olayları gönderme",
     "Accessibility": "Erişilebilirlik",
     "Screen Recording": "Ekran Kaydı",
     "Granted": "Verildi",
     "Missing": "Eksik",
-    "Turn on missing permissions in System Settings on your Mac.": "Eksik izinleri Mac’inde Sistem Ayarları’ndan aç.",
+    "Turn on missing permissions in System Settings on your Mac.": "Eksik izinleri Mac'inde Sistem Ayarları'ndan aç.",
     "Recheck": "Yeniden denetle",
     "Not reported": "Bildirilmedi",
-    "Read on this iPhone": "Bu iPhone’da okunma zamanı",
+    "Read on this iPhone": "Bu iPhone'da okunma zamanı",
     # Item 2970: Settings › Appearance › App icon.
     "App icon": "Uygulama simgesi",
     "appIcon.minimal": "Sade",
@@ -209,7 +209,7 @@ TR: dict[str, str] = {
     "Dot cannot read your calendars with add-only access: Dot Next needs full access to read your events.": "Yalnızca ekleme erişimiyle Dot takvimlerini okuyamaz: etkinlikleri okumak için Dot Next'in tam erişime ihtiyacı var.",
     "Dot looks people up in your contacts, while Dot Next is open, when a task needs a number, an email or an address.": "Dot, Dot Next açıkken, bir iş bir numara, bir e-posta veya bir adres gerektirdiğinde kişilerinde arama yapar.",
     "Dot looks up only the contacts you chose, while Dot Next is open.": "Dot, Dot Next açıkken yalnızca seçtiğin kişilerde arama yapar.",
-    "Dot reads and sends mail from the accounts signed in on your Mac. Open Connect apps here to disconnect an account. Add accounts in Dot Pair on your Mac, under Set up on this Mac.": "Dot, Mac’inde oturum açılan hesaplardan e-posta okur ve gönderir. Bir hesabın bağlantısını kesmek için burada Uygulamaları bağla’yı aç. Hesap eklemek için Mac’inde Dot Pair’deki “Bu Mac'te ayarla” bölümünü kullan.",
+    "Dot reads and sends mail from the accounts signed in on your Mac. Open Connect apps here to disconnect an account. Add accounts in Dot Pair on your Mac, under Set up on this Mac.": "Dot, Mac'inde oturum açılan hesaplardan e-posta okur ve gönderir. Bir hesabın bağlantısını kesmek için burada Uygulamaları bağla'yı aç. Hesap eklemek için Mac'inde Dot Pair'deki “Bu Mac'te ayarla” bölümünü kullan.",
     "Dot reads your calendars when you ask it to or a task needs them.": "Dot, sen istediğinde ya da bir iş gerektirdiğinde takvimlerini okur.",
     "Dot sees roughly where this iPhone is, only while Dot Next is open.": "Dot, bu iPhone'un yaklaşık nerede olduğunu yalnızca Dot Next açıkken görür.",
     "Dot sees where this iPhone is, only while Dot Next is open.": "Dot, bu iPhone'un nerede olduğunu yalnızca Dot Next açıkken görür.",
@@ -672,7 +672,7 @@ TR: dict[str, str] = {
     "Dictation could not start. Type the message instead.": "Dikte başlatılamadı. Mesajı yazarak gönder.",
     "Dictation is not available now. Type the message instead.": "Dikte şu an kullanılamıyor. Mesajı yazarak gönder.",
     "Dictation on this phone is not available for your language. Type the message instead.": "Bu telefonda dilin için cihaz içi dikte yok. Mesajı yazarak gönder.",
-    "Do this step yourself on your Mac (Dot's window comes to the front and Dot waits), then tap I did it.": "Bu adımı Mac’inde kendin yap (Dot’un penceresi öne gelir ve Dot bekler), sonra Yaptım’a dokun.",
+    "Do this step yourself on your Mac (Dot's window comes to the front and Dot waits), then tap I did it.": "Bu adımı Mac'inde kendin yap (Dot'un penceresi öne gelir ve Dot bekler), sonra Yaptım'a dokun.",
     "Done by you": "Sen yaptın",
     "Dot asked and went on": "Dot sordu ve devam etti",
     "Dot asked you": "Dot sana sordu",
@@ -782,7 +782,7 @@ TR: dict[str, str] = {
     "No helpers": "Yardımcı yok",
     "Not sent: %@": "Gönderilmedi: %@",
     "Delivery is uncertain. Check your chat before sending again.": "İletilip iletilmediği belirsiz. Yeniden göndermeden önce sohbetini kontrol et.",
-    "Open Dot Next to see your shared message.": "Paylaştığın mesajı görmek için Dot Next’i aç.",
+    "Open Dot Next to see your shared message.": "Paylaştığın mesajı görmek için Dot Next'i aç.",
     "Not sent: the Mac refused it": "Gönderilmedi: Mac reddetti",
     "Not sent: the Mac's answer could not be read": "Gönderilmedi: Mac'in yanıtı okunamadı",
     "Not sent: the task had ended": "Gönderilmedi: görev bitmişti",
@@ -1374,7 +1374,7 @@ TR: dict[str, str] = {
     "Pinch to zoom, double-tap to zoom in": "Yakınlaştırmak için iki parmakla aç ya da iki kez dokun",
     "Your taps go to the page.": "Dokunuşların sayfaya gidiyor.",
     "Dot is finishing a step; try again in a moment.": "Dot bir adımı bitiriyor; biraz sonra yeniden dene.",
-    "Browser control is off. In Dot Next, open Settings › Access › Browser and turn on Use the page from the screen while I hold the task.": "Tarayıcı denetimi kapalı. Dot Next’te Ayarlar › Erişim › Tarayıcı’yı aç ve Görevi devraldığımda sayfayı ekrandan kullan seçeneğini aç.",
+    "Browser control is off. In Dot Next, open Settings › Access › Browser and turn on Use the page from the screen while I hold the task.": "Tarayıcı denetimi kapalı. Dot Next'te Ayarlar › Erişim › Tarayıcı'yı aç ve Görevi devraldığımda sayfayı ekrandan kullan seçeneğini aç.",
     "Your Mac does not let a phone do this.": "Mac'in bunu bir telefona yaptırmıyor.",
     "Watch live": "Canlı izle",
     "You": "Sen",
@@ -1789,7 +1789,7 @@ TR.update(
         "Doing now": "Şimdi yapıyor",
         "Dot comes to you": "Dot sana gelir",
         "Dot no longer works on its own.": "Dot artık kendi başına çalışmıyor.",
-        "Dot tells you on your phone and in the Watchers chat. Turn watchers on or off here. Edit their rules in Settings › Scheduled tasks › Watchers on your Mac.": "Dot sana telefonunda ve Watchers sohbetinde haber verir. İzleyicileri burada açıp kapat. Kurallarını düzenlemek için Mac’inde Ayarlar › Zamanlanmış görevler › İzleyiciler’i aç.",
+        "Dot tells you on your phone and in the Watchers chat. Turn watchers on or off here. Edit their rules in Settings › Scheduled tasks › Watchers on your Mac.": "Dot sana telefonunda ve Watchers sohbetinde haber verir. İzleyicileri burada açıp kapat. Kurallarını düzenlemek için Mac'inde Ayarlar › Zamanlanmış görevler › İzleyiciler'i aç.",
         "Dot works on its own while the Mac is idle.": "Mac boştayken Dot kendi başına çalışır.",
         "Draft discarded.": "Taslak atıldı.",
         "Earlier today": "Bugün daha önce",
@@ -1851,7 +1851,7 @@ TR.update(
         "Subject": "Konu",
         "Take %@ off the list": "%@ öğesini listeden çıkar",
         "Taken off the list.": "Listeden çıkarıldı.",
-        "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac.": "Sabah özetini ve akşam değerlendirmesini buradaki düğmelerden açıp kapat. Çalışma zamanlarını değiştirmek için Mac’inde Ayarlar › Zamanlanmış görevler’i aç.",
+        "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac.": "Sabah özetini ve akşam değerlendirmesini buradaki düğmelerden açıp kapat. Çalışma zamanlarını değiştirmek için Mac'inde Ayarlar › Zamanlanmış görevler'i aç.",
         "This draft was answered elsewhere.": "Bu taslak başka bir yerde yanıtlandı.",
         "To %@": "Alıcı: %@",
         "To do": "Yapılacak",
@@ -2373,7 +2373,7 @@ TR.update(
         "Open Dot to see it.": "Görmek için Dot'u aç.",
         "Dot is working": "Dot çalışıyor",
         "Starting…": "Başlıyor…",
-        "Your Mac remembers which task notifications to send to this phone.": "Mac’in bu telefona hangi görev bildirimlerini göndereceğini hatırlar.",
+        "Your Mac remembers which task notifications to send to this phone.": "Mac'in bu telefona hangi görev bildirimlerini göndereceğini hatırlar.",
         "Done, failed or blocked": "Bitti, başarısız oldu veya ilerleyemedi",
     }
 )
@@ -2734,17 +2734,17 @@ TR.update(
 # Item 2844: Show Dot, one photo shown to Dot on the call screen.
 TR.update(
     {
-        "The camera closed because something else took it. Tap Show Dot to try again.": "Kamera, başka bir şey onu aldığı için kapandı. Yeniden denemek için Dot’a Göster’e dokun.",
-        "Dot needs the camera to see what you show it. Allow it in Settings › Privacy & Security › Camera.": "Dot’un, ona gösterdiğin şeyi görmesi için kameraya ihtiyacı var. Ayarlar › Gizlilik ve Güvenlik › Kamera’dan izin ver.",
+        "The camera closed because something else took it. Tap Show Dot to try again.": "Kamera, başka bir şey onu aldığı için kapandı. Yeniden denemek için Dot'a Göster'e dokun.",
+        "Dot needs the camera to see what you show it. Allow it in Settings › Privacy & Security › Camera.": "Dot'un, ona gösterdiğin şeyi görmesi için kameraya ihtiyacı var. Ayarlar › Gizlilik ve Güvenlik › Kamera'dan izin ver.",
         "The camera could not be opened. Try again.": "Kamera açılamadı. Yeniden dene.",
         "The photo could not be taken. Try again.": "Fotoğraf çekilemedi. Yeniden dene.",
-        "The photo did not reach your Mac. Tap Show Dot to try again.": "Fotoğraf Mac’ine ulaşmadı. Yeniden denemek için Dot’a Göster’e dokun.",
+        "The photo did not reach your Mac. Tap Show Dot to try again.": "Fotoğraf Mac'ine ulaşmadı. Yeniden denemek için Dot'a Göster'e dokun.",
         "Close the camera": "Kamerayı kapat",
-        "Point the camera at what you want Dot to see.": "Kamerayı Dot’un görmesini istediğin şeye çevir.",
+        "Point the camera at what you want Dot to see.": "Kamerayı Dot'un görmesini istediğin şeye çevir.",
         "Take the photo": "Fotoğrafı çek",
-        "Sending the photo to your Mac…": "Fotoğraf Mac’ine gönderiliyor…",
-        "Show Dot": "Dot’a Göster",
-        "Show Dot a photo with the camera": "Dot’a kamerayla bir fotoğraf göster",
+        "Sending the photo to your Mac…": "Fotoğraf Mac'ine gönderiliyor…",
+        "Show Dot": "Dot'a Göster",
+        "Show Dot a photo with the camera": "Dot'a kamerayla bir fotoğraf göster",
         "New chat from here": "Buradan yeni sohbet",
         "New chat from here did not work": "Buradan yeni sohbet olmadı",
         "New chat made. It is among the bot's chats.": "Yeni sohbet açıldı. Botun sohbetlerinin arasında.",
@@ -2790,7 +2790,7 @@ TR.update(
         "The backup folder could not be read.": "Yedek klasörü okunamadı.",
         "Copies kept": "Saklanan kopyalar",
         "Newest copies": "En yeni kopyalar",
-        "Restore on your Mac": "Mac’inde geri yükleme",
+        "Restore on your Mac": "Mac'inde geri yükleme",
         "backup copies restore recovery": "yedek kopyalar geri yükleme kurtarma",
     }
 )
@@ -2802,7 +2802,7 @@ TR.update(
         "Preferences": "Tercihler",
         "Commitments": "Taahhütler",
         "Resting": "Dinleniyor",
-        "This is what Dot remembers. At the start of a conversation, Dot looks here for what fits. A nightly tidy sets aside exact copies and old expired notes. You can edit anything below or ask Dot to forget it.": "Dot bunları hatırlıyor. Her konuşmanın başında konuyla ilgili notlara bakıyor. Gece, birebir kopyaları ve süresi çoktan dolmuş notları ayırıyor. Aşağıdaki notları düzenleyebilir veya Dot’tan unutmasını isteyebilirsin.",
+        "This is what Dot remembers. At the start of a conversation, Dot looks here for what fits. A nightly tidy sets aside exact copies and old expired notes. You can edit anything below or ask Dot to forget it.": "Dot bunları hatırlıyor. Her konuşmanın başında konuyla ilgili notlara bakıyor. Gece, birebir kopyaları ve süresi çoktan dolmuş notları ayırıyor. Aşağıdaki notları düzenleyebilir veya Dot'tan unutmasını isteyebilirsin.",
     }
 )
 
@@ -2815,18 +2815,18 @@ TR["This iPhone"] = "Bu iPhone"
 
 TR["Phone access"] = "Telefon erişimi"
 
-TR["Can use Dot when connected. Only the Mac manages paired phones."] = "Bağlıyken Dot’u kullanabilir. Eşleşen telefonları yalnızca Mac yönetir."
+TR["Can use Dot when connected. Only the Mac manages paired phones."] = "Bağlıyken Dot'u kullanabilir. Eşleşen telefonları yalnızca Mac yönetir."
 
-TR["Disconnect this iPhone"] = "Bu iPhone’un bağlantısını kes"
+TR["Disconnect this iPhone"] = "Bu iPhone'un bağlantısını kes"
 
 
 TR["Run full check"] = "Kapsamlı denetimi çalıştır"
-TR["Checking your Mac…"] = "Mac’in denetleniyor…"
+TR["Checking your Mac…"] = "Mac'in denetleniyor…"
 TR["A full check was already running."] = "Kapsamlı bir denetim zaten çalışıyordu."
 TR["The request was not confirmed. No second check was started."] = "İstek doğrulanmadı. İkinci bir denetim başlatılmadı."
 TR["Last completed check: %@"] = "Son tamamlanan denetim: %@"
 TR["No full check since Dot started."] = "Dot başladığından beri kapsamlı denetim yapılmadı."
-TR["This takes a while and opens a browser on your Mac."] = "Bu işlem biraz sürer ve Mac’inde bir tarayıcı açar."
+TR["This takes a while and opens a browser on your Mac."] = "Bu işlem biraz sürer ve Mac'inde bir tarayıcı açar."
 
 TR["Unknown"] = "Bilinmiyor"
 
@@ -2862,7 +2862,7 @@ TR.update(
 TR["Memory embeddings"] = "Bellek gömmeleri"
 TR["When off, search falls back to words only and nothing is deleted."] = "Kapalıyken arama yalnızca sözcüklere döner ve hiçbir şey silinmez."
 TR["Changes take effect after Dot restarts."] = "Değişiklikler Dot yeniden başladıktan sonra geçerli olur."
-TR["Restart Dot on your Mac for this change to take effect."] = "Bu değişikliğin geçerli olması için Mac’inde Dot’u yeniden başlat."
+TR["Restart Dot on your Mac for this change to take effect."] = "Bu değişikliğin geçerli olması için Mac'inde Dot'u yeniden başlat."
 # Item 3415: the problems page and manual check results.
 TR.update(
     {
@@ -2874,7 +2874,7 @@ TR.update(
         "Evidence": "Kanıtlar",
         "Dot can’t check its record because its scheduler isn’t running.": "Zamanlayıcı çalışmadığı için Dot kayıtlarını denetleyemiyor.",
         "Release the emergency stop before checking for problems.": "Sorunları denetlemeden önce acil durdurmayı kaldır.",
-        "Dot couldn’t check its record. See Diagnostics for details.": "Dot kayıtlarını denetleyemedi. Ayrıntılar için Tanılama’ya bak.",
+        "Dot couldn’t check its record. See Diagnostics for details.": "Dot kayıtlarını denetleyemedi. Ayrıntılar için Tanılama'ya bak.",
     }
 )
 
@@ -2885,9 +2885,9 @@ TR.update(
         "Restart when idle?": "İşler bitince yeniden başlatılsın mı?",
         "Dot will restart when its tasks and background work finish.": "Görevleri ve arka plan işleri bittiğinde Dot yeniden başlatılacak.",
         "A restart is waiting for Dot to be idle.": "Dot, işleri bitince yeniden başlatılmak üzere sırada.",
-        "Set up Dot to start automatically on your Mac first.": "Önce Dot’u Mac’inde otomatik başlayacak şekilde ayarla.",
+        "Set up Dot to start automatically on your Mac first.": "Önce Dot'u Mac'inde otomatik başlayacak şekilde ayarla.",
         "Dot could not verify it can restart automatically. It was not stopped.": "Dot otomatik olarak yeniden başlayabileceğini doğrulayamadı. Durdurulmadı.",
-        "A restart was already waiting for Dot to be idle.": "Dot’un işleri bitince yeniden başlatılması için zaten bir istek var.",
+        "A restart was already waiting for Dot to be idle.": "Dot'un işleri bitince yeniden başlatılması için zaten bir istek var.",
         "Dot did not confirm the restart request.": "Dot, yeniden başlatma isteğini doğrulamadı.",
     }
 )
@@ -2895,7 +2895,7 @@ TR.update(
 # Item 3397: built-in web research switch in Connect apps.
 TR["Built in"] = "Yerleşik"
 TR["Web research"] = "Web araştırması"
-TR["Comes with Dot: searches the web, reads pages and maps sites."] = "Dot ile birlikte gelir: web’de arar, sayfaları okur ve siteleri haritalar."
+TR["Comes with Dot: searches the web, reads pages and maps sites."] = "Dot ile birlikte gelir: web'de arar, sayfaları okur ve siteleri haritalar."
 TR["Turning this off stops built-in web research now, removes its page-reading and site-crawling actions from new tasks, and skips it in web search."] = "Bunu kapatmak yerleşik web araştırmasını hemen durdurur, sayfa okuma ve site tarama eylemlerini yeni görevlerden çıkarır ve web aramasında atlar."
 # Item 3138: shake to report a problem, with pictures of the screen.
 TR.update(
@@ -2914,8 +2914,8 @@ TR.update(
     }
 )
 # Item 3123: pairing says what went wrong; forgetting this Mac.
-TR["This iPhone has no network connection. Check Wi-Fi or mobile data and Tailscale, then try again."] = "Bu iPhone’un ağ bağlantısı yok. Wi-Fi ya da mobil veriyi ve Tailscale’i kontrol edip tekrar dene."
-TR["Dot on your Mac answered with a fault. Try again; if it stays, restart Dot on your Mac."] = "Mac’indeki Dot bir hatayla yanıt verdi. Tekrar dene; sürerse Mac’indeki Dot’u yeniden başlat."
+TR["This iPhone has no network connection. Check Wi-Fi or mobile data and Tailscale, then try again."] = "Bu iPhone'un ağ bağlantısı yok. Wi-Fi ya da mobil veriyi ve Tailscale'i kontrol edip tekrar dene."
+TR["Dot on your Mac answered with a fault. Try again; if it stays, restart Dot on your Mac."] = "Mac'indeki Dot bir hatayla yanıt verdi. Tekrar dene; sürerse Mac'indeki Dot'u yeniden başlat."
 # Item 3412: the options of a scheduled task's firing.
 TR.update({
     "For each run": "Her çalıştırma için",

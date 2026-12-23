@@ -10,7 +10,7 @@
   "Let this passkey approve payments.": "Bu passkey ödemeleri onaylasın.",
   "Its words are someone else's, so it starts with only these actions: %@. Give it more on its Actions page.": "Sözleri başkasına ait; bu yüzden yalnızca şu eylemlerle başlar: %@. Fazlasını Eylemler sayfasından verirsin.",
   "Pair with that Mac to answer it.": "Yanıtlamak için o Mac'le eşleştir.",
-  "Saved chats open, and what you write waits here. Check that your Mac is awake and Dot is running.": "Kayıtlı sohbetler açılır, yazdıkların burada bekler. Mac’inin uyanık olduğunu ve Dot’un çalıştığını kontrol et.",
+  "Saved chats open, and what you write waits here. Check that your Mac is awake and Dot is running.": "Kayıtlı sohbetler açılır, yazdıkların burada bekler. Mac'inin uyanık olduğunu ve Dot'un çalıştığını kontrol et.",
   "Updating Dot is done on the Mac, not from this iPhone.": "Dot, bu iPhone'dan değil Mac'te güncellenir.",
   "Shows the technical controls too: health and version details, Problems, Diagnostics, Speed, a task's cost and model, and a chat's mode, goal mode, plan first, reasoning and fast mode. Kept on your Mac.": "Teknik denetimleri de gösterir: sağlık ve sürüm ayrıntıları, Sorunlar, Tanılama, Hız, bir görevin maliyeti ve modeli, bir sohbetin modu, hedef modu, önce planı, akıl yürütmesi ve hızlı modu. Mac'inde saklanır.",
   "Switch the safe box on here; switching it off is done in config.toml ([shell] sandbox) on your Mac, so a lost phone cannot loosen it. The extra checker switches on and off here.": "Güvenli kutuyu buradan açabilirsin; kapatmak Mac'indeki config.toml dosyasından ([shell] sandbox) yapılır, böylece kaybolan bir telefon onu gevşetemez. Ek denetçi buradan açılıp kapatılır.",

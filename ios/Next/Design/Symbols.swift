@@ -393,7 +393,7 @@ enum AppSymbol: Equatable, Sendable {
         "powerplug": .icon(.plug, rotation: 0, badge: false),
         "puzzlepiece": .icon(.plug, rotation: 0, badge: false),
         "puzzlepiece.extension": .icon(.plug, rotation: 0, badge: false),
-        "qrcode.viewfinder": .icon(.scanFace, rotation: 0, badge: false),
+        "qrcode.viewfinder": .keepSF,
         "questionmark.bubble": .icon(.messageCircle, rotation: 0, badge: false),
         "questionmark.circle": .keepSF,
         "questionmark.circle.fill": .keepSF,
