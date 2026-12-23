@@ -86,7 +86,8 @@ async def test_chat_stop_still_answers_when_sqlite_refuses_the_optional_event(tm
         return stopped
 
     runtime = SimpleNamespace(bus=EventBus(store), store=store)
-    ctx = cast(ServerContext, SimpleNamespace(runtime=runtime, manager=SimpleNamespace(stop_chat=stop_chat)))
+    manager = SimpleNamespace(stop_chat=stop_chat, hold_on_the_way=lambda *_: None)
+    ctx = cast(ServerContext, SimpleNamespace(runtime=runtime, manager=manager))
     app = FastAPI()
     app.include_router(threads_router(ctx))
     try:
