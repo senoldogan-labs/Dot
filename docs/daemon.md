@@ -144,8 +144,6 @@ skills and the prompts of the connected MCP servers (`GET /api/palette`; a promp
 puts the text its server expands it to in the box as a draft, nothing sent, `POST /api/mcp/prompts/expand`, item 2029),
 on `@` the bots, the group chats, the other chats by their titles (`GET /api/threads/mentions`, item 2755) and the
 Google and Microsoft accounts signed in, and on `#` the files the chat's runs changed (`GET /api/runs/{id}/changes`).
-`GET /api/palette` also answers `chat_starters`, four to six drafts for each bot from its tools and signed-in accounts
-(item 3003), for which no model is called.
 
 A skill, a plugin or an account picked goes with the message (`plugins`, `skills`, `accounts` and `plan_first` of `POST
 /api/runs`, and of a message the queue holds; the run's `picks` event): an account starts the run with the mail and

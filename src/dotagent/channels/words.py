@@ -506,7 +506,7 @@ TURKISH: Words = Words(
         "schedule_watch": "bir zamanlamanın önce ne çalıştıracağını ayarladım",
         "notify": "sana bildirim gönderdim",
         "show_page": "bir sayfa gösterdim",
-        "show_cards": "kartları web görünümünde gösterdim",
+        "show_cards": "kartları sohbette gösterdim",
         "draft_message": "bir mesaj taslağı yazdım",
         "mail_draft": "posta kutunda bir e-posta taslağı yazdım",
         "consult": "bir yardımcıya danıştım",

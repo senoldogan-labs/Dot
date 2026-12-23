@@ -1331,7 +1331,7 @@ raster images; copy, **Open on X** or **Use this draft**, which writes the words
 the posts next to each other one sideways row; an earlier Dot's `post_draft` is drawn as the owner's draft; a card's
 "posted" is the run's word), a chart (line, bar,
 area, pie or scatter, drawn at the card's own width so its ticks and legend keep the UI's text size in both schemes,
-with its legend), a table, a choice and an image gallery, each in the app's
+with its legend), in the app's
 card look (a `--surface` on the phone's `--radius-section` corner with `--pad-card` of room, its title a step over the
 conversation; item 2672), and products (item 2123: up to
 twelve items, each a title, a price in an ISO 4217 currency, a store, an https product link, an optional workspace photo
@@ -1345,7 +1345,7 @@ message unseen; the run answers about that product; a swipe, or the arrows, go t
 composer's draft stays as it is. The sheet reads the card's event, so it opens from history too. Opening
 a link is not a purchase: buying asks as a payment always does. The call is a `meta` action of no risk, so it asks
 nothing in any mode. A card is data: it carries no markup and no approval, and nothing is sent or published by it.
-Images are workspace rasters named by a relative path, read through a held path under the rules of `show_page`'s files
+A table is markdown in the answer. Images are workspace rasters named by a relative path, read through a held path under the rules of `show_page`'s files
 and stored with the other images. Dot Next draws the chart cards natively where they were shown, live and after a cold
 reopen (Swift Charts, in Dot's chart palette; a chart that breaks the daemon's bounds is left out), in the app's card
 look: its title a step over the conversation, its ticks and labels in the app's quiet ink at the UI's text size, and a
@@ -1355,8 +1355,8 @@ an action card (item 2942) from the phone's own lists: the app's mark, name and 
 Connect apps sheet at the app, where Connect takes the daemon's own step and the daemon says what a phone may start (an
 app only the Mac can connect says so there), or the settings page; the card reads where the app stands as it appears,
 when the sheet closes and when the app comes to the front, and again every five seconds while Dot connects the app, so
-it says Connected when the owner is done. It does not draw the other cards (tables, choices, image galleries), and the
-channels draw none. The system prompt does not ask for cards, and the run's answer must not depend on one.
+it says Connected when the owner is done. The channels draw no
+card. The system prompt does not ask for cards, and the run's answer must not depend on one.
 
 **Action cards (item 2941).** When a run needs something only you can do in Dot's own screens, it shows an action card
 instead of describing the steps: `show_cards` with `kind` `action`, an `action` of `connect_connector` (connect an app of

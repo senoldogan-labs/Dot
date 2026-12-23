@@ -26,8 +26,10 @@ from dotagent.tools.context import ToolContext
             {"kind": "post", "platform": "x", "state": "draft", "text": "Hi", "publish": True},
             "extra_forbidden",
         ),
-        ({"kind": "table", "title": "Data", "columns": ["a", "b"], "rows": [["a"]]}, "one cell per column"),
-        ({"kind": "choice", "prompt": "Pick", "options": ["North", " North "]}, "distinct"),
+        # Kinds only the removed web interface drew (item 3925): a card nobody sees is refused, not shown.
+        ({"kind": "table", "title": "Data", "columns": ["a"], "rows": [["a"]]}, "literal_error"),
+        ({"kind": "choice", "prompt": "Pick", "options": ["North", "South"]}, "literal_error"),
+        ({"kind": "image_gallery", "title": "Shots", "images": [{"path": "a.png", "alt": "A"}]}, "literal_error"),
         (
             {
                 "kind": "chart",

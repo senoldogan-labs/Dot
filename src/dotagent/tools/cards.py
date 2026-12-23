@@ -47,13 +47,8 @@ type Label = Annotated[
 type PostText = Annotated[
     str, StringConstraints(min_length=1, max_length=5000, pattern=r"\S"), WithJsonSchema({"type": "string"})
 ]
-type Cell = Annotated[str, StringConstraints(max_length=240), WithJsonSchema({"type": "string"})]
-type Row = Annotated[tuple[Cell, ...], Field(min_length=1, max_length=8)]
 type Number = Annotated[
     float, Field(strict=True, ge=-1e12, le=1e12, allow_inf_nan=False), WithJsonSchema({"type": "number"})
-]
-type ChoiceText = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240), WithJsonSchema({"type": "string"})
 ]
 type Note = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80), WithJsonSchema({"type": "string"})
@@ -180,43 +175,8 @@ class Chart(FrozenModel):
         return self
 
 
-class Table(FrozenModel):
-    kind: Literal["table"]
-    title: Label
-    columns: tuple[Label, ...] = Field(min_length=1, max_length=8)
-    rows: tuple[Row, ...] = Field(min_length=1, max_length=40)
-
-    @model_validator(mode="after")
-    def _rectangular(self) -> Self:
-        if any(len(row) != len(self.columns) for row in self.rows):
-            raise ValueError("every row needs one cell per column")
-        return self
-
-
-class Choice(FrozenModel):
-    kind: Literal["choice"]
-    prompt: Label
-    options: tuple[ChoiceText, ...] = Field(
-        min_length=2,
-        max_length=6,
-        description="A tap writes one into the owner's message box for them to send.",
-    )
-
-    @model_validator(mode="after")
-    def _distinct(self) -> Self:
-        if len(set(self.options)) != len(self.options):
-            raise ValueError("choice answers must be distinct")
-        return self
-
-
-class ImageGallery[Media](FrozenModel):
-    kind: Literal["image_gallery"]
-    title: Label
-    images: tuple[Media, ...] = Field(min_length=1, max_length=4)
-
-
-# The settings an action card may open (item 2941): pages of Settings that the web and the phone both have, by the id of
-# the web's page (`#/settings/<id>`); each client draws the page's own name and line, so the run writes no label.
+# The settings an action card may open (item 2941): pages of the phone's Settings; the phone draws the page's own
+# name and line, so the run writes no label.
 SETTING_IDS: tuple[str, ...] = ("access", "browser", "connectors", "keys", "schedules")
 CONNECTOR_IDS: frozenset[str] = frozenset(listing.id for listing in PLUGINS)
 
@@ -307,12 +267,8 @@ class Products[Item](FrozenModel):
 
 
 # Literal kinds make the alternatives exclusive while keeping the exported tool schema on anyOf.
-type Card = (
-    Post[ImagePath, WorkspaceImage] | Chart | Table | Choice | ImageGallery[WorkspaceImage] | Products[Product] | Action
-)
-type ShownCard = (
-    Post[str, StoredImage] | Chart | Table | Choice | ImageGallery[StoredImage] | Products[ShownProduct] | Action
-)
+type Card = Post[ImagePath, WorkspaceImage] | Chart | Products[Product] | Action
+type ShownCard = Post[str, StoredImage] | Chart | Products[ShownProduct] | Action
 
 
 class ShowCardsArgs(ToolArgs):
@@ -386,10 +342,6 @@ async def _shown(card: Card, ctx: ToolContext) -> ShownCard:
     match card:
         case Post():
             return await _shown_post(card, ctx)
-        case ImageGallery():
-            return ImageGallery[StoredImage](
-                kind=card.kind, title=card.title, images=await _store_images(card.images, ctx)
-            )
         case Products():
             return Products[ShownProduct](
                 kind=card.kind, title=card.title, items=await _shown_products(card.items, ctx)
@@ -437,8 +389,8 @@ async def _shown_post(card: Post[ImagePath, WorkspaceImage], ctx: ToolContext) -
 
 
 async def _shown_products(items: tuple[Product, ...], ctx: ToolContext) -> tuple[ShownProduct, ...]:
-    """``items`` with their workspace photos and store icons saved by name, all in one bounded save, as a gallery's
-    images are: the page never loads a store's own address under Dot's content policy."""
+    """``items`` with their workspace photos and store icons saved by name, all in one bounded save: the phone
+    never loads a store's own address."""
     wanted: list[WorkspaceImage] = [
         WorkspaceImage(path=path, alt=alt)
         for item in items
@@ -466,7 +418,7 @@ async def _shown_products(items: tuple[Product, ...], ctx: ToolContext) -> tuple
 
 
 async def emit_cards(cards: tuple[ShownCard, ...], ctx: ToolContext) -> None:
-    """Keep validated cards on the run, masking any held values before they reach either client."""
+    """Keep validated cards on the run, masking any held values before they reach the phone."""
     shown: CardsShown = CardsShown(version=1, cards=cards)
     known: tuple[str, ...] = (
         *await asyncio.to_thread(known_secrets, filled=True),
@@ -496,12 +448,12 @@ def build_cards_tool() -> RegisteredTool:
     return make_tool(
         name=SHOW_CARDS_TOOL,
         description=(
-            "Show cards inline: charts, tables, choices, galleries, products, social posts (not show_page; "
+            "Show cards inline: charts, products, social posts (not show_page; "
             "a mastodon handle is user@instance), and kind action when only the owner can connect an app or open a "
             "setting (one button; the card updates when done). Posts: one call per swipeable row; "
             "in_reply_to for replies; url only once posted; cards never publish; draft_message for email or iMessage. "
-            "Products: https links. Images: raster files in the workspace. Limits: labels 120, post 5,000, note 80, "
-            "cell 240. Web shows all, phone charts, posts and products, channels none: put key facts in text."
+            "Products: https links. Images: raster files in the workspace. Limits: labels 120, post 5,000, note 80. "
+            "A table is markdown in your answer. Channels show no card: put key facts in text."
         ),
         args_model=ShowCardsArgs,
         modes=ALL_MODES,
