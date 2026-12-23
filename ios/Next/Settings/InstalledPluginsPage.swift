@@ -239,23 +239,32 @@ private struct GalleryRow<Trailing: View>: View {
     let destination: SettingsPage?
     let identifier: String?
     @Environment(\.listDensity) private var density
+    @Environment(\.dynamicTypeSize) private var textSize: DynamicTypeSize
+    private var lines: Int? { textSize.isAccessibilitySize ? nil : 2 }
     @ViewBuilder let trailing: () -> Trailing
     var body: some View {
         let row: ListRowMetrics = density.metrics
-        HStack(spacing: Space.xs) {
-            if let destination {
-                NavigationLink(value: destination) { label }.buttonStyle(RowPressStyle()).accessibilityIdentifier(identifier ?? "")
-            } else { label }
-            trailing()
+        // At the accessibility sizes the mark or the button stands under the words, so that none of them is cut.
+        Group {
+            if textSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: Space.xs) { opener; HStack(spacing: Space.xs) { trailing() } }
+            } else {
+                HStack(spacing: Space.xs) { opener; trailing() }
+            }
         }
         .padding(.horizontal, Space.groupedGutter).padding(.vertical, row.padding).frame(minHeight: row.describedHeight)
     }
+    @ViewBuilder private var opener: some View {
+        if let destination {
+            NavigationLink(value: destination) { label }.buttonStyle(RowPressStyle()).accessibilityIdentifier(identifier ?? "")
+        } else { label }
+    }
     private var label: some View {
-        HStack(spacing: Space.xs) {
+        HStack(alignment: textSize.isAccessibilitySize ? .top : .center, spacing: Space.xs) {
             Symbol(name: systemImage, context: .row).foregroundStyle(Tone.text).frame(minWidth: Metric.iconSlot)
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(title).textRole(.body).foregroundStyle(Tone.text).lineLimit(1)
-                Text(subtitle).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1)
+                Text(title).textRole(.body).foregroundStyle(Tone.text).lineLimit(lines)
+                Text(subtitle).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(lines)
             }.accessibilityElement(children: .combine)
             Spacer(minLength: Space.s)
         }.contentShape(Rectangle())

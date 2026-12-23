@@ -135,7 +135,7 @@ struct ComposerModelBrowser<Row: View>: View {
         @ViewBuilder mark: () -> Mark
     ) -> some View {
         Button { lane = target } label: {
-            mark().foregroundStyle(colour).opacity(target == active ? 1 : 0.72)
+            mark().foregroundStyle(colour).opacity(target == active ? 1 : Palette.restingMark)
                 .frame(width: Metric.hit, height: Metric.hit)
                 .background(target == active ? Tone.card : Color.clear, in: rounded(Radius.inner))
                 .contentShape(Rectangle())
