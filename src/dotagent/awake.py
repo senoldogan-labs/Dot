@@ -9,7 +9,7 @@ still sleeps.
 Each hold uses a child ``caffeinate`` with ``-w`` and the daemon's pid: ``-w`` lets the
 assertion go when the daemon ends however it ends (a crash too), ``pmset -g assertions`` names it, and a test points
 ``DOT_CAFFEINATE`` at a stand-in that keeps nothing awake. Closing a MacBook's lid still puts it to sleep, as macOS
-does."""
+does; the owner is told when that stops a task (:mod:`dotagent.notify.sleeping`)."""
 
 import asyncio
 import os

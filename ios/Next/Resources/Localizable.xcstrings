@@ -29426,6 +29426,18 @@
         }
       }
     },
+    "Your Mac is going to sleep": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'in uykuya geçiyor"
+          }
+        }
+      }
+    },
     "Your Mac is starting to watch the ⌘ key.": {
       "comment": "Snapshots: on but not listening yet",
       "localizations": {
