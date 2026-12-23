@@ -293,7 +293,7 @@ async def _grow(client: Client, door: str, start: int, by: int, steps: int) -> N
     """``Grow a session from N tokens by M a step, K steps`` (item 2634, the module's docstring): the steps not done
     yet, from ``start`` tokens or from a moved session's own size, ``by`` more each step."""
     global PAUSE_S, SIZE
-    PAUSE_S = 0.5
+    PAUSE_S = 0.1
     done: int = _steps_done()
     base: int = start if SIZE is None else SIZE
     for at, step in enumerate(range(done + 1, steps + 1)):

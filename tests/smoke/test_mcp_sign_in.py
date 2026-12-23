@@ -81,6 +81,13 @@ _SCRIPTED_PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 PHONE_ORIGIN: str = f"https://{TAILNET_NAME}"
 
 
+def _expire_kept(path: Path) -> None:
+    """Put a kept sign-in's expiry in the past, instead of sleeping its token's lifetime out (item 3985)."""
+    record: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
+    record["expires_at"] = time.time() - 1
+    path.write_text(json.dumps(record), encoding="utf-8")
+
+
 @dataclass
 class _YesSayer:
     """An authorization server in memory that says yes to every sign-in, and counts the sign-ins and renewals."""
@@ -441,7 +448,7 @@ async def test_a_server_that_asks_signs_in_in_the_browser_and_stays_signed_in(wo
     assert stored.metadata is not None and str(stored.metadata.token_endpoint).startswith(world.signed)
     assert kept_sign_in(kept).context.oauth_metadata == stored.metadata
     # The next start, once the token ran out: it is renewed, and no one is asked to sign in again.
-    await asyncio.sleep(LIFETIME_S + 1)
+    _expire_kept(path)
     renewed_before: int = world.provider.renewed
     hub: McpHub = await open_hub([kept], {})
     try:
@@ -501,7 +508,7 @@ async def test_a_server_added_with_the_owners_client_signs_in_with_it_and_keeps_
     assert OWNED_SECRET not in connected_servers_path().read_text(encoding="utf-8")
     assert OWNED_SECRET not in sign_in_path("owned").read_text(encoding="utf-8")
     # The next start, once the token ran out: renewed with the owner's client, and no one is asked to sign in again.
-    await asyncio.sleep(LIFETIME_S + 1)
+    _expire_kept(sign_in_path("owned"))
     renewed_before: int = world.owned_provider.renewed
     hub: McpHub = await open_hub([kept], {})
     try:

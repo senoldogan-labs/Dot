@@ -12,8 +12,8 @@ import asyncio
 import re
 import shlex
 import time
-from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -203,6 +203,49 @@ def _sleep(seconds: int) -> ScriptedCall:
     return ScriptedCall(tool="shell", arguments={"command": f"sleep {seconds}", "timeout_s": seconds + 10})
 
 
+def _gate(release: Path) -> str:
+    """A command that works until the file ``release`` appears: it ends at that event, not after a fixed sleep, so a
+    step gated on it outlasts whatever the test releases it for, however loaded the machine is (item 3985)."""
+    return f"while [ ! -f {shlex.quote(str(release))} ]; do sleep 0.05; done"
+
+
+def _wait_gate(release: Path) -> ScriptedTurn:
+    """The model's call that works elsewhere until ``release`` appears."""
+    return ScriptedTurn(
+        text="", calls=(ScriptedCall(tool="shell", arguments={"command": _gate(release), "timeout_s": 30}),)
+    )
+
+
+async def _session_of(runtime: Runtime, run: RunRecord) -> TerminalSession:
+    """The command of the chat of ``run``, once it is open, ended or not."""
+    async with asyncio.timeout(WAIT_S):
+        while True:
+            sessions: list[TerminalSession] = runtime.terminals.sessions(run.thread_id)
+            if sessions:
+                return sessions[0]
+            await asyncio.sleep(0.02)
+
+
+@asynccontextmanager
+async def _releasing(release: Path, ready: Callable[[], bool]) -> AsyncIterator[None]:
+    """Touch ``release`` as soon as ``ready`` holds, while the test runs: the event a gated step waits for."""
+
+    async def release_when_ready() -> None:
+        while True:
+            if ready():
+                await asyncio.to_thread(release.touch)
+                return
+            await asyncio.sleep(0.02)
+
+    task: asyncio.Task[None] = asyncio.create_task(release_when_ready())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
 class _Recording(ScriptedProvider):
     """The scripted model, keeping the messages of each request it was asked."""
 
@@ -300,16 +343,21 @@ async def _message(manager: RunManager, thread_id: str) -> RunRecord:
     )
 
 
-async def test_a_command_the_run_read_to_its_end_tells_the_chat_nothing(login_env: dict[str, str]) -> None:
+async def test_a_command_the_run_read_to_its_end_tells_the_chat_nothing(
+    login_env: dict[str, str], tmp_path: Path
+) -> None:
     """A run that waits for its command in the background and reads its end has seen it: the chat is told nothing
     more, in no message of its queue and in no run started for it (item 427)."""
-    model: ScriptedProvider = ScriptedProvider(
-        _PROVIDER, [_open("sleep 3; echo mark-$((40 + 2))"), _read("t1", 20.0), _FINISH, _FINISH]
+    release: Path = tmp_path / "release"
+    model: _Recording = _Recording(
+        _PROVIDER, [_open(f"{_gate(release)}; echo mark-$((40 + 2))"), _read("t1", 20.0), _FINISH, _FINISH]
     )
     async with (
         _session(login_env, model) as (runtime, manager),
         _heard(runtime, QUEUE_CHANGED_EVENT) as changes,
         _nothing_queued(runtime),
+        # The command ends once the run's read step is under way, so the read waits for its end (item 3985).
+        _releasing(release, lambda: len(model.asked) >= 2),
     ):
         run: RunRecord = await _start(manager)
         assert (await _ended(manager, run.id)).status == "done"
@@ -329,14 +377,22 @@ async def test_a_command_the_run_read_to_its_end_tells_the_chat_nothing(login_en
 
 
 async def test_a_run_at_work_when_its_command_ends_is_told_at_its_next_step_and_nothing_is_queued(
-    login_env: dict[str, str],
+    login_env: dict[str, str], tmp_path: Path
 ) -> None:
     """The run leaves a command in the background and works on, in a step that outlasts it, without polling. The end
     is not put in the chat's queue, where the owner would see it wait with Steer, edit and remove: the run's next step
     opens with it, once, as a system note, and no run is started for it (item 437)."""
-    model: _Recording = _Recording(_PROVIDER, [_open(_SHORT), _wait(6), _FINISH])
-    async with _session(login_env, model) as (runtime, manager), _nothing_queued(runtime):
+    release: Path = tmp_path / "release"
+    held: list[TerminalSession] = []
+    model: _Recording = _Recording(_PROVIDER, [_open(_SHORT), _wait_gate(release), _FINISH])
+    async with (
+        _session(login_env, model) as (runtime, manager),
+        _nothing_queued(runtime),
+        # The working step ends at the command's end, which it therefore outlasts (item 3985).
+        _releasing(release, lambda: bool(held) and held[0].exit_status is not None),
+    ):
         run: RunRecord = await _start(manager)
+        held.append(await _session_of(runtime, run))
         assert (await _ended(manager, run.id)).status == "done"
         # The step before the command ended knows nothing of it; the step after it opens with the note.
         [opening, working, after] = model.asked
@@ -358,22 +414,30 @@ async def test_a_run_at_work_when_its_command_ends_is_told_at_its_next_step_and_
 
 
 async def test_the_end_of_a_command_in_the_last_step_of_a_run_starts_the_run_that_tells_it(
-    login_env: dict[str, str],
+    login_env: dict[str, str], tmp_path: Path
 ) -> None:
     """The command ends in the step in which the run finishes, so no step is left to tell it: the run's end done starts
     a run of the chat, with the chat's choices, that tells it, as the end of a run starts its queue's next message
     (item 437). It is no message of the queue, and it starts after the run before it has ended."""
+    release: Path = tmp_path / "release"
+    held: list[TerminalSession] = []
     last: ScriptedTurn = ScriptedTurn(
         text="",
-        calls=(_sleep(6), ScriptedCall(tool="finish", arguments={"answer": "Done.", "success": True})),
+        calls=(
+            ScriptedCall(tool="shell", arguments={"command": _gate(release), "timeout_s": 30}),
+            ScriptedCall(tool="finish", arguments={"answer": "Done.", "success": True}),
+        ),
     )
     model: ScriptedProvider = ScriptedProvider(_PROVIDER, [_open(_SHORT), last, _FINISH])
     async with (
         _session(login_env, model) as (runtime, manager),
         _heard(runtime, QUEUE_CHANGED_EVENT) as changes,
         _nothing_queued(runtime),
+        # The last step's work ends at the command's end, before its finish (item 3985).
+        _releasing(release, lambda: bool(held) and held[0].exit_status is not None),
     ):
         first: RunRecord = await _start(manager)
+        held.append(await _session_of(runtime, first))
         ended: RunRecord = await _ended(manager, first.id)
         assert ended.status == "done" and ended.finished_at is not None
         told: RunRecord = await _started(changes, runtime, first)
@@ -435,15 +499,23 @@ async def _command_over(session: TerminalSession) -> None:
 
 
 async def test_a_command_that_ends_after_the_owner_stopped_the_chat_starts_no_run_of_its_own(
-    login_env: dict[str, str],
+    login_env: dict[str, str], tmp_path: Path
 ) -> None:
     """Item 553: Stop stops the chat. The command it left at work ends by itself afterwards (the order of the test
     before this one reversed), and no run of Dot's own starts in the chat the owner stopped: the notice waits for the
     owner's next run, whose first step is told."""
-    model: _Recording = _Recording(_PROVIDER, [_open(_SHORT), _wait(12), _FINISH])
-    async with _session(login_env, model) as (runtime, manager), _nothing_queued(runtime):
+    release: Path = tmp_path / "release"
+    held: list[TerminalSession] = []
+    model: _Recording = _Recording(_PROVIDER, [_open(_SHORT), _wait_gate(release), _FINISH])
+    async with (
+        _session(login_env, model) as (runtime, manager),
+        _nothing_queued(runtime),
+        # The stopped run's step ends at the command's end, not after a fixed backdrop (item 3985).
+        _releasing(release, lambda: bool(held) and held[0].exit_status is not None),
+    ):
         run: RunRecord = await _start(manager)
         session: TerminalSession = await _command_at_work(runtime, run)
+        held.append(session)
         manager.cancel(run.id)
         assert (await _ended(manager, run.id)).status == "cancelled"
         await _command_over(session)
@@ -459,19 +531,33 @@ async def test_a_command_that_ends_after_the_owner_stopped_the_chat_starts_no_ru
 
 
 async def test_the_end_of_a_command_starts_no_run_while_the_emergency_stop_is_engaged(
-    login_env: dict[str, str],
+    login_env: dict[str, str], tmp_path: Path
 ) -> None:
     """Item 553: the emergency stop is engaged while a run works (its file exists), and the command ends before the run
     does. The end of the run does not start the run that tells it, as it does when the stop is not engaged (the test
     of the last step): nothing of Dot's own starts under the stop."""
+    release: Path = tmp_path / "release"
+    held: list[TerminalSession] = []
     last: ScriptedTurn = ScriptedTurn(
         text="",
-        calls=(_sleep(6), ScriptedCall(tool="finish", arguments={"answer": "Done.", "success": True})),
+        calls=(
+            ScriptedCall(tool="shell", arguments={"command": _gate(release), "timeout_s": 30}),
+            ScriptedCall(tool="finish", arguments={"answer": "Done.", "success": True}),
+        ),
     )
     model: ScriptedProvider = ScriptedProvider(_PROVIDER, [_open(_SHORT), last, _FINISH])
-    async with _session(login_env, model) as (runtime, manager), _nothing_queued(runtime):
+    async with (
+        _session(login_env, model) as (runtime, manager),
+        _nothing_queued(runtime),
+        # The last step ends only once the command has ended under the engaged stop (item 3985).
+        _releasing(
+            release,
+            lambda: bool(held) and held[0].exit_status is not None and failsafe_path().exists(),
+        ),
+    ):
         first: RunRecord = await _start(manager)
         session: TerminalSession = await _command_at_work(runtime, first)
+        held.append(session)
         await asyncio.to_thread(failsafe_path().touch)
         assert (await _ended(manager, first.id)).status == "done"
         await _command_over(session)
@@ -490,11 +576,14 @@ async def _command_ended(runtime: Runtime, changes: asyncio.Queue[EventRecord], 
             await changes.get()
 
 
-async def test_a_command_closed_while_the_chat_is_being_told_tells_it_nothing(login_env: dict[str, str]) -> None:
+async def test_a_command_closed_while_the_chat_is_being_told_tells_it_nothing(
+    login_env: dict[str, str], tmp_path: Path
+) -> None:
     """A command ends after its run, and the session is closed in the window in which the chat's telling is under way,
     by a read of its end, the owner's Stop or the run's own ``terminal_close``: nothing is left to tell, and no run
     starts for it (item 437)."""
-    model: ScriptedProvider = ScriptedProvider(_PROVIDER, [_open("sleep 6"), _FINISH, _FINISH])
+    release: Path = tmp_path / "release"
+    model: ScriptedProvider = ScriptedProvider(_PROVIDER, [_open(_gate(release)), _FINISH, _FINISH])
     async with _session(login_env, model) as (runtime, manager), _nothing_queued(runtime):
         held = runtime.store.queue_held
         arrived: asyncio.Event = asyncio.Event()
@@ -511,6 +600,8 @@ async def test_a_command_closed_while_the_chat_is_being_told_tells_it_nothing(lo
         try:
             first: RunRecord = await _start(manager)
             assert (await _ended(manager, first.id)).status == "done"
+            # The command ends now, after its run, at the release rather than after a fixed sleep (item 3985).
+            await asyncio.to_thread(release.touch)
             async with asyncio.timeout(WAIT_S):
                 await arrived.wait()
             await runtime.terminals.close(first.thread_id, "t1")

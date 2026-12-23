@@ -194,9 +194,13 @@ async def test_three_agents_the_lead_sends_one_step_at_a_time_work_side_by_side(
         assert (chat[1].source, chat[1].result) == (HELPER_SOURCE, "Summary for the owner.")
 
 
-async def test_a_part_sent_twice_starts_its_agent_once(login_env: dict[str, str]) -> None:
+async def test_a_part_sent_twice_starts_its_agent_once(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """One reply sends Scout the same part twice: the second call is refused while the first works, and a later step's
     send is too; the agent has one run."""
+    # One agent, so the report grace gathers nothing here (item 3985): a moment of it, not two seconds.
+    monkeypatch.setattr("dotagent.agent.manager.GROUP_REPORT_GRACE_S", 0.05)
     cast: _Cast = _Cast(
         lead=[
             ScriptedTurn(text="", calls=(_send("Scout"), _send("Scout"))),

@@ -13,8 +13,10 @@ other run (they are told apart by the first words a helper is given).
 
 import asyncio
 import re
+import shlex
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
 import pytest
@@ -680,11 +682,15 @@ async def test_a_helper_whose_end_the_store_has_not_taken_is_kept_and_told_once_
 
 
 async def test_a_helper_whose_end_the_store_has_not_taken_is_kept_by_the_run_at_work_too(
-    login_env: dict[str, str],
+    login_env: dict[str, str], tmp_path: Path
 ) -> None:
     """The same with a run at work in the chat: its notes are the way a report reaches it, and a helper the store has
     still at work is neither noted nor forgotten, so that the report comes once its end is stored."""
-    roles: _Roles = _Roles(main=[_turn("shell", {"command": "sleep 6"}), _finish("Read it.")], helpers=[])
+    # The run at work waits on a release file the test touches after the second telling, so it cannot end before the
+    # report is handed to it however loaded the machine is; the bound only keeps a failure from waiting for ever.
+    release: Path = tmp_path / "release-the-run-at-work"
+    held: str = f"for _ in $(seq 1 600); do [ -e {shlex.quote(str(release))} ] && break; sleep 0.05; done"
+    roles: _Roles = _Roles(main=[_turn("shell", {"command": held}), _finish("Read it.")], helpers=[])
     async with _session(login_env, roles) as (runtime, manager):
         parent: RunRecord = await _start(manager)
 
@@ -708,6 +714,7 @@ async def test_a_helper_whose_end_the_store_has_not_taken_is_kept_by_the_run_at_
         data: JsonObject = {"status": "done", "result": _report("stored"), "needs": ""}
         assert await runtime.store.end_run(helper.id, "done", _report("stored"), data) is not None
         await manager._tell_helper_reports(parent.thread_id)
+        await asyncio.to_thread(release.touch)
         assert (await _ended(manager, parent.id)).status == "done"
         assert "Report of stored: all good." in await _thread_text(runtime, parent.thread_id)
         assert await kept_detached(runtime.store) == [] and not manager._untold.get(parent.thread_id)

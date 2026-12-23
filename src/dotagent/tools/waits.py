@@ -370,6 +370,12 @@ def owner_wrote_text(checks: int, seen: str) -> str:
     )
 
 
+def _poll_s(args: WaitArgs) -> float:
+    """The pause between checks: ``every_s`` as asked. Its own seam, so a test can poll faster than the floor
+    ``every_s`` is held to without the product's floor moving (item 3985)."""
+    return float(args.every_s)
+
+
 async def _pause(seconds: float, owner: OwnerWords | None) -> None:
     """Wait ``seconds``, or less when the owner's own message reaches the run first: the wait checks once more then,
     and gives way to it."""
@@ -428,11 +434,11 @@ async def _wait_or_end(args: WaitArgs, ctx: ToolContext, authorized: ActionInfo,
         if owner is not None and owner.owner_unread():
             owner.heed_owner()
             return ToolResult(text=owner_wrote_text(checks, seen), images=(), is_error=False, untrusted=untrusted)
-        if time.monotonic() + args.every_s > deadline:
+        if time.monotonic() + _poll_s(args) > deadline:
             within: str = f"{args.within_minutes:g} min"
             text = f"The condition did not hold within {within} ({_checks(checks)}); the last saw: {seen}"
             return ToolResult(text=text, images=(), is_error=True, untrusted=untrusted)
-        await _unless_ended(_pause(args.every_s, owner), ended)
+        await _unless_ended(_pause(_poll_s(args), owner), ended)
         if ended.is_set():
             return ToolResult(text=owner_ended_text(checks, seen), images=(), is_error=False, untrusted=untrusted)
 

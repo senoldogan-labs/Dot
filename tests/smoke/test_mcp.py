@@ -656,11 +656,11 @@ async def test_a_server_that_quits_shows_what_it_printed(login_env: dict[str, st
 
 async def test_a_silent_server_runs_into_the_start_timeout_and_is_stopped(login_env: dict[str, str]) -> None:
     marker: str = f"dot-silent-{uuid.uuid4().hex}"
-    silent: McpServerConfig = _python_server("silent", f"import time; time.sleep(120)  # {marker}", 2.0)
+    silent: McpServerConfig = _python_server("silent", f"import time; time.sleep(120)  # {marker}", 0.5)
     started: float = time.monotonic()
     failure: McpFailure = await _left_out(silent, login_env)
     assert "did not answer in time" in failure.error
-    assert failure.detail["startup_timeout_s"] == 2.0
+    assert failure.detail["startup_timeout_s"] == 0.5
     assert time.monotonic() - started < 12.0
     await _assert_gone(marker)
 

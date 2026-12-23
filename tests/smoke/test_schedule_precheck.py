@@ -206,7 +206,9 @@ async def test_a_check_is_refused_on_a_one_time_schedule_and_when_it_cannot_run(
         await _schedule(runtime, _with("Plain", "plain.sh"))
 
 
-async def test_a_check_that_runs_past_its_time_fails() -> None:
+async def test_a_check_that_runs_past_its_time_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Off macOS the stop is never confirmed, so the call answers after the grace: 0.2 s here, not the product's 5.
+    monkeypatch.setattr("dotagent.tools.owned_shell._STOP_GRACE_S", 0.2)
     name: str = _check("slow.sh", "sleep 30\necho '{\"wake\": false}'")
     began: float = time.monotonic()
     with pytest.raises(PrecheckError, match="did not end within"):
@@ -303,7 +305,8 @@ async def test_a_hold_leaves_a_firing_and_a_look_waiting_and_runs_no_check(runti
     assert await asyncio.to_thread(ran.exists) and after.last_status == QUIET_STATUS
 
 
-async def test_a_hold_stops_the_check_at_work(tmp_path: Path) -> None:
+async def test_a_hold_stops_the_check_at_work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("dotagent.tools.owned_shell._STOP_GRACE_S", 0.2)  # as above: the grace, not the hold, is timed
     began, finished = tmp_path / "began", tmp_path / "finished"
     name: str = _check("long.sh", f"touch {shlex.quote(str(began))}\nsleep 20\ntouch {shlex.quote(str(finished))}")
     hold = RemoteHold(lambda *_: False)
