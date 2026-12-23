@@ -18,7 +18,7 @@ func uptimeWords(_ seconds: Double, locale: Locale) -> String {
     return formatter.string(from: seconds) ?? ""
 }
 
-/// Settings › System › Health and version: whether Dot answers and how it stands (runs, approvals, scheduler, stop),
+/// Settings › Health and version: whether Dot answers and how it stands (runs, approvals, scheduler, stop),
 /// its version and the app's, its health checks, and restarting Dot when the Mac's service can bring it back.
 struct SystemPage: View {
     @Environment(AppModel.self) private var model: AppModel
@@ -124,7 +124,7 @@ struct SystemPage: View {
     }
 }
 
-/// Settings › System › Usage: how full the Claude plan's windows are (item 3765), and the tokens of the last seven days, one
+/// Settings › Usage: how full the Claude plan's windows are (item 3765), and the tokens of the last seven days, one
 /// bar a day (`/api/usage`).
 struct UsagePage: View {
     @Environment(AppModel.self) private var model: AppModel

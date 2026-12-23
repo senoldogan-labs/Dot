@@ -15242,13 +15242,13 @@
         }
       }
     },
-    "No other model can take this task. Add one in Settings.": {
+    "No other model can take this task. Add one in Settings › AI services.": {
       "comment": "Run end card: the owner asked for another model and the Mac has only the one that declined",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu görevi alabilecek başka model yok. Ayarlar'dan bir tane ekle."
+            "value": "Bu görevi alabilecek başka model yok. Ayarlar › Yapay zekâ hizmetleri'nden bir tane ekle."
           }
         }
       }
@@ -17643,13 +17643,13 @@
         }
       }
     },
-    "Pair this phone again in Settings.": {
+    "Pair this phone again in Settings › Devices.": {
       "comment": "Empty chat when the key was refused",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu telefonu Ayarlar'dan yeniden eşleştir."
+            "value": "Bu telefonu Ayarlar › Cihazlar'dan yeniden eşleştir."
           }
         }
       }

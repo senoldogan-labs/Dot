@@ -6,13 +6,12 @@ spoken conversation with Talk to Dot.
 ## Dictation
 
 Speaking into the message box writes down what you say, on the iPhone or on your Mac, as
-**Settings › General › Voice** says. The sound goes nowhere else.
+**Settings › Voice** says. The sound goes nowhere else.
 
 ## Read aloud
 
 To hear an answer read aloud, hold it and choose **Read aloud**.
-The language the microphone listens in and an answer is read aloud in, and whether an answer that comes in is read
-aloud, are in **Settings › General › Voice**.
+The language the microphone listens in and an answer is read aloud in is in **Settings › Voice**.
 
 ## Talk to Dot
 
@@ -44,7 +43,7 @@ no sound leaves the phone. The answer comes from the model the chat uses, as for
 ### A call through Google Gemini Live
 
 - Switch it on in Dot Pair on the Mac (**Set up on this Mac** › **Talk to Dot**), or in
-  **Settings › General › Voice**, under **Talk to Dot (Gemini Live)**. It needs a Mac with Apple's
+  **Settings › Voice**, under **Calls with Dot**. It needs a Mac with Apple's
   own chip (M1 or later) and a Google AI Studio key in **Settings › AI services**.
 - **While you talk, what the microphone hears goes to Google**, and short lines about the work go there to be
   spoken. On Google's free tier, Google may use them to improve its products.

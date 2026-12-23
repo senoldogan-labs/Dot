@@ -1,6 +1,6 @@
 import Foundation
 
-// The vault routes Settings › Vault reads and writes (item 621's `routes_vaultitems.py`), as the web's `views/vault.js`
+// The vault routes Settings › Access › Passwords reads and writes (item 621's `routes_vaultitems.py`), as the web's `views/vault.js`
 // calls them. The phone has no call for `…/reveal` (the Mac's own page alone), the CSV import or the card photo: those
 // are the Mac's. Each call is made once; the page that made it shows the failure and its Retry.
 

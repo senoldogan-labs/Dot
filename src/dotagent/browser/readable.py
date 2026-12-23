@@ -1,5 +1,6 @@
 """How many cookies Chrome reads from a profile of Dot's (items 529 and 917): the check that ends an import of the
-sign-ins of the owner's Chrome, from the command line and from Settings › Browser alike. The cookies of an imported
+sign-ins of the owner's Chrome, from the command line and from Settings › Access › Browser alike. The cookies of an
+imported
 profile are encrypted with the key Chrome keeps in the Keychain, so this is when macOS may ask whether Chrome may use
 it."""
 

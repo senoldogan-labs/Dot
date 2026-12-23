@@ -18,7 +18,7 @@ from dotagent.mcp.naming import PREFIX
 from dotagent.mcp.types import McpPurpose
 
 CORE_GROUP: str = "core"
-# The browser tools, which Settings › Browser can keep from every run (item 354).
+# The browser tools, which Settings › Access › Browser can keep from every run (item 354).
 BROWSER_GROUP: str = "browser"
 # The mail and calendar tools (item 424), a run's only when the owner signed an account in.
 ACCOUNTS_GROUP: str = "accounts"

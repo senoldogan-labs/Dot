@@ -313,7 +313,7 @@ final class WatchAPITests: XCTestCase {
     }
 
     func testATakeoverTheDaemonRefusesSaysWhy() async {
-        WatchStandIn.answer = (409, Data(#"{"message": "using the page from the screen is switched off: [browser] remote_input, in Settings › Browser"}"#.utf8))
+        WatchStandIn.answer = (409, Data(#"{"message": "using the page from the screen is switched off: [browser] remote_input, in Settings › Access › Browser"}"#.utf8))
         do {
             try await api().takeOverOnScreen(run: "run_1")
             XCTFail("refused")

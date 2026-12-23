@@ -1,6 +1,6 @@
 """A watch on the daemon's event loop (item 1672): a thread of its own asks the loop to answer every half second, and
 when it has not answered for more than :data:`STALL_S` seconds, it logs ``loop_stalled`` with where the loop's thread
-is at that moment, its stack, and keeps the last :data:`KEPT` stalls for Settings › System › Diagnostics.
+is at that moment, its stack, and keeps the last :data:`KEPT` stalls for Settings › Maintenance › Diagnostics.
 
 One loop serves every run, every stream of the pages and the phone, and the API: a call that blocks it (a slow
 synchronous read, a PyObjC call that waits on macOS) freezes them all, and nothing said so. The stack is read from the

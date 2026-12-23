@@ -1679,7 +1679,7 @@ class MemoryPage(FrozenModel):
     scores: dict[str, MemoryScore]
     agents: dict[str, str]
     # How many notes about the owner wait for them to say whether they are right (item 2297,
-    # :func:`dotagent.memory.service.notes_to_check`): the count on Settings › Memory's row.
+    # :func:`dotagent.memory.service.notes_to_check`): the count on Settings › Access › Memory's row.
     to_check: int
 
 
@@ -1843,9 +1843,9 @@ class OllamaPullRequest(FrozenModel):
 
 class PaletteSkill(FrozenModel):
     """A skill of the palette: its name, what it is for, where it was found (``skills/catalog.py``), and whether it is
-    ``imported``, Dot's copy of another agent's skill (item 165), which its Customize
+    ``imported``, Dot's copy of another agent's skill (item 165), which its Skills
     card marks as such, and so does the composer's menu (item 477). ``example`` is the skill's example prompt, when it
-    has one (item 2863): what Customize's Try puts in the message box."""
+    has one (item 2863): what the Skills page's Try puts in the message box."""
 
     name: str
     description: str
@@ -1860,7 +1860,7 @@ class PaletteTool(FrozenModel):
 
 
 class PaletteServer(FrozenModel):
-    """An MCP server of the palette: its name, the tools it lists, and the mark of its service as its Customize tile
+    """An MCP server of the palette: its name, the tools it lists, and the mark of its service as its Connect apps tile
     wears it (items 408 and 477), or ``None`` for a server of no service, which wears Dot's own icon (item 581)."""
 
     name: str
@@ -1981,7 +1981,8 @@ class BrowserView(FrozenModel):
     allows remote debugging, and on which port. ``inspect_page`` is where the user switches that on. ``debug_port``
     is the port Dot's own Chrome takes DevTools connections on (item 265; 0 for none), and ``devtools_address`` where
     a run's scripts reach it: set while the main session is Dot's own Chrome and a port is. ``signing_in`` is true
-    while Dot's own profile is open in a plain Chrome window that Settings › Browser opened for the owner to sign in to
+    while Dot's own profile is open in a plain Chrome window that Settings › Access › Browser opened for the owner to
+    sign in to
     sites (item 344), until the owner quits it or Done closes it; ``sign_in_session_id`` names that window for its
     cast, input and done routes (item 3447). ``enabled`` says whether runs are offered the browser tools, and
     ``look`` how pages look (item 354). ``profile`` is the profile Dot's own Chrome works on, of ``profiles`` (item
@@ -2042,7 +2043,7 @@ class ConnectionsView(FrozenModel):
 
 
 class PluginsView(FrozenModel):
-    """``GET /plugins``: the listings of Customize's Connectors page (items 316 and 542), in its order."""
+    """``GET /plugins``: the listings of Connect apps (items 316 and 542), in its order."""
 
     plugins: tuple[PluginView, ...]
 
@@ -2051,7 +2052,7 @@ type GalleryState = Literal["available", "installed", "outdated", "updated", "ta
 
 
 class GalleryPluginView(FrozenModel):
-    """A plugin of the gallery as Settings › Plugins shows it (item 542): ``skills`` are the names of its skill
+    """A plugin of the gallery as Settings › Access › Plugins shows it (item 542): ``skills`` are the names of its skill
     folders, ``logo`` a mark of ``icons/plugins/<name>`` (else the page draws its plugin mark), ``repository``
     and ``commit`` the GitHub repository and the commit Install downloads, ``homepage`` that commit's page, and
     ``state`` whether Dot installed it, has a same-named plugin (``taken``), or can install it. A plugin installed
@@ -2099,9 +2100,9 @@ class ScoutFindingView(FrozenModel):
 
 
 class ScoutCandidateView(FrozenModel):
-    """A proposal of the plugin scout (item 712) as Settings › Plugins shows it: a new plugin or an update, where it
-    comes from and how far that is trusted, what the review made of it and what its skills need that it does not bring
-    (in the owner's language, item 949), what the scan found, how near it is to the owner's work, and where it
+    """A proposal of the plugin scout (item 712) as Settings › Access › Plugins shows it: a new plugin or an update,
+    where it comes from and how far that is trusted, what the review made of it and what its skills need that it does
+    not bring (in the owner's language, item 949), what the scan found, how near it is to the owner's work, and where it
     stands."""
 
     id: str
@@ -2165,7 +2166,7 @@ class McpLeftOut(FrozenModel):
 class McpServerView(FrozenModel):
     """One MCP server Dot has, as Settings › Connect apps shows it (item 279). ``origin`` is where it is set up: Dot's
     config, a plugin (``plugin`` names it), another agent of the Mac, the
-    Connectors page itself, or Dot (``builtin``, item 583: it comes with Dot, and ``[builtin_mcp]`` switches it, on
+    Connect apps itself, or Dot (``builtin``, item 583: it comes with Dot, and ``[builtin_mcp]`` switches it, on
     the page too, listed switched off as well). Remove takes out one added on the page or from another agent (item
     497); one of a plugin goes with its plugin, and one of the config is the owner's to take out of it. ``address`` is
     its URL or its command. ``state``: its tools are offered to runs (``ready``, with ``tools``, their names on the
@@ -2194,7 +2195,7 @@ class McpServerView(FrozenModel):
     # It signs in with an OAuth client the owner registered (item 2111).
     owner_client: bool = False
     # GitHub's server (item 2113): whether Dot asks it for its read tools alone; ``None`` for any other server, or one
-    # not added on the Connectors page, whose switch is where it is set up.
+    # not added on Connect apps, whose switch is where it is set up.
     read_only: bool | None = None
     resources: tuple[McpResource, ...] = ()
     prompts: tuple[McpPrompt, ...] = ()

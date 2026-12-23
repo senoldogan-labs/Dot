@@ -3,7 +3,7 @@ import XCTest
 
 @testable import DotEngine
 
-/// Settings › System › Maintenance (item 1790) decodes what the daemon answers (its own JSON, from the smoke test's
+/// Settings › Maintenance (item 1790) decodes what the daemon answers (its own JSON, from the smoke test's
 /// stand-ins), and asks to resume or not in the body the daemon reads.
 final class MaintenanceModelsTests: XCTestCase {
     func testTheProviderProgramsDecode() throws {

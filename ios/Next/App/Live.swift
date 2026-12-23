@@ -105,7 +105,7 @@ struct HomeLinkLine: Equatable {
 /// every filter state. With no failure it follows `visibleLink`, so it waits out `linkLineDelay` and goes at once
 /// when the link is back. While the transport is offline or reconnecting and the failure is `.unreachable` (or
 /// `.notDotsAnswer`), the failed read is proof enough, so the line takes the banner's place at once and the banner
-/// stands back; the line keeps the banner's Try again, and Diagnose stays in Settings › Mac. Any other failure
+/// stands back; the line keeps the banner's Try again, and Diagnose stays in Settings › Devices. Any other failure
 /// (a refused key, a server error) keeps the banner, and the line stands back.
 func homeLinkLine(transport: Transport, visibleLink: LinkLine?, lastContact: Double?, failure: SettingsFailure?) -> HomeLinkLine {
     let outOfReach: Bool

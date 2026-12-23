@@ -12,12 +12,12 @@ already open not opened again), and takes a snapshot after `browser_act` only fo
 helper given browser work is given the address to start on, when to stop and what to report (the `goal` of `delegate`).
 
 **`own`** starts a Chrome of Dot's own on the profile in use (Default, `<home>/browser-profile`, unless Settings ›
-Browser chose another; see Profiles below). It cannot drive your daily profile that way: since version 136 Chrome
+Access › Browser chose another; see Profiles below). It cannot drive your daily profile that way: since version 136 Chrome
 refuses remote debugging on its default data directory, and it locks a profile while it runs. There are two ways to open
 the sites Dot should use with your accounts:
 
 - `dotx browser login [url]` opens Dot's profile as a normal Chrome window. Sign in, then quit Chrome (Cmd+Q); the
-  cookies stay. The phone's **Settings › Browser** does the same with "Sign in…" (`POST /api/browser/sign-in`, item
+  cookies stay. The phone's **Settings › Access › Browser** does the same with "Sign in…" (`POST /api/browser/sign-in`, item
   344): Dot's own Chrome, when it is open, is closed first once you say so (refused with 409 while runs are active), the
   card says the window is open until you quit it, and runs cannot use Dot's Chrome meanwhile. It can also be finished
   from the phone (item 3447): while open it listens for DevTools on a random loopback port of its own (never `[browser]
@@ -100,7 +100,7 @@ Dot works with are the ones of your Chrome, so nothing is copied and nothing goe
 - Only the stable Google Chrome on its default data directory is supported. `channel`, `headless` and `raise_window`
   apply to `own` only.
 
-The mode can also switch without a restart: the phone's Settings › Browser, or `POST /api/browser/mode` with
+The mode can also switch without a restart: the phone's Settings › Access › Browser, or `POST /api/browser/mode` with
 `{"mode": "own"}` or `{"mode": "attach"}`. The live switch runs the same one-blank-tab proof; it is refused with 409
 while runs are active, and a failed proof leaves the session in the Chrome it had (422). When your Chrome is closed,
 the live switch opens it first, as a click on its icon does, and waits up to 30 seconds for it to start and 10 more for
@@ -122,7 +122,7 @@ the run's browser calls has started Chrome. The run is told to connect with Play
 the port; a script reaches whatever listens on the port, which is Dot's Chrome while it runs. Such a script is not held to
 the run's tabs as the browser tools are: the instructions tell it to work in tabs it opens, leave the others alone and
 close its own before the run finishes, and nothing but that keeps it out of the tabs of another run at work, nor closes
-what it left open but Chrome's idle close. Settings › Browser sets the port
+what it left open but Chrome's idle close. Settings › Access › Browser sets the port
 (`POST /api/browser/debug-port`, refused while runs are active and when the port is taken): every browser session is
 checked before any changes, the value is written to `config.toml` first, then taken, and its keys are put back when it
 is not (item 942: a file that cannot take it changes nothing, and a port refused is not kept for the next start; so are
@@ -130,7 +130,7 @@ the mode, the profile and how pages look, whose five settings are written in one
 another port, is closed and starts on the new one with the next call that needs it. The port asks for no token: while
 Dot's Chrome runs, any program on this Mac can connect to it and drive Chrome with the sign-ins of Dot's profile. The sign-in window's own random loopback DevTools port (item 3447, above) asks for no token either, while that window is open.
 
-The phone's Settings › Browser has these rows (item 354): where it browses, the profiles of Dot's own Chrome, what a
+The phone's Settings › Access › Browser has these rows (item 354): where it browses, the profiles of Dot's own Chrome, what a
 task may do while it works and, under **Advanced**, how pages look and the DevTools port. **Tasks may use the browser**
 (`[browser] enabled`, on by default; `POST /api/browser/enabled` with `{"enabled": false}`) keeps the browser tools from
 every run that starts after it, an agent's and OpenCode's agent's too; a run at work keeps the tools it started with,
@@ -414,7 +414,7 @@ Both modes share what follows.
   gives the current tab a width (`width`, 200 to 3000 CSS pixels, 390 being a phone's) and a height (`height`, 844 by
   default) with a DevTools size laid over the tab's own, so that the page lays itself out for it, as at a phone's width; a
   snapshot or a screenshot then shows it, and the tab keeps the size across pages it loads, other tabs keep theirs. With
-  no `width` the tab goes back to the size every tab has (that of Settings › Browser, or its window's where pages fill
+  no `width` the tab goes back to the size every tab has (that of Settings › Access › Browser, or its window's where pages fill
   it). It is a size alone: no touch, no phone's user agent, no zoom. In the
   open Chrome of the owner (`attach`) it fails saying so: the window is theirs, and Playwright puts no emulation on it.
 - `browser_eval` runs JavaScript in the page of the run's own tab, in either mode, and gives back its value as JSON: an
@@ -490,7 +490,7 @@ Both modes share what follows.
   one into the current page, each fill asking you first outside `yolo`. A fill is for the login and the page address
   its call named (item 3711): when the login the call names is another by then, its websites' hosts changed or the
   page's address did, nothing is filled and the run is told to look again. Dot fills it, not the model, and the values
-  show in no result of the chat's tools. The logins of Dot's own vault (Settings › Vault, item 621) are filled the same
+  show in no result of the chat's tools. The logins of Dot's own vault (Settings › Access › Passwords, item 621) are filled the same
   way (its cards are kept there and filled into no page). A new account's password is made by Dot (item 740):
   `browser_create_login`, given the refs of a sign-up form's password field, of the field that repeats it and of the
   username's, and the account's username, makes a password of 16 characters (`secrets`, each of lower and upper case,
@@ -532,7 +532,7 @@ Both modes share what follows.
   `login.microsoftonline.com`), it does not fill and tells you so in one line; whether the login should name that page
   too is yours to decide (item 1208), and the line says the one step that does it if you
   know the page as the site's own (item 1958): in Dot's vault, which keeps one website a login, a login of its own
-  for that host with the same username and password (Settings › Vault); in 1Password, the host added to the item's
+  for that host with the same username and password (Settings › Access › Passwords); in 1Password, the host added to the item's
   websites. A run never adds a host to a login; a field in a frame of another site (App Store
   Connect's own sign-in page holds its form in a frame of `idmsa.apple.com`) gets nothing either, and the refusal
   names the frame's host and has the run tell you so in one line, rather than try the fill another way (item 1342);
@@ -715,7 +715,7 @@ Both modes share what follows.
 - `remote_input = true` (the default) lets you use the page of a run you hold from the screen that shows it, a phone's
   too (item 470): the run is held as for Take over, nothing comes to the front of the Mac, and your taps, scrolls and
   keys go to the page while the run waits. Nothing of what you type is kept. A tab a tap opens is not the one the
-  picture shows. Settings › Browser switches it. While you hold the Mac from the phone, taking a run over from the
+  picture shows. Settings › Access › Browser switches it. While you hold the Mac from the phone, taking a run over from the
   screen is refused with "Desktop input paused" (item 3544), for the phone that holds it too. Taking a run over, on the Mac or from the screen, first gives you a
   page no script of the run is in, when one (`browser_eval`) ran in the chat's tabs: it could have left a listener that
   copies what you type, so the chat's other tabs close and the current page is opened again from its address (a form

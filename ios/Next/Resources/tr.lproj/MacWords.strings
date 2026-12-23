@@ -358,4 +358,4 @@
 "an Anthropic model as [models] search" = "[models] search için bir Anthropic modeli";
 "a SearXNG address ([web] searxng_url in config.toml)" = "bir SearXNG adresi (config.toml'da [web] searxng_url)";
 "the web-research server, which is off or did not start (Settings › Connect apps)" = "kapalı olan ya da başlamayan web-research sunucusu (Ayarlar › Uygulamaları bağla)";
-"Dot's own browser (Settings › Browser)" = "Dot'un kendi tarayıcısı (Ayarlar › Tarayıcı)";
+"Dot's own browser (Settings › Access › Browser)" = "Dot'un kendi tarayıcısı (Ayarlar › Erişim › Tarayıcı)";

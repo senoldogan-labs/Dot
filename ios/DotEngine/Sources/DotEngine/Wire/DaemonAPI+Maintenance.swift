@@ -1,6 +1,6 @@
 import Foundation
 
-// The routes of Settings › System › Maintenance (item 1790).
+// The routes of Settings › Maintenance (item 1790).
 
 private struct ResumeBody: Encodable { let resume: String }
 

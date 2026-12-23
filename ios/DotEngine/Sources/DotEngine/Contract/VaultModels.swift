@@ -1,6 +1,6 @@
 import Foundation
 
-// Dot's own vault (item 621) as Settings › Vault on the phone reads and writes it: `GET /api/vault/items` lists every
+// Dot's own vault (item 621) as Settings › Access › Passwords on the phone reads and writes it: `GET /api/vault/items` lists every
 // item with no secret, `POST`/`PUT` keep one, `DELETE` removes one. A secret goes one way, from the phone to the Mac:
 // the daemon shows a saved one to the Mac's own page alone (`POST …/reveal` refuses any other), so the phone never
 // reads one back.

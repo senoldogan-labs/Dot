@@ -81,7 +81,7 @@ def require_importable(dot_profile: Path) -> None:
     if dot_profile == browser_incognito_dir():
         raise BrowserError(
             "Incognito keeps nothing, so sign-ins imported into it would be gone as Dot's Chrome starts; choose "
-            "another profile (Settings › Browser › Use) and import again",
+            "another profile (Settings › Access › Browser › Use) and import again",
             {"profile": str(dot_profile)},
         )
 

@@ -155,7 +155,7 @@ struct DetailFold<Content: View>: View {
 }
 
 /// The fold's chevron sits inside the row's trailing gutter (item 3564): the system's `DisclosureGroup` adds its chevron
-/// after the label, outside the row's gutter, so on Settings › Skills elsewhere every chevron sat on the card's right
+/// after the label, outside the row's gutter, so on Settings › Skills every chevron sat on the card's right
 /// edge. The row is the button; its mark is `Tone.glyph`, turning 90° when the fold opens and without the turn under
 /// Reduce Motion, and VoiceOver reads its state (`Expanded` or `Collapsed`) as the app's other folds do.
 struct DetailFoldStyle: DisclosureGroupStyle {

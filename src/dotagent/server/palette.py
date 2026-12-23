@@ -22,7 +22,7 @@ def palette_view(
     accounts: Sequence[Account],
 ) -> PaletteView:
     """The skills by name, each saying whether it is Dot's copy of another agent's (its name in ``imported``), the
-    servers by name, each with its tools by the name the model calls them by and the mark its Customize tile wears
+    servers by name, each with its tools by the name the model calls them by and the mark its Connect apps tile wears
     (items 408 and 477), when ``marks`` knows one, and the accounts signed in, in the order they were, each with its
     provider's mark (item 496)."""
     servers: dict[str, list[PaletteTool]] = {}

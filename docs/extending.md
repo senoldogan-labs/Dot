@@ -263,7 +263,7 @@ Dot Pair connects it, under **Set up on this Mac**.
 - **Connect 1Password** makes the vault "Shared with Dot" and a service account that only reads it, with your own
   `op` signed in through the 1Password app (Settings › Developer › Integrate with 1Password CLI), which asks you first.
   Without the app (`op` alone, as Homebrew installs it, signs in to no account) Connect cannot work, and says so
-  (item 791): 1Password is not needed then, since Dot's own vault (Settings › Access › Vault) keeps your logins in the
+  (item 791): 1Password is not needed then, since Dot's own vault (Settings › Access › Passwords) keeps your logins in the
   Mac's Keychain and fills them; a service account key still connects.
 - Or paste a service account key that you made at 1password.com (item 615).
 
@@ -276,7 +276,7 @@ While it is connected, a run that may act gets `browser_logins`, the logins' tit
 domain too, item 2318), asks you before each fill in every mode but `yolo`, and masks the values in everything the
 browser and web tools give back.
 
-Dot keeps logins, cards and contact details of its own too, in Settings › Access › Vault (item 621, see [Dot's own
+Dot keeps logins, cards and contact details of its own too, in Settings › Access › Passwords (item 621, see [Dot's own
 vault](daemon.md#settings--vault)); its logins are listed and filled by the same tools, beside 1Password's.
 
 A service Dot has no way to reach is not listed: Canva (its MCP server lets in approved clients only, and its page told

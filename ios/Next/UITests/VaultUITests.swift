@@ -1,6 +1,6 @@
 import XCTest
 
-/// Settings › Vault on the fixture daemon (item 2118): an item is added, changed and deleted after a confirmation; a
+/// Settings › Access › Passwords on the fixture daemon (item 2118): an item is added, changed and deleted after a confirmation; a
 /// card is checked as it is typed; the search finds by any word; the empty page follows the text size; and the page
 /// opens over 200 items in a measured time.
 final class VaultUITests: XCTestCase {

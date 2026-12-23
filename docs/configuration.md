@@ -44,7 +44,7 @@ logs), `DOT_CHROME_DIR` (where your own Chrome keeps its profiles, which Dot rea
 | `looks/`, `themes/`                               | appearance files left by the removed web interface (item 3853); fresh-start keeps them, but the iPhone does not use them |
 | `browser-profile/`                               | the Default profile of Dot's Chrome, the browser tools' own          |
 | `browser-incognito/`                             | the Incognito profile of Dot's Chrome, emptied as Chrome starts and closes |
-| `browser-profiles/`                              | the profiles of Dot's Chrome added in Settings › Browser, one folder each |
+| `browser-profiles/`                              | the profiles of Dot's Chrome added in Settings › Access › Browser, one folder each |
 | `meetings-profile/`                              | left by an older Dot that joined calls: Dot no longer opens it and runs cannot read it; delete it: Dot's own Google account may still be signed in there (item 2712) |
 | `screenshots/`, `downloads/`                     | what the tools capture and download                                  |
 | `undo/`                                          | journals of the file changes of runs, for `dotx undo`                |

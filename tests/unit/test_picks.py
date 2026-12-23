@@ -39,7 +39,7 @@ def test_an_account_picked_must_be_signed_in_and_opens_the_mail_and_calendar_too
     assert picks_problems(picked, "task", groups, (), ("me@example.com",), (), True) == []
     assert picks_problems(picked, "task", groups, (), ("other@example.com",), (), True) == [
         "no account me@example.com is signed in (the accounts signed in now: other@example.com); Settings › "
-        "Connect apps › Accounts signs one in"
+        "Connect apps signs one in"
     ]
     assert "me@example.com" in with_picks("Read my mail", picked, (), {})
 

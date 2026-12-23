@@ -2026,7 +2026,8 @@ async def _login(ctx: ToolContext, wanted: str) -> LoginChoice:
     choices, unreadable = await _login_choices(ctx)
     if not choices:
         raise ToolInputError(
-            "there is no login to fill: the owner keeps theirs in Settings › Vault, or connects 1Password on "
+            "there is no login to fill: the owner keeps theirs in Settings › Access › Passwords, or connects 1Password "
+            "on "
             "Settings › Connect apps, and until then the logins are theirs to type"
             + ("" if unreadable is None else f" ({_unreadable_note(unreadable)})"),
             {},
@@ -2073,7 +2074,8 @@ def _logins_tool() -> RegisteredTool:
         name=LOGINS_TOOL,
         description=(
             "List the logins Dot may fill into a page with browser_fill_login, from the owner's 1Password and from "
-            "their own vault (Settings › Vault): each one's id, title and websites, never a password. A vault login's "
+            "their own vault (Settings › Access › Passwords): each one's id, title and websites, never a password. A "
+            "vault login's "
             "password is in the Mac's Keychain, never in Dot's database (its fields are empty) or a file you can "
             "read: do not look for it there; browser_fill_login says when a login has none."
         ),
@@ -2412,7 +2414,8 @@ def _create_login_tool() -> RegisteredTool:
         filled: str = "and the confirmation field " if args.confirm is not None else ""
         said: str = (
             f"Made a password of {_NEW_PASSWORD_CHARS} characters for {args.username} on {site_label(website)}, filled "
-            f"it into the password field {filled}and kept the login in the user's vault (Settings › Vault). You never "
+            f"it into the password field {filled}and kept the login in the user's vault "
+            f"(Settings › Access › Passwords). You never "
             "see it and need not: send the form now, and sign in later with browser_fill_login and this login."
         )
         return mark_untrusted(ok(f"{said}\n{render_page_view(view, _nonce(), _body_budget(ctx))}"))

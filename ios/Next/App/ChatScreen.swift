@@ -739,7 +739,7 @@ struct ChatScreen: View {
                     : String(localized: "Can't reach your Mac", comment: "Empty chat when offline with nothing saved"),
                 systemImage: "wifi.slash",
                 detail: model.transport == .keyRefused
-                    ? String(localized: "Pair this phone again in Settings.", comment: "Empty chat when the key was refused")
+                    ? String(localized: "Pair this phone again in Settings › Devices.", comment: "Empty chat when the key was refused")
                     : String(localized: "No saved copy. This chat will load when your Mac reconnects.", comment: "Empty chat when offline with nothing saved"),
                 actionTitle: nil, action: {})
         }

@@ -783,7 +783,7 @@ class ReactionsConfig(FrozenModel):
     ``follow_ups_per_hour`` the most runs reactions start in an hour, whatever the chats; ``hold_minutes`` how long a
     run held by a ✋ waits for the owner's next message before it stops. The six that follow say what each reaction
     does after a run: 👍 ``good``, ❤️ ``love``, 👎 ``wrong``, 🔁 ``again``, ❓ ``explain`` and ✋ ``hold``. A 📌 always
-    keeps its message as a note. Settings › General › Reactions changes ``follow_ups`` and these six, live."""
+    keeps its message as a note. Settings › Chat › Reactions changes ``follow_ups`` and these six, live."""
 
     follow_ups: bool
     follow_ups_per_hour: int = Field(ge=1, le=1000)
@@ -1809,7 +1809,7 @@ def load_user_config() -> AppConfig:
 
 
 def providers_by_key(config: AppConfig, custom: Mapping[str, CustomProviderConfig]) -> dict[str, str]:
-    """The provider of each key Dot manages (Settings › Providers, ``dotx auth``), by the name of its variable, in the
+    """The provider of each key Dot manages (Settings › AI services, ``dotx auth``), by the name of its variable, in the
     order they are listed: the providers whose models need a key first, Ollama (whose models the local server runs
     without one) next, and the ``custom`` providers that take a key last (the ones in use: the daemon's, which
     Settings changes while it runs, or the configuration's). The typed judge has no row of its own: it asks with the

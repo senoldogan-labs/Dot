@@ -288,7 +288,7 @@ def _log_deploy_check_end(task: asyncio.Task[None]) -> None:
 
 
 async def _tell_low_space(bus: EventBus, text: str) -> None:
-    """Tell the owner the disk is nearly full (item 1938); a tap opens Settings › Diagnostics."""
+    """Tell the owner the disk is nearly full (item 1938); a tap opens Settings › Maintenance › Diagnostics."""
     await tell_owner(bus, "Your Mac's disk is nearly full", text, "#/settings/diagnostics", "system", "")
 
 

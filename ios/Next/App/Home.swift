@@ -987,7 +987,7 @@ struct HomeList: View {
 
     /// The one quiet line while the Mac is out of reach (item 3593), under the title in every filter state,
     /// and whether the failure banner shows instead: `homeLinkLine` decides both. While the line takes the
-    /// banner's place it keeps the banner's one small Try again; Diagnose stays in Settings › Mac.
+    /// banner's place it keeps the banner's one small Try again; Diagnose stays in Settings › Devices.
     private var homeLink: HomeLinkLine {
         homeLinkLine(
             transport: model.transport, visibleLink: model.visibleLink, lastContact: model.lastContact,

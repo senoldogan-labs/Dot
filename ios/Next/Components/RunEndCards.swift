@@ -240,7 +240,7 @@ struct RunEndCard: View {
         }
         let others: [ProviderModels] = otherModels(model.models, than: run.model)
         guard !others.isEmpty else {
-            failure = String(localized: "No other model can take this task. Add one in Settings.", comment: "Run end card: the owner asked for another model and the Mac has only the one that declined")
+            failure = String(localized: "No other model can take this task. Add one in Settings › AI services.", comment: "Run end card: the owner asked for another model and the Mac has only the one that declined")
             return
         }
         picking = ModelPick(
