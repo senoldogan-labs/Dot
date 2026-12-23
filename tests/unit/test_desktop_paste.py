@@ -2,6 +2,7 @@
 on a fake pasteboard: nothing here touches the clipboard of this Mac."""
 
 from collections.abc import Sequence
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -98,6 +99,20 @@ def _patched(monkeypatch: pytest.MonkeyPatch, board: _Pasteboard, posted: list[o
 
 
 _COPIED: dict[str, bytes] = {_PLAIN: b"what the owner copied", "public.png": b"\x89PNG-bytes"}
+
+
+def test_a_saved_password_copied_in_dot_pair_is_read_to_no_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3881: the mark Dot Pair puts beside a password it copied keeps the clipboard tool from handing it over;
+    what the owner copied elsewhere is read as before."""
+    swift: Path = Path(__file__).parents[2] / "pair/Sources/DotPair/SecretPasteboard.swift"
+    assert f'PasteboardType("{hid.SAVED_PASSWORD_TYPE}")' in swift.read_text(encoding="utf-8")
+    board: _Pasteboard = _Pasteboard([{_PLAIN: b"made-up-word", hid.SAVED_PASSWORD_TYPE: b"1"}])
+    _patched(monkeypatch, board, [])
+    with pytest.raises(DesktopError, match="saved password") as refused:
+        hid.read_clipboard()
+    assert "made-up-word" not in str(refused.value)
+    board.items = [dict(_COPIED)]
+    assert hid.read_clipboard() == "what the owner copied"
 
 
 def test_the_clipboard_is_put_back_after_a_paste(monkeypatch: pytest.MonkeyPatch) -> None:

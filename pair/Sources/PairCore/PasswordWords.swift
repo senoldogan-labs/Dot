@@ -20,6 +20,8 @@ public struct PasswordWords: Equatable, Sendable {
     public let none: String
     public let show: String
     public let hide: String
+    /// Another window came in front while macOS asked.
+    public let notInFront: String
     public let copied: String
     public let hiddenAgain: String
     /// What macOS says Dot Pair is trying to do, after its name.
@@ -44,6 +46,7 @@ public let englishPasswordWords: PasswordWords = PasswordWords(
     none: "No passwords saved yet",
     show: "Show",
     hide: "Hide",
+    notInFront: "Another window was in front, so the password was not shown. Press Show again.",
     copied: "Copied. It leaves the clipboard in 60 seconds.",
     hiddenAgain: "A password hides after 30 seconds, or when you leave this window.",
     unlockReason: "show a saved password"
@@ -67,6 +70,7 @@ public let turkishPasswordWords: PasswordWords = PasswordWords(
     none: "Henüz kayıtlı parola yok",
     show: "Göster",
     hide: "Gizle",
+    notInFront: "Önde başka bir pencere vardı, bu yüzden parola gösterilmedi. Göster'e yeniden bas.",
     copied: "Kopyalandı. 60 saniye sonra panodan silinir.",
     hiddenAgain: "Parola 30 saniye sonra ya da bu pencereden ayrılınca gizlenir.",
     unlockReason: "kayıtlı bir parolayı göstermek"

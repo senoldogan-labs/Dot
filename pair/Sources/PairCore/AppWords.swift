@@ -27,6 +27,8 @@ public struct AppWords: Equatable, Sendable {
     public let copy: String
     public let name: String
     public let nameRule: String
+    /// `%@` is the name typed, which an app added already has.
+    public let replaces: String
     public let address: String
     public let add: String
     public let removeAsk: String
@@ -61,6 +63,7 @@ public let englishAppWords: AppWords = AppWords(
     copy: "Copy",
     name: "Name",
     nameRule: "Lowercase letters, digits and dashes.",
+    replaces: "“%@” is added already. Add puts this one in its place and may forget its sign-in.",
     address: "Web address or command",
     add: "Add",
     removeAsk: "Tasks that start after this cannot use it, and Dot forgets its address and its sign-in.",
@@ -95,6 +98,7 @@ public let turkishAppWords: AppWords = AppWords(
     copy: "Kopyala",
     name: "Ad",
     nameRule: "Küçük harf, rakam ve tire.",
+    replaces: "“%@” zaten ekli. Eklersen onun yerine bu geçer, oturum bilgisi de silinebilir.",
     address: "Web adresi ya da komut",
     add: "Ekle",
     removeAsk: "Bundan sonra başlayan görevler onu kullanamaz; Dot adresini ve oturum bilgisini unutur.",

@@ -1266,8 +1266,9 @@ checks hold for such a run, and neither asks you:
     no file, preference or log. While it is shown Dot Pair tells the engine every ten seconds, as the page does, so that
     Dot's own windows, Dot Pair's among them by its bundle id, stay out of a run's screenshots. **Copy** puts it on this
     Mac's clipboard alone, marked concealed (`org.nspasteboard.ConcealedType`, which a clipboard manager that knows the
-    mark does not keep), and takes it off after 60 seconds or as Dot Pair quits; until then any program on this Mac can
-    read the clipboard, and nothing is taken off if Dot Pair is killed.
+    mark does not keep), and takes it off after 60 seconds or as Dot Pair quits. A second mark, Dot's own, keeps
+    `desktop_clipboard_read` from reading it to a run; any other program on this Mac, a run's `pbpaste` among them, can
+    read the clipboard until then, and nothing is taken off if Dot Pair is killed.
   - **What an item may hold.** A login's website holds no user name or password (it would be kept and listed whole),
     and an address Python cannot read is no site; the nickname of a card and the label of a contact hold no run of
     twelve digits or more, since a run is told them and a card's number is twelve to nineteen (digits with letters

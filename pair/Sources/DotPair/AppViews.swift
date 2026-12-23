@@ -269,6 +269,10 @@ struct AddAppSetup: View {
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("setup.appName")
             PlainWords(text: words.nameRule)
+            if let listing: AppListing = setup.apps, replacesAnApp(name, in: listing) {
+                PlainWords(text: words.replaces.replacingOccurrences(of: "%@", with: name))
+                    .accessibilityIdentifier("setup.replacesApp")
+            }
             TextField(words.address, text: $address, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
