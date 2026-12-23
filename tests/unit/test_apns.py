@@ -678,6 +678,8 @@ async def test_a_phone_is_told_only_the_kinds_of_push_it_switched_on_each_phone_
             _event(run.id, "run_finished", {"status": "done", "result": "x"}),
             _system(SCHEDULE_RUN_ENDED_EVENT, sent),
             _system(SCHEDULE_MISSED_EVENT, missed),
+            # A key changed from a phone: no switch keeps it from any phone (item 4010).
+            _system(OWNER_TOLD_EVENT, {"title": "Key", "text": "x", "url": "#/", "kind": "guard", "subject": ""}),
         ]
         for event in events:
             await watch.on_event(event, _NOW + 1)
@@ -686,9 +688,9 @@ async def test_a_phone_is_told_only_the_kinds_of_push_it_switched_on_each_phone_
             "p2": len(_alerts_to(apple, _OTHER_DEVICE)),
             "p3": len(_alerts_to(apple, third)),
         }
-        assert heard == {"p1": 3, "p2": 7, "p3": 4}
+        assert heard == {"p1": 4, "p2": 8, "p3": 5}
         # The lock screen's approval is a ``needs_you``: p3 has it off and is sent none, p1 and p2 are.
-        assert [body.get("approval_id") for body in _alerts_to(apple, third)] == [None] * 4
+        assert [body.get("approval_id") for body in _alerts_to(apple, third)] == [None] * 5
         assert next(iter(_alerts_to(apple, _DEVICE))).get("approval_id") == "apr_1"
         # The Live Activity is told the row of the run that ended, to the phone that switched ``done`` off too.
         told: list[tuple[str, dict[str, str], JsonObject]] = [

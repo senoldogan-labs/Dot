@@ -79,16 +79,23 @@ link and an **iPhone apps** section. Calendar, Contacts and Location still use i
 iPhone Settings can change. For a service, tap its
 row for the connection details or to disconnect where Dot can take the access back. Custom connection addresses or
 commands appear only in **Details**. Device pairing is still separate. There a Mac application's step is started from the phone and answered
-on the Mac, and a connected app, 1Password's token or an official sign-in is taken back with Disconnect. A service of
-the list that signs in with Dot's own client and moves no money (payment and banking services are added on the Mac,
-item 2483) is added and signed in to on the phone, in the system's sign-in sheet,
-whose code comes back to the Mac's daemon, which keeps the sign-in, and is authorized again there once its sign-in ran
-out (item 2459); its row's pill says Connect, Connecting, Connected or Authorize, and the search lists apps, skills and
+on the Mac, and a connected app, 1Password's token or an official sign-in is taken back with Disconnect, after which
+Connect is there again. A service of the list reached at its address that moves no money (payment and banking services
+are added on the Mac, item 2483) is connected on the phone (items 2459 and 4010). One that signs in with Dot's own
+client signs in in the system's sign-in sheet, whose code comes back to the Mac's daemon, which keeps the sign-in, and
+is authorized again there once its sign-in ran out. One that takes a key (GitHub) or a client of your own (Gmail,
+Google Drive, Google Calendar) asks for it in a sheet of one thing per step: the page that makes it (for Google one
+page, where the address the sheet shows is pasted), a secure field per value, and Connect. The values go to the Mac, which keeps
+them in Dot's `.env`; the phone keeps none, and you are told of each app a phone adds. A new key that an app running
+already refuses does not take the place of the one it has
+([what a phone may add](extending.md#connect-from-the-phone)). A service that runs on the Mac, moves money or signs in
+only there says so, with the words to copy for Dot Pair. Its row's pill says Connect, Connecting, Connected or
+Authorize, and the search lists apps, skills and
 installed plugins (items 2460 and 2473). A service connected there is offered to the
 next task without a restart of Dot. A plugin's server that is not approved yet stands above the services under
 **Waiting for your approval** (item 3735): its sheet shows what it runs or calls, what it is given and the secrets it
 asks for, with **Approve with Face ID** and **Not now**; approving starts it at once
-([what the approval covers](extending.md#plugin-server-approval)). Its **Built in** section switches **Web research** (`PUT /api/mcp/servers/{name}/switch`, item 3397), which writes `[builtin_mcp] web_research`: turning it off stops `web-research` at once, removes its page-reading and site-crawling tools from tasks that start after, and skips its search rung in `web_search`. To add an app by address, tap **Add an app by address**, give it a name and its https address, and confirm with Face ID (item 3511): the daemon issues a one-use challenge for that name and address (`POST /api/mcp/servers/challenge`, a paired phone only) and adds the server only with that phone's Face ID signature over it, then tries and signs in to it as for a catalogue service. A server Dot starts as a local command, a key or client typed in, and a non-https or local/private address are refused with the reason shown, and stay on the Mac, as does adding any other connected app, an official sign-in or a key. Its **Maintenance** shows, with developer mode on,
+([what the approval covers](extending.md#plugin-server-approval)). Its **Built in** section switches **Web research** (`PUT /api/mcp/servers/{name}/switch`, item 3397), which writes `[builtin_mcp] web_research`: turning it off stops `web-research` at once, removes its page-reading and site-crawling tools from tasks that start after, and skips its search rung in `web_search`. To add an app by address, tap **Add an app by address**, give it a name and its https address, and confirm with Face ID (item 3511): the daemon issues a one-use challenge for that name and address (`POST /api/mcp/servers/challenge`, a paired phone only) and adds the server only with that phone's Face ID signature over it, then tries and signs in to it as for a catalogue service. A server Dot starts as a local command, a key or client typed into this form, and a non-https or local/private address are refused with the reason shown, and stay on the Mac, as does an official sign-in of an account. Its **Maintenance** shows, with developer mode on,
 Dot's version (with whether a deferred restart waits on the Mac) and Dot Next's version; with it off the restart note
 moves to the updater row. It always shows the daily **Program updater** schedule and last
 check with any newer program waiting, **Pinned packages**, the provider programs' compatibility (Claude Code, OpenCode),
@@ -894,10 +901,11 @@ sign-in code, nor see the paired phones or remove any but its own (`DELETE /api/
 the iMessage channel or pair or remove a number of it, so a phone that is taken cannot open another way in, nor close
 yours. Nor can it widen for good what runs do without asking, which would outlast its removal (item 678, 403): add a
 connected app (a server Dot starts runs its
-command at each start of the daemon), but a service of the list that signs in with Dot's own client and takes no key,
-no client and no address (item 2459: its server runs nothing on the Mac, the sign-in is yours to give in the sheet, and
-Disconnect on either side takes it back), unless it moves money or would replace a server you added on the Mac (item
-2483), or one another agent of the Mac set up, switch Dot's safe box for commands off
+command at each start of the daemon), with two exceptions: a service of the list reached at its address (items 2459 and
+4010: its server runs nothing on the Mac, what it takes is that service's key or your own client for it and nothing
+else, the Mac tells you it was added, and Disconnect on either side takes it back), unless it moves money, signs in only
+on the Mac or would replace a server set up otherwise (item 2483), and an app added by its address with Face ID (item
+3511). Nor can it switch Dot's safe box for commands off
 (the extra checker, the typed judge, may be switched off from the phone: the owner's decision of 2026-12-17, item
 3191), add or switch on a rule that lets steps through
 (allow, pre-approved), delete or
@@ -1020,8 +1028,9 @@ with its state (**Signed in**, **Needs you**, **Off**):
   by hand cannot restart itself, and the view says so.
 - **Talk to Dot** (**Experimental**): the switch, with where the sound goes and what is missing, a Google AI Studio key
   or a Mac that can run it (`GET` and `PUT /api/voice/talk`).
-- **Connected apps** (item 3881; **On**, **Needs you**, **Off**): a search over the apps added and the services only the
-  Mac can add (those a phone may not). A service's view has the fields it asks for and **Connect**; an added app has its
+- **Connected apps** (item 3881; **On**, **Needs you**, **Off**): a search over the apps added and the services
+  not added by their name alone (they take a key or a client of yours, or the Mac alone adds them). A service's view has
+  the fields it asks for and **Connect**; an added app has its
   state, the engine's words when it failed, **Open the sign-in page**, **Try again** or **Connect again**, and
   **Remove** with a question. **Add another** takes a name with a web address or a command line, shown whole before
   **Add** as it runs on the Mac outside the sandbox, and your own OAuth client for a server that registers none
@@ -1975,4 +1984,5 @@ priority 5; a start, a wait and an end go at once at priority 10.
 **Which pushes a phone is told.** Each event is one of three kinds, switched by `PUT /api/phone/push-settings`: `needs_you`
 (`approval_requested`, `question_left`, the end of a run that is blocked or waits on you, a schedule that did not run or was switched off, a restart
 after an unexpected stop), `ready` (a draft written for you, what Dot tells you on its own) and `done` (a run's
-successful or failed end that does not wait on you, or a schedule's run at its notice level). A kind that is off is not sent to that phone. A phone that is removed is sent nothing.
+successful or failed end that does not wait on you, or a schedule's run at its notice level). A kind that is off is not sent to that phone. A key or a connected app
+that a phone changed is told to every phone, whatever is off. A phone that is removed is sent nothing.

@@ -40,7 +40,7 @@ from dotagent.core.types import FrozenModel
 from dotagent.desktop.perms import Pane
 from dotagent.help.elsewhere import FoundElsewhere
 from dotagent.llm.types import Effort, OneMessage, Speed
-from dotagent.mcp.catalogue import ServiceKind
+from dotagent.mcp.catalogue import MacOnly, ServiceKind
 from dotagent.mcp.types import McpFailure, McpPrompt, McpResource
 from dotagent.memory.document import MemorySection
 from dotagent.payments.proof import PaymentProof
@@ -95,7 +95,9 @@ MAX_PICKED_SKILLS: int = 4
 # The accounts signed in that one message may pick (item 496): Google's and Microsoft's, a few of each at most.
 MAX_PICKED_ACCOUNTS: int = 4
 PickedName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=_NAME_CHARS)]
-_KEY_CHARS: int = 1000
+# A key or an access code as a service gives one: a word of printable characters without spaces, of this length at most.
+KEY_CHARS: int = 1000
+KEY_WORD: str = r"^[!-~]+$"
 # An APNs token as the app sends it: the hex of the bytes iOS gives (32 for a device, longer for a Live Activity).
 APNS_TOKEN: str = r"^[0-9a-f]{64,512}$"
 # Base64 takes four characters for every three bytes.
@@ -1146,7 +1148,7 @@ class BrowserProfileRequest(FrozenModel):
 class KeyRequest(FrozenModel):
     """An API key to save: printable characters without spaces, as the keys of every provider are."""
 
-    value: str = Field(min_length=1, max_length=_KEY_CHARS, pattern=r"^[!-~]+$")
+    value: str = Field(min_length=1, max_length=KEY_CHARS, pattern=KEY_WORD)
 
 
 # --------------------------------------------------------------------------------------------- responses
@@ -2224,12 +2226,23 @@ class McpAllow(FrozenModel):
 
 
 class ServiceSecretView(FrozenModel):
-    """A secret a service asks the owner for on the page (item 408): its name, its label and where to get one (None
-    for a value the owner knows, such as a site's address, item 413)."""
+    """A secret a service asks the owner for on the page (item 408): its name, its label, where to get one (None for a
+    value the owner knows, such as a site's address, item 413) and whether Dot holds a value of it already (``set``, in
+    its environment or its ``.env``), so that it need not be typed again. The value is never given."""
 
     name: str
     label: str
     help: str | None
+    set: bool
+
+
+class ServiceStepView(FrozenModel):
+    """One step of making the OAuth client a service signs in with (item 4010, :class:`dotagent.mcp.catalogue.
+    SetupStep`)."""
+
+    text: str
+    link: str | None
+    redirect: bool
 
 
 class McpServiceView(FrozenModel):
@@ -2249,8 +2262,18 @@ class McpServiceView(FrozenModel):
     added: bool
     # How to make the OAuth client the service signs in with (item 2111); ``None`` for one that registers its own.
     setup: str | None = None
-    # A paired phone may add it and sign in to it (item 2459, :func:`dotagent.mcp.catalogue.phone_may_add`).
+    # A paired phone adds it by its name alone and signs in (item 2459,
+    # :func:`dotagent.mcp.catalogue.phone_adds_by_name_alone`).
     phone: bool = False
+    # A paired phone may add it, with the secrets it names (item 4010, :func:`dotagent.mcp.catalogue.phone_may_add`).
+    phone_add: bool = False
+    # Why it may not (:func:`dotagent.mcp.catalogue.mac_only`); ``None`` for one a phone adds.
+    mac_only: MacOnly | None = None
+    # What a phone says before the steps, and the steps (item 4010); ``redirect`` is the address to register for a
+    # sign-in started from the page that asked (``?origin=``), and ``None`` when it named no address of this server.
+    notice: str | None = None
+    steps: tuple[ServiceStepView, ...] = ()
+    redirect: str | None = None
 
 
 class McpSettingView(FrozenModel):

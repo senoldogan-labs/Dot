@@ -75,6 +75,9 @@
         case connectAppsDetail = "settings-connect-apps-detail"
         /// GitHub's detail in Connect apps, with its read-only switch (item 2113).
         case connectAppsGitHub = "settings-connect-apps-github"
+        /// The key sheet of GitHub, disconnected, and of Gmail with Google's steps (item 4010).
+        case connectAppsGitHubKey = "settings-connect-apps-github-key"
+        case connectAppsGmailKey = "settings-connect-apps-gmail-key"
         case connectAppsOffline = "settings-connect-apps-offline"
         /// Connect apps with a plugin's server that waits for the owner's approval (item 3735).
         case connectAppsWaiting = "settings-connect-apps-waiting"
@@ -133,7 +136,7 @@
             case .system: .system
             case .maintenance: .maintenance
             case .loading: .usage
-            case .pairing, .pairingLink, .connectApps, .connectAppsDetail, .connectAppsGitHub, .connectAppsOffline, .connectAppsWaiting: nil
+            case .pairing, .pairingLink, .connectApps, .connectAppsDetail, .connectAppsGitHub, .connectAppsGitHubKey, .connectAppsGmailKey, .connectAppsOffline, .connectAppsWaiting: nil
             }
         }
 
@@ -143,6 +146,8 @@
             case .connectApps, .connectAppsOffline, .connectAppsWaiting: .list
             case .connectAppsDetail: .detail("notion")
             case .connectAppsGitHub: .detail("github")
+            case .connectAppsGitHubKey: .key("github")
+            case .connectAppsGmailKey: .key("gmail")
             default: .closed
             }
         }
@@ -166,6 +171,7 @@
             FixtureDaemonProtocol.firstDoctorRead.withLock { $0 = true }
             FixtureDaemonProtocol.webResearchOn = true
             FixtureDaemonProtocol.pluginServerWaits = self == .connectAppsWaiting
+            FixtureDaemonProtocol.githubDisconnected = self == .connectAppsGitHubKey
             FixtureDaemonProtocol.scoutApprovals = "ask"
             FixtureDaemonProtocol.scoutEffort = "high"
             FixtureDaemonProtocol.scoutTools = ["message_agent", "read_file", "web_fetch", "old_action"]
@@ -228,6 +234,8 @@
         nonisolated(unsafe) static var webResearchOn: Bool = true
         /// Whether a plugin's server waits for the owner's approval in the listing (item 3735).
         nonisolated(unsafe) static var pluginServerWaits: Bool = false
+        /// Whether GitHub's connected app is not there, as after its Disconnect (item 4010).
+        nonisolated(unsafe) static var githubDisconnected: Bool = false
         /// Developer mode as the fixture's Mac keeps it (item 3020): the phone's copy as the test launched it
         /// (`-developerMode YES`), then what a switch in Settings › General sent.
         nonisolated(unsafe) static var developerMode: Bool = UserDefaults.standard.bool(forKey: PrefKey.developerMode)
@@ -728,6 +736,7 @@
                 ("slack", "Slack", "popular", "slack-icon.svg", nil, ["web:slack"], "Your workspaces' channels and messages, in Dot's browser."),
                 ("linear", "Linear", "popular", "linear-icon.svg", nil, ["mcp:linear"], "Find, create and update issues, projects and comments in Linear."),
                 ("microsoft-365", "Microsoft 365", "popular", "microsoft-icon.svg", nil, ["web:microsoft"], "Outlook, OneDrive and Office on the web, in Dot's browser."),
+                ("gmail", "Gmail", "communication", "gmail-icon.svg", "mail", ["mcp:gmail"], "Search and read your mail, write drafts, send, label and file messages in Gmail."),
                 ("mail", "Mail", "popular", nil, "mail", ["mac:mail"], "Reads, sorts and writes your email."),
                 ("calendar", "Calendar", "popular", nil, "calendar", ["mac:calendar"], "Reads your events and adds new ones."),
                 ("1password", "1Password", "passwords", "1password.svg", nil, ["vault:1password"], "Fills your logins into pages on their own sites."),
@@ -780,11 +789,16 @@
             let waiting: String = Self.pluginServerWaits
                 ? #"{"server":"reports-files","plugin":"reports","folder":"/Users/senol/.dot/plugins/reports","command":"node /Users/senol/.dot/plugins/reports/server.js","cwd":"/Users/senol/.dot/workspace","url":null,"env":[{"name":"REPORTS_KEY","value":"${REPORTS_KEY}"}],"headers":[],"secrets":["REPORTS_KEY"],"digest":"5f0c"}"#
                 : ""
+            let github: String = Self.githubDisconnected
+                ? ""
+                : #"{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":false},"#
             return #"{"servers":[{"name":"notion","origin":"connected","address":"https://mcp.notion.com/mcp","service":"notion","state":"ready","tools":["search","fetch"],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":true,"plugin":null},"#
-                + #"{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":false},"#
+                + github
                 + #"{"name":"sentry","origin":"connected","address":"https://mcp.sentry.dev/mcp","service":"sentry","state":"signing_in","tools":[],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":false,"plugin":null},"#
                 + #"{"name":"web-research","origin":"builtin","address":"python -P -m web_scraper.mcp_server","service":null,"state":"\#(builtinState)","tools":\#(builtinTools),"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":false,"plugin":null}],"#
-                + #""services":[{"id":"notion","added":false},{"id":"linear","added":false},{"id":"sentry","added":false}],"#
+                + #""services":[{"id":"notion","added":false},{"id":"linear","added":false},{"id":"sentry","added":false},"#
+                + #"{"added":false,"phone":false,"phone_add":true,"mac_only":null,"notice":null,"steps":[],"redirect":null,"id":"github","signs_in":false,"secrets":[{"name":"GITHUB_PAT","label":"Personal access key","help":"https://github.com/settings/personal-access-tokens","set":false}]},"#
+                + #"{"added":false,"phone":false,"phone_add":true,"mac_only":null,"notice":"Google asks for an OAuth client of your own. You make it once, on one page; it works for your Google account alone, and the same client connects Gmail, Drive and Calendar.","steps":[{"text":"Open Google's setup page, choose Create a new project and give the client a name.","link":"https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp&clientType=web&isAgent=true","redirect":false},{"text":"Under Authorized redirect URIs, choose Add URI and paste this address.","link":null,"redirect":true},{"text":"Agree to Google's policy, then choose Continue.","link":null,"redirect":false},{"text":"Copy the client ID and the client secret into the two fields below.","link":null,"redirect":false}],"redirect":"https://dot-mac.tail1234.ts.net/oauth/callback","id":"gmail","signs_in":true,"secrets":[{"name":"CLIENT_ID","label":"OAuth client ID","help":"https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp&clientType=web&isAgent=true","set":false},{"name":"CLIENT_SECRET","label":"OAuth client secret","help":"https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp&clientType=web&isAgent=true","set":false}]}],"#
                 + #""waiting":[\#(waiting)]}"#
         }
 

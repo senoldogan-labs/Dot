@@ -81,11 +81,12 @@ def test_every_conditional_route_carries_the_condition_its_handler_enforces() ->
             "pre-approved rule that no enabled pre-approved rule after it would stand in for"
         ),
         "POST /api/mcp/servers": (
-            "a phone may add only a catalogue service that signs in with Dot's own client at its address, takes "
-            "no key, does not move money and does not come back to this Mac alone, named alone with no key, "
-            "client, name or address of its own, or a remote https server it signed for with Face ID over a "
-            "one-use challenge for that name and address, with no key or client typed in, and not in place of "
-            "a different server of that name"
+            "a phone may add only a catalogue service reached at its address that does not move money and does not "
+            "come back to this Mac alone, named by its id with the secrets it names and no client, name or address "
+            "of its own, within a limit of adds that the owner is told of, or a remote https server it signed for "
+            "with Face ID over a one-use challenge for that name and address, with no key or client typed in; the "
+            "first never in place of a server of that name set up otherwise, the second never in place of one at "
+            "another address"
         ),
         "POST /api/plugin-servers/{name}/approve": (
             "a phone may approve a plugin's server only with its own Face ID yes over what it was shown"

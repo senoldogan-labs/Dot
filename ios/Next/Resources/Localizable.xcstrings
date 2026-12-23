@@ -1996,6 +1996,18 @@
         }
       }
     },
+    "A connected app was changed from a phone": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlı bir uygulama telefondan değiştirildi"
+          }
+        }
+      }
+    },
     "A few questions": {
       "comment": "Templates: the one-job bot's questions",
       "localizations": {
@@ -3382,6 +3394,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zaten kaldırılmış"
+          }
+        }
+      }
+    },
+    "Also connect the %@ app": {
+      "comment": "Connect apps detail: connects its connected app beside another way; the argument is the service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ uygulamasını da bağla"
           }
         }
       }
@@ -5865,6 +5888,39 @@
         }
       }
     },
+    "Connect %@": {
+      "comment": "Connect apps key sheet: its title; the argument is the service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bağlantısını kur"
+          }
+        }
+      }
+    },
+    "Connect %@ here. It needs no sign-in.": {
+      "comment": "Connect apps detail: a service open to all is added from the phone; the argument is the service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bağlantısını buradan kur. Oturum açmak gerekmez."
+          }
+        }
+      }
+    },
+    "Connect %@ here. Your Mac keeps what you type; this phone keeps nothing of it.": {
+      "comment": "Connect apps detail: the service takes a key typed on the phone; the argument is the service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bağlantısını buradan kur. Yazdıklarını Mac'in saklar; bu telefon hiçbirini saklamaz."
+          }
+        }
+      }
+    },
     "Connect GitHub first.": {
       "comment": "Watcher form: why Add does not work yet",
       "localizations": {
@@ -6164,7 +6220,7 @@
       }
     },
     "Copied": {
-      "comment": "Code block header after a copy",
+      "comment": "Code block header after a copy\nConnect apps key sheet: the address was copied",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -6258,6 +6314,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yolu kopyala"
+          }
+        }
+      }
+    },
+    "Copy the address": {
+      "comment": "Connect apps key sheet: copies the address a sign-in comes back to",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresi kopyala"
           }
         }
       }
@@ -8078,6 +8145,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot yeniden bağlandı"
+          }
+        }
+      }
+    },
+    "Dot is connecting it.": {
+      "comment": "Connect apps detail: the server is being tried",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot bağlantıyı kuruyor."
           }
         }
       }
@@ -10220,13 +10298,13 @@
         }
       }
     },
-    "Finish on your Mac: connect %@ in Dot Pair, under Set up on this Mac. Your Mac takes a sign-in, a key or an access code there, not from a phone.": {
-      "comment": "Connect apps detail: the service is connected on the Mac alone; the argument is the service",
+    "Finish on your Mac: connect %@ in Dot Pair, under Set up on this Mac.": {
+      "comment": "Connect apps detail: where a service of the Mac alone is connected; the argument is the service",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac'inde bitir: %@ bağlantısını Dot Pair'deki “Bu Mac'te ayarla” bölümünden kur. Oturum açma, anahtar ya da erişim kodu telefondan değil, Mac'te alınır."
+            "value": "Mac'inde bitir: %@ bağlantısını Dot Pair'deki “Bu Mac'te ayarla” bölümünden kur."
           }
         }
       }
@@ -11847,6 +11925,28 @@
         }
       }
     },
+    "It can move your money, so it is added on your Mac.": {
+      "comment": "Connect apps detail: why the Mac alone adds it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paranı hareket ettirebildiği için Mac'ten eklenir."
+          }
+        }
+      }
+    },
+    "It did not connect. Check what you entered and try again.": {
+      "comment": "Connect apps detail: the Mac could not connect the service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlanamadı. Girdiklerini kontrol edip yeniden dene."
+          }
+        }
+      }
+    },
     "It did not start: %@": {
       "comment": "Queue sheet: Run separately was refused; the argument is the Mac's words",
       "localizations": {
@@ -12001,6 +12101,17 @@
         }
       }
     },
+    "It runs a program on your Mac, so it is added there.": {
+      "comment": "Connect apps detail: why the Mac alone adds it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inde bir program çalıştırdığı için oradan eklenir."
+          }
+        }
+      }
+    },
     "It starts with only these actions: %@.": {
       "comment": "New bot: an imported bot's actions; the argument is their list",
       "localizations": {
@@ -12100,6 +12211,17 @@
         }
       }
     },
+    "Its actions leave the tasks that start after, and your Mac forgets its sign-in and the key it kept.": {
+      "comment": "Connect apps detail: what Disconnect does for a service with a key",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eylemleri bundan sonra başlayan görevlerden çıkar; Mac'in oturumunu ve sakladığı anahtarı unutur."
+          }
+        }
+      }
+    },
     "Its agent is paused": {
       "comment": "Schedule: the agent it runs as is paused",
       "localizations": {
@@ -12195,6 +12317,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zamanlaması eklenmedi: %@"
+          }
+        }
+      }
+    },
+    "Its sign-in only comes back to your Mac, so it is connected there.": {
+      "comment": "Connect apps detail: why the Mac alone adds it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oturum açma yalnızca Mac'ine döndüğü için oradan bağlanır."
           }
         }
       }
@@ -13403,6 +13536,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yalnızca bu iş için bot yap"
+          }
+        }
+      }
+    },
+    "Make a key on %@'s page.": {
+      "comment": "Connect apps key sheet: the step that makes the key; the argument is the service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sayfasında bir anahtar oluştur."
           }
         }
       }
@@ -16992,6 +17136,17 @@
         }
       }
     },
+    "Open %@'s page": {
+      "comment": "Connect apps key sheet: opens the page that makes a key; the argument is the service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sayfasını aç"
+          }
+        }
+      }
+    },
     "Open Dot Next and pair it with your Mac first.": {
       "comment": "Share sheet: the app is not paired yet",
       "localizations": {
@@ -17220,6 +17375,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Son değerlendirmeyi aç"
+          }
+        }
+      }
+    },
+    "Open the page of step %lld": {
+      "comment": "VoiceOver: opens the page of a numbered step; the argument is the number",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld. adımın sayfasını aç"
+          }
+        }
+      }
+    },
+    "Open this page": {
+      "comment": "Connect apps key sheet: opens the page of a step in the browser",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sayfayı aç"
           }
         }
       }
@@ -17866,6 +18043,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görseli yapıştır"
+          }
+        }
+      }
+    },
+    "Paste it here": {
+      "comment": "Connect apps key sheet: the placeholder of a key's field",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buraya yapıştır"
           }
         }
       }
@@ -26944,6 +27132,17 @@
         }
       }
     },
+    "Type the key again": {
+      "comment": "Connect apps detail: replaces the key the Mac holds",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anahtarı yeniden yaz"
+          }
+        }
+      }
+    },
     "Type your Mac's address on your Tailscale network, like mac.your-tailnet.ts.net.": {
       "comment": "Pairing error: the address is not a tailnet address",
       "localizations": {
@@ -29339,6 +29538,17 @@
         }
       }
     },
+    "Your Mac already has it. Tap Connect to use it, or type a new one.": {
+      "comment": "Connect apps key sheet: the Mac holds every key of the service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inde zaten var. Kullanmak için Bağlan'a dokun ya da yenisini yaz."
+          }
+        }
+      }
+    },
     "Your Mac answered with what this app cannot read (%@). Update Dot on the Mac or this app.": {
       "comment": "Settings: the daemon's answer did not decode; the argument is the route",
       "localizations": {
@@ -29405,6 +29615,17 @@
         }
       }
     },
+    "Your Mac did not say the address. Update Dot on your Mac.": {
+      "comment": "Connect apps key sheet: no sign-in address came from the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'in adresi bildirmedi. Mac'indeki Dot'u güncelle."
+          }
+        }
+      }
+    },
     "Your Mac does not let a phone do this.": {
       "comment": "Takeover refused to a phone's key",
       "localizations": {
@@ -29435,6 +29656,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'in uykuya geçiyor"
+          }
+        }
+      }
+    },
+    "Your Mac keeps what you type here, in a file only you can read. This phone keeps nothing of it.": {
+      "comment": "Connect apps key sheet: where a key typed on the phone is kept",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buraya yazdıklarını Mac'in, yalnızca senin okuyabileceğin bir dosyada saklar. Bu telefon hiçbirini saklamaz."
           }
         }
       }
@@ -29479,6 +29711,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'in bu telefona hangi görev bildirimlerini göndereceğini hatırlar."
+          }
+        }
+      }
+    },
+    "Your Mac takes a sign-in, a key or an access code there, not from a phone.": {
+      "comment": "Connect apps detail: why the Mac alone adds it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oturum açma, anahtar ya da erişim kodu telefondan değil, Mac'te alınır."
           }
         }
       }

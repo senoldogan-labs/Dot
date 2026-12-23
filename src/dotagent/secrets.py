@@ -188,11 +188,13 @@ def _write_env_file(path: Path, text: str) -> None:
         raise
 
 
-def write_env_value(path: Path, name: str, value: str) -> None:
-    """Set ``name`` in the env file (mode 0600) keeping every other entry, under the file's lock."""
+def write_env_value(path: Path, name: str, value: str) -> str | None:
+    """Set ``name`` in the env file (mode 0600) keeping every other entry, under the file's lock; the value it had
+    there, ``None`` when it had none."""
     with _changing(path):
         current: dict[str, str] = parse_env_file(path.read_text(encoding="utf-8")) if path.exists() else {}
         _write_env_file(path, render_env_file({**current, name: value}))
+        return current.get(name)
 
 
 def remove_env_value(path: Path, name: str) -> bool:
@@ -251,6 +253,12 @@ def _from_keychain(name: str) -> str | None:
         )
     value: str = completed.stdout.strip()
     return value or None
+
+
+def held_without_keychain(name: str) -> bool:
+    """Whether the environment or ``<home>/.env`` holds a value of ``name``: what a listing asks of many names at once,
+    where asking the Keychain would run ``security`` once for each."""
+    return bool(os.environ.get(name) or _from_env_file(env_file_path(), name))
 
 
 def resolve_secret(name: str) -> str | None:

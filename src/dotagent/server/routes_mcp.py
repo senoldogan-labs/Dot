@@ -12,10 +12,15 @@ A server whose authorization server registers no client signs in with an OAuth c
 2111): a service of the catalogue that takes one (Google's) asks for its id and secret as for a key, and a server added
 by its address may carry one (``client``). Dot keeps both in its ``.env`` as ``MCP_<NAME>_CLIENT_ID`` and
 ``MCP_<NAME>_CLIENT_SECRET``, signs in before it tries the server (:meth:`SignIns.sign_in_with_owner_client`), and
-takes them out with the server. GitHub's server has a read-only switch (item 2113, ``PUT .../read-only``)."""
+takes them out with the server. GitHub's server has a read-only switch (item 2113, ``PUT .../read-only``).
+
+A paired phone adds a service of the catalogue with the secrets it names, as it saves an AI service's key (item 4010,
+:func:`dotagent.mcp.catalogue.phone_may_add`): each phone has a limit on its adds, and the owner is told of each, and of
+a removal that takes a key with it, never of a value."""
 
 import asyncio
 import ipaddress
+import re
 import shlex
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -51,9 +56,17 @@ from dotagent.help.added import read_added_servers
 from dotagent.help.added import remove_server as take_back_added_server
 from dotagent.help.elsewhere import dot_server_name
 from dotagent.mcp.builtin import builtin_servers, switch_of
-from dotagent.mcp.catalogue import MCP_SERVICES, McpService, on_this_install, phone_may_add, unversioned
+from dotagent.mcp.catalogue import (
+    MCP_SERVICES,
+    McpService,
+    mac_only,
+    on_this_install,
+    phone_adds_by_name_alone,
+    phone_may_add,
+    unversioned,
+)
 from dotagent.mcp.connected import ConnectedServers, forget_connected, keep_connected, read_connected
-from dotagent.mcp.github import read_only_of, with_read_only
+from dotagent.mcp.github import LOCKDOWN_HEADER, READ_ONLY_HEADER, read_only_of, with_read_only
 from dotagent.mcp.hub import McpHub
 from dotagent.mcp.launch import SECRET_REFERENCE
 from dotagent.mcp.masking import masked_error, shown_command, shown_url
@@ -63,6 +76,7 @@ from dotagent.mcp.signin import (
     SIGN_IN_WAIT_S,
     SignInAtOnce,
     SignIns,
+    callback_address,
     forget_sign_in,
     kept_sign_in,
     sign_in_path,
@@ -70,13 +84,14 @@ from dotagent.mcp.signin import (
 )
 from dotagent.mcp.starters import prompt_draft
 from dotagent.mcp.types import LEFT_OUT_PATH, LeftOutTool, McpCatalogue, McpFailure
+from dotagent.notify.owner import tell_owner
 from dotagent.oauth.accounts import CameBack, denial_reason
 from dotagent.payments.keys import PaymentKeys, key_waits, mcp_add_message, phone_signed, untrusted_face_id
 from dotagent.plugins.approval import forget_plugin
 from dotagent.plugins.removal import is_dots_own, move_to_trash, trash_folder
 from dotagent.plugins.types import Plugin, ServerDefinition
 from dotagent.proactive.defaults import give_defaults_safely
-from dotagent.secrets import known_secrets, remove_env_value, write_env_value
+from dotagent.secrets import held_without_keychain, known_secrets, remove_env_value, write_env_value
 from dotagent.server.callback_page import Callback, Outcome, Subject, account_callback, render, status_of
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import (
@@ -87,9 +102,19 @@ from dotagent.server.guard import (
     origin_is_local,
     refuse_from_a_phone,
 )
+from dotagent.server.phone_changes import (
+    PHONE_CHANGES,
+    PHONE_CHANGES_WINDOW_S,
+    PhoneLimit,
+    phone_label,
+    phone_of,
+)
+from dotagent.server.phones import PairedPhones
 from dotagent.server.plugin_servers import SpentApprovals, approve_server, reread_plugins, waiting_view
 from dotagent.server.routes_phone import asking_phone
 from dotagent.server.views import (
+    KEY_CHARS,
+    KEY_WORD,
     McpAddChallenge,
     McpAddChallengeView,
     McpAllow,
@@ -111,6 +136,7 @@ from dotagent.server.views import (
     McpServiceView,
     McpSwitch,
     ServiceSecretView,
+    ServiceStepView,
 )
 from dotagent.tools.mcp import refresh_mcp_tools
 from dotagent.web.addresses import is_private_text
@@ -133,13 +159,18 @@ _TAKEN_NAME: str = "another connected app has its name"
 # The address of Dot Next a sign-in it started comes back to (item 2459): its own scheme, which ends the sign-in sheet.
 APP_RETURN: str = "dotnext://connect-apps/signed-in"
 _SEE_OTHER: int = 303
+# Where a tell of a phone's change leads: the page of the connected apps.
+CONNECTORS_ROUTE: str = "#/settings/connectors"
+# The headers of GitHub's server that only narrow what it gives: an owner's choice of them is not another setup.
+_NARROWING_HEADERS: frozenset[str] = frozenset({READ_ONLY_HEADER.lower(), LOCKDOWN_HEADER.lower()})
 
 
 @dataclass
 class _Try:
     """Dot trying a server now, or the last try that failed: what it keeps once the server answers, where it is set up,
-    the page the owner signs in on, why the try failed, a signal for each of those news, and where the browser that
-    signed in is sent once the code is back (``back``, item 2459)."""
+    the page the owner signs in on, why the try failed, a signal for each of those news, where the browser that signed
+    in is sent once the code is back (``back``, item 2459), and what each secret this try wrote took the place of in
+    Dot's ``.env``, ``None`` for nothing (``replaced``, item 4010)."""
 
     config: McpServerConfig
     origin: McpOrigin
@@ -148,6 +179,7 @@ class _Try:
     link: str | None
     error: str | None
     back: McpBack
+    replaced: Mapping[str, str | None]
 
     def running(self) -> bool:
         return self.task is not None and not self.task.done()
@@ -295,6 +327,12 @@ def secret_entries(service: McpService, given: Mapping[str, str]) -> dict[str, s
     return {kept[name]: given[name].strip() for name in kept}
 
 
+def kept_secrets_suffice(service: McpService, given: Mapping[str, str]) -> bool:
+    """Whether none was typed and Dot holds every secret of ``service`` already: it is added with those (item 4010)."""
+    kept: dict[str, str] = kept_secret_names(service)
+    return not given and bool(kept) and all(held_without_keychain(name) for name in kept.values())
+
+
 def service_config(service: McpService) -> McpServerConfig:
     """The server of ``service``, its headers or env referring to the secrets by the names Dot keeps them under."""
     kept: dict[str, str] = kept_secret_names(service)
@@ -346,18 +384,31 @@ def requested_service(body: McpServerAdd) -> McpService | None:
 
 
 def refuse_phone_add(scope: Scope, body: McpServerAdd) -> None:
-    """Refuse what a phone asks to add but a service :func:`phone_may_add` lets it add, named alone: no key, no
-    client, no name and no address of its own (item 2459). Raises PhoneRefused."""
+    """Refuse what a phone asks to add but a service of the catalogue that :func:`phone_may_add` lets it add, named by
+    its id, with the secrets that service names (items 2459 and 4010): no client, no name and no address of its own, and
+    no secret the service does not name. A value is a word of printable characters, as an AI service's key is. Raises
+    PhoneRefused, or ConfigError for a value that is not such a word."""
     service: McpService | None = requested_service(body)
+    named: set[str] = set() if service is None else {secret.name for secret in service.secrets}
     if (
         service is None
         or not phone_may_add(service)
-        or body.secrets
+        or not set(body.secrets) <= named
         or body.client is not None
         or body.name is not None
         or body.address is not None
     ):
         refuse_from_a_phone(scope, "add this connected app", DOT_PAIR)
+    broken: list[JsonValue] = [name for name, value in body.secrets.items() if not _is_key_word(value.strip())]
+    if broken:
+        raise ConfigError(
+            "a key is one word, with no space in it and no letter outside ASCII",
+            {"service": body.service, "secrets": broken},
+        )
+
+
+def _is_key_word(value: str) -> bool:
+    return len(value) <= KEY_CHARS and re.fullmatch(KEY_WORD, value) is not None
 
 
 # The Face ID challenges a phone was issued to add a server by address (item 3511), by phone id: nonce, expiry,
@@ -427,7 +478,8 @@ def requested_server(body: McpServerAdd) -> McpServerConfig:
     if service is not None:
         if body.client is not None:
             raise ConfigError("a service of the list brings its own way to sign in", {"service": service.id})
-        secret_entries(service, body.secrets)
+        if not kept_secrets_suffice(service, body.secrets):
+            secret_entries(service, body.secrets)
         return service_config(service)
     if body.name is None or body.address is None or body.address.strip() == "":
         raise ConfigError("name a service of the list, or a server's name and its address", {})
@@ -466,6 +518,27 @@ def _same_server(kept: McpServerConfig, asked: McpServerConfig) -> bool:
     return (kept.url, kept.command, kept.args) == (asked.url, asked.command, asked.args)
 
 
+def _without_narrowing(config: McpServerConfig) -> McpServerConfig:
+    """``config`` without what an owner narrows on it, or what a sign-in adds: its actions, GitHub's read-only switch
+    and lockdown, and whether it signed in."""
+    config = on_this_install(config)
+    headers: dict[str, str] = {
+        key: value for key, value in config.headers.items() if key.lower() not in _NARROWING_HEADERS
+    }
+    return config.model_copy(
+        update={"headers": headers, "allow": [], "oauth": False, "transport": config.transport_kind()}
+    )
+
+
+def set_up_as_listed(kept: McpServerConfig, asked: McpServerConfig) -> bool:
+    """Whether ``kept`` is the server ``asked``, which the list wrote, but for what the owner narrowed on it (item
+    4010): the same address, headers, client and every other setting."""
+    owner: bool = asked.owner_client is not None
+    return _without_narrowing(kept).model_copy(update={"oauth": owner}) == _without_narrowing(asked).model_copy(
+        update={"oauth": owner}
+    )
+
+
 def chosen_tools(wanted: tuple[str, ...], offered: tuple[str, ...]) -> list[str]:
     """The allow list for the tools ``wanted`` of a server that lists ``offered``: each once, in the server's order, and
     none when every one is wanted, so that the server offers all of its tools, those it adds later too. Raises
@@ -482,7 +555,7 @@ def chosen_tools(wanted: tuple[str, ...], offered: tuple[str, ...]) -> list[str]
 
 
 _Everything = Callable[[], Awaitable[dict[str, tuple[McpServerConfig, McpOrigin]]]]
-_Start = Callable[[McpServerConfig, McpOrigin, str, McpBack], Awaitable[McpServerView]]
+_Start = Callable[[McpServerConfig, McpOrigin, str, McpBack, Mapping[str, str | None]], Awaitable[McpServerView]]
 _Listing = Callable[[], Awaitable[McpServersView]]
 _PageOrigin = Callable[[str], str]
 _BuiltinNow = Callable[[str], McpServerConfig | None]
@@ -491,41 +564,55 @@ _View = Callable[[McpServerConfig, McpOrigin], McpServerView]
 _ChosenServer = Callable[[str], Awaitable[McpServerConfig]]
 
 
-async def _write_add_secrets(body: McpServerAdd, config: McpServerConfig) -> None:
+async def _write_add_secrets(body: McpServerAdd, config: McpServerConfig) -> dict[str, str | None]:
+    """Write what ``body`` gives into Dot's ``.env``, under the names the server's ``config`` refers to (items 408 and
+    2111), once nothing stands in the add's way and every one of them is there (they are refused before any is
+    written). What each name written held there before."""
     service: McpService | None = requested_service(body)
-    if service is not None and service.secrets:
-        # The secrets go into Dot's .env under the names the server's config refers to (item 408), once nothing
-        # stands in the add's way and every one of them is there (secret_entries refuses before any is written).
-        for kept_name, value in secret_entries(service, body.secrets).items():
-            await asyncio.to_thread(write_env_value, env_file_path(), kept_name, value)
+    entries: dict[str, str] = {}
+    if service is not None and service.secrets and not kept_secrets_suffice(service, body.secrets):
+        entries.update(secret_entries(service, body.secrets))
     if body.client is not None:
-        # The client the owner registered goes into Dot's .env as a service's key does (item 2111).
-        for kept_name, value in client_entries(config.name, body.client).items():
-            await asyncio.to_thread(write_env_value, env_file_path(), kept_name, value)
+        entries.update(client_entries(config.name, body.client))
+    return {
+        kept_name: await asyncio.to_thread(write_env_value, env_file_path(), kept_name, value)
+        for kept_name, value in entries.items()
+    }
 
 
-async def _add_server(
+@dataclass
+class _Adding:
+    """What adding a connected app holds while the daemon runs (item 4010): the lock under which one add at a time looks
+    at what stands in its way and writes, the limit on each phone's adds, and the paired phones, for the name the owner
+    is told."""
+
+    phones: PairedPhones
+    lock: asyncio.Lock
+    limit: PhoneLimit
+
+
+async def _clear_the_way(
+    scope: Scope,
     body: McpServerAdd,
-    request: Request,
+    asked: McpServerConfig,
     *,
-    page_origin: Callable[[str], str],
     everything: _Everything,
     tries: dict[str, _Try],
-    start: _Start,
-    challenges: _AddChallenges,
-) -> McpServerView:
-    if from_a_phone(request.scope):
-        await _check_phone_add(request.scope, body, challenges)
-    page: str = page_origin(body.origin)
-    config: McpServerConfig = requested_server(body)
-    servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
-    found: tuple[McpServerConfig, McpOrigin] | None = servers.get(config.name)
+) -> McpServerConfig:
+    """The server to add for ``asked``, once nothing stands in its way: another's server of its name, a try under way,
+    and, from a phone, a server of the name that the owner set up otherwise. A phone that adds a service of the list
+    again keeps what the owner narrowed on it. A sign-in a server of the name left behind is forgotten."""
+    found: tuple[McpServerConfig, McpOrigin] | None = (await everything()).get(asked.name)
     if found is not None and found[1] != "connected":
-        raise RunConflict(_TAKEN_NAME, {"server": config.name, "set_up": found[1]})
-    if from_a_phone(request.scope) and found is not None and not _same_server(found[0], config):
-        # A phone adds a service of the list again, never in place of another server of that name the owner added
-        # on the Mac (the security review of item 2459).
-        refuse_from_a_phone(request.scope, "replace a connected app added on the Mac", DOT_PAIR)
+        raise RunConflict(_TAKEN_NAME, {"server": asked.name, "set_up": found[1]})
+    config: McpServerConfig = asked
+    if from_a_phone(scope) and found is not None:
+        # A phone adds a server again, never in place of another of that name the owner added on the Mac (the
+        # security review of item 2459).
+        listed: bool = body.service is not None
+        if not (set_up_as_listed(found[0], asked) if listed else _same_server(found[0], asked)):
+            refuse_from_a_phone(scope, "replace a connected app added on the Mac", DOT_PAIR)
+        config = found[0] if listed else asked
     current: _Try | None = tries.get(config.name)
     if current is not None and current.running():
         raise RunConflict("Dot is trying this server already", {"server": config.name})
@@ -534,10 +621,55 @@ async def _add_server(
         # never sent to this one (item 558). A name no server has any more has left its sign-in behind. A server
         # added with a client of the owner's is signed in to with the client just given (item 2111).
         await asyncio.to_thread(forget_sign_in, sign_in_path(config.name))
-    await _write_add_secrets(body, config)
-    if from_a_phone(request.scope):
-        log.info("mcp_server_added_from_phone", server=config.name, phone=request.scope["state"][PHONE_STATE])
-    return await start(config, "connected", page, body.back)
+    return config
+
+
+async def _tell_phone_change(ctx: ServerContext, adding: _Adding, phone: str, done: str, server: str) -> None:
+    """Tell the owner that the phone ``phone`` ``done`` (added, removed) ``server``, and nothing of a key."""
+    name: str = phone_label(adding.phones.listed(), phone)
+    await tell_owner(
+        ctx.runtime.bus,
+        "A connected app was changed from a phone",
+        f"{name} (phone {phone}) {done} {server}. If it was not you, remove that phone on your Mac and look at your "
+        "connected apps.",
+        CONNECTORS_ROUTE,
+        "guard",
+        "",
+    )
+
+
+async def _add_server(
+    body: McpServerAdd,
+    request: Request,
+    *,
+    ctx: ServerContext,
+    adding: _Adding,
+    page_origin: Callable[[str], str],
+    everything: _Everything,
+    tries: dict[str, _Try],
+    start: _Start,
+    challenges: _AddChallenges,
+) -> McpServerView:
+    phone: str | None = phone_of(request)
+    if phone is not None:
+        await _check_phone_add(request.scope, body, challenges)
+    page: str = page_origin(body.origin)
+    asked: McpServerConfig = requested_server(body)
+    service: McpService | None = requested_service(body)
+    # The limit is asked and the add counted under the lock that runs one add at a time, so adds sent at once are
+    # counted one after the other, and only one that went through counts.
+    async with adding.lock:
+        if phone is not None and service is not None:
+            adding.limit.refuse_past(phone)
+        config: McpServerConfig = await _clear_the_way(request.scope, body, asked, everything=everything, tries=tries)
+        written: dict[str, str | None] = await _write_add_secrets(body, config)
+        if phone is not None:
+            log.info("mcp_server_added_from_phone", server=config.name, phone=phone, secrets=list(written))
+        if phone is not None and service is not None:
+            adding.limit.count(phone)
+            done: str = "saved a new key and added" if written else "added"
+            await _tell_phone_change(ctx, adding, phone, done, service.name)
+    return await start(config, "connected", page, body.back, written)
 
 
 async def _connect_again(
@@ -563,7 +695,7 @@ async def _connect_again(
         raise RunConflict(
             "this connected app is set up elsewhere; connect it again there", {"server": name, "set_up": origin}
         )
-    return await start(config, origin, page, body.back)
+    return await start(config, origin, page, body.back, {})
 
 
 async def _stop_try(tries: dict[str, _Try], name: str) -> None:
@@ -607,7 +739,14 @@ def _start_approved(name: str, *, ctx: ServerContext, hub: McpHub, tries: dict[s
     if config is None:
         raise RunConflict("this plugin server changed as it was approved: read it again", {"server": name})
     attempt: _Try = _Try(
-        config=config, origin="plugin", news=asyncio.Event(), task=None, link=None, error=None, back="page"
+        config=config,
+        origin="plugin",
+        news=asyncio.Event(),
+        task=None,
+        link=None,
+        error=None,
+        back="page",
+        replaced={},
     )
     tries[name] = attempt
     attempt.task = asyncio.create_task(
@@ -646,7 +785,9 @@ async def _remove_server(
     tries: dict[str, _Try],
     hub: McpHub,
     ctx: ServerContext,
-    forget_service_secrets: Callable[[McpServerConfig], Awaitable[None]],
+    forget_service_secrets: Callable[[McpServerConfig], Awaitable[bool]],
+    adding: _Adding,
+    phone: str | None,
     listing: _Listing,
 ) -> McpServersView:
     servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
@@ -684,8 +825,10 @@ async def _remove_server(
     refresh_mcp_tools(ctx.runtime.registry, hub)
     await asyncio.to_thread(forget_connected, connected_servers_path(), name)
     await asyncio.to_thread(forget_sign_in, sign_in_path(name))
-    await forget_service_secrets(found[0])
-    log.info("mcp_server_removed", server=name)
+    forgot: bool = await forget_service_secrets(found[0])
+    log.info("mcp_server_removed", server=name, phone=phone, keys_removed=forgot)
+    if phone is not None and forgot:
+        await _tell_phone_change(ctx, adding, phone, "removed, with its key,", name)
     return await listing()
 
 
@@ -768,20 +911,29 @@ def _known(
     return servers
 
 
-async def _forget_service_secrets(config: McpServerConfig) -> None:
-    """The key of a service of the catalogue goes with the service's own server (item 408): the one named as the
-    service, not one added by hand at the same address, which may stand beside it. The OAuth client the owner
-    registered for a server added by its address goes with it too (item 2111): the names Dot keeps it under, never
-    another secret its config names."""
-    if config.owner_client is not None:
-        for kept_name in client_names(config.name):
-            if "${" + kept_name + "}" in (config.owner_client.client_id, config.owner_client.client_secret):
-                await asyncio.to_thread(remove_env_value, env_file_path(), kept_name)
+def _secrets_kept_for(config: McpServerConfig) -> tuple[str, ...]:
+    """The names in Dot's ``.env`` that go with the server ``config``: the key of a service of the catalogue goes with
+    the service's own server (item 408): the one named as the service, not one added by hand at the same address, which
+    may stand beside it. The OAuth client the owner registered for a server added by its address goes with it too (item
+    2111): the names Dot keeps it under, never another secret its config names."""
+    names: list[str] = []
+    client: McpOwnerClient | None = config.owner_client
+    if client is not None:
+        refs: tuple[str | None, str | None] = (client.client_id, client.client_secret)
+        names += [kept for kept in client_names(config.name) if "${" + kept + "}" in refs]
     service: McpService | None = next((one for one in MCP_SERVICES if one.id == config.name), None)
-    if service is None or not service.secrets or service_of(config) != service.id:
-        return
-    for kept_name in kept_secret_names(service).values():
-        await asyncio.to_thread(remove_env_value, env_file_path(), kept_name)
+    if service is not None and service_of(config) == service.id:
+        names += kept_secret_names(service).values()
+    return tuple(dict.fromkeys(names))
+
+
+async def _forget_service_secrets(config: McpServerConfig) -> bool:
+    """Take out of Dot's ``.env`` what goes with the server ``config`` (:func:`_secrets_kept_for`); whether anything
+    was there."""
+    removed: list[bool] = [
+        await asyncio.to_thread(remove_env_value, env_file_path(), name) for name in _secrets_kept_for(config)
+    ]
+    return any(removed)
 
 
 async def _attempt_kept(hub: McpHub, config: McpServerConfig) -> None:
@@ -804,6 +956,19 @@ async def _try_owner_client(
             raise
     await sign_ins.sign_in_with_owner_client(config, origin, show)
     await _attempt_kept(hub, config)
+
+
+async def _put_back_secrets(hub: McpHub, attempt: _Try) -> None:
+    """A try that failed while the server still runs with the secrets it had puts those back in Dot's ``.env`` (item
+    4010), so that the next start of the daemon finds the ones that work: a name ``.env`` did not hold leaves it again,
+    since it would stand before the one the Keychain holds. One that does not run keeps the new ones, for Try again."""
+    if attempt.config.name not in hub.connected():
+        return
+    for name, value in attempt.replaced.items():
+        if value is None:
+            await asyncio.to_thread(remove_env_value, env_file_path(), name)
+        else:
+            await asyncio.to_thread(write_env_value, env_file_path(), name, value)
 
 
 async def _keep(
@@ -842,6 +1007,7 @@ async def _keep(
         # and Try again connect with it (item 499).
         if not config.oauth and await asyncio.to_thread(signed_in, sign_in_path(config.name)):
             attempt.config = config.model_copy(update={"oauth": True})
+        await _put_back_secrets(hub, attempt)
         # The context holds the server's URL and arguments and the tail of what it printed, where a key may be.
         log.warning(
             "mcp_server_not_added",
@@ -851,8 +1017,9 @@ async def _keep(
         )
     except Exception as error:
         # Not one of Dot's own errors: a fault in Dot or in the MCP library, as the hub reports it.
-        attempt.error = f"{type(error).__name__}: {error}"
+        attempt.error = mask_known(f"{type(error).__name__}: {error}", known_secrets(filled=True))
         log.error("mcp_server_try_crashed", server=config.name, exc_info=error)
+        await _put_back_secrets(hub, attempt)
     finally:
         attempt.news.set()
 
@@ -867,6 +1034,7 @@ async def _start(
     origin: McpOrigin,
     page: str,
     back: McpBack,
+    replaced: Mapping[str, str | None],
 ) -> McpServerView:
     """Try ``config`` in a task of its own, and answer once the sign-in page is known, the try ended, or after
     ``_ANSWER_WITHIN_S``."""
@@ -874,7 +1042,14 @@ async def _start(
     if current is not None and current.running():
         raise RunConflict("Dot is trying this server already", {"server": config.name})
     attempt: _Try = _Try(
-        config=config, origin=origin, news=asyncio.Event(), task=None, link=None, error=None, back=back
+        config=config,
+        origin=origin,
+        news=asyncio.Event(),
+        task=None,
+        link=None,
+        error=None,
+        back=back,
+        replaced=replaced,
     )
     tries[config.name] = attempt
     attempt.task = asyncio.create_task(_keep(ctx, hub, sign_ins, tries, attempt, page), name=f"mcp-try-{config.name}")
@@ -945,6 +1120,8 @@ def _view(
         state = "trying" if attempt.link is None else "signing_in"
     elif config.name in hub.connected():
         state = "ready"
+        # It runs on as it was: a try to connect it anew, with another key, failed (item 4010).
+        error = None if attempt is None else attempt.error
     elif not config.enabled:
         state = "disabled"
     else:
@@ -979,6 +1156,46 @@ def _view(
     )
 
 
+def _service_view(service: McpService, added: bool) -> McpServiceView:
+    kept: dict[str, str] = kept_secret_names(service)
+    return McpServiceView(
+        id=service.id,
+        name=service.name,
+        does=service.does,
+        kind=service.kind,
+        url=service.url,
+        command=None if service.command is None else shlex.join([service.command, *service.args]),
+        secrets=tuple(
+            ServiceSecretView(
+                name=secret.name,
+                label=secret.label,
+                help=secret.help,
+                set=held_without_keychain(kept[secret.name]),
+            )
+            for secret in service.secrets
+        ),
+        signs_in=service.signs_in,
+        logo=logo_of_service(service.id),
+        added=added,
+        setup=service.setup,
+        phone=phone_adds_by_name_alone(service),
+        phone_add=phone_may_add(service),
+        mac_only=mac_only(service),
+        notice=service.notice,
+        steps=tuple(ServiceStepView(text=step.text, link=step.link, redirect=step.redirect) for step in service.steps),
+    )
+
+
+def with_redirect(listed: McpServersView, redirect: str) -> McpServersView:
+    """``listed`` with ``redirect``, the address a sign-in started from the asking page comes back to, on each service
+    that signs in with a client of the owner's: the address they register with the service (item 4010)."""
+    owned: frozenset[str] = frozenset(one.id for one in MCP_SERVICES if one.owner_client is not None)
+    services: tuple[McpServiceView, ...] = tuple(
+        one.model_copy(update={"redirect": redirect}) if one.id in owned else one for one in listed.services
+    )
+    return listed.model_copy(update={"services": services})
+
+
 async def _listing(
     everything: _Everything,
     view: Callable[[McpServerConfig, McpOrigin], McpServerView],
@@ -988,26 +1205,7 @@ async def _listing(
     return McpServersView(
         servers=tuple(view(config, origin) for config, origin in servers.values()),
         waiting=tuple(waiting_view(definition) for definition in waiting()),
-        services=tuple(
-            McpServiceView(
-                id=service.id,
-                name=service.name,
-                does=service.does,
-                kind=service.kind,
-                url=service.url,
-                command=None if service.command is None else shlex.join([service.command, *service.args]),
-                secrets=tuple(
-                    ServiceSecretView(name=secret.name, label=secret.label, help=secret.help)
-                    for secret in service.secrets
-                ),
-                signs_in=service.signs_in,
-                logo=logo_of_service(service.id),
-                added=service.id in servers,
-                setup=service.setup,
-                phone=phone_may_add(service),
-            )
-            for service in MCP_SERVICES
-        ),
+        services=tuple(_service_view(service, service.id in servers) for service in MCP_SERVICES),
     )
 
 
@@ -1199,6 +1397,7 @@ def _mcp_listing_router(
     tries: dict[str, _Try],
     start: _Start,
     challenges: _AddChallenges,
+    adding: _Adding,
     ctx: ServerContext,
 ) -> APIRouter:
     """The first MCP routes in registration order: the listing, approving a plugin's server, prompt expansion, the
@@ -1207,12 +1406,16 @@ def _mcp_listing_router(
     spent: SpentApprovals = set()
 
     @router.get("/api/mcp/servers")
-    async def list_servers() -> McpServersView:
+    async def list_servers(origin: str = "") -> McpServersView:
         """Every MCP server Dot has, where it is set up and where it stands, the catalogue's services, and the
         plugins' servers that wait for the owner. The plugins are read again first, so that a server changed on disk
-        stops and waits (item 3735)."""
+        stops and waits (item 3735). ``origin``, the page's own: a service that signs in with the owner's client then
+        says which address to register for a sign-in started there (item 4010)."""
         await reread_plugins(ctx.runtime)
-        return await listing()
+        listed: McpServersView = await listing()
+        if origin == "" or not origin_is_local(origin, ctx.port, frozenset(ctx.runtime.config.server.reach)):
+            return listed
+        return with_redirect(listed, callback_address(origin))
 
     @router.post("/api/plugin-servers/{name}/approve")
     async def approve_plugin_server(name: str, body: McpPluginApproval, request: Request) -> McpServersView:
@@ -1250,12 +1453,12 @@ def _mcp_listing_router(
     @router.post("/api/mcp/servers")
     async def add_server(body: McpServerAdd, request: Request) -> McpServerView:
         """Add a service of the catalogue or a server by its address: tried first, signed in to when it asks (the
-        answer's ``link``), kept and offered to runs once it answered with its tools. From a phone, a service that
-        signs in with Dot's own client and takes nothing else (item 2459, :func:`phone_may_add`), or a remote https
-        server it signed for with Face ID (item 3511); the rest is added on the Mac (item 678): a server Dot starts
-        runs its command at each start of the daemon, outside the sandbox, and a key is the owner's to give there."""
-        return await _add_server(body, request, page_origin=page_origin, everything=everything, tries=tries,
-                                 start=start, challenges=challenges)  # fmt: skip
+        answer's ``link``), kept and offered to runs once it answered with its tools. From a phone, a service of the
+        catalogue with the secrets it names (items 2459 and 4010, :func:`phone_may_add`), or a remote https server it
+        signed for with Face ID (item 3511); the rest is added on the Mac (item 678): a server Dot starts runs its
+        command at each start of the daemon, outside the sandbox."""
+        return await _add_server(body, request, ctx=ctx, adding=adding, page_origin=page_origin,
+                                 everything=everything, tries=tries, start=start, challenges=challenges)  # fmt: skip
 
     return router
 
@@ -1318,6 +1521,7 @@ def _mcp_removal_router(
     builtin_now: _BuiltinNow,
     plugin_of: _PluginOf,
     listing: _Listing,
+    adding: _Adding,
 ) -> APIRouter:
     """The last MCP routes in registration order: the switch, removing a server and a plugin, and the sign-in
     callback, over the state ``mcp_router`` binds."""
@@ -1342,7 +1546,7 @@ def _mcp_removal_router(
         )
 
     @router.delete("/api/mcp/servers/{name}")
-    async def remove_server(name: str) -> McpServersView:
+    async def remove_server(name: str, request: Request) -> McpServersView:
         """Remove a server added on Connect apps, or let go of a try: its tools leave the runs that start after,
         and Dot forgets its address and its sign-in. One added from another agent of this Mac is taken back as
         the existing removal route takes it back, and stopped now (item 497). A server of Dot's config is
@@ -1356,6 +1560,8 @@ def _mcp_removal_router(
             hub=hub,
             ctx=ctx,
             forget_service_secrets=_forget_service_secrets,
+            adding=adding,
+            phone=phone_of(request),
             listing=listing,
         )
 
@@ -1385,7 +1591,7 @@ def _mcp_removal_router(
     return router
 
 
-def mcp_router(ctx: ServerContext) -> APIRouter:
+def mcp_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
     router: APIRouter = APIRouter()
     hub: McpHub = ctx.runtime.mcp
     reach: frozenset[str] = frozenset(ctx.runtime.config.server.reach)
@@ -1393,6 +1599,11 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
     # The tries under way, and the last failed try of a server Dot does not have, by server name.
     tries: dict[str, _Try] = {}
     challenges: _AddChallenges = {}
+    adding: _Adding = _Adding(
+        phones=phones,
+        lock=asyncio.Lock(),
+        limit=PhoneLimit(PHONE_CHANGES, PHONE_CHANGES_WINDOW_S, f"add {PHONE_CHANGES} connected apps in 10 minutes"),
+    )
     # One switch of a server that comes with Dot at a time, so that two pages do not leave the file and the hub apart.
     switching: asyncio.Lock = asyncio.Lock()
 
@@ -1414,14 +1625,17 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
     async def listing() -> McpServersView:
         return await _listing(everything, view, ctx.runtime.plugins.waiting)
 
-    async def start(config: McpServerConfig, origin: McpOrigin, page: str, back: McpBack) -> McpServerView:
-        return await _start(ctx, hub, sign_ins, tries, view, config, origin, page, back)
+    async def start(
+        config: McpServerConfig, origin: McpOrigin, page: str, back: McpBack, replaced: Mapping[str, str | None]
+    ) -> McpServerView:
+        return await _start(ctx, hub, sign_ins, tries, view, config, origin, page, back, replaced)
 
     async def chosen_server(name: str) -> McpServerConfig:
         return await _chosen_server(everything, name)
 
     router.include_router(_mcp_listing_router(hub=hub, listing=listing, page_origin=page_origin, everything=everything,
-                                              tries=tries, start=start, challenges=challenges, ctx=ctx))  # fmt: skip
+                                              tries=tries, start=start, challenges=challenges, adding=adding,
+                                              ctx=ctx))  # fmt: skip
     router.include_router(
         _mcp_server_router(
             ctx=ctx,
@@ -1446,6 +1660,7 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
             builtin_now=builtin_now,
             plugin_of=plugin_of,
             listing=listing,
+            adding=adding,
         )
     )
     return router

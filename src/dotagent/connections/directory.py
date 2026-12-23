@@ -1553,7 +1553,7 @@ _MCP_SIGNS_IN: str = (
 )
 _MCP_OWN_CLIENT: str = (
     "A connected app of its own that registers no client itself: you make an OAuth client of yours with the service, "
-    "Dot asks for its ID and secret once on your Mac, keeps them in a file only you can read, and you sign in on the "
+    "Dot asks for its ID and secret once, keeps them on your Mac in a file only you can read, and you sign in on the "
     "service's page."
 )
 _MCP_OPEN: str = "A connected app of its own, open to all: there is nothing to sign in to."
@@ -1616,7 +1616,8 @@ def _mcp_way_how(service: McpService) -> str:
             return f"{_MCP_LOCAL.format(command=Path(service.command).name)} {service.setup}"
         return _MCP_LOCAL.format(command=service.command) + (_MCP_LOCAL_KEY if service.secrets else "")
     if service.setup is not None:
-        return f"{_MCP_OWN_CLIENT} {service.setup}"
+        # How the client is made is said where it is asked for (``setup`` and ``steps``), not under what it does.
+        return _MCP_OWN_CLIENT
     if service.signs_in:
         return _MCP_SIGNS_IN
     if service.secrets:

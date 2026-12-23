@@ -173,18 +173,61 @@ struct McpServerSwitch: Encodable, Sendable {
     let on: Bool
 }
 
+/// A secret a service of the list asks for (items 408 and 4010): what to call it, where its maker makes one, and
+/// whether Dot holds a value already (`isSet`). The value is never sent to the phone.
+public struct McpSecretView: Codable, Sendable, Hashable, Identifiable {
+    public let name: String
+    public let label: String
+    public let help: String?
+    public let isSet: Bool
+
+    public var id: String { name }
+
+    enum CodingKeys: String, CodingKey {
+        case name, label, help
+        case isSet = "set"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container: KeyedDecodingContainer<CodingKeys> = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        label = try container.decode(String.self, forKey: .label)
+        help = try container.decodeIfPresent(String.self, forKey: .help)
+        isSet = try container.decodeIfPresent(Bool.self, forKey: .isSet) ?? false
+    }
+}
+
+/// One step of making the OAuth client a service signs in with (item 4010): what to do, the page where it is done, and
+/// whether the address a sign-in comes back to is pasted there.
+public struct McpServiceStep: Codable, Sendable, Hashable {
+    public let text: String
+    public let link: String?
+    public let redirect: Bool
+}
+
 /// A service of the MCP catalogue, the part the sheet reads: whether a server of the config or of a plugin holds its
-/// name already (`added`), and whether this phone may add it and sign in to it (`phone`, item 2459; `false` from a
-/// daemon before it).
+/// name already (`added`), whether this phone adds it by its name alone (`phone`, item 2459) or with the secrets it
+/// names (`phoneAdd`, item 4010), and what the phone says and asks before it does. A daemon before these items says
+/// none of them.
 public struct McpServiceView: Codable, Sendable, Hashable {
     public let id: String
     public let added: Bool
     public let phone: Bool
+    public let phoneAdd: Bool
+    /// Why the Mac alone adds it (`runs_on_mac`, `moves_money`, `signs_in_on_mac`), `nil` for one a phone adds.
+    public let macOnly: String?
+    public let signsIn: Bool
+    public let secrets: [McpSecretView]
+    public let notice: String?
+    public let steps: [McpServiceStep]
+    /// The address to register for a sign-in started from this phone, for a service that takes the owner's client.
+    public let redirect: String?
 
-    public init(id: String, added: Bool, phone: Bool) {
-        self.id = id
-        self.added = added
-        self.phone = phone
+    enum CodingKeys: String, CodingKey {
+        case id, added, phone, secrets, notice, steps, redirect
+        case phoneAdd = "phone_add"
+        case macOnly = "mac_only"
+        case signsIn = "signs_in"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -192,6 +235,13 @@ public struct McpServiceView: Codable, Sendable, Hashable {
         id = try container.decode(String.self, forKey: .id)
         added = try container.decode(Bool.self, forKey: .added)
         phone = try container.decodeIfPresent(Bool.self, forKey: .phone) ?? false
+        phoneAdd = try container.decodeIfPresent(Bool.self, forKey: .phoneAdd) ?? false
+        macOnly = try container.decodeIfPresent(String.self, forKey: .macOnly)
+        signsIn = try container.decodeIfPresent(Bool.self, forKey: .signsIn) ?? false
+        secrets = try container.decodeIfPresent([McpSecretView].self, forKey: .secrets) ?? []
+        notice = try container.decodeIfPresent(String.self, forKey: .notice)
+        steps = try container.decodeIfPresent([McpServiceStep].self, forKey: .steps) ?? []
+        redirect = try container.decodeIfPresent(String.self, forKey: .redirect)
     }
 }
 

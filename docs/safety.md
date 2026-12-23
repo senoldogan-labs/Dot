@@ -1054,7 +1054,11 @@ checks hold for such a run, and neither asks you:
   animation that draws a window outside its bounds shows none of it. A frame whose window list cannot be read is not
   sent, and a filter that cannot be refreshed ends the capture. While one phone holds the Mac, no other phone may watch.
 - A connected app's key or OAuth client is typed on the Mac, in Dot Pair (**Set up on this Mac** › **Connected apps**,
-  item 3881): a phone types none (item 678). Dot Pair empties the field as you press,
+  item 3881), or, for a service of the list reached at its address, on a paired phone (item 4010,
+  [what a phone may add](extending.md#connect-from-the-phone)). A phone sends the value to the Mac and keeps none; the
+  Mac keeps it in Dot's `.env` (mode 0600), puts it in no answer, log line or notice, and tells you that a key was
+  saved. A phone types none for an app that runs a command, moves money or is added by its address (item 678).
+  Dot Pair empties the field as you press,
   sends the value once to the engine on this Mac with the installation's token, after the engine proved it holds that
   token, and writes it to no file, preference or log; a refusal it shows has the value cut out. The engine keeps it in
   Dot's `.env` (mode 0600) and takes it out when the app is removed. A server that prints its own key writes it into
