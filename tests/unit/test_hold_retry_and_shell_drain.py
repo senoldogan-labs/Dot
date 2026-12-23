@@ -93,7 +93,9 @@ async def test_watch_drain_and_owner_retry_observe_the_original_child(monkeypatc
         assert attempts == [] and reply.result() == (7, owned_shell.Ending.EXITED)
     else:  # The lingering group is stopped again, refused or not, until it is gone (item 3686).
         assert attempts == [0.4, 12.0, 22.0] and reply.result() == (7, owned_shell.Ending.EXITED)
-    assert receipts == [30.0]  # EOF alone is not group clearance.
+    # What a command that answered left running is watched on, but a restart does not wait for it (item 3913); one whose
+    # output is still held open, or that was stopped, is waited for until its group is gone.
+    assert receipts == ([0.39] if case == "eof" else [30.0])
     child.wait.assert_called_once_with(timeout=0)
 
 

@@ -81,3 +81,10 @@ def test_the_transcript_says_where_images_were() -> None:
     assert lines[-1] == "[1 image came with the message above, not shown in this text]"
     plain: list[Message] = [message.model_copy(update={"images": ()}) for message in shown]
     assert render_transcript(plain).split("\n") == [line for line in lines if "came with the message" not in line]
+
+
+def test_a_judge_reads_that_a_step_showed_an_image() -> None:
+    """Item 3910: the summary said it (item 3768), what a checkpoint's judge reads did not."""
+    shot: ImageData = ImageData(media_type="image/png", data_b64="aGk=")
+    seen: Message = _message("tool", "the page", (), "browser_look").model_copy(update={"images": (shot,)})
+    assert "[1 image came with the message above" in render_recent_steps([seen], 8_000)

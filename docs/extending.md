@@ -658,9 +658,10 @@ digits. `tokens`, `max_tokens` and `secrets` name none. A text with nothing to h
 where a field had something to hide is written again without its spacing, and its numbers in Python's spelling (`1.50`
 as `1.5`). A JSON object among other words (in a code block, one to a line) and JSON written in a string of other JSON,
 escaped once or more, are masked in the same way. In JSON that is broken, cut off or written as Python writes a record,
-the string of such a field is hidden up to its closing quote or the end of its line, and a list, a tuple or an object up
+the string of such a field is hidden up to its closing quote or the end of its line, with the strings that go on it as
+Python breaks up a long one, and a list, a tuple, an object, a call (`bytearray(b'…')`) or a value in angle brackets up
 to its closing bracket or the end of the text; where other words follow what looks like the end, as when a part was cut
-out and the quotes no longer pair up, the rest of the line is hidden too, and after a list the rest of the text. A JSON text nested too deeply to walk, or with a private key written over
+out and the quotes no longer pair up, the rest of the line is hidden too, and after such a bracket the rest of the text. A JSON text nested too deeply to walk, or with a private key written over
 several fields, is not shown, nor is the rest of a text with too many cut-off JSON objects to read through, and a line says so.
 
 **A server that asks for input during a call** (MCP elicitation, item 2330). Dot's client says it can be asked, so a

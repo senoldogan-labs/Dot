@@ -48,10 +48,12 @@ _SECRET_VALUE: str = (
     r"|(?P<scheme>(?:basic|bearer|token|digest|apikey|api-key|negotiate|ntlm|oauth|key|sso-key|dpop)\s+)?"
     r"(?P<bare>[^\s\"',}]+))"
 )
+# What stands before the quote of bytes (``b'…'``) or of another string in Python.
+_PREFIX: str = r"(?:(?:r[bf]?|[bf]r?|u)(?=[\"']))?"
 # A secret given by its key's name: ``key=value``, ``KEY='value'``, ``key: value``, ``"key": "value"`` and
 # ``--key=value``; and ``--key value``, an option and its value (one that is not another option).
 _SECRET_FIELDS: tuple[re.Pattern[str], ...] = (
-    re.compile(rf"(?i)(?<![\w.\-])(?P<name>{SECRET_NAME})(?P<between>[\"']?\s*[:=]\s*){_SECRET_VALUE}"),
+    re.compile(rf"(?i)(?<![\w.\-])(?P<name>{SECRET_NAME})(?P<between>[\"']?\s*[:=]\s*{_PREFIX}){_SECRET_VALUE}"),
     re.compile(rf"(?i)(?<![\w.\-])(?P<name>--?{SECRET_NAME})(?P<between>\s+)(?!-){_SECRET_VALUE}"),
 )
 # Shell-shaped words for display redaction. Quoted and escaped pieces can be adjacent in the same word.
