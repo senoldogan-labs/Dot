@@ -34,11 +34,16 @@ test("a pushed page takes the floating bar's whole height (item 3893)", () => {
   for (const [file, page] of pushes) assert.ok(source(file).includes(`${page}.pushedPageChrome(clearPushes)`), page);
 });
 
-test("only pushed settings and the bot profile lose the full-width edge, not the native back button", () => {
+test("a pushed page has an opaque bar in the page's own colour and its native back button (item 3700)", () => {
   const kit = source("Settings/SettingsKit");
   const chrome = kit.split("func pushedPageChrome")[1]?.split("\n}")[0] ?? "";
-  assert.ok(chrome.includes(".toolbarBackground(.hidden, for: .navigationBar)"), "hide the bar background");
-  assert.ok(chrome.includes(".scrollEdgeEffectHidden(true, for: .top)"), "hide the hard top edge");
+  assert.ok(chrome.includes(".toolbarBackground(Tone.ground, for: .navigationBar)"), "the page's own colour, no band");
+  assert.ok(chrome.includes(".toolbarBackgroundVisibility(.visible, for: .navigationBar)"), "no text behind the title and the clock");
+  assert.ok(chrome.includes(".scrollEdgeEffectHidden(true, for: .top)"), "the system's edge would tint the bar");
+  // iOS puts a search field with no place of its own at the foot, where the floating bar stands over it.
+  for (const page of ["Settings/SavedPages", "App/Teams", "Settings/VaultPages", "Settings/SettingsRoot"]) {
+    assert.match(source(page), /\.searchable\([\s\S]{0,400}?placement: \.navigationBarDrawer\(displayMode: \.always\)/, page);
+  }
   assert.doesNotMatch(chrome, /navigationBarBackButtonHidden|\.toolbar\(\.hidden/);
   assert.ok(source("Settings/SettingsRoot").includes(".pushedPageChrome(!showsClose)"), "keep the settings sheet's own chrome");
   assert.ok(source("App/BotProfile").includes("var clearPushes: Bool = true"), "a profile pushed over its chat");

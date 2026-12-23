@@ -413,7 +413,7 @@ struct BotTemplatesPage: View {
                 }
             }
         }
-        .searchable(text: $query, prompt: String(localized: "Search the ready-made bots", comment: "Templates: the search field's placeholder"))
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: String(localized: "Search the ready-made bots", comment: "Templates: the search field's placeholder"))
         .task { await load() }
     }
 

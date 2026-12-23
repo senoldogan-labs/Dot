@@ -240,7 +240,8 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Let the page show through the navigation bar; its native controls still own their glass and hit targets.
+    /// The bar of a pushed page is the page's own ground, whatever scrolls it (item 3700): no words stand behind the
+    /// title, the back button or the clock. The system's edge is lighter than the ground and showed as a band.
     /// The floating bar's inset on the stack does not reach a pushed page, so the page makes room for it here
     /// (item 3893); where no bar stands this adds nothing.
     @ViewBuilder func pushedPageChrome(_ pushed: Bool) -> some View {
@@ -249,7 +250,8 @@ extension View {
                 .clearHomeBarOnPushedPage()
                 .environment(\.clearNestedPushes, true)
                 .scrollEdgeEffectHidden(true, for: .top)
-                .toolbarBackground(.hidden, for: .navigationBar)
+                .toolbarBackground(Tone.ground, for: .navigationBar)
+                .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         } else {
             self
         }
