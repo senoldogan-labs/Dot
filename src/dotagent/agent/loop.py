@@ -1511,6 +1511,24 @@ def _as_recalled(now: MemoryRecord, recalled: MemoryRecord) -> bool:
     return now.model_copy(update=stood) == recalled.model_copy(update=stood)
 
 
+def _merely_rewritten(now: MemoryRecord, recalled: MemoryRecord) -> bool:
+    """Whether ``now`` is ``recalled`` as it stands or merely rewritten (item 3996): its words, tags, when it
+    changed and who changed it may differ, beside what :func:`_as_recalled` already ignores. A note put aside since
+    recall (replaced, merged, rested), one that now expires or is tainted, another agent's, or one with a rewrite
+    proposed differs in more, and is not handed as it now reads."""
+    stood: dict[str, object] = {
+        "used_count": 0,
+        "last_used_at": None,
+        "kind": None,
+        "kind_by": None,
+        "content": "",
+        "tags": (),
+        "updated_at": 0.0,
+        "edited_by": None,
+    }
+    return now.model_copy(update=stood) == recalled.model_copy(update=stood)
+
+
 async def notes_to_hand(
     runtime: Runtime, run: RunRecord, remembered: Sequence[MemoryRecord], carried: str
 ) -> HandedNotes:
@@ -1518,18 +1536,20 @@ async def notes_to_hand(
     them) does not hold with the same text (a note changed since, on the Memory page or by a run, comes again, and one
     folded into a summary is handed again), the notes it quotes that were forgotten since, and the notes a merge made of
     ones it quotes: Dot's own loop and a run on the Claude plan (item 1055) alike. The recalled notes are read again
-    first (item 3788): one forgotten or changed since recall is dropped, never handed as it stood, and where the
+    first (item 3788): one forgotten or put aside since recall is dropped, never handed as it stood, and where the
     context already quotes it, it is named among the forgotten so its old text is disregarded (a merge's stand-in is
-    handed in its place, as for any quoted note). Nothing is counted as used here: ``to_count`` is counted by
-    :func:`count_start_notes` once the note that hands them is stored."""
+    handed in its place, as for any quoted note); one merely rewritten since recall is handed as it now reads (item
+    3996), which the head of the notes says holds over the text quoted before. Nothing is counted as used here:
+    ``to_count`` is counted by :func:`count_start_notes` once the note that hands them is stored."""
     now: dict[str, MemoryRecord] = {
         record.id: record for record in await runtime.store.get_memories([record.id for record in remembered])
     }
     kept: list[MemoryRecord] = [
-        now[record.id] for record in remembered if record.id in now and _as_recalled(now[record.id], record)
+        now[record.id] for record in remembered if record.id in now and _merely_rewritten(now[record.id], record)
     ]
     dropped: set[str] = {record.id for record in remembered} - {record.id for record in kept}
-    handed_before: set[str] = handed_note_ids(carried) - {record.id for record in kept}
+    quoted: set[str] = handed_note_ids(carried)
+    handed_before: set[str] = quoted - {record.id for record in kept}
     # A note the chat quotes that was forgotten, or that a merge put aside (item 584), is named as forgotten; the note
     # a merge made of it, which the chat does not carry, is handed in its place.
     away: Gone = await notes_gone(runtime.memory, handed_before, run.agent_id, time.time())

@@ -367,7 +367,9 @@ _ELEMENT_TEXT_SCRIPT: str = """(element, most) => {
   return [text.slice(0, most), text.length > most];
 }"""
 # Whether a script's value holds more than ``room`` characters, and the value: as it is when it does not, else a copy
-# cut there. A DOM node, a window and a value that holds nothing of its own (a date) are left for Playwright to write.
+# cut there. A Map or a Set, which holds its entries where no own key names them, comes as the pairs or values JSON
+# can hold, cut the same way (item 3996). A DOM node, a window and a value that holds nothing of its own (a date)
+# are left for Playwright to write.
 _BOUNDED_VALUE_SCRIPT: str = """(value, room) => {
   let left = room, cut = false, changed = false;
   const path = new Set();
@@ -404,6 +406,12 @@ _BOUNDED_VALUE_SCRIPT: str = """(value, room) => {
         left -= 1;
         out.push(shorten(item));
       }
+    } else if (kind(v) === 'Map') {
+      changed = true;
+      out = shorten(Array.from(v.entries()));
+    } else if (kind(v) === 'Set') {
+      changed = true;
+      out = shorten(Array.from(v.values()));
     } else if (Object.keys(v).length > 0) {
       const entries = [];
       for (const key of Object.keys(v)) {

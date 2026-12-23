@@ -905,7 +905,7 @@ shares with the goal and, with the memory's embeddings on,
 by how close it is to the goal in meaning (at least `min_similarity` under `[skills]`, the skills' own threshold
 apart from the notes' under `[memory]`), the two rankings fused as the
 notes' are; bge-m3 reads Turkish as well as English, so a goal in one language is given the skills described in the
-other, and a spreadsheet, document or Mac-settings skill is ranked by Turkish words for that work too, never in the
+other, and a skill whose name says spreadsheet, document or Mac settings is ranked by Turkish words for that work too, never in the
 description shown, so a Turkish goal shares words with it even with the embeddings off. Those words are a field of
 their own beside the name and description, so they never push an English match down; the nouns among them (tablo,
 hücre, belge, ayar and a few more) count with their plural, possessive and case endings (tabloları, belgeleri,

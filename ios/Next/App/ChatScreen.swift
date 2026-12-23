@@ -555,6 +555,18 @@ struct ChatScreen: View {
     /// the compiler longer than it allows itself.
     private func moments(of face: some View, items: [TranscriptItem]) -> some View {
         face
+            // The chat feeds its mascot session itself, not only through whichever player stands (item 3996):
+            // while Talk covers the chat both players stand down, and a run ending then was only observed on
+            // return, replaying its reaction. Covered, the session observes the end and lets the reaction
+            // expire; the player's own feed of the same feed is taken once (the session guards the repeat).
+            .onChange(of: mascotFeed, initial: true) { _, feed in
+                mascot.apply(feed, now: Date(), covered: talk.isOn || !showsMascot)
+            }
+            // Talk starting or ending with the microphone muted changes no feed field, so the cover itself
+            // is fed too: a reaction waiting when the call starts expires under it, not after it.
+            .onChange(of: talk.isOn) { _, on in
+                mascot.apply(mascotFeed, now: Date(), covered: on || !showsMascot)
+            }
             // Set before a question comes, since an open dock takes the box and its keyboard away as it appears.
             .onChange(of: composer.isWriting) { _, writing in if dock.isEmpty { dockFolded = writing } }
             .onChange(of: dock.isEmpty) { _, answered in if answered { dockFolded = composer.isWriting } }

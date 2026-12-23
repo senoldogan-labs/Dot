@@ -130,8 +130,8 @@ struct PairPanel: View {
             case .idle, .confirmed, .failed:
                 Button(words.stopAll) { model.requestStop() }
                     .accessibilityIdentifier("pair.stopAll")
-                if model.stop == .confirmed {
-                    Text(words.stopConfirmed).font(.caption)
+                if case .confirmed(let at) = model.stop {
+                    Text(String(format: words.stopConfirmed, at.formatted(date: .omitted, time: .shortened))).font(.caption)
                 } else if case .failed(let reason) = model.stop {
                     Text(reason).font(.callout).textSelection(.enabled)
                         .accessibilityIdentifier("pair.stopError")

@@ -1,6 +1,6 @@
 """The notes a run starts with are read again before they are handed (item 3788, finding 9 of the engine review): one
-forgotten or changed since recall is dropped, never handed as it stood, and none counts as used until the note that
-hands them is stored. Real SQLite; no embedding service is used."""
+forgotten since recall is dropped, never handed as it stood, one merely rewritten is handed as it now reads (item
+3996), and none counts as used until the note that hands them is stored. Real SQLite; no embedding service is used."""
 
 import time
 from collections.abc import AsyncIterator
@@ -69,7 +69,7 @@ async def _recalled(index: MemoryIndex) -> tuple[MemoryRecord, MemoryRecord, Mem
     return kept, gone, changed
 
 
-async def test_a_note_forgotten_or_changed_since_recall_is_dropped_and_none_counts_before_it_is_stored(
+async def test_a_forgotten_note_is_dropped_a_rewritten_one_handed_as_it_now_reads_and_none_counts_yet(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with _room(tmp_path, monkeypatch) as (index, store, runtime, run):
@@ -83,10 +83,13 @@ async def test_a_note_forgotten_or_changed_since_recall_is_dropped_and_none_coun
 
         handed: HandedNotes = await notes_to_hand(runtime, run, (kept, gone, changed), "")
 
-        assert [record.id for record in handed.kept] == [kept.id]
-        assert handed.fresh == (render_note(await store.get_memory(kept.id)),)
-        assert GONE not in handed.fresh[0] and CHANGED not in handed.fresh[0] and CHANGED_TO not in handed.fresh[0]
-        assert handed.to_count == (kept.id,)
+        assert [record.id for record in handed.kept] == [kept.id, changed.id]
+        assert handed.fresh == (
+            render_note(await store.get_memory(kept.id)),
+            render_note(await store.get_memory(changed.id)),
+        )
+        assert GONE not in "\n".join(handed.fresh) and CHANGED not in handed.fresh[1] and CHANGED_TO in handed.fresh[1]
+        assert handed.to_count == (kept.id, changed.id)
         # Nothing counts as used yet: the note that hands them is not stored, and a start that fails here counts none.
         assert (await store.get_memory(kept.id)).used_count == 1  # the other run's use alone
         assert await store.handed_memory_ids(run.id) == set()
@@ -103,19 +106,20 @@ async def test_a_note_forgotten_or_changed_since_recall_is_dropped_and_none_coun
         await count_start_notes(runtime, run, recalled, handed, time.time())
 
         assert (await store.get_memory(kept.id)).used_count == 2
-        assert await store.handed_memory_ids(run.id) == {kept.id}
+        assert await store.handed_memory_ids(run.id) == {kept.id, changed.id}
         [(run_id, kind, data)] = runtime.bus.events
         assert (run_id, kind) == (run.id, "memories")
-        assert data["ids"] == [kept.id]
-        assert data["similarities"] == {kept.id: 0.9}
+        assert data["ids"] == [kept.id, changed.id]
+        assert data["similarities"] == {kept.id: 0.9, changed.id: 0.7}
         assert data["tokens"] != 999
 
 
-async def test_a_quoted_note_forgotten_or_changed_since_recall_is_named_to_disregard(
+async def test_a_quoted_note_forgotten_since_recall_is_named_to_disregard_and_a_rewritten_one_comes_as_it_now_reads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The chat already carries the old text of both, so dropping them from the fresh notes is not enough: they are
-    named among the forgotten, whose old text the model is told to disregard, and neither counts as used."""
+    """The chat already carries the old text of both: the forgotten one is named among the forgotten, whose old text
+    the model is told to disregard, and the rewritten one is handed as it now reads. It is not named as forgotten:
+    the model would be told to disregard the note it was just handed, and a later forgetting would go unsaid."""
     async with _room(tmp_path, monkeypatch) as (index, store, runtime, run):
         kept, gone, changed = await _recalled(index)
         carried: str = "\n".join(render_note(record) for record in (kept, gone, changed))
@@ -124,10 +128,32 @@ async def test_a_quoted_note_forgotten_or_changed_since_recall_is_named_to_disre
 
         handed: HandedNotes = await notes_to_hand(runtime, run, (kept, gone, changed), carried)
 
-        assert handed.fresh == ()
-        assert set(handed.forgotten) == {gone.id, changed.id}
-        assert handed.to_count == (kept.id,)
+        assert handed.fresh == (render_note(await store.get_memory(changed.id)),)
+        assert CHANGED_TO in handed.fresh[0] and CHANGED not in handed.fresh[0]
+        assert handed.forgotten == (gone.id,)
+        assert handed.to_count == (kept.id, changed.id)
         assert await store.handed_memory_ids(run.id) == set()
+
+
+async def test_a_note_replaced_or_merged_since_recall_is_still_dropped_not_handed_as_it_now_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a mere rewrite is handed as it now reads (item 3996): a note put aside for a newer one, or merged into
+    another, between recall and the handing is dropped, though its words never changed."""
+    async with _room(tmp_path, monkeypatch) as (index, store, runtime, run):
+        kept, gone, changed = await _recalled(index)
+        standing: MemoryRecord = (
+            await save_memory(index, "The weekly report is filed on Mondays.", (), None, None, None, False)
+        ).record
+        await store.retire_memory(changed.id, (REST_TAG,), standing.id)
+        await old_merge(store, [gone.id, kept.id], kept.id, REST_TAG, time.time())
+
+        handed: HandedNotes = await notes_to_hand(runtime, run, (kept, gone, changed, standing), "")
+
+        assert [record.id for record in handed.kept] == [standing.id]
+        assert handed.fresh == (render_note(await store.get_memory(standing.id)),)
+        assert handed.to_count == (standing.id,)
+        assert handed.forgotten == ()
 
 
 async def test_a_note_named_as_forgotten_is_named_again_once_a_compaction_folded_that_line_away(

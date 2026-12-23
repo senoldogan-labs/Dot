@@ -142,7 +142,8 @@ async def test_visible_receipt_is_not_withdrawn_if_the_inbox_shuts(scene: Scene)
                 inbox.shutdown()
                 proceed.set()
         assert first.result() == run.id
-        assert await observer.settled_sent_target(f"steer:{KEY}", 0) == run.id
+        receipt = await observer.settled_sent(f"steer:{KEY}", 0)
+        assert receipt is not None and receipt.target == run.id
         # The run is still ending: its own end starts the words, so nothing waits for the owner's tap.
         assert await observer.queue_hold_reason(run.thread_id) is None
         assert [row.text for row in await observer.list_queued(run.thread_id)] == [WORDS]
@@ -198,6 +199,6 @@ async def test_admission_write_failure_does_not_notify_or_keep_the_receipt(scene
     with pytest.raises(StoreError):
         await send(scene)
     assert inbox.empty()
-    assert await store.settled_sent_target(f"steer:{KEY}", 0) is None
+    assert await store.settled_sent(f"steer:{KEY}", 0) is None
     assert await store.mark_interrupted_runs([]) == 1
     assert await store.list_queued(run.thread_id) == []

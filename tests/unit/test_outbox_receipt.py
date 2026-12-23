@@ -48,9 +48,9 @@ async def test_receipt_reader_does_not_confirm_a_write_that_rolls_back(tmp_path:
     claim = SentClaim(key="run:message-key", sent_at=time.time())
     started = asyncio.Event()
 
-    async def read() -> str | None:
+    async def read() -> SentMessage | None:
         started.set()
-        return await store.settled_sent_target(claim.key, 0)
+        return await store.settled_sent(claim.key, 0)
 
     try:
         assert await store.claim_sent(claim.key, claim.sent_at, 0, 0) is None

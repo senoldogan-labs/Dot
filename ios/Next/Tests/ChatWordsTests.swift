@@ -476,4 +476,14 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(anchorWords(anchor("expired", nil, "")), "No longer open: Which garage?")
         XCTAssertEqual(anchorWords(anchor("denied", nil, "")), "Skipped: Which garage?")
     }
+
+    /// Item 3996: the experimental badge follows docs/maturity.md — `show_cards` is still unproven there,
+    /// and the removed tools this once listed are not experimental, prefix kin included.
+    func testOnlyStillUnprovenToolsAreExperimental() {
+        XCTAssertTrue(isExperimentalTool("show_cards"))
+        for removed in ["add_proof", "browser_extension_load", "search_flights", "objective_lines", "safari_open", "theme_set"] {
+            XCTAssertFalse(isExperimentalTool(removed), "\(removed) no longer exists")
+        }
+        XCTAssertFalse(isExperimentalTool("shell"))
+    }
 }

@@ -17,6 +17,7 @@ from dotagent.core.runenv import RESTART_ASKER_MARKER, RUN_ID_MARKER, RUN_SHELL_
 from dotagent.core.types import JsonObject
 from dotagent.launchd import JobState, LaunchctlResult, build_restart_job, load_job, restart_job
 from dotagent.restart_flag import (
+    FENCE_KEY,
     NOTICE_AFTER_S,
     TOLD_KEY,
     RestartFlag,
@@ -166,6 +167,7 @@ async def test_a_restart_with_no_run_at_work_when_it_is_asked_restarts_at_once_a
         await store.set_run_status(ended.id, "done")
         assert await asyncio.wait_for(restart_when_idle.wait_and_restart(database, UID, ASKER), 10.0) == 0
         assert seen.restarts == 1 and seen.banners == [] and read_flag(database) is None
+        assert await store.kv_get(FENCE_KEY) is None, "the fence lifts after the restart"
     finally:
         await store.close()
 

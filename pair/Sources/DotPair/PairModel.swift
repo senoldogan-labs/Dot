@@ -3,9 +3,12 @@ import Foundation
 import Observation
 import PairCore
 
-/// The last local stop request, not the current state of a stop someone could release elsewhere.
+/// The last local stop request, not the current state of a stop someone could release elsewhere. A
+/// confirmation carries when Dot confirmed (item 3996), so the receipt that stays on screen reads as
+/// history, not as a claim that the stop still stands.
 enum LocalStopStatus: Equatable {
-    case idle, confirming, sending, confirmed
+    case idle, confirming, sending
+    case confirmed(Date)
     case failed(String)
 }
 
@@ -155,7 +158,7 @@ final class PairModel {
         guard stop == .confirming else { return }
         stop = .sending
         do {
-            stop = try await client.stopAll() ? .confirmed : .failed(words.stopUnconfirmed)
+            stop = try await client.stopAll() ? .confirmed(Date()) : .failed(words.stopUnconfirmed)
         } catch {
             stop = .failed("\(words.stopUnconfirmed): \(error)")
         }

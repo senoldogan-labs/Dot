@@ -17,7 +17,7 @@ from dotagent.help.apps import scriptable_apps
 from dotagent.help.listed import skill_text
 from dotagent.help.meaning import _BATCH, _COLD_TEXTS, _KEPT_TEXTS, HelpVectors, HelpVectorsCold
 from dotagent.help.rank import fitting, rank, words
-from dotagent.help.turkish import stemmed
+from dotagent.help.turkish import stemmed, turkish_index
 from dotagent.help.types import HelpItem
 from dotagent.memory.ranking import Vector
 from dotagent.skills.types import Skill
@@ -74,10 +74,23 @@ def test_words_are_compared_in_lower_case_without_common_words_plurals_or_unders
     assert words("Add the Events to my_calendar, weekly-report") == ["add", "event", "calendar", "weekly", "report"]
     assert words("Classes, repositories and branches; its status") == ["class", "repository", "branch", "status"]
     # Turkish function words say nothing of what a thing is for; a Turkish verb does, and stays (item 3650).
-    assert words("ve bir bu şu için ile de da ki") == []
+    # "şu" folds to "su", which stays for the reason below, so it alone survives this line (item 3996).
+    assert words("ve bir bu şu için ile de da ki") == ["su"]
     assert words("Şunu hesapla ve kapat") == ["hesapla", "kapat"]
     # "hem" is an English word as well as a Turkish one, and stays (item 3650, review of the second slice).
     assert words("Hem the curtain.") == ["hem", "curtain"]
+    # So do the Turkish function words that are words of another language a need may be phrased in (item 3996):
+    # dropped, they were lost to every ranking, not only a Turkish one.
+    assert words("su ne mi ya en") == ["su", "ne", "mi", "ya", "en"]
+
+
+def test_the_turkish_index_is_earned_by_the_name_not_a_format_the_description_mentions() -> None:
+    """Item 3996: the signals match the name alone, so a skill that merely mentions a format in its description
+    gets no index, while the built-in skills named for the work still do."""
+    assert turkish_index("weekly-report", "Summarise the week into a docx and an excel file") == ""
+    assert turkish_index("excel", "Work with spreadsheets.") != ""
+    assert turkish_index("word", "Work with documents.") != ""
+    assert turkish_index("deep-os", "Change Mac settings.") != ""
 
 
 def test_a_turkish_index_noun_with_its_endings_is_the_noun_and_nothing_else_is() -> None:

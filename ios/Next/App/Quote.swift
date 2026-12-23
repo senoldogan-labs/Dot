@@ -106,6 +106,8 @@ struct SwipePan: UIGestureRecognizerRepresentable {
         private(set) var startX: CGFloat = 0
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            // Only the first touch sets startX: a second finger landing mid-swipe must not move the
+            // point the release is judged from.
             guard gestureRecognizer.numberOfTouches == 0, let window = touch.window else { return false }
             let x = touch.location(in: window).x
             startX = x - window.bounds.minX

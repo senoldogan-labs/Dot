@@ -22,7 +22,7 @@ from dotagent.core.types import FrozenModel
 from dotagent.llm.router import parse_model_ref
 from dotagent.server import UI_SOURCE, VOICE_SOURCE
 from dotagent.server.context import ServerContext
-from dotagent.server.sending import SendingKind, send_once, sent_target, settled_target
+from dotagent.server.sending import SendingKind, send_once, sent_receipt, settled_receipt
 from dotagent.server.views import (
     MoveRequest,
     QueuedFile,
@@ -35,7 +35,7 @@ from dotagent.server.views import (
     sent_choices,
 )
 from dotagent.store.db import Store
-from dotagent.store.models import ModeAudit, QueuedMessage, RunMode, RunRecord, SentClaim, ThreadRecord
+from dotagent.store.models import ModeAudit, QueuedMessage, RunMode, RunRecord, SentClaim, SentMessage, ThreadRecord
 
 log = get_logger(__name__)
 
@@ -60,6 +60,17 @@ def _answered_task(target: str, thread_id: str) -> str | None:
         return routed.thread_id if routed.kind in ("steered", "continued") else None
     if target.startswith(_STEERED):
         return thread_id
+    return None
+
+
+async def _answered_again(store: Store, target: str, thread_id: str) -> str | None:
+    """:func:`_answered_task` for a message sent again (item 3996). A first sending that failed before it was settled
+    left the bare id of the run its words went into, whichever way they went there: that run's chat is the one they
+    answered. A chat the message itself started has no card as old as the message, and a stop keeps a chat's id."""
+    if not target.startswith("run_"):
+        return _answered_task(target, thread_id)
+    with suppress(NotFoundError):
+        return (await store.get_run(target)).thread_id
     return None
 
 
@@ -139,9 +150,10 @@ class MessageReceipt(FrozenModel):
 async def _receipt(ctx: ServerContext, kind: SendingKind, key: str, thread_id: str | None) -> MessageReceipt:
     """Check a keyed send without placing it again, including when its old claim could be retaken."""
     store: Store = ctx.runtime.store
-    target: str | None = await sent_target(store, kind, key)
-    if target is None:
+    receipt: SentMessage | None = await sent_receipt(store, kind, key)
+    if receipt is None or receipt.target is None:
         return MessageReceipt(accepted=False)
+    target: str = receipt.target
     if kind == "steer":
         return MessageReceipt(accepted=True, steered_run_id=target)
     # A confirmed message may have since been deleted; its receipt still proves the send happened.
@@ -250,9 +262,13 @@ async def _place_message(ctx: ServerContext, thread_id: str, sent: QueueMessageR
     again with its ``key`` is not queued twice (:func:`send_once`). Sent with ``steer`` (item 2441), it is routed
     as any message is, and where the router leaves it here it goes into the run at work rather than the queue."""
     store: Store = ctx.runtime.store
-    settled: str | None = await settled_target(store, "queue", sent.key)
-    if settled is not None:
-        return await queue_receipt(ctx, thread_id, settled)
+    settled: SentMessage | None = await settled_receipt(store, "queue", sent.key)
+    if settled is not None and settled.target is not None:
+        # Sent again: the cards its words answered close now, as of the first sending (item 3996), whose later
+        # write may have failed after it was placed and before they closed. One left in the queue answers none yet.
+        answered: str | None = await _answered_again(store, settled.target, thread_id)
+        await close_answered_cards(ctx.manager, answered, sent.text, settled.sent_at, _source(sent))
+        return await queue_receipt(ctx, thread_id, settled.target)
     chosen: MessageChoices = await ctx.manager.chat_message_choices(
         thread_id, sent_choices(sent), sent.model_fields_set
     )

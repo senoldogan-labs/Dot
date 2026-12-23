@@ -995,9 +995,13 @@ Dot Next to fill in both the address and the code. Beside the QR code are the co
 **Copy link**. A code that the engine no longer holds (used, out of tries, or replaced) is replaced at once.
 **Paired**, with the phone's name, shows for a few seconds after a phone pairs. The grants only the Mac can give
 (Accessibility, Screen Recording; `GET` and `POST /api/desktop/permissions`) are shown with **Allow** while one is
-missing. The paired phones are listed with **Remove** (`DELETE /api/phone/phones/<id>`). While a phone's Face ID key
-waits and none is registered, or it is registered under the id that phone had before, a card above shows the key's code and offers **Trust its Face ID** after Touch ID or the
-Mac's password; trust it only when Settings › Devices on the phone shows the same code
+missing, under a count of how many are needed (**1 permission needed**, **2 permissions needed**). The paired phones are
+listed with **Remove** (`DELETE /api/phone/phones/<id>`). Under the header, **Stop all** is always there, even while
+pairing or the phone's connection is unavailable: it asks first (**Stop every running task and pause schedules and
+desktop control until the stop is released?**), shows **Stopping…** while it sends, then **Dot confirmed the stop at**
+the time it was confirmed, or the error under the button when the stop could not be sent. While a phone's Face ID key
+waits and none is registered, or it is registered under the id that phone had before, a card above shows the key's code
+and offers **Trust its Face ID** after Touch ID or the Mac's password; trust it only when Settings › Devices on the phone shows the same code
 ([Security and safety](safety.md#safety), item 3947).
 
 Under the pairing part, **Set up on this Mac** (item 3859) opens what only the Mac can set up, each on a view of its own

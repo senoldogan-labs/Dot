@@ -79,12 +79,24 @@ final class MascotSession {
     @ObservationIgnored private var seeded: Bool = false
     @ObservationIgnored private var seenEnds: [String: String] = [:]
     @ObservationIgnored private var seenCalls: Set<Int> = []
+    /// The last feed taken and whether the player was covered for it, so the surface and the player both
+    /// feeding the same feed (the chat feeds its session whether or not its player stands, item 3996) take
+    /// it once. A covered-to-shown change of the same feed is not a repeat: it is taken again.
+    @ObservationIgnored private var taken: (feed: MascotFeed, covered: Bool)?
 
     /// Takes a feed: observes its new run ends and memory calls as reactions, then shows what the engine's state
-    /// and the dwell say. `now` is the caller's clock, so the tests hold the dwell without waiting.
-    func apply(_ feed: MascotFeed, now: Date) {
+    /// and the dwell say. `now` is the caller's clock, so the tests hold the dwell without waiting. While
+    /// `covered` (the call screen over the chat, or the mascot switched off) no player stands to play a
+    /// reaction, so the ends are still observed — seen, never queued — and any reaction already waiting
+    /// expires instead of replaying when the player returns (item 3996).
+    func apply(_ feed: MascotFeed, now: Date, covered: Bool = false) {
+        if let taken, taken.feed == feed, taken.covered == covered { return }
+        taken = (feed, covered)
         self.feed = feed
         observe(feed)
+        if covered {
+            while let waiting: MascotReaction = reactions.next { reactions.clipEnded(waiting.id) }
+        }
         show(now: now)
     }
 

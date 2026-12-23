@@ -1645,7 +1645,8 @@ checks hold for such a run, and neither asks you:
 patterns in English and Turkish, and a few in Finnish ("Post", "Send", "Delete", "Pay now", "Paylaş", "Lähetä"…); a
 label they do not know (Mastodon's "Boost", the German "Teilen") passes as an ordinary click. With `[judge] provider =
 "gemini"` (the extra checker's switch on the phone's Rules page writes it and switches the judge from the next judgment
-on, with no restart; the daemon also takes a phone's switch off, which the app does not send yet, and reads the
+on, with no restart; the daemon also takes a phone's switch off, which the phone's Safety section sends
+after one confirmation (item 3195), and reads the
 `typesafe` an older app sends as `gemini`; items 255 and 3191) and `GOOGLE_API_KEY` saved (the Google AI Studio
 key, in Settings › AI services or `dotx auth set GOOGLE_API_KEY`; the judge has no key row of its own), Google's Gemini
 Decision 2 API is asked about such a click in

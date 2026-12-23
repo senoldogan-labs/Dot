@@ -1217,7 +1217,9 @@ addresses were found within the scope but not read. What the pages and their lin
 addresses, their titles clipped to 200 characters, the addresses left out, the ones `robots.txt` disallows) stands in a
 fence of its own (with the scope's move and the sites its pages linked to outside the scope, by how many links each), and the lines outside it are Dot's; the links listed for a page that is not there, and the JSON of
 the `fields` mode, are fenced the same way (item 554). A page is downloaded up to `[web] fetch_max_bytes` (3 MB) and a PDF up
-to `pdf_max_bytes` (30 MB), told by its type or its first bytes (item 3704). A page that shows little text without JavaScript (fewer than 400
+to `pdf_max_bytes` (30 MB), told by its type or its first bytes (item 3704). An address that answers with
+binary bytes is refused naming its type and size, "over" that size when the download was cut at the cap.
+A page that shows little text without JavaScript (fewer than 400
 characters and three or more script tags) is rendered once in Dot's own browser tab and read from the screen
 (`render = "auto"`; `"never"` fetches only, `"always"` renders every page); PDFs are read as `web_fetch` reads them. A
 page that cannot be read (a character set nobody knows, a PDF that is locked or will not open) is left out with its

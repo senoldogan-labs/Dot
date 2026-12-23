@@ -14,11 +14,12 @@ import pytest
 import pytest_asyncio
 
 from dotagent.agent.manager import RunManager
-from dotagent.agent.question_cards import AGENT_DECIDER, CHAT_DECIDER
+from dotagent.agent.question_cards import AGENT_DECIDER, CHAT_DECIDER, MID_RUN_KEY
 from dotagent.channels.pictures import Picture
 from dotagent.channels.router import ChannelRouter
 from dotagent.channels.types import Receive
 from dotagent.config import AppConfig, load_default_config
+from dotagent.core.errors import StoreError
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
@@ -232,6 +233,90 @@ async def test_a_typed_answer_in_the_queue_closes_its_card_only_when_it_reaches_
                 answered: ApprovalRecord = await runtime.store.get_approval(open_card.id)
                 assert (answered.status, answered.decided_by, answered.note) == ("approved", CHAT_DECIDER, TYPED)
                 assert (await manager.wait(run.id)).status == "done"
+            finally:
+                release.set()
+
+
+@pytest.mark.parametrize("queued_with_steer", [False, True], ids=["steer", "queue"])
+async def test_a_steer_sent_again_closes_the_cards_its_first_sending_left_open(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch, queued_with_steer: bool
+) -> None:
+    """Item 3996: a keyed steer placed (by the run's own route, or by the chat's queue with Steer, as the phone sends
+    it), whose later write then failed, left the card its words answered open, and sending it again found the receipt
+    and closed nothing. Sent again, it closes the cards asked by its first sending, steers nothing twice, and a card
+    asked since stays open."""
+    release: asyncio.Event = asyncio.Event()
+    with scratch_home() as home, eval_environment(home, {}):
+        async with _daemon(login_env, release, 0.2) as (runtime, manager, address), _api(address) as client:
+            try:
+                run: RunRecord = await manager.start(
+                    "Colour the buttons",
+                    "task",
+                    SCRIPTED_MODEL,
+                    None,
+                    "test",
+                    None,
+                    None,
+                    "standard",
+                    None,
+                    "ask",
+                    False,
+                    (),
+                )
+                cards: list[ApprovalRecord] = await _asked(runtime, run)
+                open_card: ApprovalRecord = cards[1]
+                body: JsonObject = {"text": TYPED, "key": "steer-cards-000001"}
+                path: str = f"/api/runs/{run.id}/steer"
+                if queued_with_steer:
+                    body["steer"] = True
+                    path = f"/api/threads/{run.thread_id}/queue"
+
+                async def fails_at_the_end(_claim: object, _target: str) -> None:
+                    raise StoreError("the disk is full", {})
+
+                with monkeypatch.context() as failing:
+                    failing.setattr(runtime.store, "settle_sent", fails_at_the_end)
+                    first: httpx.Response = await client.post(path, json=body)
+                assert first.status_code >= 500, first.text
+                assert (await runtime.store.get_approval(open_card.id)).status == "left"
+
+                async def steered_once() -> None:
+                    # The run reads its inbox between two waits, so the words may be neither queued nor told yet.
+                    until: float = time.monotonic() + WAIT_S
+                    while True:
+                        queued: list[str] = [message.text for message in await runtime.store.list_queued(run.thread_id)]
+                        events: list[str] = [
+                            str(event.data["text"])
+                            for event in await runtime.store.list_events(run.id, 0, 500)
+                            if event.kind == "steer"
+                        ]
+                        if queued.count(TYPED) + events.count(TYPED) or time.monotonic() >= until:
+                            break
+                        await asyncio.sleep(0.05)
+                    assert queued.count(TYPED) + events.count(TYPED) == 1, (queued, events)
+
+                await steered_once()
+                # Asked after the steer first came in: the retry answers no card that new.
+                later: ApprovalRecord = await runtime.store.create_left_approval(
+                    run.id,
+                    ASK_USER_TOOL,
+                    SIZE,
+                    "question",
+                    {"question": SIZE, "options": SIZES, "multiple": False, MID_RUN_KEY: True},
+                )
+                again: httpx.Response = await client.post(path, json=body)
+                assert again.status_code == (201 if queued_with_steer else 202), again.text
+                answered: ApprovalRecord = await runtime.store.get_approval(open_card.id)
+                assert (answered.status, answered.decided_by, answered.note) == ("approved", CHAT_DECIDER, TYPED)
+                assert (await runtime.store.get_approval(later.id)).status == "left"
+                await steered_once()
+                release.set()
+                deadline: float = time.monotonic() + WAIT_S
+                while (await runtime.store.get_run(run.id)).status not in ("done", "failed", "cancelled"):
+                    assert time.monotonic() < deadline, "the run did not end"
+                    await asyncio.sleep(0.05)
+                assert (await runtime.store.get_run(run.id)).status == "done"
+                await steered_once()
             finally:
                 release.set()
 
