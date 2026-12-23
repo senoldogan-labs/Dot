@@ -35,6 +35,7 @@ from dotagent.agent.prompt import PromptInputs, started_note, turn_note
 from dotagent.agent.prompt_pin import note_to_tell
 from dotagent.agent.scaffold import PROFILE_RUNS, Scaffold, scaffold_for
 from dotagent.agent.verify import RunFacts, new_facts
+from dotagent.core.cancel import check_stop, until_stopped
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.llm.router import ModelRef
@@ -181,8 +182,14 @@ async def bridged_outcome(registry: ToolRegistry, context: ToolContext, gate: Ru
     the run's gate (the owner's rules, the preset and the approvals), held to the tool's time limit and shown in the
     run's timeline under the tool's own name; its outcome, as the loop reads it (the action the gate weighed, the
     result)."""
-    outcomes: list[ToolOutcome] = await execute_calls((call,), registry, {}, context, gate, 1, _ignore)
-    return outcomes[0]
+
+    async def dispatch() -> ToolOutcome:
+        # The request is not the run's task. Stop may arrive before this child takes its first turn.
+        check_stop(context.cancel, context.run_id)
+        outcomes = await execute_calls((call,), registry, {}, context, gate, 1, _ignore)
+        return outcomes[0]
+
+    return await until_stopped(context.cancel, context.run_id, dispatch())
 
 
 async def bridged_call(registry: ToolRegistry, context: ToolContext, gate: RunGate, call: ToolCall) -> ToolResult:
