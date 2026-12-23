@@ -944,9 +944,15 @@ def _run(row: aiosqlite.Row) -> RunRecord:
 
 
 def _validation_words(error: ValidationError) -> str:
-    """What did not validate and why, without the stored value, which may be the owner's words."""
+    """What did not validate and why, without the stored value, which may be the owner's words (item 4002). Only
+    the first place named is kept as it is, with the numbers after it: a later name can be a key of the stored
+    JSON itself, so it is shown as ``…``. The message is the validator's own and names no input."""
+
+    def place(loc: tuple[object, ...]) -> str:
+        return ".".join(str(at) if index == 0 or isinstance(at, int) else "…" for index, at in enumerate(loc))
+
     return "; ".join(
-        ": ".join(part for part in (".".join(str(at) for at in found["loc"]), found["msg"]) if part)
+        ": ".join(part for part in (place(found["loc"]), found["msg"]) if part)
         for found in error.errors(include_input=False, include_url=False, include_context=False)
     )
 
@@ -2266,15 +2272,33 @@ def undecodable_row(error: sqlite3.OperationalError) -> bool:
     return str(error).startswith("Could not decode to UTF-8 column")
 
 
+_UNDECODABLE_COLUMN: re.Pattern[str] = re.compile(r"^Could not decode to UTF-8 column '([A-Za-z_][A-Za-z0-9_]*)'")
+
+
+def _invalid_utf8(words: str) -> str:
+    """The fixed reason for text that is not UTF-8, with the column's name at most (item 4002): SQLite's own
+    message goes on to quote the column's text, which is the owner's words and stays out of the logs."""
+    found: re.Match[str] | None = _UNDECODABLE_COLUMN.match(words)
+    return "invalid_utf8" if found is None else f"invalid_utf8: {found.group(1)}"
+
+
 def unreadable_reason(error: Exception) -> str | None:
     """Why a stored row does not decode, when that is what ``error`` says: its text is not UTF-8 (item 3682), or its
-    JSON is broken or not what the store writes (item 3793). ``None`` for any other failure, which is the store's."""
+    JSON is broken or not what the store writes (item 3793). ``None`` for any other failure, which is the store's.
+    No branch carries the stored text (item 4002): the UTF-8 reason is fixed but for the column's name, a JSON
+    error's label and message are the caller's fixed words (its context, which holds the text, is not read), and
+    a validation error is told by :func:`_validation_words`."""
     if isinstance(error, UnreadableRowError):
-        return str(error.context["error"])
+        words: str = str(error.context["error"])
+        return _invalid_utf8(words) if words.startswith("Could not decode to UTF-8") else words
     if isinstance(error, sqlite3.OperationalError):
-        return str(error) if undecodable_row(error) else None
+        return _invalid_utf8(str(error)) if undecodable_row(error) else None
     if isinstance(error, JsonParseError):
-        return f"{error.context['label']}: {error.message}"
+        label: object = error.context.get("label")
+        named: str = (
+            label if isinstance(label, str) and re.fullmatch(r"[a-z][a-z0-9 _']{0,40}", label) else "stored JSON"
+        )
+        return f"{named}: {error.message}" if error.message.startswith("expected ") else f"{named}: invalid JSON"
     return _validation_words(error) if isinstance(error, ValidationError) else None
 
 

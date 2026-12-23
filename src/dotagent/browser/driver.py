@@ -2461,22 +2461,35 @@ async def _elements_of(page: Page, refs: Sequence[str]) -> tuple[Frame, list[Ele
     return frames[0], handles
 
 
+# How long releasing a script's result handle may take on its own clock (item 4002): the script's deadline has
+# passed exactly when the release matters most, after a timeout or a cancel, and a release given that deadline
+# is cancelled before it runs.
+_RELEASE_TIMEOUT_S: float = 0.5
+
+
+async def _release_script_handle(held: JSHandle) -> None:
+    """Release ``held`` within its own short bound, however the read ended."""
+    async with asyncio.timeout(_RELEASE_TIMEOUT_S):
+        await held.dispose()
+
+
 async def _read_script_handle(held: JSHandle, deadline: float) -> tuple[bool, object]:
-    """Read the bounded value and release it once, within the original wait even if the read failed."""
+    """Read the bounded value within ``deadline`` and release the handle once. The release has its own short
+    bound (item 4002), so a read that timed out or was cancelled still releases, and a value that was read is
+    kept when only the release is late."""
     try:
         async with asyncio.timeout_at(deadline):
             cut, value = await held.evaluate(_BOUNDED_VALUE_SCRIPT, SCRIPT_VALUE_CHARS + CUT_MARGIN_CHARS)
-    except BaseException as error:
-        # A cancelled caller must not wait out the rest of the script budget to release a handle.
-        end = asyncio.get_running_loop().time() if isinstance(error, asyncio.CancelledError) else deadline
+    except BaseException:
         try:
-            async with asyncio.timeout_at(end):
-                await held.dispose()
+            await _release_script_handle(held)
         except Exception as cleanup_error:  # noqa: BLE001 - the read error takes precedence over any cleanup error
             _log.debug("script_handle_cleanup_failed", error_type=type(cleanup_error).__name__)
         raise
-    async with asyncio.timeout_at(deadline):
-        await held.dispose()
+    try:
+        await _release_script_handle(held)
+    except TimeoutError:
+        _log.debug("script_handle_cleanup_failed", error_type="TimeoutError")
     return cut, value
 
 

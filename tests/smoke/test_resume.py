@@ -425,7 +425,8 @@ async def test_a_run_the_store_cannot_read_is_marked_failed_and_the_other_runs_s
             await close_runtime(runtime)
     for (status, result, reason), column in zip(ends[:2], ("goal", "body"), strict=True):
         assert (status, reason) == ("failed", "internal_error")
-        assert result.startswith(f"{_UNREADABLE}Could not decode to UTF-8 column '{column}'")
+        # Item 4002: the reason names the column and none of its text.
+        assert result == f"{_UNREADABLE}invalid_utf8: {column}"
     assert ends[2] == ("done", finished.result, "finished")
 
 
