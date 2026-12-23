@@ -2282,7 +2282,10 @@ The **Live Activity** (`DotFleetAttributes` of `ios/Shared`) is told with `live_
 `content-state`, `stale-date`), ended with `live_end_payload` (`"event": "end"`, the last `content-state`,
 `dismissal-date`), and started, on a phone that gave its push-to-start token, with the payload under `POST
 /api/phone/live-start-token` above (`"event": "start"`, `attributes-type`, `attributes`, `input-push-token`, an `alert` of
-the fixed title "Dot is working" and the fixed line). A change goes at most every four seconds, the latest kept, at
+the fixed title "Dot is working" and the fixed line). The phone keeps one card, the newest. It asks the Mac about a card
+whose runs its list does not show at work and ends it when they are over, offers a new one when iOS ended a card after
+eight hours with its runs still at work, and draws a stale one with "Not up to date. Open Dot." and no clock (item
+3745). A change goes at most every four seconds, the latest kept, at
 priority 5; a start, a wait and an end go at once at priority 10.
 
 **Which pushes a phone is told.** Each event is one of three kinds, switched by `PUT /api/phone/push-settings`: `needs_you`

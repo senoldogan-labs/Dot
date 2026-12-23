@@ -14,18 +14,27 @@ final class LiveCardLeftOverTests: XCTestCase {
 
     func testACardWhoseRowsAllStartedOverAMinuteAgoIsLeftOver() {
         let stuck = DotFleetAttributes.ContentState(active: 1, rows: [row("working", startedAgo: 6_031)])
-        XCTAssertTrue(stuck.isLeftOver(at: now))
+        XCTAssertTrue(stuck.mayBeLeftOver(running: [], at: now))
         let ended = DotFleetAttributes.ContentState(active: 0, rows: [row("done", startedAgo: 120)])
-        XCTAssertTrue(ended.isLeftOver(at: now))
-        XCTAssertTrue(DotFleetAttributes.ContentState(active: 0, rows: []).isLeftOver(at: now))
+        XCTAssertTrue(ended.mayBeLeftOver(running: [], at: now))
+        XCTAssertTrue(DotFleetAttributes.ContentState(active: 0, rows: []).mayBeLeftOver(running: [], at: now))
+    }
+
+    /// Item 3745: another chat at work does not keep the card of a run that is over, and its own run does.
+    func testOnlyTheCardsOwnRunKeepsIt() {
+        let card = DotFleetAttributes.ContentState(
+            active: 1, rows: [row("working", startedAgo: 6_031), row("done", startedAgo: 6_031)])
+        XCTAssertTrue(card.mayBeLeftOver(running: ["run_other"], at: now))
+        XCTAssertFalse(card.mayBeLeftOver(running: ["run_working"], at: now))
+        XCTAssertEqual(card.workingRuns, ["run_working"])
     }
 
     func testACardWithARowThatStartedInTheLastMinuteIsKept() {
         let fresh = DotFleetAttributes.ContentState(
             active: 2, rows: [row("working", startedAgo: 5), row("working", startedAgo: 6_031)])
-        XCTAssertFalse(fresh.isLeftOver(at: now))
+        XCTAssertFalse(fresh.mayBeLeftOver(running: [], at: now))
         let edge = DotFleetAttributes.ContentState(
             active: 1, rows: [row("working", startedAgo: DotFleetAttributes.ContentState.newRowSeconds - 1)])
-        XCTAssertFalse(edge.isLeftOver(at: now))
+        XCTAssertFalse(edge.mayBeLeftOver(running: [], at: now))
     }
 }

@@ -89,6 +89,7 @@ from dotagent.scheduler import (
     SCHEDULE_STOPPED_EVENT,
 )
 from dotagent.scheduler.notices import tells
+from dotagent.server import REVIEW_SOURCE
 from dotagent.store.db import Store
 from dotagent.store.models import DraftRecord, EventRecord, RunMode, RunRecord, RunStatus
 
@@ -1037,7 +1038,7 @@ async def test_a_start_token_that_apns_calls_gone_is_forgotten_and_a_push_that_f
 def test_dotnext_explicitly_excludes_the_daemons_unwatched_live_activity_sources() -> None:
     path: Path = Path(__file__).resolve().parents[2] / "ios/Next/Push/PhonePush.swift"
     declaration: str = next(line for line in path.read_text().splitlines() if "let unwatchedSources:" in line)
-    assert set(re.findall(r'"([^"]+)"', declaration)) == {*UNWATCHED_SOURCES, EVAL_SOURCE}
+    assert set(re.findall(r'"([^"]+)"', declaration)) == {*UNWATCHED_SOURCES, EVAL_SOURCE, REVIEW_SOURCE}
 
 
 async def test_dotnext_sends_only_task_alerts_and_ends_its_card_with_the_last_run(tmp_path: Path) -> None:
