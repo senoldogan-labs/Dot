@@ -1,6 +1,7 @@
 """The actions of a run, end to end: a scripted model edits a file and writes a new one, and the API lists the acting
 steps and the file changes with their undo state, which ``POST /api/runs/{id}/undo`` takes back. The run's page no
-longer shows them (item 364). A real uvicorn server is used; no model service is called.
+longer shows them (item 364). ``POST /api/runs/{id}/rewind`` (item 282) takes a message and what followed it out of its
+chat, with or without their files. A real uvicorn server is used; no model service is called.
 """
 
 import asyncio
@@ -16,6 +17,7 @@ import pytest_asyncio
 from dotagent.agent.manager import RunManager
 from dotagent.autonomy import REVERTED_EVENT
 from dotagent.config import load_default_config
+from dotagent.core.types import JsonObject
 from dotagent.evals import EVAL_SOURCE
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home, seed_workspace
 from dotagent.evals.scripted import ScriptedProvider
@@ -179,3 +181,92 @@ async def test_a_file_taken_back_from_the_page_is_recorded_as_the_runs_revert(
     reverted: EventRecord | None = await runtime.store.last_event(run.id, REVERTED_EVENT)
     assert reverted is not None
     assert reverted.data == {"how": "undo_file", "paths": [path]}
+
+
+_FIRST: str = "Start the notes."
+_SECOND: str = "Add a second line."
+
+
+def _writes(path: Path, content: str) -> list[ScriptedTurn]:
+    """A run that writes ``path``, reads it back and ends done."""
+    return [
+        _turn(ScriptedCall(tool="write_file", arguments={"path": str(path), "content": content})),
+        _turn(
+            ScriptedCall(tool="read_file", arguments={"path": str(path)}),
+            ScriptedCall(tool=FINISH_TOOL, arguments={"answer": "Written.", "success": True}),
+        ),
+    ]
+
+
+@pytest_asyncio.fixture(loop_scope="module")
+async def two_turns(
+    login_env: dict[str, str],
+) -> AsyncIterator[tuple[RunManager, RunRecord, RunRecord, str, Path]]:
+    """A chat of two ended runs that each wrote its notes, and a script for one more run: the manager, both runs, the
+    server's address and the notes."""
+    with scratch_home() as home, eval_environment(home, {}):
+        runtime: Runtime = await open_runtime(eval_config(load_default_config()), login_env)
+        try:
+            notes: Path = runtime.workspace / "notes.txt"
+            script: list[ScriptedTurn] = [
+                *_writes(notes, "one\n"),
+                *_writes(notes, "one\ntwo\n"),
+                *_writes(notes, "one\ntwo again\n"),
+            ]
+            await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, script))
+            manager: RunManager = RunManager(runtime)
+            try:
+                runs: list[RunRecord] = []
+                for goal in (_FIRST, _SECOND):
+                    thread_id: str | None = runs[0].thread_id if runs else None
+                    run: RunRecord = await manager.start(
+                        goal, "task", SCRIPTED_MODEL, thread_id, "ui", None, None, "standard", None, "yolo", False, ()
+                    )
+                    async with asyncio.timeout(_TIME_LIMIT_S):
+                        runs.append(await manager.wait(run.id))
+                assert [run.status for run in runs] == ["done", "done"], runs
+                server, serving, address = await _serve(runtime, manager)
+                try:
+                    yield manager, runs[0], runs[1], address, notes
+                finally:
+                    server.should_exit = True
+                    await serving
+            finally:
+                await manager.shutdown()
+        finally:
+            await close_runtime(runtime)
+
+
+async def test_a_rewind_takes_back_the_files_gives_the_message_back_and_a_retry_says_what_it_retries(
+    two_turns: tuple[RunManager, RunRecord, RunRecord, str, Path],
+) -> None:
+    """Edit from here and Retry (items 282 and 3882): the run leaves its chat, its file changes are taken back and its
+    words come back, and the run that takes its place names it. A rewind that keeps the changes leaves the files."""
+    manager, first, second, address, notes = two_turns
+    thread: str = first.thread_id
+    async with httpx.AsyncClient(base_url=address, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
+        rewound: httpx.Response = await client.post(f"/api/runs/{second.id}/rewind", json={"files": "revert"})
+        assert rewound.status_code == 200, rewound.text
+        body: JsonObject = rewound.json()
+        assert (body["thread_id"], body["back_to"], body["text"]) == (thread, first.id, _SECOND)
+        assert [edit["path"] for edit in body["reverted"]] == [str(notes)] and body["left"] == []
+        assert await asyncio.to_thread(notes.read_text, encoding="utf-8") == "one\n"
+        listed: httpx.Response = await client.get("/api/runs", params={"thread_id": thread})
+        assert [run["id"] for run in listed.json()] == [first.id]
+        twice: httpx.Response = await client.post(f"/api/runs/{second.id}/rewind", json={"files": "revert"})
+        assert twice.status_code == 409, twice.text
+
+        sent: httpx.Response = await client.post(
+            "/api/runs", json={"goal": _SECOND, "thread_id": thread, "model": SCRIPTED_MODEL, "retry_of": second.id}
+        )
+        assert sent.status_code == 201, sent.text
+        retry: str = sent.json()["id"]
+        async with asyncio.timeout(_TIME_LIMIT_S):
+            await manager.wait(retry)
+        events: httpx.Response = await client.get(f"/api/runs/{retry}/events")
+        assert [event["data"] for event in events.json() if event["kind"] == "retried"] == [{"retry_of": second.id}]
+
+        kept: httpx.Response = await client.post(f"/api/runs/{retry}/rewind", json={"files": "keep"})
+        assert kept.status_code == 200, kept.text
+        assert kept.json()["back_to"] == first.id and kept.json()["reverted"] == []
+        assert await asyncio.to_thread(notes.read_text, encoding="utf-8") == "one\ntwo again\n"

@@ -191,3 +191,36 @@ async def test_dots_chat_stays_dots(served: tuple[RunManager, httpx.AsyncClient]
     assert later.status_code == 201, later.text
     assert later.json()["agent_id"] is None
     await _ended(manager, later.json()["id"])
+
+
+async def test_dot_is_neither_edited_nor_deleted_and_an_empty_tool_list_keeps_the_tools_a_bot_has(
+    served: tuple[RunManager, httpx.AsyncClient],
+) -> None:
+    _, client = served
+    edited: httpx.Response = await client.put("/api/agents/dot", json=_agent())
+    deleted: httpx.Response = await client.delete("/api/agents/dot")
+    assert (edited.status_code, deleted.status_code) == (422, 422), (edited.text, deleted.text)
+    unbounded: httpx.Response = await client.post("/api/agents", json={**_agent(), "tools": []})
+    assert unbounded.status_code == 422, unbounded.text
+    made: httpx.Response = await client.post("/api/agents", json={**_agent(), "tools": ["shell"]})
+    assert made.status_code == 201, made.text
+    agent_id: str = made.json()["id"]
+    # A page that saves before its list of tools loaded sends an empty one: that must not give the bot every tool.
+    unlisted: httpx.Response = await client.put(f"/api/agents/{agent_id}", json={**_agent(), "tools": []})
+    assert unlisted.status_code == 200 and unlisted.json()["tools"] == ["shell"], unlisted.text
+
+
+async def test_a_run_that_names_no_model_starts_on_the_newly_chosen_default(
+    served: tuple[RunManager, httpx.AsyncClient],
+) -> None:
+    manager, client = served
+    chosen: str = f"{_PROVIDER}:chosen"
+    made: httpx.Response = await client.post("/api/models/main", json={"model": chosen})
+    assert made.status_code == 200, made.text
+    try:
+        started: httpx.Response = await client.post("/api/runs", json={"goal": "Find two sources"})
+        assert started.status_code == 201, started.text
+        assert started.json()["model"] == chosen
+        await _ended(manager, started.json()["id"])
+    finally:
+        assert (await client.post("/api/models/main", json={"model": SCRIPTED_MODEL})).status_code == 200

@@ -15,8 +15,12 @@ from playwright.async_api import Browser, Locator, Page, async_playwright, expec
 
 from dotagent.agent.authorization import StepDecision
 from dotagent.agent.manager import RunManager
+from dotagent.agent.review import RULE_TOOL
 from dotagent.config import load_config
 from dotagent.core.types import JsonObject
+from dotagent.evals.scripted import ScriptedProvider
+from dotagent.evals.types import ScriptedCall, ScriptedTurn
+from dotagent.policy.drafting import command_pattern
 from dotagent.policy.types import ApprovalMode
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
@@ -148,6 +152,38 @@ async def test_the_route_says_how_each_enabled_rule_was_used(
     for params in ({"days": 0}, {"days": 91}, {}):
         refused: httpx.Response = await client.get("/api/rules/usage", params=params)
         assert refused.status_code == 422, (params, refused.text)
+
+
+def _draft(commands: list[str], problem: str) -> ScriptedTurn:
+    """The review model's draft of a rule that lets ``commands`` run, or why it can make none."""
+    arguments: JsonObject = {
+        "tool": "shell",
+        "answer": "allow",
+        "commands": [*commands],
+        "mentions": [],
+        "problem": problem,
+    }
+    return ScriptedTurn(text="", calls=(ScriptedCall(tool=RULE_TOOL, arguments=arguments),))
+
+
+async def test_a_rule_said_in_words_is_drafted_for_the_form_and_not_added(
+    client: httpx.AsyncClient, runtime: Runtime
+) -> None:
+    reason: str = "No rule can allow that."
+    script: ScriptedProvider = ScriptedProvider("anthropic", [_draft(["git push"], ""), _draft([], reason)])
+    await runtime.router.register("anthropic", script)
+    before: list[JsonObject] = (await client.get("/api/rules")).json()
+    drafted: httpx.Response = await client.post("/api/rules/draft", json={"sentence": "run git push unasked"})
+    assert drafted.status_code == 200, drafted.text
+    assert [drafted.json()[key] for key in ("behavior", "tool_glob", "match_regex")] == [
+        "allow",
+        "shell",
+        command_pattern(["git push"]),
+    ]
+    assert drafted.json()["description"] != ""
+    refused: httpx.Response = await client.post("/api/rules/draft", json={"sentence": "pay any invoice unasked"})
+    assert refused.status_code == 422 and reason in refused.text, refused.text
+    assert (await client.get("/api/rules")).json() == before
 
 
 @pytest.mark.browser

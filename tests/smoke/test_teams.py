@@ -398,3 +398,22 @@ async def test_the_list_of_agents_names_the_chat_each_agents_newest_run_is_in(
     assert rows[0]["latest"]["id"] == dots["id"] and rows[0]["latest_title"] == "The week"
     assert rows[1]["latest"]["id"] == run["id"] and rows[1]["latest_title"] == "Sources for the matter"
     await _clear(client)
+
+
+async def test_starting_fresh_with_a_team_keeps_the_old_chat_and_the_next_message_starts_a_new_one(
+    manager: RunManager, client: httpx.AsyncClient
+) -> None:
+    scout: JsonObject = await _agent(client, "Scout", "Finds sources")
+    team: JsonObject = await _team(client, "Desk", "", [str(scout["id"])])
+    first: JsonObject = await _message(client, manager, {"goal": "Open the chat", "team_id": team["id"]})
+    path: str = f"/api/teams/{team['id']}"
+    assert (await client.get(path)).json()["home"]["id"] == first["thread_id"]
+    fresh: httpx.Response = await client.post(f"{path}/fresh")
+    assert fresh.json() == {"team_id": team["id"], "left": first["thread_id"]}, fresh.text
+    cleared: JsonObject = (await client.get(path)).json()
+    assert cleared["home"] is None and [chat["id"] for chat in cleared["chats"]] == [first["thread_id"]]
+    second: JsonObject = await _message(client, manager, {"goal": "Anew", "team_id": team["id"]})
+    assert second["thread_id"] != first["thread_id"]
+    assert (await client.get(path)).json()["home"]["id"] == second["thread_id"]
+    assert (await client.post("/api/teams/team_gone/fresh")).status_code == 404
+    await _clear(client)

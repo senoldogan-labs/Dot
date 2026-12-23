@@ -8,6 +8,7 @@ refuses for this Mac's own, and a web page, an error or a file that holds a key 
 called; the home is a throw-away directory, and the files an address serves come from a server on this Mac."""
 
 import asyncio
+import json
 import threading
 import time
 from collections.abc import AsyncIterator, Iterator
@@ -20,9 +21,13 @@ import pytest_asyncio
 
 from dotagent.agent.manager import RunManager
 from dotagent.agent.template_catalogue import catalogue
-from dotagent.agent.templates import TEMPLATES
+from dotagent.agent.templates import TEMPLATES, AgentTemplate
 from dotagent.config import AppConfig, load_default_config
+from dotagent.core.paths import env_file_path
 from dotagent.evals.runner import eval_config, eval_environment, scratch_home
+from dotagent.evals.scripted import ScriptedProvider
+from dotagent.evals.types import ScriptedTurn
+from dotagent.llm.router import parse_model_ref
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
@@ -250,3 +255,99 @@ async def test_an_address_is_read_by_the_web_client_and_refused_with_why(login_e
                 )
                 assert refused.status_code == 422, f"{path}: {refused.text}"
                 assert why in refused.text, f"{path}: {refused.text}"
+
+
+async def test_the_answers_given_when_a_template_is_used_are_written_into_the_new_bot(
+    login_env: dict[str, str],
+) -> None:
+    outbound: AgentTemplate = next(template for template in TEMPLATES if template.id == "sales-outbound")
+    async with _client(login_env, False) as (_, client):
+        made: httpx.Response = await client.post(
+            f"/api/agent-templates/{outbound.id}/use", json={"answers": ["Small cafés", "", "Oulu"]}
+        )
+        assert made.status_code == 201, made.text
+        assert made.json()["instructions"].endswith(
+            f"What the owner told you when making you:\n- {outbound.questions[0]} Small cafés\n"
+            f"- {outbound.questions[2]} Oulu"
+        )
+
+
+async def test_every_template_of_dots_own_becomes_a_bot_with_every_tool(login_env: dict[str, str]) -> None:
+    async with _client(login_env, False) as (_, client):
+        for template in TEMPLATES:
+            made: httpx.Response = await client.post(f"/api/agent-templates/{template.id}/use")
+            assert made.status_code == 201, (template.id, made.text)
+            assert (made.json()["name"], made.json()["tools"]) == (template.name, []), template.id
+
+
+async def test_a_bot_exported_as_a_file_is_the_same_bot_when_imported_and_dot_is_not_exported(
+    login_env: dict[str, str],
+) -> None:
+    async with _client(login_env, False) as (_, client):
+        body: dict[str, object] = {
+            "name": "Courier",
+            "role": "Carries notes",
+            "instructions": "Write a note and nothing else.",
+            "effort": "low",
+            "approvals": "ask",
+            "tools": ["read_file", "web_fetch"],
+            "look": {"shape": "capsule", "expression": "excited", "colour": "orange"},
+            "refuses": "Send a message itself",
+        }
+        made: httpx.Response = await client.post("/api/agents", json=body)
+        assert made.status_code == 201, made.text
+        path: str = f"/api/agents/{made.json()['id']}"
+        file: httpx.Response = await client.get(f"{path}/export")
+        assert file.status_code == 200, file.text
+        assert (await client.delete(path)).status_code == 204
+        imported: httpx.Response = await client.post("/api/agents/import", json=file.json())
+        assert imported.status_code == 201, imported.text
+        assert {key: imported.json()[key] for key in body} == body
+        assert imported.json()["source"] == "import:file"
+        assert (await client.get("/api/agents/dot/export")).status_code == 422
+
+
+async def test_a_bot_whose_words_hold_a_secret_is_not_exported_and_the_refusal_does_not_say_it(
+    login_env: dict[str, str],
+) -> None:
+    held: str = "MARKER-held-by-this-home-0123"
+    async with _client(login_env, False) as (_, client):
+        # A secret of this home, as an API key the owner saved, and a key known by its form alone.
+        await asyncio.to_thread(env_file_path().write_text, f"DOT_TEST_SECRET={held}\n", encoding="utf-8")
+        for name, secret in (("Held", held), ("Keyed", "MARKER- sk-0123456789abcdefghij")):
+            made: httpx.Response = await client.post(
+                "/api/agents",
+                json={
+                    "name": name,
+                    "role": "",
+                    "instructions": f"Use the key {secret} for the CRM.",
+                    "effort": None,
+                    "approvals": None,
+                },
+            )
+            assert made.status_code == 201, made.text
+            refused: httpx.Response = await client.get(f"/api/agents/{made.json()['id']}/export")
+            assert refused.status_code == 422 and "looks like a secret" in refused.text, (name, refused.text)
+            assert secret not in refused.text, name
+
+
+async def test_a_need_is_matched_to_ready_bots_of_the_gallery_and_nothing_is_made(
+    login_env: dict[str, str],
+) -> None:
+    async with _client(login_env, False) as (runtime, client):
+        answer: str = json.dumps(
+            {
+                "picks": [{"id": "competitor-watch", "why": "Watches prices."}, {"id": "made-up-bot", "why": "No."}],
+                "name": "Pricing watch",
+                "questions": ["Which competitors?"],
+            }
+        )
+        provider: str = parse_model_ref(runtime.main_model.current()).provider
+        await runtime.router.register(provider, ScriptedProvider(provider, [ScriptedTurn(text=answer, calls=())]))
+        found: httpx.Response = await client.post(
+            "/api/agent-templates/match", json={"need": "watch my competitors' prices", "language": "English"}
+        )
+        assert found.status_code == 200, found.text
+        assert [pick["id"] for pick in found.json()["picks"]] == ["competitor-watch"]
+        assert (found.json()["name"], found.json()["questions"]) == ("Pricing watch", ["Which competitors?"])
+        assert [row["record"]["id"] for row in (await client.get("/api/agents")).json()] == ["dot"]
