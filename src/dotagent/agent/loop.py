@@ -207,7 +207,16 @@ from dotagent.agent.refusal import (
     refusal_grounds,
     refusal_switch_note,
 )
-from dotagent.agent.restating import missing_lines, restates, rewrites, said_again
+from dotagent.agent.restating import (
+    NOTHING_RESTATED,
+    Restating,
+    missing_lines,
+    other_language,
+    restates,
+    rewrites,
+    said_again,
+    translated,
+)
 from dotagent.agent.resume import (
     RESUME_SOURCE,
     RESUMED_EVENT,
@@ -588,8 +597,9 @@ _SUMMARY_IDENTIFIERS_PROMPT: str = (
 _SUMMARY_UNKNOWN_HEADING: str = "\n\n## Your earlier summary, which named these the history does not hold: {names}\n"
 NO_TOOL_NOTE: str = (
     "[system note] You replied without calling a tool. If the goal is achieved or impossible, call finish with your "
-    "complete final answer, repeating your reply whole and dropping nothing from it. Otherwise continue by calling "
-    "the tools you need."
+    "complete final answer, repeating your reply whole and dropping nothing from it, in the language the owner writes "
+    "in: translate what you wrote in another, but keep the language of a text they asked for in it. Otherwise continue "
+    "by calling the tools you need."
 )
 EMPTY_NOTE: str = "[system note] Your last reply was empty. Continue with the task using tools, or call finish."
 # How a reply ends that the model service stopped before it was complete: at its output limit, or for an abnormal
@@ -2023,7 +2033,7 @@ async def _declined_end(agent: AgentRun, reply: ModelReply, model: str, past_lim
     )
 
 
-def with_restated(restating: Sequence[tuple[int, str]], outcome: RunOutcome) -> RunOutcome:
+def with_restated(restating: Restating, outcome: RunOutcome) -> RunOutcome:
     """``outcome`` with the steps of the text replies its answer restates (item 620). A task run that answers in a plain
     reply is told to finish (``NO_TOOL_NOTE``, item 460), as such a reply may be a step announced; when its next step
     is the finish and nothing else, the reply was the answer, and the finish writes it again, often reworded, which the
@@ -2031,8 +2041,9 @@ def with_restated(restating: Sequence[tuple[int, str]], outcome: RunOutcome) -> 
     reply the answer only points at stands. A finish that rewrites the reply and drops a line of it (item 3557: the
     owner's phone showed the answer twice, two of the reply's six lines left out of the finish) keeps that line: the
     lines it left out (:func:`missing_lines`) stand at the answer's end in their own words, and the reply is named
-    restated with the rest, so the chat shows the answer once and nothing the reply said disappears. Nothing awaits
-    here: the run ends at once after its inbox was found empty."""
+    restated with the rest, so the chat shows the answer once and nothing the reply said disappears. A reply the answer
+    says again in another language is named restated too (:func:`translated`, item 3950); no line of such a reply is
+    carried into the answer. Nothing awaits here: the run ends at once after its inbox was found empty."""
     # The notes under the answer (the goal check's, the not-verified list) are no part of it: what the answer
     # restates is judged without them, and a line kept from a reply stands in the answer, over them.
     cuts: list[int] = [at for mark in (GOAL_CHECK_MARK, UNVERIFIED_MARK) if (at := outcome.result.find(mark)) >= 0]
@@ -2040,15 +2051,18 @@ def with_restated(restating: Sequence[tuple[int, str]], outcome: RunOutcome) -> 
     answer: str = outcome.result[:cut]
     merged: str = answer
     steps: list[int] = []
-    for step, text in restating:
+    for step, text in restating.repeated:
         if restates(text, merged):
             steps.append(step)
-        elif rewrites(text, merged):
+        elif rewrites(text, merged) and not other_language(text, merged):
             # Against the answer as it grows, so a second reply the run said whole again adds nothing twice.
             missing: tuple[str, ...] = missing_lines(text, merged)
             if missing:
                 merged = f"{merged.rstrip()}\n\n" + "\n".join(missing)
             steps.append(step)
+    steps.extend(
+        step for step, text in restating.translatable if step not in steps and translated(text, answer, restating.asked)
+    )
     if not steps:
         return outcome
     result: str = outcome.result if merged == answer else merged + outcome.result[cut:]
@@ -2060,17 +2074,37 @@ def _said_last(said: tuple[int, str] | None, step: int, text: str) -> tuple[int,
     return (step, text) if text.strip() else said
 
 
+def restating_of_run(
+    agent: AgentRun,
+    noted: Sequence[tuple[int, str]],
+    said: tuple[int, str] | None,
+    beside: tuple[int, str] | None,
+    answer: str,
+) -> Restating:
+    """:func:`restating_at_finish` for a finish of the run of ``agent``, with what the owner wrote to it: its goal, then
+    what they typed since."""
+    words: tuple[OwnerWord, ...] = (*agent.run.owner_words, *agent.gate.words[agent.starting_gate_words :])
+    asked: tuple[str, ...] = (agent.run.goal, *(word.text for word in words if word.kind == "typed"))
+    return restating_at_finish(noted, said, beside, answer, asked)
+
+
 def restating_at_finish(
-    noted: Sequence[tuple[int, str]], said: tuple[int, str] | None, answer: str
-) -> tuple[tuple[int, str], ...]:
+    noted: Sequence[tuple[int, str]],
+    said: tuple[int, str] | None,
+    beside: tuple[int, str] | None,
+    answer: str,
+    asked: tuple[str, ...],
+) -> Restating:
     """The replies a finish with ``answer`` may restate: the ones the loop told to finish (``NO_TOOL_NOTE``), and the
     newest text the run said when the answer holds it whole, however the run came to say it (a reply that ended a chat
-    run and was sent back, a text beside the finish itself). One rule of the daemon, which the web and the phone read as
-    the ``restated`` steps of the run's end."""
+    run and was sent back, a text beside the finish itself). In another language (item 3950) it may restate the ones
+    told to finish and ``beside``, the words of the step that called it; ``asked`` is what the owner wrote. One rule of
+    the daemon, which the web and the phone read as the ``restated`` steps of the run's end."""
     held: tuple[tuple[int, str], ...] = tuple(noted)
+    translatable: tuple[tuple[int, str], ...] = held if beside is None or beside in held else (*held, beside)
     if said is not None and said not in held and said_again(said[1], answer):
         held = (*held, said)
-    return held
+    return Restating(repeated=held, translatable=translatable, asked=asked)
 
 
 def _needed_skill_names(history: Sequence[Message], goal: Message, named: Sequence[str]) -> tuple[str, ...]:
@@ -4456,7 +4490,7 @@ async def _finish_at_limit(
     context: ToolContext,
     vision: bool,
     proof_looks: int,
-    restating: tuple[tuple[int, str], ...],
+    restating: Restating,
 ) -> RunOutcome:
     """Resolve a run's final outcome once it is past its limit (proof checks, open acts, goal check)."""
     _raise_if_stopped(agent)
@@ -5273,7 +5307,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         # The calls of the reply that ended the run that did not work, whose results its answer did not wait for.
         unread: tuple[ToolOutcome, ...] = ()
         # The replies this step's finish restates, when it ends the run (item 620).
-        restating: tuple[tuple[int, str], ...] = ()
+        restating: Restating = NOTHING_RESTATED
         if reply.tool_calls:
             calls_ended: list[ToolOutcome] = []
             try:
@@ -5360,7 +5394,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 ended = _finish_result(finished)
                 unread = _failed_beside_finish(outcomes, finished)
                 # The finish takes the replies told to finish before it; one sent back is a new start for them.
-                restating = restating_at_finish(noted_replies, last_said, ended.result)
+                restating = restating_of_run(agent, noted_replies, last_said, (steps, reply.text), ended.result)
                 noted_replies = []
             elif past_limit is not None:
                 return await _limit_end(agent, past_limit, ledger, reply.text)

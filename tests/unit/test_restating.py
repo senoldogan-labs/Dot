@@ -2,8 +2,15 @@
 description twice, as a reply and as the answer the finish wrote again in other words; a reply that says what the answer
 does not (the review of item 567) stays."""
 
+from dotagent.agent.languages import _WORDS, message_language, told_language
 from dotagent.agent.loop import RunOutcome, _said_last, restating_at_finish, with_restated
-from dotagent.agent.restating import missing_lines, restates, said_again
+from dotagent.agent.restating import Restating, missing_lines, restates, said_again
+
+
+def _words(*replies: tuple[int, str]) -> Restating:
+    """Replies the answer is compared with word by word."""
+    return Restating(repeated=replies, translatable=(), asked=())
+
 
 # The owner's run, a reply and the finish after the loop's note, as their chat showed them (shortened to three lines).
 _REPLY: str = """Ekran görüntüsünü yukarıda attım, bir kopyasını da kaydettim:
@@ -101,13 +108,13 @@ def test_a_run_ends_naming_the_step_whose_text_its_finish_says_again() -> None:
     for step, text in ((1, ""), (4, "Önbelleklere bakıyorum."), (5, report), (6, "")):
         said = _said_last(said, step, text)
     assert said == (5, report)
-    held = restating_at_finish([], said, report)
-    assert held == ((5, report),)
+    held = restating_at_finish([], said, None, report, ())
+    assert held.repeated == ((5, report),) and held.translatable == ()
     noted = RunOutcome(status="done", result=f"{report}\n\n---\nGoal check: achieved, reasonable", needs="")
     assert with_restated(held, noted).restated == (5,)
     # A finish that says something else leaves the text alone, and a step the loop sent back to finish is kept as is.
-    assert restating_at_finish([], said, "Bitti.") == ()
-    assert restating_at_finish([(5, report)], said, report) == ((5, report),)
+    assert restating_at_finish([], said, None, "Bitti.", ()).repeated == ()
+    assert restating_at_finish([(5, report)], said, None, report, ()).repeated == ((5, report),)
 
 
 # Item 3557: the finish rewrites the reply and drops a line of it, as the owner's phone showed on 2026-12-20.
@@ -128,7 +135,7 @@ _DROPPED_FINISH: str = (
 def test_a_finish_that_drops_a_line_keeps_it_in_the_answer_and_names_the_reply() -> None:
     """The chat shows the answer once, the dropped warning with it, and the reply's step is named restated."""
     assert not restates(_DROPPED_REPLY, _DROPPED_FINISH)
-    ended = with_restated([(2, _DROPPED_REPLY)], RunOutcome(status="done", result=_DROPPED_FINISH, needs=""))
+    ended = with_restated(_words((2, _DROPPED_REPLY)), RunOutcome(status="done", result=_DROPPED_FINISH, needs=""))
     assert ended.restated == (2,)
     assert ended.result.count("But the backup step failed: the disk is full.") == 1
     assert ended.result.startswith(_DROPPED_FINISH)
@@ -139,7 +146,7 @@ def test_a_line_whose_number_or_not_the_finish_lost_is_kept_whole() -> None:
     """Most of a line's words held is not held when what turns its sense is gone: the line stands in its own words."""
     reply = "The backup did not finish before midnight on Friday.\nThe tests ran: 41 passed and 2 failed today."
     finish = "The backup finished before midnight on Friday.\nThe tests ran: 41 passed and failed today."
-    ended = with_restated([(3, reply)], RunOutcome(status="done", result=finish, needs=""))
+    ended = with_restated(_words((3, reply)), RunOutcome(status="done", result=finish, needs=""))
     assert ended.restated == (3,)
     assert "The backup did not finish before midnight on Friday." in ended.result
     assert "The tests ran: 41 passed and 2 failed today." in ended.result
@@ -147,7 +154,7 @@ def test_a_line_whose_number_or_not_the_finish_lost_is_kept_whole() -> None:
 
 def test_what_the_finish_adds_stays_and_what_it_dropped_joins_it() -> None:
     finish = f"{_DROPPED_FINISH}\nNothing else waits on you today."
-    ended = with_restated([(2, _DROPPED_REPLY)], RunOutcome(status="done", result=finish, needs=""))
+    ended = with_restated(_words((2, _DROPPED_REPLY)), RunOutcome(status="done", result=finish, needs=""))
     assert ended.restated == (2,)
     assert "Nothing else waits on you today." in ended.result
     assert ended.result.count("the disk is full") == 1
@@ -156,10 +163,10 @@ def test_what_the_finish_adds_stays_and_what_it_dropped_joins_it() -> None:
 def test_a_pointer_and_an_announcement_leave_the_reply_standing() -> None:
     """A finish that only points at the reply, and one that says something else after a step announced, rewrite
     nothing: the reply stays and the answer is as the finish wrote it."""
-    pointer = with_restated([(2, _DROPPED_REPLY)], RunOutcome(status="done", result="See above.", needs=""))
+    pointer = with_restated(_words((2, _DROPPED_REPLY)), RunOutcome(status="done", result="See above.", needs=""))
     assert pointer.restated == () and pointer.result == "See above."
     announced = with_restated(
-        [(2, "I check both accounts and their calendars now, then I tell you what waits.")],
+        _words((2, "I check both accounts and their calendars now, then I tell you what waits.")),
         RunOutcome(status="done", result=_DROPPED_FINISH, needs=""),
     )
     assert announced.restated == () and announced.result == _DROPPED_FINISH
@@ -168,7 +175,7 @@ def test_a_pointer_and_an_announcement_leave_the_reply_standing() -> None:
 def test_a_kept_line_stands_in_the_answer_over_the_goal_checks_note() -> None:
     """Words that stand only in the check's note do not hold a line, and the line joins the answer, not the note."""
     result = f"{_DROPPED_FINISH}\n\n---\nGoal check: achieved, the backup step and the disk were read."
-    ended = with_restated([(2, _DROPPED_REPLY)], RunOutcome(status="done", result=result, needs=""))
+    ended = with_restated(_words((2, _DROPPED_REPLY)), RunOutcome(status="done", result=result, needs=""))
     assert ended.restated == (2,)
     kept, _, note = ended.result.partition("\n\n---\nGoal check: ")
     assert "But the backup step failed: the disk is full." in kept
@@ -178,7 +185,7 @@ def test_a_kept_line_stands_in_the_answer_over_the_goal_checks_note() -> None:
 def test_two_replies_the_finish_rewrites_are_named_and_nothing_stands_twice() -> None:
     """A weak model says the answer twice before it finishes: both steps go, the dropped line stands once."""
     ended = with_restated(
-        [(2, _DROPPED_REPLY), (3, _DROPPED_REPLY)], RunOutcome(status="done", result=_DROPPED_FINISH, needs="")
+        _words((2, _DROPPED_REPLY), (3, _DROPPED_REPLY)), RunOutcome(status="done", result=_DROPPED_FINISH, needs="")
     )
     assert ended.restated == (2, 3)
     assert ended.result.count("the disk is full") == 1
@@ -204,3 +211,95 @@ def test_a_dropped_lead_in_whose_list_the_finish_kept_does_not_dangle() -> None:
         "1. Open TestFlight with the account that owns the team.",
         "2. Ask for a new public link once the review passes.",
     )
+
+
+# Item 3950: the owner asked in Turkish what a photo shows, and the answer came twice, in English and in Turkish.
+_ASKED: str = "Bu fotoğrafta ne var?"
+_PHOTO_ENGLISH: str = (
+    "The photo shows a red car that is parked in front of a house. There are two trees behind it, and a dog is sitting"
+    " on the steps with a ball in its mouth."
+)
+_PHOTO_TURKISH: str = (
+    "Fotoğrafta bir evin önüne park edilmiş kırmızı bir araba var. Arkasında iki ağaç duruyor ve merdivenlerde ağzında"
+    " top olan bir köpek oturuyor."
+)
+
+
+def _finished(reply: str, answer: str, asked: tuple[str, ...]) -> RunOutcome:
+    """The end of a run that was told to finish after ``reply`` and finished with ``answer``."""
+    held = restating_at_finish([(2, reply)], (2, reply), None, answer, asked)
+    return with_restated(held, RunOutcome(status="done", result=answer, needs=""))
+
+
+def test_an_answer_written_again_in_the_owners_language_names_the_reply_restated() -> None:
+    ended = _finished(_PHOTO_ENGLISH, _PHOTO_TURKISH, (_ASKED,))
+    assert ended.restated == (2,) and ended.result == _PHOTO_TURKISH
+    beside = restating_at_finish([], (3, _PHOTO_ENGLISH), (3, _PHOTO_ENGLISH), _PHOTO_TURKISH, (_ASKED,))
+    outcome = RunOutcome(status="done", result=_PHOTO_TURKISH, needs="")
+    assert with_restated(beside, outcome).restated == (3,)
+
+
+def test_a_line_said_before_other_calls_is_left_alone() -> None:
+    """The loop forgets the replies told to finish once the run acts, and the line is not beside the finish."""
+    held = restating_at_finish([], (2, _PHOTO_ENGLISH), None, _PHOTO_TURKISH, (_ASKED,))
+    assert with_restated(held, RunOutcome(status="done", result=_PHOTO_TURKISH, needs="")).restated == ()
+
+
+def test_a_reply_in_another_language_stays_when_it_may_be_more_than_the_answer_written_first() -> None:
+    # The reply is in the owner's language and the answer is not.
+    assert _finished(_PHOTO_TURKISH, _PHOTO_ENGLISH, (_ASKED,)).restated == ()
+    # Too short to tell its language for certain.
+    assert _finished("Red car, small house.", "Kırmızı araba, küçük ev.", (_ASKED,)).restated == ()
+    # The owner asked for words in another language.
+    assert _finished(_PHOTO_ENGLISH, _PHOTO_TURKISH, ("Bunu İngilizce anlat.",)).restated == ()
+    # The answer lost a figure of the reply.
+    assert _finished(f"{_PHOTO_ENGLISH} It costs 45 euros.", _PHOTO_TURKISH, (_ASKED,)).restated == ()
+    # The answer only points at the reply.
+    assert _finished(_PHOTO_ENGLISH, "Yukarıda bir açıklama var.", (_ASKED,)).restated == ()
+    # The answer left a sentence of the reply out, and is about as long.
+    longer: str = f"{_PHOTO_ENGLISH} But the picture is blurred."
+    assert _finished(longer, _PHOTO_TURKISH, (_ASKED,)).restated == ()
+
+
+def test_a_letter_written_for_somebody_else_stays_beside_an_answer_about_it() -> None:
+    """The review of this item: the draft was the only copy, and the answer about it was as long as the draft."""
+    asked: tuple[str, ...] = ("John'un mailine cevap yaz.",)
+    body: str = "thank you for the questions. The delivery is on its way and you will have it before the weekend."
+    about: str = (
+        "John'un sorularını yanıtlayan bir mail bu ve teslimatın yolda olduğunu söylüyor. Onaylarsan gönderirim."
+    )
+    assert _finished(f"Hi John,\n\n{body}", about, asked).restated == ()
+    pointing: str = "Taslağı yukarıda hazırladım, bu mail John'un sorularını yanıtlıyor. Onaylarsan hemen gönderirim."
+    assert _finished(body.capitalize(), pointing, asked).restated == ()
+    # Each guard holds without the others: the greeting with a title in it, and what the owner asked for.
+    titled: str = (
+        "Dear Mr. Smith,\n\nThank you for your questions. The delivery is on its way and you will have it soon."
+    )
+    ready: str = (
+        "Bay Smith için bir metin bu, sorularını yanıtlıyor ve teslimatın yolda olduğunu söylüyor. Onaylarsan gider."
+    )
+    parted: str = (
+        "Bay Smith için bir metin bu. Sorularını yanıtlıyor. Teslimatın yolda olduğunu söylüyor. Onaylarsan gider."
+    )
+    assert _finished(titled, parted, ("Smith'i bilgilendir.",)).restated == ()
+    assert _finished(body.capitalize(), ready, asked).restated == ()
+
+
+def test_a_word_two_of_the_languages_write_tells_nothing() -> None:
+    lists: tuple[frozenset[str], ...] = tuple(_WORDS.values())
+    assert not any(one & other for at, one in enumerate(lists) for other in lists[at + 1 :])
+    assert told_language("Backup on Monday, sync on Tuesday, report on Friday: done.") is None
+    assert message_language("turn on dark mode") is None
+    reply: str = "I ran the backup and it finished. But the copy to the disk failed."
+    answer: str = "Backup on Monday, sync on Tuesday, report on Friday: done."
+    assert _finished(reply, answer, ("turn on backups",)).restated == ()
+
+
+def test_the_three_languages_are_told_and_an_unsure_text_is_not() -> None:
+    assert told_language(_PHOTO_ENGLISH) == "en"
+    assert told_language(_PHOTO_TURKISH) == "tr"
+    assert told_language("Kuvassa on punainen auto talon edessä, ja sen takana näkyy puita.") == "fi"
+    assert told_language("OK, 42.") is None
+    assert message_language("Mitä tässä kuvassa on?") == "fi"
+    assert message_language(_ASKED) == "tr"
+    assert message_language("ok") is None

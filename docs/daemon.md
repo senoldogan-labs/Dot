@@ -777,7 +777,17 @@ out stand at the answer's end in their own words and the reply goes with the res
 the reply said lost. A reply the run went on working after, or one the answer only points at ("see above"), stays. The last words a run
 said go the same way when its answer holds them whole, in the same words in a row whatever the spacing and marks
 (a text beside the finish, or a reply that ended a chat run and was sent back before the finish wrote it again), and the
-end names that step in `restated` too. The goal check's note under a result is no part of the answer in any of these
+end names that step in `restated` too. An answer in another language shares no words with the reply it says again
+(item 3950: asked in Turkish about a photo, the chat showed the description in English and again in Turkish), so such a
+reply also goes, when it was one the run was told to finish after with nothing done since, or the words beside the
+finish itself: the two languages are told for certain by their function words and letters (English, Turkish and Finnish;
+a short or mixed text is not told), the answer is in the language of your message when that can be told, it is about as
+long as the reply with no fewer sentences and holds each of its figures, the reply is no letter to somebody, the answer
+does not speak of a text beside it, and you asked neither for words in another language nor for a mail, a message or a
+reply to somebody. A reply in your
+language beside an answer that is not stays, and no line of a reply in another language is carried into the answer. The
+note that asks a run to finish asks for the answer in the language you write in. The goal check's note under a result is
+no part of the answer in any of these
 comparisons, on the web and on the phone (the owner's chat of 2026-12-08: a cleanup's report stood as a step's text and
 again as the answer). A copy out of the
 conversation

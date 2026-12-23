@@ -469,6 +469,26 @@ async def test_a_finish_that_drops_a_line_of_the_reply_keeps_it_in_the_answer(ro
     assert finished[0].data.get("restated") == replied, finished[0].data
 
 
+@pytest.mark.parametrize(
+    "goal",
+    ["Bu klasöre bir not yaz ve ne yaptığını söyle.", "Bu klasöre bir not yaz ve hemen bitir, ne yaptığını söyle."],
+    ids=["told_to_finish", "beside_the_finish"],
+)
+async def test_an_answer_finished_in_the_owners_language_names_the_english_step_as_restated(
+    room: Room, goal: str
+) -> None:
+    """Item 3950: asked in Turkish, the model writes its answer in English and then in Turkish through ``finish``,
+    either after Dot's note to finish or in the step that calls it. The run's end names the English step as restated,
+    so the chat shows the answer once, in the owner's language."""
+    ended: RunRecord = await _run(room, goal)
+    assert ended.status == "done" and ended.result == "Notu klasörüne yazdım ve geri okudum, yani orada duruyor."
+    steps: list[EventRecord] = await room.runtime.store.events_of_kind(ended.id, "assistant", 10)
+    english: list[int] = [int(str(step.data["step"])) for step in steps if str(step.data["text"]).startswith("I wrote")]
+    assert len(english) == 1, [step.data for step in steps]
+    finished: list[EventRecord] = await room.runtime.store.events_of_kind(ended.id, "run_finished", 1)
+    assert finished[0].data.get("restated") == english, finished[0].data
+
+
 async def test_a_finish_in_goal_mode_goes_to_the_goal_check_which_sends_the_run_back(
     room: Room, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -110,7 +110,7 @@ from dotagent.agent.loop import (
     opening_text,
     owners_words,
     plan_note,
-    restating_at_finish,
+    restating_of_run,
     run_prompt_inputs,
     run_skills,
     turn_skills,
@@ -122,6 +122,7 @@ from dotagent.agent.plan import PLAN_EVENT, PlanPayload, open_steps, plan_event_
 from dotagent.agent.progress import stop_result
 from dotagent.agent.prompt import PromptInputs, build_system_prompt
 from dotagent.agent.reaction_words import HOLD_ENDED_EVENT, HOLD_EVENT, hold_lapsed_text
+from dotagent.agent.restating import NOTHING_RESTATED, Restating
 from dotagent.agent.resume import RESUMED_EVENT, resumed_event_data
 from dotagent.agent.review import GoalChecker
 from dotagent.agent.scaffold import PROFILE_RUNS, Scaffold, scaffold_for
@@ -700,8 +701,10 @@ class _Record:
     # (``NO_TOOL_NOTE``): a finish may restate them, as in Dot's own loop (item 620).
     said: tuple[int, str] | None = None
     noted: list[tuple[int, str]] = field(default_factory=list)
+    # The words of the last step that called finish, by its step: the answer may say them again (item 3950).
+    beside: tuple[int, str] | None = None
     # The replies the last finish restates, which the run's end names (``restated``), so the pages drop them.
-    restating: tuple[tuple[int, str], ...] = ()
+    restating: Restating = NOTHING_RESTATED
 
     def called(self, outcome: ToolOutcome, result: ToolResult) -> None:
         """A call of Dot's tool ended with ``result`` (its ``outcome``'s, with what Dot added to it)."""
@@ -994,12 +997,13 @@ class _Follow:
         config: AgentConfig = self.runtime.config.agent
         finished: FinishArgs | None = self.quiet.finished
         if finished is None:
-            record.restating = ()
+            record.restating = NOTHING_RESTATED
         else:
             # The replies the finish restates, as Dot's own loop reads them (item 620): the finish takes the replies
             # told to finish before it, and one sent back is a new start for them (item 3503).
-            record.restating = restating_at_finish(record.noted, record.said, finished.answer)
+            record.restating = restating_of_run(self.agent, record.noted, record.said, record.beside, finished.answer)
             record.noted = []
+            record.beside = None
         uncalled: RunOutcome | SendBack | None = _uncalled_finish(
             finished, record.used_tools, record.nudges, config.finish_nudges, self.last_text
         )
@@ -1138,6 +1142,8 @@ class _Follow:
         if self.record is not None and shown.strip():
             # The words the step shows, which the run's end may name as restated by its finish (item 3503).
             self.record.said = (self.steps, shown.strip())
+        if self.record is not None and FINISH_TOOL in step.tools:
+            self.record.beside = (self.steps, shown.strip()) if shown.strip() else None
         known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
         await self.emit(
             "assistant",
@@ -1690,7 +1696,7 @@ def _outcome(follow: _Follow, answer: str, run: RunRecord, finished: FinishArgs 
         cut: str = f"{PREFIX_CUT_SHORT} and the run did not finish (the last one ended with '{follow.finish}')."
         return RunOutcome(status="failed", result=cut, needs="")
     settled: RunOutcome | None = None if follow.record is None else follow.record.settled
-    restating: tuple[tuple[int, str], ...] = () if follow.record is None else follow.record.restating
+    restating: Restating = NOTHING_RESTATED if follow.record is None else follow.record.restating
     closing: str = finished.answer if finished is not None else answer
     said: str = (
         settled.result if settled is not None else closing

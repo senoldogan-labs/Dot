@@ -14,10 +14,18 @@ names and the words that carry it, and a line the answer left out shares next to
 word that turns a line's sense ("not", "değil") of the reply is in the answer too (a digit after a mark is a number, one
 in a name's letters a word): an answer that lost one says another thing, and the reply stays, as the comparison of words
 keeps such a reply (item 569). A Turkish verb made negative by its ending (bitmedi) is a word of its own, which the
-share of words weighs like any other."""
+share of words weighs like any other.
+
+A reply the answer says again in another language shares no words with it (item 3950: the owner asked in Turkish what a
+photo shows, the model described it in English and then wrote the same in Turkish through ``finish``, and the chat
+showed both). Such a reply is restated by :func:`translated`, for the replies that can only be the answer written first:
+one the run was told to finish after with nothing done since, or the words beside the finish itself."""
 
 import re
+from collections.abc import Sequence
+from dataclasses import dataclass
 
+from dotagent.agent.languages import Spoken, message_language, told_language
 from dotagent.store.endings import GOAL_CHECK_MARK
 
 # The words of a line: letters and digits with the marks that hold inside a word or a number (16:17, %81, 2.6, +178,
@@ -43,6 +51,46 @@ _NOT: frozenset[str] = frozenset(
 )  # fmt: skip
 # The share of a line's words that the answer must hold for the line to be in it.
 _HELD: float = 0.5
+# A message that asks for words in another language: what the run wrote in it may be what was asked for, not the answer
+# written first. A Turkish İ matches i here.
+_ASKS_ANOTHER_LANGUAGE: re.Pattern[str] = re.compile(
+    r"ingilizce|türkçe|fince|çevir|tercüme|english|turkish|finnish|translat|englanni|suome|turkiksi|käännä",
+    re.IGNORECASE,
+)
+# A message that asks for a text to somebody: what the run wrote may be that text, and the answer only words about it.
+_ASKS_FOR_A_TEXT: re.Pattern[str] = re.compile(
+    r"mail|mektup|mesaj|cevap|cevab|yanıt|taslak|tasla[ğg]|letter|\breply|\banswer|message|\bdraft|viesti|vasta|kirje",
+    re.IGNORECASE,
+)
+# A figure with the marks inside it, which languages write differently (2.6 and 2,6).
+_FIGURE: re.Pattern[str] = re.compile(r"\d+(?:[.,:]\d+)*")
+# How long a translation is beside its original, at least and at most: a text about the other one is seldom so close.
+_TRANSLATED_LENGTH: tuple[float, float] = (0.7, 1.5)
+_SENTENCE_END: re.Pattern[str] = re.compile(r"[.!?]+(?=\s|$)|\n+")
+# An answer that speaks of a text beside it, which is then not that text said again.
+_SPEAKS_OF_ANOTHER: re.Pattern[str] = re.compile(
+    r"yukarı|üstte|tasla[kğ]|\babove\b|\bdraft|\byllä|luonno",
+    re.IGNORECASE,
+)
+# A letter the run wrote for somebody else: its greeting or its subject opens a line.
+_LETTER: re.Pattern[str] = re.compile(
+    r"^\W*(?:hi|hello|hey|dear|subject|merhaba|sayın|selam|konu|hei|moi|hyvä|aihe)\b[^\n]*[,:!]",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+@dataclass(frozen=True)
+class Restating:
+    """The replies a run's answer may restate, each by its step, and what judging them needs: ``repeated``, compared
+    with the answer word by word; ``translatable``, which the answer may also say again in another language; and
+    ``asked``, the owner's messages to the run, oldest first."""
+
+    repeated: tuple[tuple[int, str], ...]
+    translatable: tuple[tuple[int, str], ...]
+    asked: tuple[str, ...]
+
+
+NOTHING_RESTATED: Restating = Restating(repeated=(), translatable=(), asked=())
 
 
 def _tokens(text: str) -> list[str]:
@@ -130,6 +178,48 @@ def missing_lines(reply: str, answer: str) -> tuple[str, ...]:
         for index, line in enumerate(lines)
         if lost[index] and not (line.rstrip().endswith(":") and not any(lost[index + 1 : index + 2]))
     )
+
+
+def other_language(reply: str, answer: str) -> bool:
+    """Whether ``reply`` and ``answer`` are written in two languages, each told for certain."""
+    replied: Spoken | None = told_language(reply)
+    answered: Spoken | None = told_language(answer)
+    return replied is not None and answered is not None and replied != answered
+
+
+def _figures(text: str) -> set[str]:
+    return {"".join(c for c in figure if c.isdigit()) for figure in _FIGURE.findall(text)}
+
+
+def _sentences(text: str) -> int:
+    """How many sentences and lines of at least two words ``text`` has."""
+    return sum(len(_WORD.findall(part)) > 1 for part in _SENTENCE_END.split(text))
+
+
+def _shaped_alike(reply: str, answer: str) -> bool:
+    """Whether ``answer`` can be ``reply`` in other words by its shape: about as long, and with no fewer sentences, so
+    that one the answer left out keeps the reply."""
+    shortest, longest = _TRANSLATED_LENGTH
+    size: float = len(answer.strip()) / max(1, len(reply.strip()))
+    return shortest <= size <= longest and _sentences(answer) >= _sentences(reply)
+
+
+def translated(reply: str, answer: str, asked: Sequence[str]) -> bool:
+    """Whether ``answer`` says ``reply`` again in the owner's language (item 3950): the two are in different languages,
+    each told for certain; the answer is in the language of the newest message of ``asked`` whose language can be told,
+    when one can; it is shaped like the reply (:func:`_shaped_alike`) and holds every figure of it; the reply is no
+    letter and the answer speaks of no text beside it; and no message asked for words in another language or for a text
+    to somebody. A pair this does not settle shows both: twice the same is better than a text lost."""
+    if not _shaped_alike(reply, answer) or not other_language(reply, answer):
+        return False
+    if _LETTER.search(reply) or _SPEAKS_OF_ANOTHER.search(answer):
+        return False
+    if any(_ASKS_ANOTHER_LANGUAGE.search(message) or _ASKS_FOR_A_TEXT.search(message) for message in asked):
+        return False
+    told: list[Spoken] = [language for message in asked if (language := message_language(message)) is not None]
+    if told and told[-1] != told_language(answer):
+        return False
+    return _figures(reply) <= _figures(answer)
 
 
 def answer_words(result: str) -> str:
