@@ -948,7 +948,10 @@ the run wait. An open card has one heading: an approval,
 secret or hand-off titles itself in the card, never again in the dock's head, and a question shows its title there.
 While the card is open the waiting words stay back in the header, the chat's live line and the capsule's clock;
 folding the dock brings them back. A question that comes while you write waits folded in one line over the box, with
-**Answer** to open it, so your words and the keyboard stay (item 3645). **Stop** in the dock and **Stop** over an empty
+**Answer** to open it, so your words and the keyboard stay (item 3645). While one step alone waits, writing just
+**evet** or **yes** in the box allows it once, as the button does (item 3620). A payment, a login, a secret and a
+change of Dot's own files take a tap, and so does a card you have not had open; with a question open too, the word is
+sent as a message. **Stop** in the dock and **Stop** over an empty
 composer box both say in their VoiceOver hint that they stop the whole task.
 
 Once a run ended, the pictures it made (`generate_image`, its helpers' too in Dot Next and on the web run's own page;

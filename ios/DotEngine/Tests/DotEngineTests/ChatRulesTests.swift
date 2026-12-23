@@ -41,6 +41,27 @@ final class ChatRulesTests: XCTestCase {
         XCTAssertEqual(entries.map(\.ask.fromHelper), [false, false, true])
     }
 
+    func testAYesAllowsTheOneStepTheOwnerSawAndNothingElse() {
+        func entries(_ asks: ApprovalRecord...) -> [DockEntry] {
+            dockEntries(asks: asks, chatRuns: ["run_a"], outbox: [], online: true, local: [:], shown: [], decided: [:], answeredHere: [])
+        }
+        let one: [DockEntry] = entries(record("apr_a", at: 1))
+        for yes in ["evet", "Evet.", " EVET! ", "yes"] {
+            XCTAssertEqual(approvedByWords(yes, entries: one, seen: ["apr_a"])?.id, "apr_a", yes)
+        }
+        for other in ["evet ama önce sor", "hayır", "", "ok"] { XCTAssertNil(approvedByWords(other, entries: one, seen: ["apr_a"]), other) }
+        XCTAssertNil(approvedByWords("evet", entries: one, seen: []), "it came folded, under the words")
+        XCTAssertNil(approvedByWords("evet", entries: entries(record("apr_a", at: 1), record("apr_b", at: 2)), seen: ["apr_a", "apr_b"]))
+        let question: ApprovalRecord = record("apr_q", at: 2, severity: "question", args: ["question": .string("Go on?"), "mid_run": .bool(true)])
+        XCTAssertNil(approvedByWords("evet", entries: entries(record("apr_a", at: 1), question), seen: ["apr_a", "apr_q"]), "it may answer the question")
+        for flag in ["financial", "credential", "vault_fill", "self_change"] {
+            let asked: [DockEntry] = entries(record("apr_a", at: 1, args: ["flags": .array([.string(flag)])]))
+            XCTAssertNil(approvedByWords("evet", entries: asked, seen: ["apr_a"]), flag)
+        }
+        XCTAssertNil(approvedByWords("evet", entries: entries(record("apr_a", at: 1, kept: 9)), seen: ["apr_a"]))
+        XCTAssertNil(approvedByWords("evet", entries: [DockEntry(ask: one[0].ask, phase: .submitting)], seen: ["apr_a"]))
+    }
+
     func testTheLiveBannerNamesTheNewestAskThatWaitsOnTheOwner() {
         let asks: [ApprovalRecord] = [
             record("apr_a", at: 1, summary: "Run the tests"),

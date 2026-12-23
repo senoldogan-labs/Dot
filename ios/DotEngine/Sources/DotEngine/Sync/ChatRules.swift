@@ -286,6 +286,18 @@ public func dockedEntries(_ entries: [DockEntry]) -> [DockEntry] {
     entries.filter { !$0.ask.choiceCard }
 }
 
+/// The step that `typed` allows once, when it is a bare yes and one card alone waits for it (item 3620); nil for a message
+/// to send. `entries` are every card of the chat, the choice cards too: a yes beside a question may be its answer. `seen`
+/// are the cards that stood open before the owner: one that came folded under a half-written message was not what they
+/// said yes to. A payment, a secret, a login and Dot's own files, and a step kept from before, take a tap. Pure.
+public func approvedByWords(_ typed: String, entries: [DockEntry], seen: Set<String>) -> Ask? {
+    let word: String = typed.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased()
+    let waiting: [DockEntry] = entries.filter(\.phase.answerable)
+    guard word == "evet" || word == "yes", waiting.count == 1, let ask = waiting.first?.ask else { return nil }
+    let allows: Bool = ask.kind == .approval && !ask.kept && ask.flags.allSatisfy { !neverRemembered.contains($0) }
+    return allows && seen.contains(ask.id) ? ask : nil
+}
+
 /// What the banner over the live screen says (item 2936): the newest ask that waits on the owner, its one line, and how
 /// many more wait behind it.
 public struct LiveBanner: Sendable, Equatable {

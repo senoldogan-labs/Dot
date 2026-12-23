@@ -13,6 +13,8 @@ struct AskDockActions {
     let giveSecret: (_ ask: Ask, _ value: String) -> Void
     /// Sends every field of a card of several secrets together (item 2040), in the card's order.
     let giveSecrets: (_ ask: Ask, _ answers: [(name: String, value: String)]) -> Void
+    /// An ask stands open before the owner, the one shown of those the dock holds (item 3620: a typed yes may answer it).
+    let showed: (_ id: String) -> Void
     /// Lets an ask that ended elsewhere go.
     let dismiss: (_ id: String) -> Void
     /// Stops the run at work; `nil` when nothing can be stopped.
@@ -131,6 +133,9 @@ struct AskDock: View {
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: folded)
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: index)
         .onChange(of: entries.indices.contains(index) ? entries[index].id : nil) { scroll.scrollTo(edge: .top) }
+        .onChange(of: !folded && entries.indices.contains(index) ? entries[index].id : nil, initial: true) { _, id in
+            if let id { actions.showed(id) }
+        }
         .onChange(of: entries.map(\.id)) { old, new in
             // A new ask unfolds the dock: something new to answer. The one being read stays the one shown.
             if unfoldsForNew, new.count > old.count, Set(new).subtracting(old).isEmpty == false { folded = false }
