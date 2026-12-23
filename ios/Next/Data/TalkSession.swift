@@ -620,6 +620,9 @@ final class TalkSession {
         showDot.stop(.callEnded)
         let wasLive: Bool = phase == .live
         if wasLive { report(.ended, why: why) }
+        // A call on this iPhone has no line of the Mac's: one left from a Gemini call before it answered a change of the
+        // pace with an error, and was told of a call it did not carry (item 3961).
+        api = nil
         go += 1
         phoneCall?.close()
         phoneCall = nil

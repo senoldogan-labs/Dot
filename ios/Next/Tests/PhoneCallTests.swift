@@ -78,6 +78,19 @@ final class PhoneCallTests: XCTestCase {
         try await call.until("the turn is sent, then the answer is said") { $0.sent == ["Bir de postaya bak"] && $0.said == ["Hava açık."] }
     }
 
+    /// The caption of a long answer stays while it is spoken: "The rest is in the chat." waits behind it (item 3961).
+    @MainActor func testTheCaptionIsWhatIsBeingSpoken() async throws {
+        let call: Rig = try Rig(hears: "Haberleri oku")
+        defer { call.end() }
+        try await call.until("the turn is sent") { $0.sent == ["Haberleri oku"] }
+        let long: String = String(repeating: "Bugün hava açık ve ılık geçiyor. ", count: 40)
+        call.call.chatChanged(ChatPicture(current: true, answers: [FinishedAnswer(key: "a", markdown: long, ended: 5)], asks: [], newest: 5), working: false)
+        try await call.until("the answer is spoken") { !$0.said.isEmpty }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(call.said.count, 1)
+        XCTAssertTrue(call.said[0].hasPrefix("Bugün hava açık"))
+    }
+
     @MainActor func testWordsSaidBeforeMuteAreSent() async throws {
         let call: Rig = try Rig(hears: "Yarın hava nasıl")
         defer { call.end() }
