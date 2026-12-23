@@ -38,11 +38,15 @@ _LEDGER_TOUCHED: int = 60
 # (:data:`dotagent.tools.recall.RECALL_TOOL`, named here to keep this module pure).
 _LEDGER_NAMED: int = 60
 _RECALL: str = "recall"
-_LEDGER_INSTRUCTIONS: int = 20
-_PINNED_INSTRUCTION_CHARS: int = 600
+_LEDGER_INSTRUCTIONS: int = 60
+# The owner's words (the task and what they said since) take up to this share of a note's pinned part, whole while they
+# fit; the longest are shortened first, none under _LEAST_QUOTED_CHARS: past that the oldest are left out and counted.
+_OWNER_SHARE: float = 0.75
+_LEAST_QUOTED_CHARS: int = 600
+# What a reminder has for them, which stands beside a conversation that still holds the newest of them.
+_REMINDER_OWNER_CHARS: int = 12_000
 _ACTION_ARGS_CHARS: int = 160
 _ACTION_RESULT_CHARS: int = 160
-_PINNED_TEXT_CHARS: int = 4000
 _REMINDER_ACTIONS: int = 5
 _IDENTIFIERS_SHOWN: int = 12
 # A command a summary may carry: it is written out of what tools returned, where a page, a mail or a file can put one,
@@ -281,6 +285,14 @@ def missing_sections(summary: str) -> tuple[str, ...]:
     return tuple(section for section, heading in _HEADINGS if heading.search(summary) is None)
 
 
+def says_nothing(summary: str) -> bool:
+    """Whether ``summary`` is its headings alone, or no words at all: every section stands and none says a thing."""
+    left: str = summary
+    for _, heading in _HEADINGS:
+        left = heading.sub("", left)
+    return re.search(r"\w", left) is None
+
+
 def with_empty_sections(summary: str, missing: Sequence[str]) -> str:
     """``summary`` with an empty heading for each section of ``missing`` (review O9): a summary that still lacks one
     after it was asked for again keeps every heading the steps after it read, empty where it said nothing."""
@@ -340,7 +352,7 @@ def check_continuity(summary: str, reference: str, ledger: RunLedger, home: str)
         )
     )
     return ContinuityCheck(
-        ok=bool(summary.strip()) and not missing and not unverified,
+        ok=not says_nothing(summary) and not missing and not unverified,
         missing_sections=missing,
         unverified=unverified,
         summary_chars=len(summary),
@@ -361,31 +373,64 @@ def _action_line(action: LedgerAction) -> str:
     return f"- {action.tool} {action.args} → {outcome}: {action.result}"
 
 
-def _instruction_window(ledger: RunLedger) -> list[str]:
+def _longest_quoted(lengths: Sequence[int], room: int) -> int:
+    """How long a quote may be for texts of ``lengths`` characters to fit together in ``room``: the short ones stand
+    whole and the long ones share what they leave."""
+    left: int = room
+    for index, length in enumerate(sorted(lengths)):
+        share: int = left // (len(lengths) - index)
+        if length > share:
+            return share
+        left -= length
+    return max(lengths)
+
+
+class _OwnerWords(FrozenModel):
+    """What a note quotes of the owner: each text at most ``longest`` characters, and the instructions it lists."""
+
+    longest: int
+    instructions: tuple[str, ...]
+
+
+def _owner_words(ledger: RunLedger, room: int) -> _OwnerWords:
+    """The owner's words that fit in ``room`` characters. The task and the newest instruction always stand."""
+    kept: tuple[str, ...] = ledger.instructions
+    longest: int = _longest_quoted([len(ledger.goal), *map(len, kept)], room)
+    while longest < _LEAST_QUOTED_CHARS and len(kept) > 1 and max(map(len, (ledger.goal, *kept))) > longest:
+        kept = kept[1:]
+        longest = _longest_quoted([len(ledger.goal), *map(len, kept)], room)
+    return _OwnerWords(longest=max(longest, _LEAST_QUOTED_CHARS), instructions=kept)
+
+
+def _instruction_window(ledger: RunLedger, words: _OwnerWords) -> list[str]:
     if not ledger.instructions:
         return []
     lines: list[str] = [
         "## What the user told you during this run (oldest first; later corrections and cancellations take precedence)"
     ]
     earlier: int | None = ledger.earlier_instructions
+    unlisted: int = len(ledger.instructions) - len(words.instructions)
     if earlier is None:
         lines.append("Earlier instruction count unknown: the saved window was full.")
-    elif earlier:
+    earlier = (earlier or 0) + unlisted
+    if earlier:
         noun: str = "instruction" if earlier == 1 else "instructions"
         lines.append(f"{earlier} earlier {noun} not listed.")
-    for text in ledger.instructions:
-        excerpt: str = "[excerpt] " if len(text) > _PINNED_INSTRUCTION_CHARS else ""
-        lines.append(f"- {excerpt}{truncate_middle(text, _PINNED_INSTRUCTION_CHARS)}")
+    for text in words.instructions:
+        excerpt: str = "[excerpt] " if len(text) > words.longest else ""
+        lines.append(f"- {excerpt}{truncate_middle(text, words.longest)}")
     return lines
 
 
-def _task_sections(ledger: RunLedger, plan: PlanPayload) -> list[str]:
-    """The task and steering words (flagging every shortened window), followed by the plan with its targets."""
-    quote: str = "excerpt" if len(ledger.goal) > _PINNED_TEXT_CHARS else "verbatim"
+def _task_sections(ledger: RunLedger, plan: PlanPayload, room: int) -> list[str]:
+    """The task and steering words in about ``room`` characters (flagging every shortened window), followed by the plan
+    with its targets."""
+    words: _OwnerWords = _owner_words(ledger, room)
+    quote: str = "excerpt" if len(ledger.goal) > words.longest else "verbatim"
     sections: list[str] = [
         f"## Task (the user's words, {quote})",
-        truncate_middle(ledger.goal, _PINNED_TEXT_CHARS),
-        *_instruction_window(ledger),
+        truncate_middle(ledger.goal, words.longest),
+        *_instruction_window(ledger, words),
     ]
     if plan.steps:
         sections.append("## Your plan as last recorded")
@@ -429,11 +474,12 @@ def render_pinned(ledger: RunLedger, plan: PlanPayload, max_chars: int) -> str:
     """The facts of the ledger as the model reads them in a continuity note, in about ``max_chars`` characters (the
     headings of the lists come on top).
 
-    The task and newest owner instructions (with excerpts and missing history marked) are pinned before the plan.
+    The task and the owner's instructions are pinned before the plan, whole while they fit in ``_OWNER_SHARE`` of the
+    room, with excerpts and missing history marked.
     Of the files, addresses, ids and tool actions, the newest that fit are listed (files and addresses take up to a
     third of the room left); the headings say how many are not, those that fell out of the ledger included.
     """
-    sections: list[str] = _task_sections(ledger, plan)
+    sections: list[str] = _task_sections(ledger, plan, round(max_chars * _OWNER_SHARE))
     room: int = max_chars - len("\n".join(sections))
     paths: list[str] = [f"- {item}" for item in ledger.touched]
     touched: list[str] = _newest_fitting(paths, room // 3)
@@ -466,7 +512,7 @@ def reminder_note(ledger: RunLedger, plan: PlanPayload) -> str:
     owner instructions, the plan and the newest actions. It asks for nothing new."""
     sections: list[str] = [
         "[system note] Reminder, nothing new is asked: keep working on the same task.",
-        *_task_sections(ledger, plan),
+        *_task_sections(ledger, plan, _REMINDER_OWNER_CHARS),
     ]
     if ledger.actions:
         sections.append("## Your newest tool actions (oldest first)")
