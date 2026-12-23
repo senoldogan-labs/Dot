@@ -128,11 +128,13 @@ async def _changed(frames: AsyncIterator[Frame], thread_id: str) -> dict[str, ob
 
 async def _changed_after(frames: AsyncIterator[Frame], thread_id: str, revision: int) -> dict[str, object]:
     """The data of the first ``thread_changed`` of the chat past ``revision``. The daemon looks for moved chats once a
-    beat, so a stream just opened may first hear of a change the chat's view already held (item 3956)."""
-    while True:
-        change: dict[str, object] = await _changed(frames, thread_id)
-        if int(change["revision"]) > revision:  # type: ignore[call-overload]  # JSON
-            return change
+    beat, so a stream just opened may first hear of a change the chat's view already held (item 3956). One wait covers
+    them all: a daemon that told the same old change for ever would fail the test, not hold it up (item 3960)."""
+    async with asyncio.timeout(_WAIT_S):
+        while True:
+            change: dict[str, object] = await _changed(frames, thread_id)
+            if int(change["revision"]) > revision:  # type: ignore[call-overload]  # JSON
+                return change
 
 
 def _rename_elsewhere(database: Path, thread_id: str) -> None:
