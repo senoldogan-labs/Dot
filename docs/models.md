@@ -424,9 +424,12 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
 - **OpenCode** (Zen's free models, item 283): a free model of OpenCode Zen (Big Pickle, Nemotron, Step, Space Bunny and
   the others the day's list has) answers OpenCode's own agent only, so a run on one goes to that agent whole. It needs
   no key and the `opencode` program of OpenCode 2, 2.6.4 or newer (`npm install -g @opencode/cli`; an OpenCode 1 from
-  npm goes first, `npm uninstall -g opencode-ai`). With an older one, or with OpenCode 3, no free model
-  is offered, a run on one fails, and `dotx doctor` and Settings › Maintenance say which version is installed, which is
-  needed and how to update (item 3824). Dot keeps it up to date within 2.x
+  npm goes first, `npm uninstall -g opencode-ai`). When the program `[providers.opencode] command` names cannot be
+  used (it is missing, older, OpenCode 3 or says no version) and a supported one is on your login shell's PATH or where
+  Homebrew or OpenCode's installer puts it, Dot uses that one instead, says so once in its log, and updates and checks
+  that one (item 3949); a supported one you name is always kept, and `DOT_OPENCODE`, when set, is used as it is. With
+  no supported one, no free model is offered, a run on one fails, and `dotx doctor` and Settings › Maintenance say which
+  version is installed, which is needed and how to update (item 3824). Dot keeps it up to date within 2.x
   ([Programs kept up to date](daemon.md#programs-kept-up-to-date)). Dot starts `opencode serve` on a free
   loopback port behind a password the server makes and prints to Dot alone, so no other program reads it from the
   server's environment, when a run needs it (about 2 s), starts it afresh once when it has not

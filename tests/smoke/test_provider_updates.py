@@ -15,6 +15,7 @@ import httpx
 import pytest
 
 from dotagent.config import AppConfig, load_default_config
+from dotagent.opencode import server
 from dotagent.updates.service import UpdateOutcome, check_all, due, install_due
 from dotagent.updates.state import UpdatesState
 
@@ -122,6 +123,8 @@ def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
     configuration that names them."""
     monkeypatch.delenv("DOT_CLAUDE", raising=False)
     monkeypatch.delenv("DOT_OPENCODE", raising=False)
+    # A stand-in that crashes must not send Dot looking for the OpenCode this Mac itself has (item 3949).
+    monkeypatch.setattr(server, "_PLACES", ())
     tools: Path = tmp_path / "tools"
     _executable(tools / "npm", _NPM)
     _executable(tools / "cargo", _CARGO)

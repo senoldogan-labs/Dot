@@ -37,6 +37,7 @@ import time
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import IO
 
@@ -54,7 +55,7 @@ from dotagent.core.errors import (
 from dotagent.core.files import write_whole
 from dotagent.core.jsonutil import parse_json_object, parse_json_value
 from dotagent.core.logs import get_logger
-from dotagent.core.paths import log_dir, opencode_command, opencode_dir
+from dotagent.core.paths import log_dir, opencode_command, opencode_dir, opencode_override
 from dotagent.core.text import stream_lines
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.types import Effort
@@ -81,6 +82,8 @@ _UPDATE_HINT: str = (
 # The provider of OpenCode's own catalog that serves Zen's models, free ones among them.
 ZEN_PROVIDER: str = "opencode"
 _USER: str = "opencode"
+# The name of the program itself, looked for when the configured command names one Dot cannot work with.
+_PROGRAM: str = "opencode"
 # What a server that was given no password prints once it listens: the line with the one it made.
 _PASSWORD_LINE: bytes = b"server password "
 _OUTPUT_CHUNK: int = 65536
@@ -424,6 +427,68 @@ async def program_version(program: Path, login_env: Mapping[str, str], timeout_s
     return out.decode("utf-8", errors="replace")
 
 
+def _other_programs(login_path: str) -> tuple[Path, ...]:
+    """Every ``opencode`` on the login shell's PATH and in the usual places, in that order. A relative folder of the
+    PATH is left out: it would be read against the daemon's own folder."""
+    folders: tuple[str, ...] = tuple(filter(os.path.isabs, (*login_path.split(os.pathsep), *_PLACES)))
+    found: tuple[str | None, ...] = tuple(shutil.which(_PROGRAM, path=folder) for folder in folders)
+    return tuple(dict.fromkeys(Path(one) for one in found if one is not None))
+
+
+async def _cannot_use(program: Path, login_env: Mapping[str, str], timeout_s: float) -> str | None:
+    """Why Dot cannot work with the OpenCode at ``program``, ``None`` when it can."""
+    try:
+        said: str = await program_version(program, login_env, timeout_s)
+    except OpenCodeError as error:
+        return error.message
+    return refusal(program, said)
+
+
+@cache
+def _tell_instead(configured: str, program: str, why: str) -> None:
+    """Said once for each pair of programs: the server, the updater and the pages all ask."""
+    log.warning("opencode_program_replaced", configured=configured, program=program, why=why)
+
+
+async def resolve_program(configured: str, login_env: Mapping[str, str], timeout_s: float) -> Path | None:
+    """The ``opencode`` program Dot uses, the one answer for the server, the updater, the doctor and the about page
+    (item 3949). It is the one ``configured`` names whenever Dot can work with that one. When it cannot (missing, too
+    old or new, no version) and a supported one is installed elsewhere, that one is used: a configured path to an old
+    copy left behind stopped every run although a good copy stood beside it. With no supported copy it is the named one
+    again, so that the refusal says what is wrong with what was configured. ``DOT_OPENCODE`` is kept as it is."""
+    login_path: str = login_env.get("PATH", "")
+    command: str = opencode_command(configured)
+    named: Path | None = await asyncio.to_thread(find_program, command, login_path)
+    if opencode_override() is not None:
+        return named
+    why: str | None = "it is not installed" if named is None else await _cannot_use(named, login_env, timeout_s)
+    if why is None:
+        return named
+    for other in await asyncio.to_thread(_other_programs, login_path):
+        if other != named and await _cannot_use(other, login_env, timeout_s) is None:
+            _tell_instead(command, str(other), why)
+            return other
+    return named
+
+
+def _stamp(program: Path | None) -> tuple[str, int] | None:
+    """A program file as it stands, ``None`` without one: a changed file is asked for its version again."""
+    if program is None:
+        return None
+    try:
+        return str(program), os.stat(program).st_mtime_ns
+    except FileNotFoundError:
+        return None
+
+
+@dataclass(frozen=True)
+class _Checked:
+    """The program whose version was found good, and how it and the configured one stood then."""
+
+    program: Path
+    stamps: tuple[tuple[str, int] | None, tuple[str, int] | None]
+
+
 def _located(directory: Path) -> dict[str, str]:
     return {"location[directory]": str(directory)}
 
@@ -443,11 +508,7 @@ class OpenCodeServer:
         self._holds: int = 0
         self._last_used: float = time.monotonic()
         self._watch: asyncio.Task[None] | None = None
-        # The program file, as it stood, whose version was found good: a changed file is asked again.
-        self._checked: tuple[str, int] | None = None
-
-    def program(self) -> Path | None:
-        return find_program(opencode_command(self._config.command), self._login_env.get("PATH", ""))
+        self._checked: _Checked | None = None
 
     def confined(self, sandbox: tuple[str, ...]) -> "OpenCodeServer":
         """The server of a run whose commands start with ``sandbox`` (:attr:`dotagent.policy.sandbox.Sandbox.commands`):
@@ -466,18 +527,22 @@ class OpenCodeServer:
 
     async def _usable_program(self) -> Path:
         """The installed program, once Dot can work with it: :class:`OpenCodeMissing` without one,
-        :class:`OpenCodeUnsupported` for one that is too old (item 3824)."""
-        program: Path | None = self.program()
+        :class:`OpenCodeUnsupported` for one that is too old (item 3824). Which one it is comes from
+        :func:`resolve_program`, asked again when the configured file or the chosen one changed."""
+        command: str = opencode_command(self._config.command)
+        named: Path | None = await asyncio.to_thread(find_program, command, self._login_env.get("PATH", ""))
+        kept: _Checked | None = self._checked
+        if kept is not None and kept.stamps == (_stamp(named), _stamp(kept.program)):
+            return kept.program
+        timeout_s: float = self._config.start_timeout_s
+        program: Path | None = await resolve_program(self._config.command, self._login_env, timeout_s)
         if program is None:
-            raise OpenCodeMissing(NOT_INSTALLED, {"command": opencode_command(self._config.command)})
-        status: os.stat_result = await asyncio.to_thread(os.stat, program)
-        seen: tuple[str, int] = (str(program), status.st_mtime_ns)
-        if self._checked != seen:
-            said: str = await program_version(program, self._login_env, self._config.start_timeout_s)
-            refused: str | None = refusal(program, said)
-            if refused is not None:
-                raise OpenCodeUnsupported(refused, {"program": str(program), "needed": shown(MIN_VERSION)})
-            self._checked = seen
+            raise OpenCodeMissing(NOT_INSTALLED, {"command": command})
+        said: str = await program_version(program, self._login_env, timeout_s)
+        refused: str | None = refusal(program, said)
+        if refused is not None:
+            raise OpenCodeUnsupported(refused, {"program": str(program), "needed": shown(MIN_VERSION)})
+        self._checked = _Checked(program, (_stamp(named), _stamp(program)))
         return program
 
     async def _start(self) -> _Live:
