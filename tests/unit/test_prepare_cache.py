@@ -40,3 +40,14 @@ def test_called_workflows_save_no_cache_in_pull_requests() -> None:
     zizmor = yaml.safe_load((root / ".github" / "workflows" / "zizmor.yml").read_text(encoding="utf-8"))
     (zizmor_uv,) = [step for step in zizmor["jobs"]["zizmor"]["steps"] if _uses(step) == "astral-sh/setup-uv"]
     assert zizmor_uv["with"]["save-cache"] == "${{ " + _OUTSIDE_PRS + " }}"
+
+
+def test_a_run_of_main_keeps_the_environment_the_macos_smoke_tests_of_a_pull_request_restore() -> None:
+    folder = _ACTION.parents[3] / ".github" / "workflows"
+    keeper = yaml.safe_load((folder / "intel-cache.yml").read_text(encoding="utf-8"))
+    smoke = yaml.safe_load((folder / "smoke-macos.yml").read_text(encoding="utf-8"))
+    machine: str = keeper["jobs"]["environment"]["runs-on"]
+    assert f"'pull_request' && '{machine}'" in smoke["jobs"]["smoke"]["runs-on"]
+    on: dict[str, dict[str, list[str]]] = keeper[True]  # YAML 1.1 reads `on` as true.
+    assert "pull_request" not in on
+    assert {"uv.lock", "pyproject.toml"} <= set(on["push"]["paths"])

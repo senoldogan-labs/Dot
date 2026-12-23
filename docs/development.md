@@ -79,7 +79,9 @@ A guard that fails says what to do; its message is the rule. What no check holds
   scripted model. `smoke-macos.yml` runs all the offline smoke tests (where a break only macOS shows in a
   portable one is seen; its red run opens the fix item "smoke-macos is red on main", its green run closes it). The
   macOS smoke job prepares bundled browsers only for full runs. Pull requests run the native offline selection
-  without downloading browsers, on an Intel Mac of GitHub's (item 3939); the night runs on Apple silicon. Tests that launch a browser carry the `browser` mark and run in `browser.yml`.
+  without downloading browsers, on an Intel Mac of GitHub's (item 3939), whose locked environment `intel-cache.yml`
+  keeps in the Actions cache (item 3945); the night runs on Apple silicon. Tests that launch a browser carry the
+  `browser` mark and run in `browser.yml`.
   The repository variable `DOT_MACS` says whether jobs ask for Dot's own Macs (item 3865). While it is `true`, the
   smoke job, the gate's `engine` job and the iPhone build of a pull request of this repository and the split Settings
   walks ask for one (runner labels `self-hosted, macOS, ARM64, dot-mac`), and so does the gate's first macOS part on
