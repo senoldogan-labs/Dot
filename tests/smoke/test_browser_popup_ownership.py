@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import threading
 import time
+from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -282,6 +283,25 @@ async def test_a_download_a_popup_starts_and_then_closes_itself_is_saved_for_the
     assert _urls(own, "closes") == [f"{site}/"]
 
 
+async def test_a_download_saved_for_a_chat_with_no_tab_left_is_noted_on_its_next_tab(
+    own: BrowserSession, home: Path, site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4017: the tab that opened a self-closing download tab is gone too, so the chat has no tab to note the
+    saved file on; the next tab it opens carries the note, and the run is told."""
+    await own.open_url("alone", f"{site}/", True)
+    _register_late(own, monkeypatch)
+    opener: Page = _tab(own, "alone", 0)
+    await opener.evaluate("() => { window.open('/download-and-close') }")
+    await opener.close()
+    waiting: deque[str] = own._threads["alone"].waiting_notes
+    await _until(lambda: any(note.startswith("download saved to") for note in waiting))
+    assert [path.read_bytes() for path in (home / "downloads").iterdir()] == [_FILE]
+    assert _urls(own, "alone") == []
+    view: PageView = await own.open_url("alone", f"{site}/other", True)
+    assert any(note.startswith("download saved to") for note in view.notes), view.notes
+    assert any("a tab opened and closed itself" in note for note in view.notes), view.notes
+
+
 async def test_a_download_of_a_popup_its_chat_let_go_of_while_it_was_registered_is_cancelled(
     own: BrowserSession, home: Path, site: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -299,6 +319,37 @@ async def test_a_download_of_a_popup_its_chat_let_go_of_while_it_was_registered_
     assert list((home / "downloads").iterdir()) == []
     context: BrowserContext = await own._ensure_context()
     assert f"{site}/download" not in [page.url for page in context.pages]
+
+
+async def test_a_download_of_a_popup_whose_chats_tabs_were_made_clean_while_it_was_registered_is_cancelled(
+    own: BrowserSession, home: Path, site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4017: fresh_for_login makes the chat's tabs clean while its popup is being registered; what the popup
+    began before it was a tab is cancelled, and nothing is in the folder."""
+    await own.open_url("fresh", f"{site}/", True)
+    await own.run_script("fresh", "1", 5.0, True)
+    registering: asyncio.Event = asyncio.Event()
+    let_go: asyncio.Event = asyncio.Event()
+    register: Callable[[Tab], Awaitable[list[Download]]] = own._register
+    calls: int = 0
+
+    async def late(tab: Tab) -> list[Download]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            registering.set()
+            await let_go.wait()
+        return await register(tab)
+
+    monkeypatch.setattr(own, "_register", late)
+    await _tab(own, "fresh", 0).evaluate("() => { window.open('/download') }")
+    await asyncio.wait_for(registering.wait(), _WAIT_S)
+    assert await own.fresh_for_login("fresh", lambda address: True, ["username"]) is not None
+    let_go.set()
+    context: BrowserContext = await own._ensure_context()
+    await _until(lambda: f"{site}/download" not in [page.url for page in context.pages])
+    assert list((home / "downloads").iterdir()) == []
+    assert _urls(own, "fresh") == [f"{site}/"]
 
 
 def _register_late(

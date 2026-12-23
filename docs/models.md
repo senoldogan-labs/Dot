@@ -148,7 +148,11 @@ that step had, on the first standby model that can take it over, the model is to
 switch. The phone shows it as a note of Dot's at the step (item 2317), with the reason in the app's language. The run's
 reasoning level becomes the nearest one the new model offers, the lower of two as near, the cheaper: one rule
 (`choose_effort` in `llm/traits.py`) for a call, a standby model and a schedule's firing (item 1307). A run takes each
-model once at most, in the order of the list, and never goes back to one it left. Whichever way a chat moves to another model, a standby takeover or the owner picking one for the next message, the new model is sent the visible turns, tool calls and results, but not another model's thinking; and a model that cannot see is sent no picture from an earlier turn, only a note where it stood (item 3463). The goal check of a goal-mode run goes down the same list when the main model cannot answer for the same reasons
+model once at most, in the order of the list, and never goes back to one it left. Whichever way a chat moves to another
+model, a standby takeover or the owner picking one for the next message, the new model is sent the visible turns, tool
+calls and results, but not another model's thinking; and a model that cannot see is sent no picture from an earlier
+turn, only a note where it stood (item 3463). The goal check of a goal-mode run goes down the same list when the main
+model cannot answer for the same reasons
 (item 1354), or because its server is down (item 2273: on 2026-11-30 three finished runs ended failed for a check
 model's HTTP 503 with the next model unasked): a run whose work was done no longer ends failed only because the main
 model's quota was spent or its service was down; when no
@@ -253,7 +257,8 @@ connection that breaks meanwhile (a Mac that wakes) is part of that wait. The ti
 ("cannot answer (usage window spent)"), when it asks again and until when. What does not come back by itself is not
 waited for, whatever its provider calls it or the time it names (a gateway may name one on every answer): a month's plan
 (Ollama's "used all included Pro usage" and "reached your monthly usage limit", item 789; its hourly or weekly
-limit is a window, waited for; Anthropic's "reached your API usage limits", item 3964), spent credits, a spend limit, any other quota. A wait still not over when its
+limit is a window, waited for; Anthropic's "reached your API usage limits", item 3964), spent credits, a spend limit,
+any other quota. A wait still not over when its
 time is ends the run with the provider's words. A waiting run keeps its place among `max_concurrent_runs`, as one
 waiting for a model out of reach does, and a stop ends the wait at once.
 

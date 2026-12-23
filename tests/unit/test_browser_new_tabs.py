@@ -9,10 +9,12 @@ from typing import Any, cast
 import pytest
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
+from structlog.testing import capture_logs
 
 from dotagent.browser import pages, session
-from dotagent.browser.pages import _drop_empty, unique_download_path
-from dotagent.browser.session import BrowserSession
+from dotagent.browser.pages import EarlyEvents, Lineage, Tab, ThreadTabs, _drop_empty, unique_download_path
+from dotagent.browser.session import BrowserSession, no_runs_at_work
+from dotagent.config import load_default_config
 from dotagent.core.errors import BrowserError
 
 _MARK: str = "about:blank#dot-mark"
@@ -248,3 +250,210 @@ async def test_a_new_tab_that_is_handed_over_is_returned_and_stays_open(ids: Non
     context: _Context = _Context(page)
     assert await _tab_session()._background_tab(cast(Any, context)) is cast(Any, page)
     assert not _closed(context) and context.listeners == []
+
+
+class _HeldDownload:
+    """A download a self-closing tab began before it was a tab (item 4012)."""
+
+    def __init__(self, page: Page) -> None:
+        self.page: Page = page
+        self.url: str = "https://files.example/held.txt"
+        self.suggested_filename: str = "held.txt"
+        self.saved: asyncio.Event = asyncio.Event()
+        self.cancelled: asyncio.Event = asyncio.Event()
+
+    async def save_as(self, target: Path) -> None:
+        target.write_bytes(b"held")  # noqa: ASYNC240 - a fake download, written at once
+        self.saved.set()
+
+    async def failure(self) -> str | None:
+        return None
+
+    async def cancel(self) -> None:
+        self.cancelled.set()
+
+
+class _ClosedPage:
+    def __init__(self, url: str, closed: bool = True) -> None:
+        self.url: str = url
+        self.closed: bool = closed
+        self.frames: list[Any] = []
+
+    def is_closed(self) -> bool:
+        return self.closed
+
+    def on(self, *args: Any) -> None:
+        return None
+
+    def remove_listener(self, *args: Any) -> None:
+        return None
+
+
+def _closed_page(url: str) -> Page:
+    return cast(Page, _ClosedPage(url))
+
+
+async def test_a_download_saved_for_a_chat_with_no_tab_left_is_noted_on_its_next_tab(tmp_path: Path) -> None:
+    """Item 4017: the opener is gone too, so no open tab can carry the saved file's note; the chat's next tab does."""
+    config = load_default_config()
+    browser: BrowserSession = BrowserSession(config.browser, config.server, tmp_path, tmp_path, no_runs_at_work)
+    thread: ThreadTabs = ThreadTabs()
+    browser._threads["alone"] = thread
+    page: Page = _closed_page("https://files.example/download-and-close")
+
+    async def register(tab: Tab) -> list[Any]:
+        return [_HeldDownload(page)]
+
+    cast(Any, browser)._register = register
+    await browser._take_in(page, Lineage(thread, thread.cleaned), None)
+    while browser._answering:
+        await asyncio.gather(*browser._answering)
+    assert (tmp_path / "held.txt").read_bytes() == b"held"
+    assert thread.tabs == []
+
+    fresh: Page = _page("about:blank", "T-fresh")
+
+    async def context() -> Any:
+        return SimpleNamespace()
+
+    async def new_tab(_context: Any) -> Page:
+        return fresh
+
+    async def register_fresh(tab: Tab) -> list[Any]:
+        return []
+
+    async def no_cap(_thread: ThreadTabs) -> None:
+        return None
+
+    cast(Any, browser)._ensure_context = context
+    cast(Any, browser)._new_tab = new_tab
+    cast(Any, browser)._register = register_fresh
+    cast(Any, browser)._enforce_cap = no_cap
+    tab: Tab = await browser._create_tab(thread)
+    assert any(note.startswith("download saved to") for note in tab.notes), tab.notes
+    assert any("a tab opened and closed itself" in note for note in tab.notes), tab.notes
+
+
+async def test_a_waiting_note_is_not_given_to_an_opener_that_closed_while_its_popup_was_registered(
+    tmp_path: Path,
+) -> None:
+    """Item 4017: nothing reads a closed tab's notes again, so the note goes to the tab that is open."""
+    config = load_default_config()
+    browser: BrowserSession = BrowserSession(config.browser, config.server, tmp_path, tmp_path, no_runs_at_work)
+    opened: _ClosedPage = _ClosedPage("https://files.example/", closed=False)
+    opener: Tab = Tab(page=cast(Page, opened))
+    thread: ThreadTabs = ThreadTabs(tabs=[opener])
+    browser._threads["chat"] = thread
+
+    async def register(tab: Tab) -> list[Any]:
+        opened.closed = True
+        thread.remove(opener)
+        thread.waiting_notes.append("download saved to held.txt")
+        return []
+
+    async def no_cap(_thread: ThreadTabs) -> None:
+        return None
+
+    cast(Any, browser)._register = register
+    cast(Any, browser)._enforce_cap = no_cap
+    popup: Page = cast(Page, _ClosedPage("https://files.example/next", closed=False))
+    await browser._take_in(popup, Lineage(thread, thread.cleaned), opener)
+    assert [tab.page for tab in thread.tabs] == [popup]
+    assert "download saved to held.txt" in thread.tabs[0].notes and opener.notes == []
+
+
+async def test_a_popup_that_names_no_opener_and_closes_at_once_leaves_a_log_line(tmp_path: Path) -> None:
+    """Item 4017: such a popup is no chat's and its held download is dropped; the log says so."""
+    config = load_default_config()
+    browser: BrowserSession = BrowserSession(config.browser, config.server, tmp_path, tmp_path, no_runs_at_work)
+    page: Page = _closed_page("https://files.example/download-and-close")
+    early: EarlyEvents = EarlyEvents(page)
+    await early._hear_download(cast(Any, _HeldDownload(page)))
+    browser._early[page] = early
+    with capture_logs() as logs:
+        await browser._hold_orphan(page, early)
+    assert any(entry["event"] == "browser_unowned_page_closed_itself" for entry in logs), logs
+
+
+async def _setup_fails(browser: BrowserSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The later steps of a tab's setup fail, as a guard that cannot be put up does (item 4017)."""
+
+    async def nothing(*args: Any) -> None:
+        return None
+
+    async def refuse(page: Page) -> None:
+        raise BrowserError("the guard could not be put up", {})
+
+    monkeypatch.setattr(session, "watch_downloads", nothing)
+    monkeypatch.setattr(session, "watch_births", nothing)
+    cast(Any, browser)._guard_hops = refuse
+
+
+async def test_a_held_download_is_saved_when_the_tabs_setup_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4017: setup fails after the early download was held and the page stays open; the file is the chat's
+    all the same, and the error is still raised."""
+    config = load_default_config()
+    browser: BrowserSession = BrowserSession(config.browser, config.server, tmp_path, tmp_path, no_runs_at_work)
+    thread: ThreadTabs = ThreadTabs()
+    browser._threads["setup"] = thread
+    page: Page = cast(Page, _ClosedPage("https://files.example/download", closed=False))
+    download: _HeldDownload = _HeldDownload(page)
+    early: EarlyEvents = EarlyEvents(page)
+    await early._hear_download(cast(Any, download))
+    browser._early[page] = early
+    await _setup_fails(browser, monkeypatch)
+    with pytest.raises(BrowserError, match="guard"):
+        await browser._register(Tab(page=page, lineage=Lineage(thread, thread.cleaned)))
+    await asyncio.wait_for(download.saved.wait(), 5)
+    while browser._answering:
+        await asyncio.gather(*browser._answering)
+    assert (tmp_path / "held.txt").read_bytes() == b"held"
+    assert not download.cancelled.is_set()
+
+
+async def test_a_held_download_is_cancelled_when_setup_fails_for_a_chat_that_let_go(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4017: the same failure, but the chat's tabs were made clean meanwhile; the download is cancelled."""
+    config = load_default_config()
+    browser: BrowserSession = BrowserSession(config.browser, config.server, tmp_path, tmp_path, no_runs_at_work)
+    thread: ThreadTabs = ThreadTabs()
+    browser._threads["setup"] = thread
+    page: Page = cast(Page, _ClosedPage("https://files.example/download", closed=False))
+    download: _HeldDownload = _HeldDownload(page)
+    early: EarlyEvents = EarlyEvents(page)
+    await early._hear_download(cast(Any, download))
+    browser._early[page] = early
+    await _setup_fails(browser, monkeypatch)
+    stale: Lineage = Lineage(thread, thread.cleaned)
+    thread.made_clean()
+    with pytest.raises(BrowserError, match="guard"):
+        await browser._register(Tab(page=page, lineage=stale))
+    await asyncio.wait_for(download.cancelled.wait(), 5)
+    assert list(tmp_path.iterdir()) == []  # noqa: ASYNC240 - the folder a download would land in
+
+
+async def test_tabs_made_clean_while_a_download_is_held_cancel_it(tmp_path: Path) -> None:
+    """Item 4017: fresh_for_login makes the chat's tabs clean while its popup is being registered; what the popup
+    began is cancelled, and nothing is in the folder."""
+    config = load_default_config()
+    browser: BrowserSession = BrowserSession(config.browser, config.server, tmp_path, tmp_path, no_runs_at_work)
+    thread: ThreadTabs = ThreadTabs()
+    browser._threads["clean"] = thread
+    page: Page = cast(Page, _ClosedPage("https://files.example/download", closed=False))
+    download: _HeldDownload = _HeldDownload(page)
+
+    async def register(tab: Tab) -> list[Any]:
+        browser._made_clean(thread)
+        return [download]
+
+    async def close_let_go(_page: Page) -> None:
+        return None
+
+    cast(Any, browser)._register = register
+    cast(Any, browser)._close_let_go = close_let_go
+    await browser._take_in(page, Lineage(thread, thread.cleaned), None)
+    await asyncio.wait_for(download.cancelled.wait(), 5)
+    assert list(tmp_path.iterdir()) == []  # noqa: ASYNC240 - the folder a download would land in

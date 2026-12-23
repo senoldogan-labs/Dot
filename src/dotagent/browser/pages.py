@@ -135,6 +135,9 @@ class ThreadTabs:
     # Chrome quit or crashed under tabs the thread held (item 1297): every one of them, and the refs the run took from
     # them, are gone. The first browser call afterwards says so instead of working in a new blank tab.
     tabs_lost: bool = False
+    # What a run is to be told on the thread's next tab, since it has none now, newest last (item 4017): a tab that
+    # closed itself had begun a download, which is saved though the tab that opened it is gone too.
+    waiting_notes: deque[str] = field(default_factory=lambda: deque(maxlen=_MAX_NOTES))
     # When the last tab of the thread went away without Dot closing it (its page, or Chrome): Chrome's crash closes the
     # pages one by one before it tells the context is gone, so a thread left with no tab a moment before that was
     # emptied by it (``monotonic`` time, 0 when never).
