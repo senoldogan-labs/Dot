@@ -33,9 +33,6 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
   once each passed the limit before any was counted (item 2054's review).
 - `tests/smoke/test_phone_keys.py::test_a_check_that_began_before_a_change_records_nothing` — a check of the old key that
   ended after a new key was saved showed its verdict against the new one (item 2054's security review).
-- `tests/smoke/test_browser_tabs_tidy.py::test_the_end_of_a_run_leaves_the_tab_the_owner_is_showing_a_task_in` — a run's
-  end closed every tab of its chat, the one the owner was recording a task in too, and lost the steps shown (item 2152's
-  review).
 - `tests/unit/test_peers.py::test_the_tabs_of_a_chat_with_a_run_at_work_outlive_their_idle_time` — a tab a run kept for
   the owner longer than `tab_idle_s` was closed at `tab_idle_s`: its own time now holds it (item 2152's review).
 - `tests/unit/test_owner_sources.py::test_every_list_of_the_owners_sources_names_the_spoken_message_beside_the_typed_one` — a
@@ -205,11 +202,6 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
 
 - `tests/unit/test_custom_providers.py::test_a_custom_model_stands_in_the_standby_and_helper_roster_by_its_own_key` — a
   custom provider's model in `[models] standby` or `helpers` raised "unknown provider" in the roster (item 1949).
-- `tests/smoke/test_custom_providers.py::test_the_api_refuses_a_header_that_carries_a_key_and_a_built_in_name` — a
-  table that stopped taking a key and took it again at a new address sent the key saved for the old one there, through
-  Save and Test (item 1949's security review), and a key under that name in the environment was attached to an address
-  by Save (its second pre-push review), and a Keychain item under that name, uncovered once Dot's copy was dropped,
-  would have been sent to the new address (its third).
 - `tests/unit/test_freedom_contract.py::test_the_taint_check_reads_what_the_owner_typed_and_picked_never_dots_question_nor_a_runs_schedule_goal` — the yolo and free taint check took a waiting question's text and the goal a run wrote for its schedule as the
   owner's words (findings 1 and 2 of #1673's security review); items 2610 and 2611 narrowed it, and the pre-push
   review asked that the narrowing be pinned so that it cannot widen again unnoticed.
@@ -224,6 +216,3 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
 - `tests/smoke/test_task_result_to_chat.py::test_a_result_that_reaches_a_run_as_it_ends_waits_for_the_chats_next_run` — a
   task's result handed to a chat's run while its end was checked was recorded as read and then dropped, and Send to the
   chat refused to send it again (item 2759's pre-push review).
-- `tests/unit/test_agenda.py::test_runs_of_different_schedules_within_a_few_minutes_are_flagged_on_both` — the agenda
-  compared runs for overlaps only among the 48 it lists of each schedule, so an hourly schedule stopped marking a daily
-  run after two days (item 2859's pre-push review).

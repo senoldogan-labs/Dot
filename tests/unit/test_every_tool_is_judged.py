@@ -1096,7 +1096,7 @@ READS: tuple[Read, ...] = (
     ),
     _r(
         "show_cards",
-        {"cards": [{"kind": "choice", "prompt": "Which color?", "options": ["Blue", "Green"]}]},
+        {"cards": [{"kind": "action", "action": "open_setting", "target": "keys"}]},
         "shows cards in the owner's own chat",
     ),
     # --- the iPhone, through the Dot Next app (items 2051, 2621)

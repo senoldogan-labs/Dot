@@ -13,11 +13,11 @@ a provider Dot knows (`[models] search` an Anthropic one), a site under `[policy
 lower case without `www.`, such as `example.com`. The error names each setting; for a key this version of Dot does not have it says
 that a newer Dot may add it, and for a removed table (`[trading]`, item 1286) it says to delete it (a daemon that runs an
 older checkout than the one that wrote the file refuses it). Keys and whole tables left by features Dot removed are not an
-error: they are dropped before validation, and one log line names them (items 2661, 2726, 2732, 2733, 3260, 3331 and 3851). This covers
+error: they are dropped before validation, and one log line names them (items 2661, 2726, 2732, 2733, 3260, 3331, 3851, 3853 and 3924). This covers
 the campaign keys (`[agent] campaign_*`, `[judge] draft_check_threshold`), the old repair keys in `[repair]`,
 `[assistant] introduced`, the old context, model and memory keys in `[agent]`, `[models]`, `[memory]` and
-`[initiative]`, the old lesson keys in `[agent]`, `[server] hook_hosts`, and the whole `[budget]`, `[posts]`, `[harness]`, `[meetings]`,
-`[phone]` and `[desktop_app]` tables. Four environment variables of the process move the folders: `DOT_HOME` (the home directory), `DOT_LOG_DIR` (the
+`[initiative]`, the old lesson keys in `[agent]`, `[server] hook_hosts`, `[channels] links` (the link of a message to a page of the web interface), and the whole `[budget]`,
+`[posts]`, `[harness]`, `[meetings]`, `[phone]`, `[desktop_app]`, `[snapshots]` and `[notify]` tables. Four environment variables of the process move the folders: `DOT_HOME` (the home directory), `DOT_LOG_DIR` (the
 logs), `DOT_CHROME_DIR` (where your own Chrome keeps its profiles, which Dot reads only when you ask) and
 `DOT_STAGING_DIR` (where Dot copies a picture it sends over iMessage, `~/Pictures/Dot` by default).
 
