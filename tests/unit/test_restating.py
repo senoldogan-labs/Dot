@@ -320,6 +320,8 @@ def test_a_reply_that_says_not_or_speaks_to_somebody_stays_beside_a_translation(
     spoken_to: str = "Ali, I fixed your bike today and it runs well now."
     about: str = "Ali'ye bisikletini bugün tamir ettiğimi söyleyen bir yazı yazdım."
     assert _finished(spoken_to, about, ("Ali'ye bir şeyler yaz.",)).restated == ()
+    for bold in ("**Ali,**", "**Ali**,", "__Ali,__"):
+        assert _finished(spoken_to.replace("Ali,", bold), about, ("Bir şeyler yaz.",)).restated == ()
     assert _finished(spoken_to.replace("Ali", "Kimberly"), about, ("Bir şeyler yaz.",)).restated == ()
 
 
@@ -340,6 +342,8 @@ _SAID_ENGLISH: str = "I saved the note to this folder and deleted the old backup
                 "I left without deleting the backup",
                 "access was denied for the old backup",
                 "I skipped the old backup",
+                "I went on, skipping the old backup",
+                "the deletion of the backup was cancelled",
             )
         ),
         *(
@@ -357,11 +361,18 @@ _SAID_ENGLISH: str = "I saved the note to this folder and deleted the old backup
                 "silinemeyen iki dosya kaldı",
                 "silmediklerimi aşağıya yazdım",
                 "eski yedeği silmeyip bıraktım",
+                "eski yedeği silmek imkânsızdı",
+                "eski yedeğin silinmesi iptal edildi",
             )
         ),
         *(
             (f"Tallensin muistion tähän kansioon ja se on valmis, {denial}.", _SAID_TURKISH)
-            for denial in ("mutta en poistanut vanhaa kopiota", "mutta vanha kopio jäi poistamatta")
+            for denial in (
+                "mutta en poistanut vanhaa kopiota",
+                "mutta vanha kopio jäi poistamatta",
+                "mutta kopion poisto peruttiin",
+                "mutta kopion poisto peruutettiin",
+            )
         ),
     ],
 )
@@ -377,6 +388,7 @@ def test_every_common_way_to_say_not_keeps_the_reply(reply: str, answer: str) ->
         ("The photo shows a medium sized social media page and it opens immediately.", "Fotoğrafta orta boy bir sosyal"
          " medya sayfası var ve bu sayfa hemen açılıyor."),
         ("Sure, the note is in this folder and the old backup is deleted.", _SAID_TURKISH),
+        ("Anyway, the note is in this folder and the old backup is deleted.", _SAID_TURKISH),
         ("Finally, the note is in this folder and the old backup is deleted.", _SAID_TURKISH),
         ("Tamam, notu bu klasöre kaydettim ve en eski yedeği de tamamen sildim.", _SAID_ENGLISH),
         ("Bu klasörü düzenlemeye başladım ve eski yedeği silmeyi de tamamladım.", _SAID_ENGLISH),
