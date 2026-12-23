@@ -72,8 +72,6 @@ class Daemon:
         self.channels: Channels = Channels(
             runtime,
             self.manager,
-            "127.0.0.1",
-            8765,
             script=osascript,
             messages_db=messages.path,
             macos=FakeMacos(),

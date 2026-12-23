@@ -1,5 +1,5 @@
 """The dependency audit (item 3464): every week, on demand, and on a pull request that changes a lockfile, the
-locked Python and npm packages are checked against the public advisories. Read from the workflow file
+locked Python packages are checked against the public advisories. Read from the workflow file
 itself, so an edit that drops a lockfile, a job or the read-only token is caught before it lands. No pull
 request waits on this workflow: the gate's `ci` is the required check, so a path-filtered trigger leaves
 nothing pending on a pull request that changes no lockfile."""
@@ -14,7 +14,6 @@ _WORKFLOWS: Path = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 
 _LOCKFILES = [
     "uv.lock",
-    "package-lock.json",
 ]
 
 
@@ -55,23 +54,12 @@ def test_the_audit_runs_on_a_pull_request_that_changes_a_lockfile() -> None:
 
 def test_every_ecosystem_is_audited_and_no_pull_request_spends_a_mac() -> None:
     jobs = _jobs(_audit())
-    assert set(jobs) == {"python", "npm"}
+    assert set(jobs) == {"python"}
     # The week's Python audit stays on macOS, where the macOS-only dependencies are audited too; a pull
     # request's runs on Linux, which audits everything but those, and the week catches the rest.
     python_runner = "${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'macos-latest' }}"
     assert jobs["python"]["runs-on"] == python_runner
     assert any("pip-audit" in command for command in _commands(jobs["python"]))
-    # The npm lockfile, as locked and installing nothing; a high or critical advisory fails, so a low one in a build
-    # tool does not turn every lockfile change red.
-    assert jobs["npm"]["runs-on"] == "ubuntu-latest"
-    steps = jobs["npm"]["steps"]
-    assert isinstance(steps, list)
-    audits = [
-        step
-        for step in steps
-        if isinstance(step, dict) and step.get("run") == "npm audit --package-lock-only --audit-level=high"
-    ]
-    assert [step.get("working-directory") for step in audits] == [None]
     # No job leaves the checkout's token in .git/config (item 487).
     for job in jobs.values():
         job_steps = job["steps"]
