@@ -99,6 +99,10 @@ _OLLAMA_RUNNER_LOST: re.Pattern[str] = re.compile(
 )
 # How Anthropic words a spent prepaid balance, which it answers with HTTP 400 and the type invalid_request_error.
 _ANTHROPIC_NO_CREDIT: str = "credit balance is too low"
+# How Anthropic words a month's API usage that is spent, whether its own limit or the one the owner set ("You have
+# reached your API usage limits: … You will regain access on <date>", item 3964). It comes back on that date, days or
+# weeks away, and may arrive as a 429 or as a 400.
+_ANTHROPIC_MONTH_SPENT: re.Pattern[str] = re.compile(r"reached your (?:\w+ ){0,3}api usage limits", re.IGNORECASE)
 
 # Google answers a key it does not know with HTTP 400 and this reason (measured, item 3191).
 _GOOGLE_KEY_INVALID: str = "API_KEY_INVALID"
@@ -319,12 +323,15 @@ def classify_anthropic(
     status: int, wire: WireError | None, retry_after_s: float | None, detail: JsonObject
 ) -> ProviderHttpError:
     """Anthropic: a billing problem (402, ``billing_error``) and a spent prepaid balance (a 400 that says so) are
-    terminal; an overloaded API (529) is retried. The spent balance is :class:`ProviderCreditError`, which no run waits
-    for (item 713): the owner buys credits."""
+    terminal, as is a month's usage that is spent (a 429 or a 400 that says so): neither is a burst that passes; an
+    overloaded API (529) is retried. The spent balance is :class:`ProviderCreditError`, which no run waits for (item
+    713): the owner buys credits."""
     if status == 402 or (wire is not None and wire.kind in _ANTHROPIC_QUOTA):
         return ProviderQuotaError(error_message(status, wire), status, retry_after_s, detail)
     if status == 400 and wire is not None and _ANTHROPIC_NO_CREDIT in wire.message.lower():
         return ProviderCreditError(error_message(status, wire), status, retry_after_s, detail, None)
+    if status in (400, 429) and wire is not None and _ANTHROPIC_MONTH_SPENT.search(wire.message) is not None:
+        return ProviderQuotaError(error_message(status, wire), status, retry_after_s, detail)
     return classify_generic(status, wire, retry_after_s, detail)
 
 

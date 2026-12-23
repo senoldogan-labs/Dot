@@ -186,6 +186,37 @@ def test_ollamas_usage_limit_reached_is_no_burst_a_months_is_spent_and_a_weeks_w
     assert isinstance(classify_ollama(429, WEEK_LIMIT, None, {}), ProviderWindowError)
 
 
+def test_anthropics_spent_month_is_no_burst_and_its_rate_limit_still_is() -> None:
+    """Item 3964: a month's usage that comes back weeks later was a plain rate limit, so a scheduled run waited six
+    hours for it and failed. Each way Anthropic words it: its own limit (429), and the one
+    the owner set for the account or for a workspace (400)."""
+    own: WireError = WireError(
+        kind="rate_limit_error",
+        code="",
+        message="You have reached your API usage limits: your organization has crossed its monthly API usage "
+        "threshold. You will regain access on 2027-01-01 at 00:00 UTC.",
+        limit_name="",
+    )
+    set_by_owner: list[WireError] = [
+        WireError(
+            kind="invalid_request_error",
+            code="",
+            message=f"You have reached your {which} usage limits. You will regain access on 2027-01-01 at 00:00 UTC.",
+            limit_name="",
+        )
+        for which in ("specified API", "specified workspace API")
+    ]
+    burst: WireError = WireError(
+        kind="rate_limit_error",
+        code="",
+        message="This request would exceed your organization's rate limit of 50 requests per minute",
+        limit_name="",
+    )
+    assert type(classify_anthropic(429, own, None, {})) is ProviderQuotaError
+    assert [type(classify_anthropic(400, said, None, {})) for said in set_by_owner] == [ProviderQuotaError] * 2
+    assert unavailable_reason(classify_anthropic(429, burst, None, {})) == "rate limited"
+
+
 # Google's OpenAI-compatible route of 2026-11-24 answers a model it does not have with a JSON array round the error.
 _GOOGLE_NOT_FOUND: str = (
     '[{\n  "error": {\n    "code": 404,\n    "message": "models/gemini-does-not-exist-1 is not found for API version '
