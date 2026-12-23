@@ -1,7 +1,7 @@
 """What Dot does for the owner unasked from the day a mail and calendar account is signed in (item 2269): the morning
 brief, and for each account two watchers, the events about to start and the mail that needs them.
 
-Every part of "Dot comes to you" was the owner's to switch on, on cards of the Scheduled tasks page; from the store's
+Every part of "Dot comes to you" was the owner's to switch on, on rows of the phone's Activity page; from the store's
 reset of 2026-11-29 to 11-30 none was (no brief, no watcher, no run of Dot's own), and the owner said Dot "works in
 simple ways". Their word of 2026-11-30: the brief and the watchers are on unless they switch them off; Dot's own
 initiative stays theirs to switch on.
@@ -9,12 +9,12 @@ initiative stays theirs to switch on.
 The defaults are given once: the brief when the owner never set it (its settings were never written), the watchers once
 for each account (the addresses given are kept), so a brief switched off stays off and a watcher deleted is not made
 again. They are given when an account is there: as the daemon starts and when a sign-in comes back. An account's
-watchers are the owner's from then on, to change or delete in the panel like any other.
+watchers are the owner's from then on, to change or delete like any other.
 
 What is given is told once, as it is given (:func:`dotagent.notify.owner.tell_owner`): what Dot does from now on, where
 to switch it off, and that its own initiative can be switched on there too, which is the offer the owner asked for in
-place of a default. The tell opens the Scheduled tasks page, where the brief's card, the watchers and the initiative's
-switch stand."""
+place of a default. The tell opens the phone's Activity page, where the brief, the watchers and the initiative's switch
+stand (item 3940)."""
 
 import asyncio
 
@@ -24,7 +24,7 @@ from dotagent.channels.words import Language, language_of
 from dotagent.core.errors import DotError
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
-from dotagent.notify.owner import tell_owner
+from dotagent.notify.owner import ACTIVITY_ROUTE, tell_owner
 from dotagent.oauth.tokens import Account
 from dotagent.proactive.brief import BRIEF_KEY, DEFAULT_TIME, BriefRequest, set_brief
 from dotagent.proactive.watchers import DEFAULT_MINUTES, WatcherRecord, WatcherRequest, add_watcher, list_watchers
@@ -45,7 +45,7 @@ _RUNS_READ: int = 60
 
 # The watchers' names and the words of the mail watcher, in the language the owner writes to Dot in
 # (:func:`owner_language`): the name is the title of each tell, and the words are theirs to change in the watcher's
-# dialog.
+# form.
 _EVENTS_NAME: dict[Language, str] = {"en": "Upcoming events", "tr": "Yaklaşan etkinlikler"}
 _MAIL_NAME: dict[Language, str] = {"en": "Mail that needs you", "tr": "Beni bekleyen postalar"}
 _MAIL_WORDS: dict[Language, str] = {
@@ -63,8 +63,7 @@ _MAIL_WORDS: dict[Language, str] = {
 
 
 # The tell of what was given, in the owner's language: its title, what it says with a brief, with watchers or with
-# both, and where to switch it off and the offer of Dot's own initiative. It opens the Scheduled tasks page.
-_TELL_ROUTE: str = "#/settings/schedules"
+# both, and where to switch it off and the offer of Dot's own initiative. It opens the page that holds them.
 _TELL_TITLE: dict[Language, str] = {"en": "Dot now comes to you", "tr": "Dot artık sana kendisi de gelecek"}
 _TELL_BRIEF: dict[Language, str] = {
     "en": "I write you a brief every morning at 08:00.",
@@ -75,10 +74,13 @@ _TELL_WATCHERS: dict[Language, str] = {
     "tr": "Postalarında seni bekleyenleri izliyor, etkinlikleri başlamadan on beş dakika önce haber veriyorum.",
 }
 _TELL_OFFER: dict[Language, str] = {
-    "en": ("Switch either off under Scheduled tasks; there you can also let me work on my own while the Mac is idle."),
+    "en": (
+        "Switch either off under Activity on Dot's profile; there you can also let me work on my own while the Mac is "
+        "idle."
+    ),
     "tr": (
-        "İstemediğini Zamanlanmış görevler'den kapatabilirsin; orada, Mac boştayken kendi başıma çalışmamı da "
-        "açabilirsin."
+        "İstemediğini Dot'un profilindeki Etkinlik'ten kapatabilirsin; orada, Mac boştayken kendi başıma çalışmamı "
+        "da açabilirsin."
     ),
 }
 
@@ -204,7 +206,9 @@ async def _give(runtime: Runtime, now: float) -> Defaults:
         if brief or made:
             log.info("proactive_defaults_given", brief=brief, watchers=made, accounts=len(accounts))
             told: Defaults = Defaults(brief=brief, watchers=tuple(made))
-            await tell_owner(runtime.bus, _TELL_TITLE[language], tell_text(told, language), _TELL_ROUTE, "system", "")
+            await tell_owner(
+                runtime.bus, _TELL_TITLE[language], tell_text(told, language), ACTIVITY_ROUTE, "system", ""
+            )
     return Defaults(brief=brief, watchers=tuple(made))
 
 

@@ -47,6 +47,7 @@ final class RunRequestTests: XCTestCase {
         model.finishPlaceRequest(asked)
         XCTAssertNotNil(model.requestedRun, "an older page cannot consume the later tap")
         XCTAssertEqual(PlaceRequest.place(inRoute: "#/"), .chats)
+        XCTAssertEqual(PlaceRequest.place(inRoute: "#/activity"), .settings([.activity]))
         XCTAssertEqual(PlaceRequest.place(inRoute: "#/memory"), .settings([.access, .memory]))
         XCTAssertEqual(PlaceRequest.place(inRoute: "#/settings/plugins"), .settings([.access, .plugins]))
         XCTAssertNil(PlaceRequest.place(inRoute: "#/no-such-page"))

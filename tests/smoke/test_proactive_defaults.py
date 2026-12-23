@@ -78,7 +78,7 @@ async def test_nothing_is_given_until_an_account_is_signed_in_and_then_once() ->
             # Told once, as it is given: what Dot does from now on, where to switch it off, and that its own
             # initiative can be switched on there; a tap opens the page of those switches.
             tell: OwnerTold = OwnerTold.model_validate(told.queue.get_nowait().data)
-            assert (tell.title, tell.url, tell.kind) == ("Dot now comes to you", "#/settings/schedules", "system")
+            assert (tell.title, tell.url, tell.kind) == ("Dot now comes to you", "#/activity", "system")
             assert "a brief every morning at 08:00" in tell.text and "I watch your mail" in tell.text
             assert "let me work on my own while the Mac is idle" in tell.text
             # A second call gives nothing more and tells nothing.

@@ -1201,7 +1201,7 @@ async def test_a_tell_that_cannot_be_kept_goes_out_and_opens_the_page_of_the_wat
     WORLD.gmail = [_mail("a", _LANDLORD, "Rent A", NOW + 10)]
     with capture_logs() as logs:
         await _look(runtime, manager, str(watcher["id"]), 60)
-    assert [data["url"] for data in told.owner] == ["#/settings/schedules"]
+    assert [data["url"] for data in told.owner] == ["#/activity"]
     assert any(entry["event"] == "watcher_line_not_kept" for entry in logs)
     again: LookOutcome = await _look(runtime, manager, str(watcher["id"]), 400)
     assert (again.found, again.told) == (0, 0)

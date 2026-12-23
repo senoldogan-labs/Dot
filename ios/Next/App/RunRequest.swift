@@ -24,6 +24,7 @@ struct PlaceRequest: Equatable {
     static func place(inRoute route: String) -> Place? {
         switch route {
         case "#/", "#/runs": .chats
+        case "#/activity": .settings([.activity])
         case "#/agents": .settings([.agents])
         case "#/memory", "#/settings/memory": .settings(settingsTrail(.memory))
         case "#/settings": .settings([])
