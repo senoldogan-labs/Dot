@@ -21,11 +21,11 @@ run Retry started names the run it was sent again for (`retried`, `{"retry_of"}`
 While a step's model writes a tool call, which a long file or command makes slow, the run's live stream sends
 `tool_preparation` (item 4008), `{"step": 7, "preparing": true}`, and the phone's work line says "Preparing the next
 step". It says only that a call is being written: none has been sent, allowed or started. Dot's own models and your
-Claude plan both say it. It is told once until a retry
-starts the reply over, on the plan once for each call, and `false` follows when the reply ends, fails, is stopped or is cut short by a message of yours.
-Both are live only: never stored, never replayed and never read by a model. A `false` can be lost on a slow connection,
-so the phone also ends the sign at anything the run does next, at a disconnect and at a gap; it is not ended by time,
-since a long file takes minutes. A provider whose stream does not mark a call says nothing.
+Claude plan both say it. It is told once until a retry starts the reply over, on the plan once for each call, and
+`false` follows when the reply ends, fails, is stopped or is cut short by a message of yours. Both are live only: never
+stored, never replayed and never read by a model. A `false` can be lost on a slow connection, so the phone also ends the
+sign at anything the run does next, at a disconnect and at a gap; it is not ended by time, since a long file takes
+minutes. A provider whose stream does not mark a call says nothing.
 
 While a command of the `shell` tool runs, a chat that is open sees the end of what it has printed under its opened step
 (item 4021): the live event `tool_output`, `{"call_id": "…", "text": "…"}`, at most once a second and at most 20 lines,

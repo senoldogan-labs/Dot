@@ -677,7 +677,9 @@ Both modes share what follows.
   that starts blank is not asked, as a tab Dot is making starts so, though its requests are still checked. A dialog or
   a download that a popup begins before it is a tab of the chat is answered or saved as the chat's own, also when the
   popup closes itself first, as a tab opened only to start a download does; one whose chat let go of it meanwhile
-  has its download cancelled instead (item 4012). A page
+  has its download cancelled instead (item 4012). When no tab of the chat is left to note a saved download on, the
+  note waits for the chat's next tab (item 4017). A popup that names no opener and closes at once is no chat's: a
+  download it began is dropped, not saved, and the log says it closed itself (item 4017). A page
   of the tab that goes there on a timer, after it was read, is found by the next call, which fails and says so. A
   frame is left for a blank page, with a note, and a frame that goes there while the page is read fails that read.
   Whatever the browser, the daemon itself refuses a navigation to its interface that a page of another site started
