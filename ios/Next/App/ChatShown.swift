@@ -86,4 +86,12 @@ final class ChatShown {
 final class ComposerDraft {
     var text: String = ""
     var edit: QueueEdit?
+    /// Whether the owner is in the middle of a message (`stillWriting`): a question that comes then leaves the box.
+    var isWriting: Bool = false
+}
+
+/// Whether the owner is writing a message: the box has the cursor or dictates, or it had it in this visit and what they
+/// wrote still stands there. Words kept from an earlier visit alone are no writing.
+func stillWriting(before: Bool, focused: Bool, dictating: Bool, hasContent: Bool) -> Bool {
+    focused || dictating || (before && hasContent)
 }

@@ -466,7 +466,7 @@ struct RunLiveScreen: View {
         // The picture stays open behind the card (item 2936): the sheet is the chat's own ask card.
         .sheet(isPresented: $openedAsk) {
             if let asks {
-                AskDock(entries: asks.entries, actor: asks.actor, actions: asks.actions, folded: $askFolded, placement: .sheet)
+                AskDock(entries: asks.entries, actor: asks.actor, actions: asks.actions, unfoldsForNew: true, folded: $askFolded, placement: .sheet)
                     .padding(Space.s)
                     .presentationDetents([.medium, .large])
             }

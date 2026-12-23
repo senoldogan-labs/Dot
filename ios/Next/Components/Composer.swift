@@ -172,6 +172,8 @@ struct ComposerView: View {
     let suggestions: ComposerSuggestions
     /// The field takes the focus as the composer appears (⇧⌘O's empty chat, item 3556); touch is unchanged elsewhere.
     var focusesOnAppear: Bool = false
+    /// Told when the field takes or loses the cursor.
+    var focusChanged: (Bool) -> Void = { _ in }
     @FocusState private var isFocused: Bool
     /// The screen's dictation: the screen owns it, so what it has to say (`ComposerNotices`) can stand where that
     /// screen has room for it, never between the box and the controls right over it (item 3809).
@@ -241,6 +243,7 @@ struct ComposerView: View {
         }
         .onChange(of: quote) { _, now in if now != nil { isFocused = true } }
         .onAppear { if focusesOnAppear { isFocused = true } }
+        .onChange(of: isFocused) { _, now in focusChanged(now) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 voice.leftTheScreen()

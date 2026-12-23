@@ -514,7 +514,12 @@ struct ChatScreen: View {
         let placeholder = emptyChat(items)
         let work = activeWork(transcriptShown: placeholder == nil)
         if OpenMeter.shared.measuring { OpenMeter.shared.rendered(rows: (finding == nil ? window : .all).drawn(drawn.blocks).count) }
-        return content(drawn, placeholder: placeholder, work: work)
+        return moments(of: face(drawn, placeholder: placeholder, work: work, drawings: drawings), items: items)
+    }
+
+    /// How the chat stands on the screen: what it draws, its bar, and what lies over it.
+    private func face(_ drawn: ChatDrawn, placeholder: EmptyState?, work: ActiveWork?, drawings: Int) -> some View {
+        content(drawn, placeholder: placeholder, work: work)
             .textArea(.chat)
             .background(Tone.chatGround)
             .navigationTitle(title)
@@ -531,7 +536,7 @@ struct ChatScreen: View {
                 }
             }
             .toolbar(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
-            .toolbar { chrome(work, hero: mascotHero(items: items, placeholder: placeholder != nil)) }
+            .toolbar { chrome(work, hero: mascotHero(items: drawn.items, placeholder: placeholder != nil)) }
             // No bar of its own colour over the chat, scrolled or not (items 3273 and 3504): only the header
             // icons sit in their own glass, and the mascot stands on the chat itself. What separates the title
             // from text scrolled under it is the transcript's scroll-edge effect (item 3570), not a bar.
@@ -554,6 +559,15 @@ struct ChatScreen: View {
                     actions: askActions))
             .environment(\.galleryBubbleSave, GalleryBubbleSave(model: model, thread: thread, toast: $toast))
             .sheet(item: $panel) { panel in sheet(panel) }
+    }
+
+    /// What happens to the chat while it stands. Apart from ``face(_:placeholder:work:drawings:)``, since one chain of both takes
+    /// the compiler longer than it allows itself.
+    private func moments(of face: some View, items: [TranscriptItem]) -> some View {
+        face
+            // Set before a question comes, since an open dock takes the box and its keyboard away as it appears.
+            .onChange(of: composer.isWriting) { _, writing in if dock.isEmpty { dockFolded = writing } }
+            .onChange(of: dock.isEmpty) { _, answered in if answered { dockFolded = composer.isWriting } }
             .onChange(of: galleryAsked, initial: true) { _, item in
                 guard let item else { return }
                 galleryFocus = item
@@ -1282,6 +1296,7 @@ struct ChatScreen: View {
                     entries: entries,
                     actor: actorName,
                     actions: askActions,
+                    unfoldsForNew: !composer.isWriting,
                     folded: $dockFolded, placement: .floating)
             }
             if (entries.isEmpty && !hasCorrectionFixture) || dockFolded {
@@ -2153,6 +2168,16 @@ private struct ChatComposerBar: View {
     let cancelEdit: () -> Void
     let disabled: Bool
     @Environment(AppModel.self) private var model: AppModel
+    @State private var focused: Bool = false
+
+    private var hasContent: Bool {
+        let words: String = composer.edit?.text ?? composer.text
+        return !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty || quote != nil
+    }
+
+    private var writing: Bool {
+        stillWriting(before: composer.isWriting, focused: focused, dictating: voice.phase.isActive, hasContent: hasContent)
+    }
 
     var body: some View {
         let words: String = composer.edit?.text ?? composer.text
@@ -2176,9 +2201,10 @@ private struct ChatComposerBar: View {
                 runActive: runActive, editing: composer.edit != nil),
             perform: perform,
             model: choice, openSettings: openSettings,
-            suggestions: suggestions, voice: voice
+            suggestions: suggestions, focusChanged: { focused = $0 }, voice: voice
         )
         .disabled(disabled)
+        .onChange(of: writing, initial: true) { _, now in composer.isWriting = now }
         .onChange(of: composer.text) { _, typed in
             if composer.edit == nil { model.keep(draft: typed, of: thread) }
             // A loop made for a command the composer no longer holds is not the next identical command's (item 3075).
