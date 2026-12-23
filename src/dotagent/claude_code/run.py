@@ -154,7 +154,7 @@ from dotagent.claude_code.renew import (
     seeded,
     session_size,
 )
-from dotagent.claude_code.session import LimitWindow, window_refused
+from dotagent.claude_code.session import LimitWindow, read_error_tail, window_refused
 from dotagent.claude_code.stream import (
     SEARCH_TOOL,
     BlockBegan,
@@ -245,7 +245,6 @@ log = get_logger(__name__)
 
 # A line of the stream may be long (a step that read a big page): the reader takes lines up to this size.
 _LINE_LIMIT: int = 32 * 1024 * 1024
-_STDERR_KEPT: int = 4000
 # How long the program has to end after its input closed, and after a SIGTERM, before its group is killed.
 _EXIT_WAIT_S: float = 10.0
 _TERM_GRACE_S: float = 5.0
@@ -1544,11 +1543,6 @@ async def _watch(quiet: _Quiet, silence_s: float, queue: asyncio.Queue[_Item]) -
             return
 
 
-async def _read_tail(stream: asyncio.StreamReader) -> str:
-    data: bytes = await stream.read()
-    return data.decode("utf-8", errors="replace")[-_STDERR_KEPT:]
-
-
 async def _end_program(process: asyncio.subprocess.Process) -> None:
     """End the program and everything it started: SIGTERM to its group, then, after :data:`_TERM_GRACE_S`, SIGKILL. A
     program still running is marked as ended by Dot (item 1580): its end is no cut and counts for no mass cut."""
@@ -1849,7 +1843,7 @@ class _Launch:
         return _Program(
             process=process,
             stdin=process.stdin,
-            tail=asyncio.create_task(_read_tail(process.stderr), name="claude-code-stderr"),
+            tail=asyncio.create_task(read_error_tail(process.stderr), name="claude-code-stderr"),
             pumps=(
                 asyncio.create_task(_pump_lines(process.stdout, self.queue, self.quiet), name="claude-code-lines"),
                 asyncio.create_task(_watch(self.quiet, self.silence_s, self.queue), name="claude-code-watch"),

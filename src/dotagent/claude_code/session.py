@@ -296,9 +296,15 @@ async def _read_stream(stream: asyncio.StreamReader, kept: list[str]) -> None:
             kept.append(line)
 
 
-async def _read_tail(stream: asyncio.StreamReader) -> str:
-    data: bytes = await stream.read()
-    return data.decode("utf-8", errors="replace")[-_STDERR_KEPT:]
+async def read_error_tail(stream: asyncio.StreamReader) -> str:
+    """Drain through EOF, keeping only the bytes needed for the last 4,000 Unicode characters."""
+    # A Unicode character occupies at most four UTF-8 bytes. If the slice starts in a character,
+    # its replacement characters precede the last 4,000 and are not returned.
+    byte_limit = 4 * _STDERR_KEPT
+    tail = b""
+    while chunk := await stream.read(byte_limit):
+        tail = (tail + chunk)[-byte_limit:]
+    return tail.decode("utf-8", errors="replace")[-_STDERR_KEPT:]
 
 
 async def run_claude(argv: Sequence[str], cwd: Path, env: Mapping[str, str], timeout_s: float) -> ClaudeOutcome:
@@ -325,7 +331,7 @@ async def run_claude(argv: Sequence[str], cwd: Path, env: Mapping[str, str], tim
     kept: list[str] = []
     timed_out: bool = False
     reading: asyncio.Task[None] = asyncio.create_task(_read_stream(process.stdout, kept))
-    tail: asyncio.Task[str] = asyncio.create_task(_read_tail(process.stderr))
+    tail: asyncio.Task[str] = asyncio.create_task(read_error_tail(process.stderr))
     try:
         async with asyncio.timeout(timeout_s):
             await process.wait()
