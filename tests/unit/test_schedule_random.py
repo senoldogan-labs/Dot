@@ -109,7 +109,9 @@ async def test_stopped_invalid_legacy_and_fixed_disabled_schedule_can_be_repaire
     async with opened(tmp_path) as store:
         await startup(store, monkeypatch)
         bad = await store.get_schedule(unsafe.id)
-        assert not bad.enabled and bad.next_run_at is None and "too often" in bad.last_status
+        assert not bad.enabled and bad.next_run_at is None
+        assert bad.last_status.startswith("switched off: edit the random cron expression: this cron expression fires")
+        assert "context=" not in bad.last_status
         assert await store.kv_get(f"schedule.original_cron.{bad.id}") == unsafe.cron
         parked = await store.get_schedule(off.id)
         assert (parked.enabled, parked.next_run_at, parked.cron) == (False, None, "12 * * * *")
@@ -122,6 +124,27 @@ async def test_stopped_invalid_legacy_and_fixed_disabled_schedule_can_be_repaire
         corrected = await edit_schedule(store, CONFIG, ZONE, bad.id, request("*/5 * * * *"), True, MIDNIGHT)
         assert corrected.enabled and corrected.next_run_at == MIDNIGHT + 300
         assert await store.kv_get(f"schedule.original_cron.{bad.id}") == unsafe.cron
+
+
+@pytest.mark.parametrize(("cron", "kept"), [("R * * * *", "1 * * * *"), ("R/2 * * * *", "R/2 * * * *")])
+async def test_a_random_time_beside_an_unreadable_command_is_fixed_and_the_schedule_stays_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cron: str, kept: str
+) -> None:
+    async with opened(tmp_path) as store:
+        legacy = await seed(store, cron, True)
+    with closing(sqlite3.connect(tmp_path / "store.db")) as db:
+        db.execute("UPDATE schedules SET command = '{broken' WHERE id = ?", (legacy.id,))
+        db.commit()
+    monkeypatch.setattr("random.randint", lambda lo, hi: 1)
+    async with opened(tmp_path) as store:
+        await startup(store, monkeypatch)
+        record = await store.get_schedule(legacy.id)
+        assert record.cron == kept and await store.kv_get(f"schedule.original_cron.{legacy.id}") == cron
+        assert not record.enabled and record.last_status.startswith("switched off: its command cannot be read")
+        assert await store.due_schedules(DUE) == []
+    with closing(sqlite3.connect(tmp_path / "store.db")) as db:
+        [(status,)] = db.execute("SELECT last_status FROM schedules WHERE id = ?", (legacy.id,)).fetchall()
+    assert "cannot be read" not in status
 
 
 async def test_the_original_and_resolution_commit_together(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
