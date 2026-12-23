@@ -394,8 +394,9 @@ another, means: trust nothing. It proves nothing about who paired the phone in y
 Dot Pair then writes `payment_keys.json` itself, moving only that exact key of that phone, and only while still no key
 is registered, or while that same key is registered under the id the phone had before you paired it again (the phone
 keeps its key and gets a new id, so nothing new can sign); it and the daemon take turns on `payment_keys.json.lock`. No route of the daemon does this, because the
-installation's token is all Dot Pair could show it, and the token is no proof of you. While another key is registered
-the window has no button and says to approve on that phone; when the only registered phone is the one whose key waits
+installation's token is all Dot Pair could show it, and the token is no proof of you. For any other key that
+waits while one is registered the window has no button and says to approve on that phone; when the only registered
+phone is the one whose key waits
 (its Face ID changed), it says to remove it and pair it again; when the registered key is of no paired phone, it says
 that to start over you remove `payment_keys.json` from Dot's home. A Face ID yes refused for a waiting key carries the
 code `face_id_not_trusted`, and the phone says where to compare the codes. The proof is kept with the yes and judged again where the

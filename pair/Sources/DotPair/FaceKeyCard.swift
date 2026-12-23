@@ -1,7 +1,8 @@
 import PairCore
 import SwiftUI
 
-/// A phone's Face ID that waits (item 3947): trusted here while no phone's is, else approved on the trusted phone.
+/// A phone's Face ID that waits (item 3947): trusted here while no phone's is, or when it is
+/// the key of a phone that was paired again, else approved on the trusted phone.
 struct FaceKeyCard: View {
     let model: FaceKeyModel
 

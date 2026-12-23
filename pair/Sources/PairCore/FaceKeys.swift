@@ -71,7 +71,8 @@ public enum FaceCard: Equatable, Sendable {
     /// No phone's key is trusted, so no phone can approve, or the key is trusted already under the id the phone had
     /// before it was paired again, which no longer answers: the owner trusts it here.
     case trust([FaceOffer])
-    /// Another phone's key is trusted: that phone approves, as before. `approvers` are those phones' names.
+    /// Another phone's key is trusted, and none that waits is trusted under an older id: that phone approves.
+    /// `approvers` are those phones' names.
     case approveOnPhone([FaceOffer], approvers: [String])
     /// The only trusted key is an older one of a phone that waits, which that phone can no longer sign with or has not
     /// yet: removing the phone and pairing it again lets the owner trust it here.

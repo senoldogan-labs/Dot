@@ -72,7 +72,8 @@ class Passkey(FrozenModel):
 
 class PendingKey(FrozenModel):
     """A Face ID key a paired phone sent after a key was trusted: it answers nothing until a registered key's Face ID
-    approves it, or, while none is registered, the owner trusts it in Dot Pair (item 3947)."""
+    approves it, or, while none is registered or the same key is under another phone's id, the owner trusts it in Dot
+    Pair (item 3947)."""
 
     phone_id: str
     public_key: str
