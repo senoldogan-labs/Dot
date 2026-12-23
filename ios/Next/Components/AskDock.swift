@@ -39,6 +39,8 @@ struct AskDock: View {
     /// Who the chat is with (Dot, an agent): a step on a known service is asked for by name.
     let actor: String
     let actions: AskDockActions
+    /// Whether an ask that comes opens a folded dock: not while the owner writes in the box under it (item 3645).
+    let unfoldsForNew: Bool
     @Binding var folded: Bool
     let placement: AskDockPlacement
     @State private var current: String?
@@ -131,7 +133,7 @@ struct AskDock: View {
         .onChange(of: entries.indices.contains(index) ? entries[index].id : nil) { scroll.scrollTo(edge: .top) }
         .onChange(of: entries.map(\.id)) { old, new in
             // A new ask unfolds the dock: something new to answer. The one being read stays the one shown.
-            if new.count > old.count, Set(new).subtracting(old).isEmpty == false { folded = false }
+            if unfoldsForNew, new.count > old.count, Set(new).subtracting(old).isEmpty == false { folded = false }
             if let current, !new.contains(current) { self.current = new.first }
         }
         .accessibilityElement(children: .contain)
@@ -190,7 +192,13 @@ struct AskDock: View {
                     .accessibilityLabel(String(localized: "Next ask", comment: "Ask dock: shows the ask after"))
             }
             Button { folded.toggle() } label: {
-                Symbol(name: "chevron.down", context: .toolbar).rotationEffect(.degrees(folded ? 180 : 0)).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
+                HStack(spacing: 0) {
+                    if folded {
+                        Text(String(localized: "Answer", comment: "Agents: answer a work order")).textRole(.label).foregroundStyle(Tone.action)
+                    }
+                    Symbol(name: "chevron.down", context: .toolbar).rotationEffect(.degrees(folded ? 180 : 0)).frame(width: Metric.hit, height: Metric.hit)
+                }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(folded ? String(localized: "Show what Dot asked", comment: "Ask dock: unfolds it") : String(localized: "Fold what Dot asked", comment: "Ask dock: folds it to its header"))
