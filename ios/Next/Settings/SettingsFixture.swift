@@ -445,6 +445,14 @@
                     Self.memoryEmbeddings = on
                 }
                 return (200, #"{"embed_enabled":\#(Self.memoryEmbeddings),"active":true,"restart_needed":\#(!Self.memoryEmbeddings)}"#)
+            case ("GET", "/api/skills/learned"): return (200, learnedSkills(shared: false, resting: true))
+            case ("PUT", "/api/skills/learned/learned-invoices"): return (200, learnedSkills(shared: true, resting: true))
+            case ("POST", "/api/skills/learned/learned-flights/wake"): return (200, learnedSkills(shared: false, resting: false))
+            case ("DELETE", let route) where route.hasPrefix("/api/skills/learned/"): return (200, #"{"items":[],"rest_days":60}"#)
+            case ("GET", let route) where route.hasSuffix("/offered"):
+                return (200, #"{"server":"notion","tools":[{"name":"search","description":"Searches the pages of the workspace"},{"name":"fetch","description":"Reads one page"},{"name":"create_page","description":"Writes a new page"}],"allow":["search","fetch"]}"#)
+            case ("PUT", "/api/mcp/servers/notion/allow"):
+                return (200, #"{"name":"notion","origin":"connected","address":"https://mcp.notion.com/mcp","service":"notion","state":"ready","tools":["search"],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":true,"plugin":null}"#)
             case ("GET", "/api/skills/elsewhere"): return (200, elsewhere(added: false))
             case ("PUT", "/api/skills/elsewhere"): return (200, elsewhere(added: true))
             case ("GET", "/api/snapshots"), ("POST", "/api/snapshots/settings"):
@@ -794,6 +802,11 @@
 
         /// The skills and connected apps of other agents (item 2212): one skill to add, one Dot reads already, a server
         /// the Mac alone adds.
+        /// A bot's learned skill that can be shared and one of Dot's own that rests (item 3858).
+        private func learnedSkills(shared: Bool, resting: Bool) -> String {
+            #"{"items":[{"name":"learned-invoices","description":"Files the month's invoices by client","kind":"invoices","retired":false,"agent_id":"ag_scout","shared":\#(shared),"resting":false},{"name":"learned-flights","description":"Finds a flight and holds it","kind":"flights","retired":false,"agent_id":null,"shared":false,"resting":\#(resting)}],"rest_days":60}"#
+        }
+
         private func elsewhere(added: Bool) -> String {
             #"{"skills":[{"agent":"Claude Code","name":"pdf-forms","description":"Fills PDF forms","folder":"/Users/x/.claude/skills/pdf-forms","used":false,"added":\#(added),"refusal":null},{"agent":"Codex","name":"review","description":"Reviews a diff","folder":"/Users/x/.codex/skills/review","used":true,"added":false,"refusal":null}],"servers":[{"agent":"Claude Code","name":"linear","transport":"http","reaches":"mcp.linear.app","used":false,"added":false,"refusal":null}],"problems":[],"gone":[]}"#
         }

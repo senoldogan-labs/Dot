@@ -54,6 +54,49 @@ final class ToolsSettingsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["The supplier raised the price of the standard plan to 29 euros."].exists)
     }
 
+    /// Item 3858: a bot's learned skill is shared, a resting one used again, and one is deleted after a yes.
+    func testALearnedSkillIsSharedUsedAgainAndDeleted() {
+        let app: XCUIApplication = launch("settings-skills-elsewhere")
+        let folds: XCUIElementQuery = app.buttons.matching(identifier: "learned.skill.fold")
+        XCTAssertTrue(folds.firstMatch.waitForExistence(timeout: 15))
+        folds.element(boundBy: 1).tap()
+        let again: XCUIElement = app.buttons["Use again"]
+        XCTAssertTrue(again.waitForExistence(timeout: 5))
+        again.tap()
+        XCTAssertTrue(again.waitForNonExistence(timeout: 5), "it rests no more")
+        folds.element(boundBy: 1).tap()
+        folds.firstMatch.tap()
+        let share: XCUIElement = app.switches["learned.skill.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        share.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: share)], timeout: 5), .completed)
+        app.buttons["learned.skill.delete"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Its steps cannot be brought back."].waitForExistence(timeout: 5), "it asks first")
+        app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Delete", "learned.skill.delete")).firstMatch.tap()
+        XCTAssertTrue(folds.firstMatch.waitForNonExistence(timeout: 5))
+    }
+
+    /// Item 3858: the actions of a connected app are chosen on the phone; none at all cannot be saved.
+    func testTheActionsOfAnAppAreChosen() {
+        let app: XCUIApplication = launch("settings-connect-apps-detail")
+        let open: XCUIElement = app.buttons["connect.actions"]
+        XCTAssertTrue(open.waitForExistence(timeout: 15))
+        for _ in 0..<5 where !open.isHittable { app.swipeUp() }
+        open.tap()
+        let all: XCUIElement = app.switches["connect.actions.all"]
+        let save: XCUIElement = app.buttons["connect.actions.save"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        XCTAssertEqual(all.value as? String, "0", "one of three is off")
+        XCTAssertFalse(save.isEnabled, "nothing changed")
+        all.tap()
+        XCTAssertTrue(save.isEnabled)
+        all.tap()
+        XCTAssertFalse(save.isEnabled, "no action at all")
+        app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "search")).firstMatch.tap()
+        save.tap()
+        XCTAssertTrue(all.waitForNonExistence(timeout: 5), "saved, the sheet closes")
+    }
+
     func testASkillOfAnotherAgentIsAddedAndAServerIsLeftToTheMac() {
         let app: XCUIApplication = launch("settings-skills-elsewhere")
         // Each skill stands folded shut (item 3271): its switch is inside the fold.

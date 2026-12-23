@@ -35,6 +35,22 @@ extension DaemonAPI {
         try await send("PUT", "/api/skills/elsewhere", body: Self.json(ElsewhereChange(kind: "server", agent: agent, name: name, added: false)))
     }
 
+    /// The skills Dot and its bots learned from their own work (item 3858). Each write answers the list after it.
+    public func learnedSkills() async throws(DaemonRequestError) -> LearnedSkills { try await get("/api/skills/learned", query: []) }
+
+    /// Offers a bot's learned skill to every bot, or to its own alone again.
+    public func shareLearnedSkill(_ name: String, shared: Bool) async throws(DaemonRequestError) -> LearnedSkills {
+        try await send("PUT", "/api/skills/learned/\(name)", body: Self.json(LearnedSkillShare(shared: shared)))
+    }
+
+    public func wakeLearnedSkill(_ name: String) async throws(DaemonRequestError) -> LearnedSkills {
+        try await send("POST", "/api/skills/learned/\(name)/wake", body: nil)
+    }
+
+    public func deleteLearnedSkill(_ name: String) async throws(DaemonRequestError) -> LearnedSkills {
+        try await send("DELETE", "/api/skills/learned/\(name)", body: nil)
+    }
+
     public func snapshots() async throws(DaemonRequestError) -> SnapshotsView { try await get("/api/snapshots", query: []) }
 
     public func setSnapshotSwitch(_ key: SnapshotSwitch, on: Bool) async throws(DaemonRequestError) -> SnapshotsView {

@@ -157,6 +157,16 @@ extension DaemonAPI {
         try await send("DELETE", "/api/mcp/servers/\(name)", body: nil)
     }
 
+    /// Every action of a connected app, and those Dot is offered (item 3858); the Mac asks the app itself.
+    public func offeredActions(of server: String) async throws(DaemonRequestError) -> OfferedActions {
+        try await get("/api/mcp/servers/\(server)/offered", query: [])
+    }
+
+    /// Offers Dot the actions `names` of the app alone and connects it again with them; none is refused.
+    public func chooseActions(_ names: [String], of server: String) async throws(DaemonRequestError) -> McpServerView {
+        try await send("PUT", "/api/mcp/servers/\(server)/allow", body: Self.json(ActionChoice(tools: names)))
+    }
+
     /// `PUT /api/mcp/servers/{name}/read-only` (item 2113): GitHub's server offers its read tools alone (`on`), or all of
     /// them again, to the runs that start after. The daemon lets a phone switch it on, and not off (item 678).
     public func setMcpReadOnly(_ name: String, on: Bool) async throws(DaemonRequestError) -> McpServerView {

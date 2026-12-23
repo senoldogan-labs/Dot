@@ -1,0 +1,14 @@
+{
+  "Learned by Dot": "Dot'un öğrendikleri",
+  "Dot wrote these from its own work and reads them in similar tasks.": "Dot bunları kendi işinden yazdı ve benzer görevlerde okur.",
+  "Delete the skill “%@”?": "“%@” becerisi silinsin mi?",
+  "Its steps cannot be brought back.": "Adımları geri getirilemez.",
+  "Share with every bot": "Bütün botlarla paylaş",
+  "Use again": "Yeniden kullan",
+  "Not used any more": "Artık kullanılmıyor",
+  "From other AI apps": "Diğer yapay zekâ uygulamalarından",
+  "Choose its actions": "Eylemlerini seç",
+  "Saving…": "Kaydediliyor…",
+  "Leave at least one action on. To use none of them, disconnect the app.": "En az bir eylemi açık bırak. Hiçbirini kullanmak istemiyorsan uygulamanın bağlantısını kes.",
+  "Tasks that start after you save are offered only the actions that are on.": "Kaydettikten sonra başlayan görevler yalnız açık olan eylemleri kullanabilir."
+}

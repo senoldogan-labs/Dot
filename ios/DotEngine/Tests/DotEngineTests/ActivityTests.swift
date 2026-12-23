@@ -117,6 +117,36 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(ActivityDaemon.seen.last?.line, "PUT /api/checkin", "one never made has no schedule to switch")
     }
 
+    /// Item 3858: each write of a learned skill and of an app's actions, as the daemon's routes take it.
+    func testLearnedSkillsAndAnAppsActionsAreWritten() async throws {
+        let list: String = #"{"items":[{"name":"learned-invoices","description":"d","kind":"k","retired":false,"agent_id":"ag_1","shared":true,"resting":false}],"rest_days":60}"#
+        for line in ["GET /api/skills/learned", "PUT /api/skills/learned/learned-invoices", "POST /api/skills/learned/learned-invoices/wake", "DELETE /api/skills/learned/learned-invoices"] {
+            ActivityDaemon.answer(line, 200, list)
+        }
+        let read: LearnedSkills = try await api().learnedSkills()
+        XCTAssertEqual(read.items.map(\.agentId), ["ag_1"])
+        _ = try await api().shareLearnedSkill("learned-invoices", shared: true)
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: XCTUnwrap(ActivityDaemon.seen.last?.body)), ["shared": true])
+        _ = try await api().wakeLearnedSkill("learned-invoices")
+        _ = try await api().deleteLearnedSkill("learned-invoices")
+        XCTAssertEqual(ActivityDaemon.seen.last?.line, "DELETE /api/skills/learned/learned-invoices")
+
+        ActivityDaemon.answer("GET /api/mcp/servers/notion/offered", 200, #"{"server":"notion","tools":[{"name":"search","description":"s"},{"name":"fetch","description":"f"},{"name":"write","description":"w"}],"allow":["fetch","gone"]}"#)
+        ActivityDaemon.answer("PUT /api/mcp/servers/notion/allow", 200, #"{"name":"notion","origin":"connected","service":"notion","state":"ready","error":null,"read_only":null,"signs_in":true,"link":null,"picks_tools":true}"#)
+        var pick: ActionPick = ActionPick(try await api().offeredActions(of: "notion"))
+        XCTAssertEqual(pick.chosen, ["fetch"], "an action the app no longer has is passed over")
+        XCTAssertFalse(pick.canSave, "nothing changed")
+        pick.set("fetch", false)
+        XCTAssertFalse(pick.canSave, "none is no choice")
+        pick.set("write", true)
+        pick.set("search", true)
+        let saved: McpServerView = try await api().chooseActions(pick.chosen, of: "notion")
+        XCTAssertEqual(saved.picksTools, true)
+        XCTAssertEqual(try JSONDecoder().decode([String: [String]].self, from: XCTUnwrap(ActivityDaemon.seen.last?.body)), ["tools": ["search", "write"]])
+        let every: OfferedActions = try JSONDecoder().decode(OfferedActions.self, from: Data(#"{"server":"n","tools":[{"name":"a","description":""}],"allow":[]}"#.utf8))
+        XCTAssertTrue(ActionPick(every).all, "no list means all")
+    }
+
     func testTheInitiativeListAndItsActions() async throws {
         ActivityDaemon.answer("GET /api/initiative", 200, Answers.initiative)
         ActivityDaemon.answer("POST /api/initiative/todos/todo_1/drop", 200, Answers.initiative)
