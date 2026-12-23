@@ -34,7 +34,7 @@ from dotagent.llm.types import ChatProvider, ChatRequest, DeltaSink, Effort, Mod
 from dotagent.proactive import INITIATIVE_SOURCE
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.store.endings import PREFIX_MODEL_REFUSED, RESULT_EMPTY_REPLIES
-from dotagent.store.models import EventRecord, RunRecord
+from dotagent.store.models import ChatChoices, EventRecord, RunRecord
 from dotagent.tools.consult import CONSULT_TOOL
 from dotagent.tools.delegate import DELEGATE_TOOL
 from dotagent.tools.meta import FINISH_TOOL, MARK_PLAN_STEP_TOOL, UPDATE_PLAN_TOOL
@@ -358,8 +358,11 @@ async def test_a_run_whose_provider_cannot_answer_moves_to_its_standby_model_and
     config: AppConfig = _config([], [SCRIPTED_MODEL], 5)
     async with _session(config, login_env, {"anthropic": spent, "ollama": standby}) as (runtime, runs):
         played: Played = await _play(runtime, runs, SPENT_MAIN, None)
+        chat: ChatChoices | None = await runtime.store.chat_choices(played.record.thread_id)
     assert (played.record.status, played.record.result) == ("done", "Done on the standby model."), played.record
     assert (played.record.model, played.record.steps) == (SCRIPTED_MODEL, 1)
+    # The move is the run's: the chat's next message starts on the model the chat was on.
+    assert chat is not None and chat.model == SPENT_MAIN, chat
     assert played.data(MODEL_SWITCHED_EVENT) == (
         {"from": SPENT_MAIN, "to": SCRIPTED_MODEL, "reason": "quota exhausted", "step": 1},
     )

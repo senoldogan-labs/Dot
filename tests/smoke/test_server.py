@@ -8,8 +8,10 @@ skipped when it is not there. The notes are embedded by the local ``bge-m3``.
 import asyncio
 import base64
 import io
+import os
 import secrets
 import shutil
+import socket
 import sys
 import time
 from collections.abc import AsyncIterator
@@ -31,17 +33,21 @@ from structlog.testing import capture_logs
 from dotagent.agent import attachments
 from dotagent.agent.attachments import load_attachments, message_with_attachments
 from dotagent.agent.manager import RunManager
+from dotagent.browser.profiles import profile_dir
 from dotagent.browser.session import BrowserSession
 from dotagent.cli_daemon import prove_daemon
-from dotagent.config import AppConfig, load_config
+from dotagent.config import AppConfig, BrowserConfig, load_config
+from dotagent.connections import mac
+from dotagent.connections.mac import AutomationState
 from dotagent.core.errors import NotFoundError, ServiceError
-from dotagent.core.paths import themes_dir
-from dotagent.core.types import JsonObject
-from dotagent.desktop.perms import PANE_TITLES, check_permissions, responsible_program
+from dotagent.core.paths import env_file_path, themes_dir
+from dotagent.core.types import JsonObject, JsonValue
+from dotagent.desktop import perms
+from dotagent.desktop.perms import PANE_TITLES, Pane, check_permissions, responsible_program
 from dotagent.desktop.types import Permissions
 from dotagent.llm.types import ChatProvider, ImageData, Message
 from dotagent.runtime import Runtime, build_runtime, close_runtime
-from dotagent.server import bodylimit, routes_runs, routes_system
+from dotagent.server import bodylimit, routes_browser, routes_connections, routes_runs, routes_system
 from dotagent.server.app import STATIC_DIR, create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
@@ -724,6 +730,35 @@ async def test_the_browser_mode_is_reported_and_only_switched_when_chrome_is_the
     assert kept.json()["mode"] == "own"
     written: AppConfig = load_config(home / "config.toml")
     assert (written.browser.mode, written.policy.preset) == ("own", "cautious")
+
+
+async def test_what_the_chrome_of_the_user_allows_is_read_from_its_files(client: httpx.AsyncClient, home: Path) -> None:
+    lock: Path = home / "chrome" / "SingletonLock"
+    port_file: Path = home / "chrome" / "DevToolsActivePort"
+
+    async def said() -> tuple[JsonValue, JsonValue, JsonValue]:
+        body: JsonObject = (await client.get("/api/browser")).json()
+        assert (body["mode"], body["connected"], body["lost"]) == ("own", False, False)
+        return body["chrome_running"], body["remote_debugging"], body["port"]
+
+    listener: socket.socket = bind_listener("127.0.0.1", 0)
+    port: int = listener.getsockname()[1]
+    try:
+        # A port file that a Chrome left behind counts for nothing.
+        await asyncio.to_thread(port_file.write_text, f"{port}\n/devtools/browser/one", encoding="utf-8")
+        assert await said() == (False, False, None)
+        await asyncio.to_thread(lock.symlink_to, f"{socket.gethostname()}-{os.getpid()}")
+        listener.listen()
+        assert await said() == (True, True, port)
+        listener.close()
+        assert await said() == (True, False, None)
+        await asyncio.to_thread(port_file.unlink)
+        assert await said() == (True, False, None)
+    finally:
+        listener.close()
+        # The home is the module's: the tests after this one find no Chrome in it.
+        await asyncio.to_thread(port_file.unlink, missing_ok=True)
+        await asyncio.to_thread(lock.unlink, missing_ok=True)
 
 
 async def test_whether_chrome_is_raised_is_reported_switched_live_and_kept(
@@ -1859,3 +1894,237 @@ async def test_a_video_is_sent_as_the_raw_body_and_kept_where_the_json_upload_ke
     )
     assert (streamed.status_code, "too large" in streamed.text) == (422, True), streamed.text
     assert {path.name for path in (runtime.workspace / "attachments").iterdir()} == before
+
+
+async def test_the_extra_checker_cannot_be_switched_on_without_its_key(
+    client: httpx.AsyncClient, home: Path, runtime: Runtime
+) -> None:
+    refused: httpx.Response = await client.put("/api/judge", json={"provider": "gemini"})
+    assert refused.status_code == 422 and "GOOGLE_API_KEY" in refused.text, refused.text
+    assert (await client.get("/api/judge")).json()["provider"] == "none"
+    assert runtime.judge.provider == "none"
+    assert load_config(home / "config.toml").judge.provider == "none"
+
+
+async def test_resuming_cut_runs_at_the_next_start_is_switched_and_kept(
+    client: httpx.AsyncClient, home: Path, manager: RunManager
+) -> None:
+    off: httpx.Response = await client.put("/api/agent/resume", json={"resume": "off"})
+    assert off.status_code == 200 and off.json()["resume"] == "off", off.text
+    assert manager.resume_mode() == "off" and load_config(home / "config.toml").agent.resume == "off"
+    assert (await client.put("/api/agent/resume", json={"resume": "everything"})).status_code == 422
+    safe: httpx.Response = await client.put("/api/agent/resume", json={"resume": "safe"})
+    assert safe.json()["resume"] == "safe" and load_config(home / "config.toml").agent.resume == "safe"
+
+
+async def test_how_pages_look_is_changed_and_kept(client: httpx.AsyncClient, home: Path) -> None:
+    before: JsonObject = (await client.get("/api/browser")).json()["look"]
+    look: JsonObject = {
+        "fit_window": False,
+        "viewport_width": 390,
+        "viewport_height": 844,
+        "appearance": "dark",
+        "zoom": 125,
+    }
+    changed: httpx.Response = await client.post("/api/browser/look", json=look)
+    assert changed.status_code == 200 and changed.json()["look"] == look, changed.text
+    kept: BrowserConfig = load_config(home / "config.toml").browser
+    assert (kept.fit_window, kept.viewport_width, kept.viewport_height, kept.appearance, kept.zoom) == (
+        False,
+        390,
+        844,
+        "dark",
+        125,
+    )
+    assert (await client.post("/api/browser/look", json={**look, "zoom": 5})).status_code == 422
+    assert (await client.post("/api/browser/look", json=before)).status_code == 200
+
+
+async def test_a_browser_profile_is_added_used_and_deleted_and_the_one_in_use_stays(
+    client: httpx.AsyncClient, home: Path
+) -> None:
+    added: httpx.Response = await client.post("/api/browser/profiles", json={"name": "Work"})
+    assert added.status_code == 200 and {"name": "Work", "kind": "added"} in added.json()["profiles"], added.text
+    used: httpx.Response = await client.post("/api/browser/profile", json={"name": "Work"})
+    assert used.status_code == 200 and used.json()["profile"] == "Work", used.text
+    assert load_config(home / "config.toml").browser.profile == "Work"
+    held: httpx.Response = await client.delete("/api/browser/profiles/Work")
+    assert held.status_code == 422 and "in use" in held.text, held.text
+    assert profile_dir("Work").is_dir()
+    assert (await client.post("/api/browser/profile", json={"name": "Nowhere"})).status_code == 404
+    assert (await client.post("/api/browser/profile", json={"name": "default"})).status_code == 200
+    assert (await client.delete("/api/browser/profiles/Work")).status_code == 200
+    assert not profile_dir("Work").exists()
+
+
+async def test_sign_ins_are_not_imported_over_the_ones_a_profile_holds_without_a_yes(
+    client: httpx.AsyncClient,
+) -> None:
+    assert (await client.post("/api/browser/profiles", json={"name": "Signed"})).status_code == 200
+    cookies: Path = profile_dir("Signed") / "Default" / "Cookies"
+    await asyncio.to_thread(cookies.parent.mkdir, parents=True)
+    # A cookie file that cannot be read is taken to hold sign-ins.
+    await asyncio.to_thread(cookies.write_bytes, b"the owner's sign-ins")
+    refused: httpx.Response = await client.post(
+        "/api/browser/chrome-import", json={"source": "Default", "into": "Signed", "replace": False, "use": False}
+    )
+    assert refused.status_code == 422 and "holds sign-ins already" in refused.text, refused.text
+    assert await asyncio.to_thread(cookies.read_bytes) == b"the owner's sign-ins"
+    assert (await client.delete("/api/browser/profiles/Signed")).status_code == 200
+
+
+async def test_the_search_engines_are_ordered_and_a_search_apis_key_is_saved_and_removed(
+    client: httpx.AsyncClient, home: Path, runtime: Runtime
+) -> None:
+    config: Path = home / "config.toml"
+    before: str = await asyncio.to_thread(config.read_text, encoding="utf-8")
+    try:
+        ordered: httpx.Response = await client.put("/api/web/search/order", json={"order": ["duckduckgo", "brave"]})
+        assert ordered.status_code == 200 and ordered.json()["saved"] is True, ordered.text
+        assert [(row["engine"], row["on"]) for row in ordered.json()["engines"][:3]][:2] == [
+            ("duckduckgo", True),
+            ("brave", True),
+        ]
+        assert load_config(config).web.search_order == ["duckduckgo", "brave"]
+        for refused in ([], ["brave", "brave"]):
+            assert (await client.put("/api/web/search/order", json={"order": refused})).status_code == 422
+        assert runtime.search_keys.order == ("duckduckgo", "brave")
+
+        saved: httpx.Response = await client.post("/api/web/search/keys/tavily", json={"value": "tvly-a-test-key"})
+        assert saved.status_code == 200 and "tvly-a-test-key" not in saved.text, saved.text
+        assert "tvly-a-test-key" in env_file_path().read_text(encoding="utf-8")
+        assert "tavily" in runtime.search_keys.keyed
+        assert (await client.delete("/api/web/search/keys/tavily")).status_code == 200
+        assert "tvly-a-test-key" not in env_file_path().read_text(encoding="utf-8")
+        assert "tavily" not in runtime.search_keys.keyed
+        assert (await client.delete("/api/web/search/keys/tavily")).status_code == 404
+        assert (await client.post("/api/web/search/keys/brave", json={"value": "none"})).status_code == 404
+    finally:
+        await asyncio.to_thread(config.write_text, before, encoding="utf-8")
+        runtime.search_keys.order = ()
+
+
+async def test_the_speed_and_daily_numbers_are_read_for_the_windows_they_offer(client: httpx.AsyncClient) -> None:
+    week: httpx.Response = await client.get("/api/diagnostics/speed", params={"window": "7d"})
+    assert week.status_code == 200 and week.json()["window"] == "7d", week.text
+    assert (await client.get("/api/diagnostics/speed", params={"window": "1y"})).status_code == 422
+    daily: httpx.Response = await client.get("/api/diagnostics/daily", params={"days": 7})
+    assert daily.status_code == 200, daily.text
+    assert len(daily.json()["days"]) == 7 and daily.json()["days"][-1] == daily.json()["today"]
+    for days in (0, 61):
+        assert (await client.get("/api/diagnostics/daily", params={"days": days})).status_code == 422
+
+
+async def test_the_chats_to_mention_and_a_chats_helpers_are_listed(client: httpx.AsyncClient, runtime: Runtime) -> None:
+    store: Store = runtime.store
+    bot: str = (
+        await store.create_agent("Mentioned", "Finds sources", "Be brief.", None, None, ["shell"], None, None)
+    ).id
+
+    async def run(thread_id: str, goal: str, parent: str | None, source: str, agent: str | None) -> RunRecord:
+        return await store.create_run(
+            thread_id, goal, "task", MODEL_REF, parent, source, None, "standard", None, "ask", False, agent, None
+        )
+
+    dots: ThreadRecord = await store.create_thread("Plan the garden", "ui")
+    parent: RunRecord = await run(dots.id, "plan", None, "ui", None)
+    bots: ThreadRecord = await store.create_thread("Ask the bot", "ui")
+    await run(bots.id, "ask", None, "ui", bot)
+    helpers: ThreadRecord = await store.create_thread("A helper's own", "delegate")
+    first: RunRecord = await run(helpers.id, "look at the soil", parent.id, "delegate", None)
+    second: RunRecord = await run(helpers.id, "look at the light", parent.id, "delegate", None)
+    for record in (parent, first, second):
+        await store.finish_run(record.id, "done", "Done.")
+
+    mentions: httpx.Response = await client.get("/api/threads/mentions", params={"limit": 500})
+    assert mentions.status_code == 200, mentions.text
+    whose: dict[str, str] = {chat["id"]: chat["agent_id"] for chat in mentions.json()}
+    assert (whose[dots.id], whose[bots.id]) == ("dot", bot) and helpers.id not in whose
+
+    listed: httpx.Response = await client.get(f"/api/threads/{dots.id}/helpers")
+    assert [row["id"] for row in listed.json()] == [second.id, first.id], listed.text
+    newest: httpx.Response = await client.get(f"/api/threads/{dots.id}/helpers", params={"limit": 1})
+    assert [row["id"] for row in newest.json()] == [second.id]
+    assert (await client.get("/api/threads/thr_nothing/helpers")).status_code == 404
+
+
+async def test_a_mac_app_is_asked_about_only_when_the_owner_takes_its_step(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    states: dict[str, AutomationState] = {"com.apple.iCal": "not_asked", "com.apple.Notes": "refused"}
+    asked: list[str] = []
+    panes: list[Pane] = []
+
+    def ask(bundle_id: str) -> AutomationState:
+        asked.append(bundle_id)
+        states[bundle_id] = "allowed"
+        return "allowed"
+
+    def start(bundle_id: str) -> AutomationState:
+        asked.append(bundle_id)
+        return "not_open"
+
+    monkeypatch.setattr(mac, "automation_state", lambda bundle_id: states.get(bundle_id, "not_open"))
+    monkeypatch.setattr(mac, "ask_automation", ask)
+    monkeypatch.setattr(mac, "start_hidden", start)
+    monkeypatch.setattr(mac, "installed_app", lambda bundle_id: Path(f"/Applications/{bundle_id}.app"))
+    monkeypatch.setattr(mac, "installed_one_of", lambda bundle_ids: None)
+    monkeypatch.setattr(perms, "open_settings", panes.append)
+    monkeypatch.setattr(perms, "responsible_program", lambda: Path("/Applications/Dot Test.app"))
+    monkeypatch.setattr(routes_connections, "CLOUD_STORAGE", tmp_path)
+
+    listed: httpx.Response = await client.get("/api/connections")
+    assert listed.status_code == 200, listed.text
+    stands: dict[str, tuple[str, str | None]] = {a["id"]: (a["state"], a["step"]) for a in listed.json()["apps"]}
+    assert (stands["calendar"], stands["notes"]) == (("not_asked", "ask"), ("refused", "settings"))
+    assert (asked, panes) == ([], [])
+    calendar: httpx.Response = await client.post("/api/connections/calendar")
+    assert calendar.status_code == 200 and calendar.json()["state"] == "allowed", calendar.text
+    assert (asked, panes) == (["com.apple.iCal"], [])
+    notes: httpx.Response = await client.post("/api/connections/notes")
+    assert notes.json()["state"] == "refused", notes.text
+    assert (asked, panes) == (["com.apple.iCal"], ["automation"])
+    assert (await client.post("/api/connections/nothing")).status_code == 404
+
+
+class _SignInWindow:
+    """The window the owner signs in in, which stays until it is quit."""
+
+    def __init__(self) -> None:
+        self.returncode: int | None = None
+        self.quit: asyncio.Event = asyncio.Event()
+
+    async def wait(self) -> int:
+        await self.quit.wait()
+        self.returncode = 0
+        return 0
+
+
+async def test_signing_in_opens_dots_own_profile_once_and_not_while_tasks_run(
+    client: httpx.AsyncClient, manager: RunManager, runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window: _SignInWindow = _SignInWindow()
+    opened: list[Path] = []
+
+    async def open_window(profile: Path, channel: str) -> _SignInWindow:
+        opened.append(profile)
+        return window
+
+    monkeypatch.setattr(routes_browser, "open_sign_in_window", open_window)
+    with monkeypatch.context() as busy:
+        busy.setattr(manager, "active_run_ids", lambda: ["run_busy"])
+        refused: httpx.Response = await client.post("/api/browser/sign-in")
+    assert refused.status_code == 409 and "tasks are active" in refused.text, refused.text
+    assert opened == []
+    first: httpx.Response = await client.post("/api/browser/sign-in")
+    assert first.status_code == 200 and first.json()["signing_in"] is True, first.text
+    again: httpx.Response = await client.post("/api/browser/sign-in")
+    assert again.json()["sign_in_session_id"] == first.json()["sign_in_session_id"]
+    assert opened == [runtime.browsers.session_for("own").profile_dir]
+    window.quit.set()
+    deadline: float = time.monotonic() + RUN_TIMEOUT_S
+    while True:
+        if not (await client.get("/api/browser")).json()["signing_in"]:
+            break
+        assert time.monotonic() < deadline, "the page still says the closed window is open"
+        await asyncio.sleep(POLL_S)
