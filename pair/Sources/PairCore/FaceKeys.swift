@@ -14,14 +14,23 @@ public struct WaitingKey: Equatable, Sendable {
     }
 }
 
-/// What Dot Pair reads of `payment_keys.json`: the phones whose key is trusted and the keys that wait.
+/// What Dot Pair reads of `payment_keys.json`: the trusted keys by their phone's id, and the keys that wait.
 public struct FaceKeys: Equatable, Sendable {
-    public let registered: Set<String>
+    public let trusted: [String: String]
     public let waiting: [WaitingKey]
 
-    public init(registered: Set<String>, waiting: [WaitingKey]) {
-        self.registered = registered
+    public init(trusted: [String: String], waiting: [WaitingKey]) {
+        self.trusted = trusted
         self.waiting = waiting
+    }
+
+    /// The phones whose key is trusted.
+    public var registered: Set<String> { Set(trusted.keys) }
+
+    /// Whether `key` is trusted already under another phone's id: a phone keeps its key when it is paired again, and
+    /// gets a new id, so this is that phone and no other can sign for it.
+    public func trustsAlready(_ key: WaitingKey) -> Bool {
+        trusted.contains { $0.key != key.phoneId && $0.value == key.publicKey }
     }
 }
 
@@ -59,7 +68,8 @@ public struct FaceOffer: Equatable, Identifiable, Sendable {
 
 /// What the window says of the keys that wait.
 public enum FaceCard: Equatable, Sendable {
-    /// No phone's key is trusted, so no phone can approve: the owner trusts one here.
+    /// No phone's key is trusted, so no phone can approve, or the key is trusted already under the id the phone had
+    /// before it was paired again, which no longer answers: the owner trusts it here.
     case trust([FaceOffer])
     /// Another phone's key is trusted: that phone approves, as before. `approvers` are those phones' names.
     case approveOnPhone([FaceOffer], approvers: [String])
@@ -79,6 +89,8 @@ public func faceCard(keys: FaceKeys, phones: [PairedPhone]) -> FaceCard? {
         .compactMap { key in names[key.phoneId].map { FaceOffer(key: key, name: $0) } }
     if offers.isEmpty { return nil }
     if keys.registered.isEmpty { return .trust(offers) }
+    let pairedAgain: [FaceOffer] = offers.filter { keys.trustsAlready($0.key) }
+    if !pairedAgain.isEmpty { return .trust(pairedAgain) }
     let others: Set<String> = keys.registered.subtracting(offers.map(\.key.phoneId))
     if others.isEmpty { return .pairAgain(offers) }
     let approvers: [String] = phones.filter { others.contains($0.id) }.map(\.name)
@@ -159,14 +171,15 @@ public func faceKeys(file: Data) throws -> FaceKeys {
     let waiting: [WaitingKey] = (read.pending ?? []).map {
         WaitingKey(phoneId: $0.phoneId, publicKey: $0.publicKey, addedAt: $0.addedAt)
     }
-    return FaceKeys(registered: Set(read.phones.keys), waiting: waiting)
+    return FaceKeys(trusted: read.phones, waiting: waiting)
 }
 
-/// The file's text with `key` trusted and no longer waiting (pure). Only while no phone's key is trusted, and only for
-/// exactly the key that was shown: the engine's own rule, that a trusted phone approves every later one, stays.
+/// The file's text with `key` trusted and no longer waiting (pure). Only while no phone's key is trusted, or for a key
+/// that is trusted already under the phone's id of before, and only for exactly the key that was shown: the engine's own
+/// rule, that a trusted phone approves every later key, stays.
 public func trusting(_ key: WaitingKey, file: Data) throws -> Data {
     let now: FaceKeys = try faceKeys(file: file)
-    guard now.registered.isEmpty else { throw FaceKeyError.alreadyTrusted }
+    guard now.registered.isEmpty || now.trustsAlready(key) else { throw FaceKeyError.alreadyTrusted }
     guard now.waiting.contains(where: { $0.phoneId == key.phoneId && $0.publicKey == key.publicKey }) else {
         throw FaceKeyError.changed
     }
@@ -175,7 +188,7 @@ public func trusting(_ key: WaitingKey, file: Data) throws -> Data {
     else { throw FaceKeyError.notAKey }
     var content: [String: Kept] = try JSONDecoder().decode([String: Kept].self, from: file)
     guard case .list(let pending)? = content["pending"] else { throw FaceKeyError.changed }
-    content["phones"] = .object([key.phoneId: .text(key.publicKey)])
+    content["phones"] = .object(now.trusted.mapValues { .text($0) }.merging([key.phoneId: .text(key.publicKey)]) { $1 })
     content["pending"] = .list(pending.filter { entry in
         guard case .object(let fields) = entry else { return true }
         return fields["phone_id"] != .text(key.phoneId)

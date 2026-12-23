@@ -13,7 +13,7 @@ struct PaymentKeysFile: Sendable {
 
     /// No file means no phone ever sent a key.
     func read() throws -> FaceKeys {
-        guard FileManager.default.fileExists(atPath: file.path) else { return FaceKeys(registered: [], waiting: []) }
+        guard FileManager.default.fileExists(atPath: file.path) else { return FaceKeys(trusted: [:], waiting: []) }
         return try faceKeys(file: Data(contentsOf: file))
     }
 

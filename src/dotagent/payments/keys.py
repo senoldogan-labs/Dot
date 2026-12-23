@@ -6,9 +6,10 @@ Who may add a Face ID key (item 2342, the security review of item 2339): a phone
 the installation's token pairs a phone. So only the first Face ID key ever is trusted on first use; once one was, every
 later key waits (``pending``) until a registered key's Face ID approves it, over :func:`key_message`, and the trust is
 never opened again, a removed phone's key included (``established``). While no phone's key is registered, so that no
-phone can approve a waiting one, the owner trusts it in Dot Pair after Touch ID or the Mac's password (item 3947). Dot
-Pair writes this file itself, as the daemon cannot tell it from any other holder of the installation's token, so no
-route does it. Whoever changes the file, Dot Pair or the daemon, holds :func:`keys_lock_path` meanwhile.
+phone can approve a waiting one, the owner trusts it in Dot Pair after Touch ID or the Mac's password (item 3947), and
+so they do a key registered already under the id its phone had before it was paired again. Dot Pair writes this file
+itself, as the daemon cannot tell it from any other holder of the installation's token, so no route does it. Whoever
+changes the file, Dot Pair or the daemon, holds :func:`keys_lock_path` meanwhile.
 
 :class:`PaymentKeys` is the adapter over the file (blocking: call it off the event loop); :class:`PaymentVerifier`
 judges a proof against it.

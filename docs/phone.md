@@ -1354,7 +1354,7 @@ Dot Next to fill in both the address and the code. Beside the QR code are the co
 **Paired**, with the phone's name, shows for a few seconds after a phone pairs. The grants only the Mac can give
 (Accessibility, Screen Recording; `GET` and `POST /api/desktop/permissions`) are shown with **Allow** while one is
 missing. The paired phones are listed with **Remove** (`DELETE /api/phone/phones/<id>`). While a phone's Face ID key
-waits and none is registered, a card above shows the key's code and offers **Trust its Face ID** after Touch ID or the
+waits and none is registered, or it is registered under the id that phone had before, a card above shows the key's code and offers **Trust its Face ID** after Touch ID or the
 Mac's password; trust it only when Settings › Devices on the phone shows the same code
 ([Security and safety](safety.md#safety), item 3947).
 

@@ -195,6 +195,34 @@ private func keysFile(phones: [String: String], waiting: [(id: String, key: Stri
         #expect(waiting.map(\.name) == ["iPhone"])
     }
 
+    /// The phone keeps its key and gets a new id, and the record of before stands beside it (the review of #3367).
+    @Test func aPhonePairedAgainBesideItsOldRecordIsTrustedHere() async throws {
+        try write(keysFile(phones: ["old": point], waiting: [(id: "new", key: point)]))
+        let model = model()
+
+        await model.trust(try offer(model))
+
+        #expect(owner.asked.count == 1)
+        #expect(model.trustedName == "iPhone")
+        let now = try faceKeys(file: Data(contentsOf: file))
+        #expect(now.trusted == ["old": point, "new": point])
+        #expect(now.waiting.isEmpty)
+        #expect(try String(contentsOf: file, encoding: .utf8).contains("pk_1"))
+    }
+
+    @Test func anotherPhonesKeyStillWaitsForTheTrustedPhoneBesideOneThatIsPairedAgain() throws {
+        let other = newPoint()
+        try write(keysFile(phones: ["gone": point], waiting: [(id: "new", key: point), (id: "old", key: other)]))
+        guard case .trust(let offers) = model().card else {
+            Issue.record("expected the phone paired again to be offered")
+            return
+        }
+        #expect(offers.map(\.key.phoneId) == ["new"])
+        #expect(throws: FaceKeyError.alreadyTrusted) {
+            try trusting(WaitingKey(phoneId: "old", publicKey: other, addedAt: 0), file: Data(contentsOf: file))
+        }
+    }
+
     @Test func whatIsNotAP256KeyIsNotTrusted() async throws {
         try write(keysFile(phones: [:], waiting: [(id: "new", key: Data("not a point".utf8).base64EncodedString())]))
         let before = try Data(contentsOf: file)
