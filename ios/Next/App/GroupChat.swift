@@ -43,6 +43,8 @@ struct GroupChatScreen: View {
     /// The chat the screen showed first when the route named none, held so that a newer chat of the team never takes
     /// its place by itself.
     @State private var held: String?
+    /// Whether a Start fresh is on its way (item 4007): its offer stays on screen, and a second press does nothing.
+    @State private var startingFresh: Bool = false
 
     var body: some View {
         content
@@ -127,7 +129,10 @@ struct GroupChatScreen: View {
     }
 
     private func startFresh() {
+        guard !startingFresh else { return }
+        startingFresh = true
         Task {
+            defer { startingFresh = false }
             problem = await model.startFreshTeam(group.id)
             if problem == nil { startedFresh() }
         }
