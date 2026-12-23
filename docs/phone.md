@@ -666,9 +666,8 @@ The plan and the helpers are lines of the chat's ⋯ menu and stand nowhere over
 newest task made one, and **Helpers**, each with how many are done of all.
 
 In Dot Next, Hide all and Zen hide failed steps while the task works. A tap on the live line opens the work in the chat,
-also with **Show steps** off (item 3999), and a second folds it back; with **Show steps** off the end of the task folds
-it too. Steps one after another read as one line ("Ran 3
-commands and read 1 file"). A thought is its first words until it is opened. A command goes by the few words its model
+also with **Show steps** off (item 3999); a second tap, or the end of the task, folds it back. Steps one after another
+read as one line ("Ran 3 commands and read 1 file"). A thought is its first words until it is opened. A command goes by the few words its model
 gave it; opened, it is a card with the command in colour, its first four lines until **Show more**, and its output. A
 helper's line is its job, the first words of its answer, its time and a ✓. A picture a step made, took or read stands in
 the chat whether the steps show or not. The live line says what the task is doing —
