@@ -151,6 +151,7 @@ struct TeamNewChat: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.botChat) private var botChat: BotChat?
     @State private var state: Loadable<TeamDetail> = .loading
+    @State private var reads = PageReads()
 
     var body: some View {
         Group {
@@ -168,7 +169,10 @@ struct TeamNewChat: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.team(id) }
+        guard let fresh: Loadable<TeamDetail> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.team(id) }
+        }) else { return }
+        state = fresh
     }
 }
 
@@ -182,6 +186,7 @@ struct TeamProfile: View {
     var clearPushes: Bool = true
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<TeamDetail> = .loading
+    @State private var reads = PageReads()
 
     var body: some View {
         Group {
@@ -198,9 +203,12 @@ struct TeamProfile: View {
     }
 
     private func load() async {
-        let read: Loadable<TeamDetail> = await model.read { api throws(DaemonRequestError) in try await api.team(id) }
-        // A newer event cancelled this read: its failure as "unreachable" is no news, and the newer read follows.
-        guard !Task.isCancelled else { return }
-        state = read
+        // Only the newest ask lands (item 3995): the wake read, a pull and a retry can overlap, and a pull's or a
+        // retry's task is never cancelled, so an older answer must not land over a newer one. A cancelled wake
+        // read still ends quietly: its failure as "unreachable" is no news, and the newer read follows.
+        guard let fresh: Loadable<TeamDetail> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.team(id) }
+        }) else { return }
+        state = fresh
     }
 }

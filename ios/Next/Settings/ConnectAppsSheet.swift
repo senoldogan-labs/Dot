@@ -24,6 +24,7 @@ struct ConnectAppsSheet: View {
     @Environment(\.dismiss) private var dismiss: DismissAction
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession: WebAuthenticationSession
     @State private var sources: Loadable<ConnectSources> = .loading
+    @State private var reads = PageReads()
     /// The plugins installed on the Mac, which the search lists too (item 2460); empty until read.
     @State private var plugins: [GalleryPlugin] = []
     @State private var hasPhoneSection: Bool = false
@@ -484,6 +485,7 @@ struct ConnectAppsSheet: View {
     }
 
     private func load() async {
+        let mine: Int = reads.begin()
         if opensPhoneApps && !hasPhoneSection {
             section = phoneAppsSection
             hasPhoneSection = true
@@ -491,8 +493,11 @@ struct ConnectAppsSheet: View {
         await model.loadPalette()
         // The plugins are what the search lists beside apps and skills; a read that fails leaves them out of it, as the
         // palette's skills are, and the apps are shown all the same.
-        if case .loaded(let installed) = await model.read({ api throws(DaemonRequestError) in try await api.installedPlugins() }) { plugins = installed.plugins }
+        if case .loaded(let installed) = await model.read({ api throws(DaemonRequestError) in try await api.installedPlugins() }), reads.accepts(mine) {
+            plugins = installed.plugins
+        }
         let read: Loadable<ConnectSources> = await model.read { api throws(DaemonRequestError) in try await api.connectSources() }
+        guard reads.accepts(mine) else { return }
         switch (read, sources) {
         case (.failed(let failure), .loaded):
             // A refresh that fails keeps what was read and says why above it (STATES-TEMPLATE row 12).
@@ -501,6 +506,7 @@ struct ConnectAppsSheet: View {
             refreshProblem = nil
             sources = read
         }
+        guard reads.accepts(mine) else { return }
         if let opensDetail, shown == nil, let found = sources.value.flatMap({ connectApps($0, words: macWords).first { $0.id == opensDetail } }) { shown = found }
     }
 
@@ -649,6 +655,8 @@ struct ConnectAppsSheet: View {
         switch await model.write({ api throws(DaemonRequestError) in try await api.setMcpServerSwitch(builtin.server, on: on) }) {
         case .success(let updated):
             if let loaded = sources.value {
+                // The switch's answer is the newest word on the list: a read asked before it must not land over it.
+                _ = reads.begin()
                 sources = .loaded(ConnectSources(
                     plugins: loaded.plugins, connections: loaded.connections, servers: updated,
                     vault: loaded.vault, providers: loaded.providers))

@@ -10,5 +10,5 @@
   "You control this page.": "Bu sayfayı sen kontrol ediyorsun.",
   "Zoom in": "Yakınlaştır",
   "Zoom out": "Uzaklaştır",
-  "Dot delegates work to bots. To add one, tap the write button on Chats, then New bot.": "Dot işleri botlara devreder. Bir bot eklemek için Sohbetler'de yazma düğmesine, sonra Yeni bot'a dokun."
+  "Dot delegates work to bots. To add one, tap the %@ button on Chats, then %@.": "Dot işleri botlara devreder. Bir bot eklemek için Sohbetler'de %@ düğmesine, sonra %@'a dokun."
 }

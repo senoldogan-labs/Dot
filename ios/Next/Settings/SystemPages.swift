@@ -25,6 +25,7 @@ struct SystemPage: View {
     @State private var state: Loadable<SystemPicture> = .loading
     @State private var service: Loadable<ServiceStatusView?> = .loading
     @State private var serviceReadID = 0
+    @State private var reads = PageReads()
     @State private var restartRead = 0
     @Environment(\.locale) private var locale: Locale
 
@@ -93,14 +94,17 @@ struct SystemPage: View {
     }
 
     private func load() async {
-        let health: Loadable<HealthView> = await model.read { api throws(DaemonRequestError) in try await api.health() }
-        switch health {
-        case .loaded(let value):
-            let status: StatusView? = await model.read { api throws(DaemonRequestError) in try await api.fullStatus() }.value
-            state = .loaded(SystemPicture(health: value, status: status))
-        case .failed(let failure): state = .failed(failure)
-        case .loading: state = .loading
-        }
+        guard let fresh: Loadable<SystemPicture> = await $reads.newest({
+            let health: Loadable<HealthView> = await model.read { api throws(DaemonRequestError) in try await api.health() }
+            switch health {
+            case .loaded(let value):
+                let status: StatusView? = await model.read { api throws(DaemonRequestError) in try await api.fullStatus() }.value
+                return .loaded(SystemPicture(health: value, status: status))
+            case .failed(let failure): return .failed(failure)
+            case .loading: return .loading
+            }
+        }) else { return }
+        state = fresh
     }
 
     private func serviceWords(_ word: String) -> String {

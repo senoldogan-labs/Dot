@@ -34,6 +34,7 @@ struct GroupProfile: View {
     let reload: () async -> Void
     @Environment(AppModel.self) private var model: AppModel
     @State private var schedules: Loadable<[ScheduleView]> = .loading
+    @State private var reads = PageReads()
     @State private var editing: Bool = false
     @State private var problem: SettingsFailure?
 
@@ -106,7 +107,10 @@ struct GroupProfile: View {
     }
 
     private func loadSchedules() async {
-        schedules = await model.read { api throws(DaemonRequestError) in try await api.schedules() }
+        guard let fresh: Loadable<[ScheduleView]> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.schedules() }
+        }) else { return }
+        schedules = fresh
     }
 }
 
@@ -390,6 +394,7 @@ struct BotTemplatesPage: View {
     let made: (AgentRecord) -> Void
     @Environment(AppModel.self) private var model: AppModel
     @State private var templates: Loadable<TemplateShelf> = .loading
+    @State private var reads = PageReads()
     @State private var query: String = ""
 
     private var ownWords: String { String(localized: "Dot's own", comment: "Templates: the group of the bots Dot ships") }
@@ -440,11 +445,14 @@ struct BotTemplatesPage: View {
     }
 
     private func load() async {
-        templates = await model.read { api throws(DaemonRequestError) in
-            TemplateShelf(
-                own: try await api.botTemplates().map { $0.said(in: macWords) },
-                catalogue: try await api.templateCatalogue().map { $0.said(in: macWords) })
-        }
+        guard let fresh: Loadable<TemplateShelf> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in
+                TemplateShelf(
+                    own: try await api.botTemplates().map { $0.said(in: macWords) },
+                    catalogue: try await api.templateCatalogue().map { $0.said(in: macWords) })
+            }
+        }) else { return }
+        templates = fresh
     }
 }
 

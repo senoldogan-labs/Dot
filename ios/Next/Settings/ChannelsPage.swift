@@ -12,6 +12,9 @@ struct ChannelsPage: View {
     @State private var problem: SettingsFailure?
     @State private var told: String?
     @State private var busy: Bool = false
+    /// Which load's answer may land: only the newest asked for (item 3995); a write's own answer lets go of every
+    /// load still on its way, as they asked before it.
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Channels", comment: "Settings row: the owner's messaging apps as ways to reach Dot")) {
@@ -64,7 +67,10 @@ struct ChannelsPage: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.channels() }
+        guard let fresh: Loadable<ChannelsView> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.channels() }
+        }) else { return }
+        state = fresh
     }
 
     private func switchProgress(_ on: Bool) async {
@@ -81,6 +87,9 @@ struct ChannelsPage: View {
         busy = true
         switch await model.write(call) {
         case .success(let view):
+            // The write's own answer stands: a load still on its way asked before it, so it is superseded here and
+            // its answer will not put the old channels back over this one (item 3995).
+            _ = reads.begin()
             state = .loaded(view)
             problem = nil
             told = words

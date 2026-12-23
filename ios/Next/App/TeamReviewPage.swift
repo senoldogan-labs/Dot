@@ -86,6 +86,7 @@ struct TeamReviewPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
     @State private var state: Loadable<TeamReviewView> = .loading
+    @State private var reads = PageReads()
     @State private var busy: Set<String> = []
     @State private var problem: SettingsFailure?
 
@@ -213,10 +214,15 @@ struct TeamReviewPage: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.teamReview() }
+        guard let fresh: Loadable<TeamReviewView> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.teamReview() }
+        }) else { return }
+        state = fresh
     }
 
     private func apply(_ result: Result<TeamReviewView, SettingsFailureBox>) {
+        // The change's answer is the newest word on the review: a read asked before it must not land over it.
+        _ = reads.begin()
         switch result {
         case .success(let view):
             problem = nil

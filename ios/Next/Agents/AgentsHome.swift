@@ -22,13 +22,18 @@ struct AgentsHome: View {
     @State private var sendingAnswers: Set<String> = []
     /// Why the work orders could not be read or an answer could not be sent; the typed answer stays.
     @State private var orderProblem: SettingsFailure?
+    /// Which load's work orders may land: only the newest asked for (item 3995). The agents list itself is kept by
+    /// the model, whose own read order already says which answer stands.
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Agents", comment: "Title of the agents list")) {
             LoadedPage(state: state, retry: { Task { await load() } }) { _ in
                 GroupedSection(
                     header: nil,
-                    footer: String(localized: "Dot delegates work to bots. To add one, tap the write button on Chats, then New bot.", comment: "Agents: what agents are for and how to create a bot from the write picker on iPhone (item 3615)")
+                    footer: String(
+                        localized: "Dot delegates work to bots. To add one, tap the \(newChatWords) button on Chats, then \(newBotWords).",
+                        comment: "Agents: what agents are for and how to create a bot from the write picker on iPhone (item 3615); the arguments are the write button's own words and the sheet's tile that makes a bot")
                 ) {
                     ForEach(model.agentList) { item in
                         switch item {
@@ -147,12 +152,18 @@ struct AgentsHome: View {
     }
 
     private func load() async {
+        let mine: Int = reads.begin()
         let read: Loadable<[AgentSummary]> = await model.readPaired(.agents) { api throws(DaemonRequestError) in try await api.agents() }
         model.keepAgentsRead(read)
         // A read overtaken by a later one says nothing: what the later one brought stands.
         if case .loading = read { state = .loaded(model.agents) } else { state = read }
         await model.loadTeams()
-        switch await model.read({ api throws(DaemonRequestError) in try await api.workOrders() }) {
+        // Only the newest load's work orders land (item 3995): an older load still on its way — a pull is never
+        // cancelled — must not put back what a later pull, or an answer just sent, already replaced.
+        guard reads.accepts(mine) else { return }
+        let orders = await model.read { api throws(DaemonRequestError) in try await api.workOrders() }
+        guard reads.accepts(mine) else { return }
+        switch orders {
         case .loaded(let orders):
             waiting = orders.filter { $0.order.status == "escalated" }
             orderProblem = nil

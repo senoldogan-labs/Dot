@@ -5,6 +5,8 @@ struct SystemChecksPage: View {
     let permissions: MacPermissionsReading
     @Environment(AppModel.self) private var model: AppModel
     @State private var checks: Loadable<[SystemCheck]> = .loading
+    /// Which read is the newest asked for, so an older answer never lands over a newer one.
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Health checks", comment: "System: the Mac's diagnostic checklist")) {
@@ -21,7 +23,10 @@ struct SystemChecksPage: View {
     }
 
     private func load() async {
-        checks = await model.read { api throws(DaemonRequestError) in try await api.systemChecks() }
+        guard let fresh = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.systemChecks() }
+        }) else { return }
+        checks = fresh
     }
 }
 

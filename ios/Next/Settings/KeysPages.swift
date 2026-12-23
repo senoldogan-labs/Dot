@@ -144,6 +144,10 @@ struct KeysPage: View {
     @State private var state: Loadable<[KeyView]> = .loading
     @State private var choice: Loadable<DefaultModelChoice> = .loading
     @State private var picking: ModelPick?
+    /// Which read is the newest asked for (item 3995): a pull's read is never cancelled, so an older answer landing
+    /// after a newer one's must not write over it, segment by segment.
+    @State private var reads = PageReads()
+    @State private var choiceReads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "AI services", comment: "Settings row: the model providers and their API keys")) {
@@ -193,21 +197,29 @@ struct KeysPage: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.keys().keys }
+        let mine: Int = reads.begin()
+        let fresh: Loadable<[KeyView]> = await model.read { api throws(DaemonRequestError) in try await api.keys().keys }
+        guard reads.accepts(mine) else { return }
+        state = fresh
         await loadChoice()
     }
 
     private func loadChoice() async {
-        choice = await model.read { api throws(DaemonRequestError) in
+        let mine: Int = choiceReads.begin()
+        let fresh: Loadable<DefaultModelChoice> = await model.read { api throws(DaemonRequestError) in
             let status: StatusView = try await api.fullStatus()
             return DefaultModelChoice(main: status.models.main, providers: try await api.models())
         }
+        guard choiceReads.accepts(mine) else { return }
+        choice = fresh
     }
 
     /// Makes `ref` the Mac's main model; the chats' "Default" follows it at once.
     private func keep(_ ref: String, providers: [ProviderModels]) async -> SettingsFailure? {
         switch await model.write({ api throws(DaemonRequestError) in try await api.setMainModel(ref) }) {
         case .success(let config):
+            // The kept model is newer than any read still on its way; none of those may put the old one back.
+            _ = choiceReads.begin()
             choice = .loaded(DefaultModelChoice(main: config.main, providers: providers))
             if let kept = model.chatDefaults {
                 model.chatDefaults = ChatDefaults(model: config.main, approvals: kept.approvals, goalMode: kept.goalMode)
@@ -236,6 +248,8 @@ struct KeyPage: View {
     @State private var askingRemove: Bool = false
     @State private var checking: Bool = false
     @State private var acting: Bool = false
+    /// Which read is the newest asked for (item 3995), as on the list page.
+    @State private var reads = PageReads()
 
     private var shownLabel: String { state.value.map { providerTitle($0.provider) } ?? "" }
     private var shownSite: String { aboutProvider(state.value?.provider ?? "").site }
@@ -336,7 +350,9 @@ struct KeyPage: View {
 
     private func load() async {
         let name: String = name
+        let mine: Int = reads.begin()
         let read: Loadable<[KeyView]> = await model.read { api throws(DaemonRequestError) in try await api.keys().keys }
+        guard reads.accepts(mine) else { return }
         switch read {
         case .loaded(let keys):
             if let key = keys.first(where: { $0.name == name }) {
@@ -357,6 +373,7 @@ struct KeyPage: View {
         defer { acting = false }
         switch await model.write({ api throws(DaemonRequestError) in try await api.saveKey(name, value: value) }) {
         case .success(let key):
+            _ = reads.begin()
             state = .loaded(key)
             problem = nil
             Task { await check() }
@@ -371,9 +388,11 @@ struct KeyPage: View {
         acting = true
         switch await model.write({ api throws(DaemonRequestError) in try await api.removeKey(name) }) {
         case .success(let key):
+            _ = reads.begin()
             state = .loaded(key)
             problem = nil
         case .failure(let box):
+            _ = reads.begin()
             await load()
             problem = box.failure
         }
@@ -383,7 +402,9 @@ struct KeyPage: View {
     private func check() async {
         let name: String = name
         checking = true
-        switch await model.write({ api throws(DaemonRequestError) in try await api.checkKey(name) }) {
+        let result: Result<KeyCheckResult, SettingsFailureBox> = await model.write({ api throws(DaemonRequestError) in try await api.checkKey(name) })
+        _ = reads.begin()
+        switch result {
         case .success(let result):
             if let key = state.value { state = .loaded(key.checked(result, at: Date.now.timeIntervalSince1970)) }
             problem = nil

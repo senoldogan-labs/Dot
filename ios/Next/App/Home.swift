@@ -1489,8 +1489,12 @@ struct HiddenBotsSheet: View {
     }
 }
 
-/// What the write button and the sheet it opens are called.
-private var newChatWords: String { String(localized: "New chat", comment: "Write picker: opens a new empty chat with the bot") }
+/// What the write button and the sheet it opens are called. The Agents hint names the button and the sheet's tile by
+/// these same words, so the hint cannot drift from what they carry (item 3995).
+var newChatWords: String { String(localized: "New chat", comment: "Write picker: opens a new empty chat with the bot") }
+
+/// The sheet's tile that makes a bot, named as the Agents hint names it.
+var newBotWords: String { String(localized: "New bot", comment: "Home: makes a new bot") }
 
 /// Home's hint when the owner has no bot yet (pure, item 3990): it names the button by the words VoiceOver
 /// says for it (`newChatWords`, the write button's accessibility label), not by a name no element carries.
@@ -1545,7 +1549,7 @@ struct WritePickerSheet: View {
             ? AnyLayout(VStackLayout(spacing: Space.s)) : AnyLayout(HStackLayout(spacing: Space.s))
         return layout {
             MakeTile(
-                title: String(localized: "New bot", comment: "Home: makes a new bot"),
+                title: newBotWords,
                 faces: [MakeTile.unborn], action: newBot)
                 .accessibilityIdentifier("home.newBot")
             MakeTile(

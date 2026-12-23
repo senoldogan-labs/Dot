@@ -39,6 +39,7 @@ func unscheduledLine(_ item: UnscheduledItem) -> String {
 struct UnscheduledPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<[UnscheduledItem]> = .loading
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Unscheduled", comment: "Settings row and page: what Dot keeps for the owner that no time or event starts")) {
@@ -77,6 +78,9 @@ struct UnscheduledPage: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.unscheduled() }
+        guard let fresh: Loadable<[UnscheduledItem]> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.unscheduled() }
+        }) else { return }
+        state = fresh
     }
 }

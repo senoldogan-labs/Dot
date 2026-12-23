@@ -239,10 +239,11 @@ extension View {
     }
 }
 
-/// Which of a page's reads is the newest asked for (item 3990, pure). A pull's read runs in a task of its own, past
-/// the redraw that ends the pull (below), so it is never cancelled and `Task.isCancelled` says nothing about it: a
-/// second pull, a wake or a poll can ask again while the first read is still on its way, and the older answer must
-/// not land over the newer one's. Each load begins a read and writes only while its own is still the newest.
+/// Which of a page's reads is the newest asked for (items 3990 and 3995, pure). A pull's read runs in a task of its
+/// own, past the redraw that ends the pull (below), so it is never cancelled and `Task.isCancelled` alone says
+/// nothing about it: a second pull, a wake or a poll can ask again while the first read is still on its way, and
+/// the older answer must not land over the newer one's. Each load begins a read and writes only while its own is
+/// still the newest.
 struct PageReads {
     private var asked: Int = 0
 
@@ -251,12 +252,29 @@ struct PageReads {
         return asked
     }
 
-    /// Whether no read begun after `read` has been asked for since.
+    /// Whether no read begun after `read` has been asked for since. The plain comparison, for a flag that must
+    /// clear even when the newest read was cancelled, as a loading spinner must.
     func isNewest(_ read: Int) -> Bool { read == asked }
 
-    /// Whether the page takes the answer of `read`: the newest, and not of a page that was left while it ran, whose read
-    /// ends as a failure that is none.
+    /// Whether `read`'s answer may land: it is still the newest asked for, and the task that asked was not
+    /// cancelled meanwhile, as leaving the page cancels it. A read of a page that was left ends quietly, not as
+    /// a failure written over the page that replaced it.
     func accepts(_ read: Int) -> Bool { isNewest(read) && !Task.isCancelled }
+}
+
+extension Binding where Value == PageReads {
+    /// One read of a page, kept only while it is the newest (item 3995): begins a read, awaits it and hands back
+    /// its answer, or nothing when a newer read was asked for meanwhile or the asking task was cancelled. A page
+    /// whose load writes in several segments begins one read itself and re-checks `accepts` before each write, so
+    /// every segment belongs to the same ask.
+    @MainActor
+    func newest<Answer>(_ read: () async -> Answer) async -> Answer? {
+        var gate: PageReads = wrappedValue
+        let mine: Int = gate.begin()
+        wrappedValue = gate
+        let answer: Answer = await read()
+        return wrappedValue.accepts(mine) ? answer : nil
+    }
 }
 
 extension View {

@@ -5,6 +5,8 @@ struct BackupsPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
     @State private var state: Loadable<BackupsView> = .loading
+    /// Which load's answer may land: only the newest asked for (item 3995).
+    @State private var reads = PageReads()
 
     nonisolated static var title: String { String(localized: "Backups", comment: "Settings page listing the Mac's database copies") }
 
@@ -58,6 +60,9 @@ struct BackupsPage: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.backups() }
+        guard let fresh: Loadable<BackupsView> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.backups() }
+        }) else { return }
+        state = fresh
     }
 }

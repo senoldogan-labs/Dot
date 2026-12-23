@@ -7877,13 +7877,13 @@
         }
       }
     },
-    "Dot delegates work to bots. To add one, tap the write button on Chats, then New bot.": {
-      "comment": "Agents: what agents are for and how to create a bot from the write picker on iPhone (item 3615)",
+    "Dot delegates work to bots. To add one, tap the %@ button on Chats, then %@.": {
+      "comment": "Agents: what agents are for and how to create a bot from the write picker on iPhone (item 3615); the arguments are the write button's own words and the sheet's tile that makes a bot",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot işleri botlara devreder. Bir bot eklemek için Sohbetler'de yazma düğmesine, sonra Yeni bot'a dokun."
+            "value": "Dot işleri botlara devreder. Bir bot eklemek için Sohbetler'de %@ düğmesine, sonra %@'a dokun."
           }
         }
       }

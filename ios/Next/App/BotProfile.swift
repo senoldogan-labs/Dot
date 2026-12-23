@@ -56,13 +56,16 @@ struct BotProfile: View {
     /// The bot's header, handed on to the pages pushed from here (a destination does not inherit it).
     @Environment(\.botChat) private var botChat: BotChat?
     @State private var schedules: Loadable<[ScheduleView]> = .loading
+    @State private var scheduleReads = PageReads()
     @State private var editing: Bool = false
     @State private var pausing: Bool = false
     /// The manager review's settings (item 2068), for its row's detail; `nil` until read or when the read failed.
     @State private var review: TeamReviewView?
+    @State private var reviewReads = PageReads()
     @State private var problem: SettingsFailure?
     /// An agent's saved record, for its settings' rows; `nil` until read, for Dot, and when the read failed.
     @State private var record: AgentRecordView?
+    @State private var recordReads = PageReads()
     @State private var recordProblem: SettingsFailure?
     @State private var saving: Bool = false
     @State private var opening: Bool = false
@@ -225,7 +228,10 @@ struct BotProfile: View {
 
     private func loadRecord() async {
         guard botId != dotAgentId else { return }
-        switch await model.read({ api throws(DaemonRequestError) in try await api.agent(botId) }) {
+        guard let answer: Loadable<AgentDetailView> = await $recordReads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.agent(botId) }
+        }) else { return }
+        switch answer {
         case .loaded(let detail):
             record = detail.record
             recordProblem = nil
@@ -284,12 +290,18 @@ struct BotProfile: View {
     }
 
     private func loadSchedules() async {
-        schedules = await model.read { api throws(DaemonRequestError) in try await api.schedules() }
+        guard let fresh: Loadable<[ScheduleView]> = await $scheduleReads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.schedules() }
+        }) else { return }
+        schedules = fresh
     }
 
     /// The review's settings, for its row; a read that fails leaves the row without its detail, and its page says why.
     private func loadReview() async {
-        if case .loaded(let view) = await model.read({ api throws(DaemonRequestError) in try await api.teamReview() }) { review = view }
+        guard let answer: Loadable<TeamReviewView> = await $reviewReads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.teamReview() }
+        }), case .loaded(let view) = answer else { return }
+        review = view
     }
 
     /// Pauses the bot or lets it go on (`POST /api/agents/{id}/pause|resume`), then reads the agents again; a refusal is said at the top.

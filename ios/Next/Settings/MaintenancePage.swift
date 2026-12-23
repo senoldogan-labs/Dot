@@ -151,6 +151,9 @@ struct MaintenancePage: View {
     @Environment(\.locale) private var locale: Locale
     @State private var state: Loadable<MaintenancePicture> = .loading
     @State private var problem: SettingsFailure?
+    /// Which read is the newest asked for (item 3995): a pull's read is never cancelled, so an older answer landing
+    /// after a newer one's must not write over it.
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Maintenance", comment: "Settings row: updates and what happens after a restart")) {
@@ -214,16 +217,19 @@ struct MaintenancePage: View {
     }
 
     private func load() async {
-        switch await model.read({ api throws(DaemonRequestError) in try await api.fullStatus() }) {
-        case .loaded(let status):
-            async let health: HealthView? = model.read { api throws(DaemonRequestError) in try await api.health() }.value
-            async let programs: ProgramsView? = model.read { api throws(DaemonRequestError) in try await api.programs() }.value
-            async let updates: UpdatesView? = model.read { api throws(DaemonRequestError) in try await api.updates() }.value
-            async let performance: PhoneMetricsSummary? = model.read { api throws(DaemonRequestError) in try await api.metricsSummary() }.value
-            state = .loaded(MaintenancePicture(status: status, health: await health, programs: await programs, updates: await updates, performance: await performance))
-        case .failed(let failure): state = .failed(failure)
-        case .loading: state = .loading
-        }
+        guard let fresh: Loadable<MaintenancePicture> = await $reads.newest({
+            switch await model.read({ api throws(DaemonRequestError) in try await api.fullStatus() }) {
+            case .loaded(let status):
+                async let health: HealthView? = model.read { api throws(DaemonRequestError) in try await api.health() }.value
+                async let programs: ProgramsView? = model.read { api throws(DaemonRequestError) in try await api.programs() }.value
+                async let updates: UpdatesView? = model.read { api throws(DaemonRequestError) in try await api.updates() }.value
+                async let performance: PhoneMetricsSummary? = model.read { api throws(DaemonRequestError) in try await api.metricsSummary() }.value
+                return .loaded(MaintenancePicture(status: status, health: await health, programs: await programs, updates: await updates, performance: await performance))
+            case .failed(let failure): return .failed(failure)
+            case .loading: return .loading
+            }
+        }) else { return }
+        state = fresh
     }
 
     private func with(_ picture: MaintenancePicture, resume: ResumeConfig) -> MaintenancePicture {
@@ -240,9 +246,13 @@ struct MaintenancePage: View {
             get: { (state.value ?? picture).status.resume.resume == "safe" },
             set: { on in
                 guard let before = state.value else { return }
+                // The switch as set is newer than any read still on its way; none of those may put it back.
+                _ = reads.begin()
                 state = .loaded(with(before, resume: ResumeConfig(resume: on ? "safe" : "off", resumeWithinS: before.status.resume.resumeWithinS)))
                 Task {
-                    switch await model.write({ api throws(DaemonRequestError) in try await api.setResume(on ? "safe" : "off") }) {
+                    let result: Result<ResumeConfig, SettingsFailureBox> = await model.write({ api throws(DaemonRequestError) in try await api.setResume(on ? "safe" : "off") })
+                    _ = reads.begin()
+                    switch result {
                     case .success(let saved):
                         if let now = state.value { state = .loaded(with(now, resume: saved)) }
                         problem = nil
