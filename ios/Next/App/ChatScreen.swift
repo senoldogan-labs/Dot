@@ -153,6 +153,12 @@ private struct NewsMoment: Equatable {
     let voiceOver: Bool
 }
 
+/// When a call of this iPhone's own looks at the chat: as it goes live, and at each change (item 3952).
+private struct CallMoment: Equatable {
+    let version: Int
+    let phase: TalkSession.Phase
+}
+
 /// One chat (wave N2, plan §4.1): the transcript with its work log, the ask dock in the composer's place, the
 /// composer with Send / Queue / Stop, the queue with its edit, the header's quick panels and the run inspector.
 struct ChatScreen: View {
@@ -624,6 +630,10 @@ struct ChatScreen: View {
                 heard = [:]
             }
             .onChange(of: NewsMoment(version: model.chatVersion(thread), voiceOver: voiceOver)) { _, _ in sayNews() }
+            .onChange(of: CallMoment(version: model.chatVersion(thread), phase: talk.phase)) { _, _ in
+                guard talk.isPhoneCall, talk.phase == .live else { return }
+                talk.chatChanged(chatPicture(chat: chat, rows: built.items, asks: dockWithChoices), working: activeRun != nil)
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { talk.leftTheScreen() }
                 if phase == .active {
@@ -1763,7 +1773,11 @@ struct ChatScreen: View {
     private var call: (() -> Void)? {
         guard model.startingChats[thread] == nil else { return nil }
         let thread: String = thread
-        return { talk.start(thread: thread, api: model.engine?.api) }
+        return {
+            talk.call(thread: thread, api: model.engine?.api) { words, files in
+                await model.say(words, thread: thread, steerInto: activeRun?.id, files: files) != nil
+            }
+        }
     }
 
     /// **Send to the chat** in the ⋯ menu of a task (a lane, item 2759): its newest result goes to the chat it is a task

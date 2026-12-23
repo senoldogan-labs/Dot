@@ -176,8 +176,12 @@ public struct QueueMessage: Codable, Sendable, Hashable {
     public let planFirst: Bool
     /// A choice for this message only (`ultrathink`, `ultracode`, item 251); `nil` is left out of the body.
     public let once: String?
+    /// Said aloud in a call this iPhone hears (item 3952); `nil`, a typed message, is left out of the body.
+    public let spoken: Bool?
 
-    public init(text: String, key: String, attachments: [String], skills: [String], accounts: [String], planFirst: Bool, once: String?) {
+    public init(
+        text: String, key: String, attachments: [String], skills: [String], accounts: [String], planFirst: Bool, once: String?, spoken: Bool?
+    ) {
         self.text = text
         self.key = key
         self.attachments = attachments
@@ -185,10 +189,11 @@ public struct QueueMessage: Codable, Sendable, Hashable {
         self.accounts = accounts
         self.planFirst = planFirst
         self.once = once
+        self.spoken = spoken
     }
 
     enum CodingKeys: String, CodingKey {
-        case text, key, attachments, skills, accounts, once
+        case text, key, attachments, skills, accounts, once, spoken
         case planFirst = "plan_first"
     }
 }
@@ -201,12 +206,15 @@ public struct RoutedSteerMessage: Codable, Sendable, Hashable {
     public let key: String
     public let attachments: [String]
     public let steer: Bool
+    /// As `QueueMessage.spoken`.
+    public let spoken: Bool?
 
-    public init(text: String, key: String, attachments: [String]) {
+    public init(text: String, key: String, attachments: [String], spoken: Bool?) {
         self.text = text
         self.key = key
         self.attachments = attachments
         self.steer = true
+        self.spoken = spoken
     }
 }
 

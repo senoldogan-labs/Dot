@@ -220,8 +220,11 @@ recognizer closes what was said before it and starts the next words from empty, 
 order (item 2048). Settings › Voice also orders the microphones voice input
 takes (a wired or Bluetooth one is named the first time it is used). **Talk to Dot** (item 2739) is in Dot Next
 too, as the call button beside ⋯ in the chat's header (**Call <name>**, items 2744 and 3802; a new chat the Mac has not
-named yet has none, since Talk needs the chat's ticket), as on the web ([Talk to Dot](dot-ui.md#talk-to-dot-item-2652)):
-the app asks the Mac whether Talk can start (`GET /api/voice/talk`) and says why not in the web's words (that line, and dictation's, stand over
+named yet has none, since Talk needs the chat's ticket). Until the owner picks Gemini Live, the call is the iPhone's own
+(item 3952, `Data/PhoneCall.swift`, its rules in `Data/PhoneCallRules.swift`): the phone's recognizer writes the words
+down, a pause of 1.3 s sends them as a message of the chat, the phone's best voice of the answer's language reads the
+answer, and nothing goes to a voice service ([Voice](voice.md)). A Gemini Live call is as on the web
+([Talk to Dot](dot-ui.md#talk-to-dot-item-2652)): the app asks the Mac whether Talk can start (`GET /api/voice/talk`) and says why not in the web's words (that line, and dictation's, stand over
 the capsule with an ✕, never between it and the box; credit used up at the voice service is said plainly, item 3809, and so is a limit reached, item 3816), asks for the
 chat's ticket (`POST /api/voice/sessions`), and opens `/api/voice/live` with the phone's own key, which the guard takes
 there with no `Origin`; the microphone goes to the Mac as 16 kHz samples and the voice comes back as 24 kHz samples

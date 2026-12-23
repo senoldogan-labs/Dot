@@ -144,7 +144,10 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
   model from Apple (the model that System Settings › Keyboard › Dictation offers) and keeps it; the request has none of
   your voice or words in it. Settings › General › Voice says which way the page listens and, where the Mac cannot
   write down, what it lacks.
-- **To Google, while you Talk to Dot: what the microphone hears, and Dot's short lines to say.** Talk to Dot (item
+- **To nobody, in a call on the iPhone with its own voice** (item 3952, how a call goes until you pick another): the
+  iPhone's recognizer writes down your words on the device and its own voice reads the answer; the words go to the chat
+  as your message, marked as spoken: what they set off waits for your tap where a Talk session's would (below).
+- **To Google, while you Talk to Dot with Gemini Live: what the microphone hears, and Dot's short lines to say.** Talk to Dot (item
   2652, [Dot's UI](dot-ui.md#talk-to-dot-item-2652)) is off until you switch it on in Settings › General › Voice. While a
   session is open, the page streams the microphone to the daemon, and the daemon to Google's Gemini Live with your Google
   AI Studio key (`[providers.google]`), which hears it and speaks back; on the free tier Google may use what it gets to
@@ -355,7 +358,8 @@ site with caps is not counted against the site's day (it is recorded as your yes
 Your typed words are no proof, since the source of a message is the client's to declare and a task holding the
 installation's token could write one. A message you type in the chat while a payment's hand-off has been shown, whose
 whole text is one of a short fixed list ("allow the payment", "pay it", "ödemeye izin veriyorum"; read by no model),
-from the pages (source `ui`, the phone's too; not a spoken one, which the room or a video may say) and no note of Dot's,
+from the pages (source `ui`, the phone's too; not a spoken one, which the room or a video may say, nor one said in the
+iPhone's own call) and no note of Dot's,
 no other agent's message, no answer to a card, no reaction and nothing a page or a tool wrote, only makes the next try
 of that step, once, within ten minutes, the question whose yes needs your proof, not a hand-off again; that yes is bound
 and checked at the click as the card's. Any other sentence stays an instruction for Dot and is no yes.
@@ -459,7 +463,7 @@ yolo and free mode are what keep runs off those files.
    you pre-approved for its site asks your yes, as in `ask`; no model answers it. A message or mail sent for you,
    a public post and a release go in `yolo` without a question, in every chat (item 860 asked a message, a mail and a
    post in your chats, and had the main model judge them in a schedule's run there; item 850 asked a message, a post
-   and a release in a chat of Dot's own initiative), but in a run started by voice, which waits for your tap before them
+   and a release in a chat of Dot's own initiative), but in a run started by voice (a Talk session's, or a call's on the iPhone), which waits for your tap before them
    and before a deletion (item 2652, [Freedom](freedom.md)): so do its helpers, the runs that resume it or carry it on,
    a run at work a queued spoken request is steered or moved into, or a note of it reaches (from that step on), the run
    that answers a reply to a mail it sent, and the firings of a schedule it made. Not

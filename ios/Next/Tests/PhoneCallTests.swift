@@ -1,0 +1,124 @@
+import DotEngine
+import XCTest
+
+@testable import DotNext
+
+/// The call that needs no voice service (item 3952): when a turn is over, what the wait for an answer leads to, what of an
+/// answer is read aloud, and with which voice.
+final class PhoneCallTests: XCTestCase {
+    func testATurnEndsWithAPauseAfterWords() {
+        XCTAssertFalse(phoneTurnEnded(words: "", changedAt: 0, now: 60), "a silence is no turn")
+        XCTAssertFalse(phoneTurnEnded(words: "Yarın", changedAt: 10, now: 10.9), "a breath within a sentence")
+        XCTAssertTrue(phoneTurnEnded(words: "Yarın hava nasıl", changedAt: 10, now: 11.4))
+    }
+
+    func testAWaitSaysOnceThatDotIsAtItAndNoticesAnEndWithoutAnAnswer() {
+        var wait: PhoneCallWait = .sent(at: 100)
+        var steps: [PhoneCallStep] = []
+        for (now, working) in [(101.0, false), (103, true), (106, true), (120, true), (121, false), (122, false), (123, false)] {
+            let next = phoneCallStep(wait, working: working, ended: false, now: now)
+            wait = next.wait
+            steps.append(next.step)
+        }
+        XCTAssertEqual(steps, [.nothing, .nothing, .filler, .nothing, .nothing, .nothing, .endedWithoutAnswer], "the answer has a moment to come")
+    }
+
+    func testARunThatFailedAtOnceIsNoticedThoughItWasNeverSeenAtWork() {
+        let first = phoneCallStep(.sent(at: 100), working: false, ended: true, now: 101)
+        XCTAssertEqual(first.step, .nothing)
+        XCTAssertEqual(phoneCallStep(first.wait, working: false, ended: true, now: 103).step, .endedWithoutAnswer)
+    }
+
+    func testAMacThatNeverBeganEndsTheCallAndALongWorkDoesNot() {
+        let unread: PhoneCallWait = PhoneCallWait(sentAt: 0, began: false, overSince: nil, fillerSaid: true)
+        XCTAssertEqual(phoneCallStep(unread, working: false, ended: false, now: 46).step, .unreached)
+        let atWork: PhoneCallWait = PhoneCallWait(sentAt: 0, began: true, overSince: nil, fillerSaid: true)
+        XCTAssertEqual(phoneCallStep(atWork, working: true, ended: false, now: 900).step, .nothing)
+    }
+
+    func testALongAnswerIsReadToTheEndOfASentence() {
+        XCTAssertEqual(phoneSpoken(["Kısa yanıt."], limit: 40).words, "Kısa yanıt.")
+        let long = phoneSpoken(["İlk cümle burada. İkinci cümle ise sınırı aşıyor ve kesilir."], limit: 40)
+        XCTAssertEqual(long.words, "İlk cümle burada.")
+        XCTAssertTrue(long.cut)
+        XCTAssertEqual(phoneSpoken(["bir iki üç dört beş"], limit: 10).words, "bir iki", "one long sentence is cut at a word")
+    }
+
+    func testCodeAndTablesAreNotReadAloud() {
+        XCTAssertEqual(callLines("Hazır, **üç** dosya var.\n\n```sh\nls -la\n```\n\n- [Rapor](https://example.com/x)"), ["Hazır, üç dosya var.", "Rapor"])
+        XCTAssertEqual(callLines("```\nx = 1\n```"), [])
+    }
+
+    func testTheBestVoiceOfTheLanguageSpeaks() {
+        let voices: [PhoneVoice] = [
+            PhoneVoice(id: "b", language: "tr-TR", quality: 1, novelty: false), PhoneVoice(id: "a", language: "tr-TR", quality: 1, novelty: false),
+            PhoneVoice(id: "e", language: "en-US", quality: 3, novelty: false), PhoneVoice(id: "z", language: "tr-TR", quality: 3, novelty: true),
+        ]
+        XCTAssertEqual(phoneVoice(voices, language: "tr")?.id, "a")
+        XCTAssertEqual(phoneVoice(voices + [PhoneVoice(id: "y", language: "tr-TR", quality: 2, novelty: false)], language: "tr")?.id, "y")
+        XCTAssertNil(phoneVoice(voices, language: "fi"))
+    }
+
+    /// The owner's iPhone speaks Turkish in Finland: no recognizer is for "tr-FI".
+    func testTheRecognizerIsTheLanguagesOwn() {
+        let supported: [String] = ["en_AU", "en_US", "fi_FI", "tr-TR"]
+        XCTAssertEqual(recognizerTag("tr-FI", supported: supported), "tr-TR")
+        XCTAssertEqual(recognizerTag("en-AU", supported: supported), "en_AU")
+        XCTAssertEqual(recognizerTag("en-FI", supported: supported), "en_US")
+        XCTAssertNil(recognizerTag("ku-TR", supported: supported))
+    }
+
+    /// An answer that comes while the owner speaks waits for them to finish: neither is lost.
+    @MainActor func testAnAnswerDoesNotCutIntoTheOwnersWords() async throws {
+        let call: Rig = try Rig(hears: "Bir de postaya bak")
+        defer { call.end() }
+        try await call.until("the words are heard") { $0.heard == "Bir de postaya bak" }
+        call.call.chatChanged(ChatPicture(current: true, answers: [FinishedAnswer(key: "a", markdown: "Hava açık.", ended: 5)], asks: [], newest: 5), working: false)
+        XCTAssertEqual(call.said, [], "not over the owner's words")
+        try await call.until("the turn is sent, then the answer is said") { $0.sent == ["Bir de postaya bak"] && $0.said == ["Hava açık."] }
+    }
+
+    @MainActor func testWordsSaidBeforeMuteAreSent() async throws {
+        let call: Rig = try Rig(hears: "Yarın hava nasıl")
+        defer { call.end() }
+        try await call.until("the words are heard") { $0.heard != "" }
+        call.call.setMuted(true)
+        try await call.until("they are sent") { $0.sent == ["Yarın hava nasıl"] }
+    }
+}
+
+/// A call that hears one scripted line in a chat with nothing new.
+@MainActor private final class Rig {
+    private(set) var call: PhoneCall!
+    var heard: String = ""
+    var said: [String] = []
+    var sent: [String] = []
+
+    init(hears line: String) throws {
+        call = PhoneCall(
+            ears: .script([line]), pace: { .normal },
+            send: { [unowned self] words, _ in
+                self.sent.append(words)
+                return true
+            },
+            tell: { [unowned self] event in
+                switch event {
+                case .heard(let words): self.heard = words
+                case .said(let words): self.said.append(words)
+                case .state, .ended: break
+                }
+            })
+        call.chatChanged(ChatPicture(current: true, answers: [], asks: [], newest: 0), working: false)
+        try call.start()
+    }
+
+    func end() { call.close() }
+
+    func until(_ what: String, _ holds: (Rig) -> Bool) async throws {
+        for _ in 0..<100 {
+            if holds(self) { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("\(what): heard \(heard), said \(said), sent \(sent)")
+    }
+}

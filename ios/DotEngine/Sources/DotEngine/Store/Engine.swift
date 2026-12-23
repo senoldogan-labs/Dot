@@ -92,6 +92,19 @@ public struct Engine: Sendable {
         return key
     }
 
+    /// Sends what the owner said aloud in a call (item 3952), into the run at work (`run`) or as the chat's next message.
+    public func say(_ text: String, into run: String?, thread: String, attachments: [OutgoingAttachment]) async throws -> String {
+        let key: String = newMessageKey()
+        let action: OutboxItem.Action =
+            if let run {
+                .steer(run: run, thread: thread, text: text, images: [], uploaded: [])
+            } else {
+                .message(thread: thread, text: text, images: [], uploaded: [], picks: .none)
+            }
+        try await outbox.enqueueSpoken(action, id: key, attachments: attachments)
+        return key
+    }
+
     /// A new chat with Dot (`agent` `nil`) or with one of the owner's agents.
     public func startChat(_ text: String, attachments: [OutgoingAttachment], start: ChatStart, agent: String?) async throws -> String {
         let key: String = newMessageKey()

@@ -1122,6 +1122,26 @@ final class OutboxTests: XCTestCase {
         guard case .done = outcomes.all[0] else { return XCTFail("done: \(outcomes.all[0])") }
     }
 
+    /// Item 3952: what the owner said aloud in a call goes to the Mac as spoken, alone or into the run at work, also after
+    /// the app was closed before it left; a typed message says nothing of it.
+    func testWordsSaidInACallGoToTheMacAsSpoken() async throws {
+        let first: Outbox = box(LinkWatcher(initial: .down), mayStartChat: { true })
+        try await first.enqueueSpoken(message("Mail Ayşe"), id: newMessageKey(), attachments: [])
+        try await first.enqueueSpoken(.steer(run: "run_1", thread: "thr_1", text: "And Ali", images: [], uploaded: []), id: newMessageKey(), attachments: [])
+        try await first.enqueue(message("Typed"), id: newMessageKey(), attachments: [])
+        let file: OutboxFile = try JSONDecoder().decode(OutboxFile.self, from: Data(contentsOf: folder.appending(path: "outbox.json")))
+        XCTAssertEqual(file.items.map(\.spoken), [true, true, nil])
+        XCTAssertEqual(file.items.map { $0.with(uploaded: ["att"]).spoken }, [true, true, nil], "kept as its files go up")
+        await first.quiesce()
+        let again: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        await again.start()
+        try await items(again, "all sent") { $0.isEmpty }
+        let sent: [[String: Any]] = try daemon.bodies("POST", "/api/threads/thr_1/queue").map {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: $0) as? [String: Any])
+        }
+        XCTAssertEqual(sent.map { $0["spoken"] as? Bool }, [true, true, nil])
+    }
+
     /// Plan §11 and item 2441: a steer kept by a build before routing keeps its kind. Its run ended meanwhile, so it is
     /// refused as a steer and never goes to the queue under the same key; one made now is routed instead.
     func testASteerKeptByABuildBeforeRoutingStillGoesStraightToItsRun() async throws {

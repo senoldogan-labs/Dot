@@ -60,13 +60,13 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Dot looks at where this iPhone is, while Dot Next is open, when you ask it to or a task you gave it needs your location.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Dot uses the microphone when you dictate a message, talk to Dot, or record a video to attach. Dictation runs on this iPhone or on your Mac, as selected in Settings › Voice; while you talk to Dot, your voice goes to your Mac and from there to Google.</string>
+	<string>Dot uses the microphone when you dictate a message, talk to Dot, or record a video to attach. Dictation runs on this iPhone or on your Mac, as selected in Settings › Voice; a call is heard on this iPhone too, unless you choose Google's voice there, which gets your voice through your Mac.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Dot adds a photo to your library only when you tap Save to Photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Dot opens your photo library when you choose a photo or video to attach.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Dot turns your voice into the words of a message on this iPhone when you press the microphone.</string>
+	<string>Dot turns your voice into the words of a message on this iPhone when you press the microphone or call Dot.</string>
 	<key>NSSupportsFrequentLiveActivityUpdates</key>
 	<true/>
 	<key>NSSupportsLiveActivities</key>

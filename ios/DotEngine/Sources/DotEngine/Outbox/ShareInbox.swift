@@ -266,7 +266,7 @@ public func deliver(
         case .newChat(let agent):
             _ = try await api.startChat(NewChatMessage(goal: send.text, key: send.id, attachments: ids, start: .daemons, agentId: agent))
         case .chat(let thread):
-            _ = try await api.queue(QueueMessage(text: send.text, key: send.id, attachments: ids, skills: [], accounts: [], planFirst: false, once: nil), thread: thread)
+            _ = try await api.queue(QueueMessage(text: send.text, key: send.id, attachments: ids, skills: [], accounts: [], planFirst: false, once: nil, spoken: nil), thread: thread)
         }
     } catch {
         if keptForTheApp(error) == nil {
@@ -322,7 +322,7 @@ extension Outbox {
                     try enqueue(
                         outboxAction(of: send), id: send.id, attachments: send.files.map(inbox.attachment),
                         firstAttemptAt: send.firstAttemptAt,
-                        failure: send.refusal.map { OutboxItem.Failure.refused(code: $0.code, detail: $0.detail) })
+                        failure: send.refusal.map { OutboxItem.Failure.refused(code: $0.code, detail: $0.detail) }, spoken: nil)
                 }
                 inbox.remove(send)
                 taken += 1

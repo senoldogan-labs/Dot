@@ -2,10 +2,12 @@ import AVFoundation
 import DotEngine
 import Foundation
 import Observation
+import Speech
 import os
 
-/// Talk to Dot in a chat (item 2739; the web's `talk.js`, item 2652): a spoken conversation through the Mac's voice
-/// (Cadence's Gemini Live), over `/api/voice/live` with the phone's own key. Call in the chat's header or in Dot's
+/// Talk to Dot in a chat (item 2739; the web's `talk.js`, item 2652), one of two ways (`TalkService`): this iPhone hears and
+/// speaks (`PhoneCall`, item 3952), or a spoken conversation through the Mac's voice
+/// (Cadence's Gemini Live), over `/api/voice/live` with the phone's own key; the rest here tells of the second. Call in the chat's header or in Dot's
 /// ⋯ menu (items 2744 and 3802) asks the Mac whether Talk can start and says why not in the web's words; then it asks for
 /// the chat's ticket, opens the socket, sends the ticket and its hello, and while the session lasts the microphone
 /// goes to the Mac as 16 kHz samples and the voice comes back as 24 kHz samples, played on the speaker. While it lasts a call screen covers the chat
@@ -49,6 +51,10 @@ final class TalkSession {
     /// The call screen's camera button (item 2844): one photo shown to Dot, off whenever the call ends.
     let showDot: ShowDot = ShowDot()
 
+    /// The call that needs no voice service, while one is on; the socket and the audio below stand empty then.
+    @ObservationIgnored private var phoneCall: PhoneCall?
+    /// Whether the call on now is this iPhone's own, whose voice a tap cuts short.
+    private(set) var isPhoneCall: Bool = false
     @ObservationIgnored private var api: DaemonAPI?
     @ObservationIgnored private var thread: String = ""
     /// The voice and speed (`Kore:fast`) the open socket was set up with, and whether a change is being made.
@@ -82,8 +88,90 @@ final class TalkSession {
         showDot.deliver = { [weak self] photo in await self?.show(photo: photo) ?? false }
     }
 
-    /// Call (items 2744 and 3802): starts a session in `thread`; a session already on is left as it is.
-    func start(thread: String, api: DaemonAPI?) {
+    /// Call (items 2744 and 3802) in `thread`, the way the owner picked; `send` keeps what they say as a message of the
+    /// chat, where this iPhone does the hearing. A session already on is left as it is.
+    func call(thread: String, api: DaemonAPI?, send: @escaping PhoneCall.Send) {
+        guard !isOn else { return }
+        settings.reread()
+        switch settings.choices.service {
+        case .phone: startPhoneCall(send)
+        case .google: start(thread: thread, api: api)
+        }
+    }
+
+    /// The chat changed under a call of this iPhone's own: it reads aloud what is new.
+    func chatChanged(_ picture: ChatPicture, working: Bool) { phoneCall?.chatChanged(picture, working: working) }
+
+    /// A tap on the call: the voice stops, and the owner has the floor.
+    func interrupt() { phoneCall?.interrupt() }
+
+    private func startPhoneCall(_ send: @escaping PhoneCall.Send) {
+        guard !isOn else { return }
+        notice = nil
+        go += 1
+        let mine: Int = go
+        phase = .starting
+        isPhoneCall = true
+        Task {
+            let (ears, gate): (PhoneCall.Ears?, DictationGate) = await Self.phoneEars()
+            guard go == mine else { return }
+            guard let ears else {
+                fail(gate.callWords ?? "", mine: mine)
+                return
+            }
+            let call: PhoneCall = PhoneCall(
+                ears: ears, pace: { [settings] in settings.choices.pace }, send: send,
+                tell: { [weak self] event in
+                    guard let self, self.go == mine else { return }
+                    self.take(event)
+                })
+            do {
+                try Self.openSession(mode: .default)
+                sessionOpen = true
+                try call.start()
+            } catch {
+                call.close()
+                logger.error("the call could not open the audio error=\(String(describing: error), privacy: .public)")
+                fail(DictationGate.microphoneMissingWords, mine: mine)
+                return
+            }
+            phoneCall = call
+            call.setMuted(muted)
+            observe()
+            phase = .live
+            liveSince = .now
+        }
+    }
+
+    /// What hears the owner in a call of this iPhone's own, or why nothing can. A debug build hears the lines of
+    /// `-callHears "one|two"` instead.
+    private static func phoneEars() async -> (PhoneCall.Ears?, DictationGate) {
+        #if DEBUG
+            if let script: String = UserDefaults.standard.string(forKey: "callHears") {
+                return (.script(script.split(separator: "|").map(String.init)), .ready)
+            }
+        #endif
+        let locale: Locale = DictationLanguage.current(.standard).locale(app: Locale.current)
+        let recognizer: SFSpeechRecognizer? = VoiceInput.recognizer(for: locale)
+        let gate: DictationGate = await VoiceInput.askedGate(recognizer, onDevice: true)
+        guard gate == .ready, let recognizer else { return (nil, gate) }
+        return (.recognizer(recognizer), gate)
+    }
+
+    private func take(_ event: PhoneCall.Event) {
+        switch event {
+        case .state(let name): state = name
+        case .heard(let words):
+            heard = words
+            // The answer before stands no longer under the owner's new words.
+            said = ""
+        case .said(let words): said = words
+        case .ended(let why): end(why: .ended, notice: why)
+        }
+    }
+
+    /// A session through the Mac's voice.
+    private func start(thread: String, api: DaemonAPI?) {
         guard !isOn else { return }
         notice = nil
         guard let api else {
@@ -103,7 +191,11 @@ final class TalkSession {
     func setMuted(_ on: Bool) {
         muted = on
         audio?.mute(on)
+        phoneCall?.setMuted(on)
     }
+
+    /// Who hears and speaks from the next call on.
+    func choose(service: TalkService) { settings.choose(service: service) }
 
     /// The call screen's picks (item 2767): kept for this viewer; the background changes at once, the voice and the speed
     /// in the middle of a call are a new session in the new voice.
@@ -124,6 +216,7 @@ final class TalkSession {
     /// The ring's loudness now, 0 to 1 on the ring's scale: the microphone's while the owner talks, the voice's while
     /// it speaks (paused by the speech gate, it is still).
     func ringLevel() -> Double {
+        if let phoneCall { return phoneCall.ringLevel() }
         guard let audio else { return 0 }
         let now: (mic: Float, voice: Float) = audio.levelsNow()
         return talkRingLevel(max(now.mic, held ? 0 : now.voice))
@@ -156,6 +249,10 @@ final class TalkSession {
     /// the voice, which waits for the owner's spoken question about it. The photo never rides on the socket, whose frame
     /// limits are the Mac's and stay. Answers whether both steps worked.
     func show(photo jpeg: Data) async -> Bool {
+        if phase == .live, let phoneCall {
+            phoneCall.show(photo: jpeg)
+            return true
+        }
         guard phase == .live, let api else { return false }
         let mine: Int = go
         do {
@@ -195,7 +292,7 @@ final class TalkSession {
         }
         let audio: TalkAudio
         do {
-            try Self.openSession()
+            try Self.openSession(mode: .voiceChat)
             sessionOpen = true
             audio = try TalkAudio(changed: { [weak self] in self?.microphoneChanged() })
         } catch {
@@ -292,10 +389,11 @@ final class TalkSession {
         end(why: .failed, notice: String(localized: "Talk ended: the microphone sent no sound to your Mac. Try Talk again; if it happens again, restart Dot.", comment: "Talk: the phone's microphone gave no frames in the session's first seconds"))
     }
 
-    /// The session: a voice chat's, on the speaker unless a headset is in, Bluetooth headsets allowed.
-    private static func openSession() throws {
+    /// The session: on the speaker unless a headset is in, Bluetooth headsets allowed. A voice chat's has the system's echo
+    /// cancellation; a call of this iPhone's own, which never hears while it speaks, keeps the voice's full sound.
+    private static func openSession(mode: AVAudioSession.Mode) throws {
         let session: AVAudioSession = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP])
+        try session.setCategory(.playAndRecord, mode: mode, options: [.defaultToSpeaker, .allowBluetoothHFP])
         try session.setActive(true, options: .notifyOthersOnDeactivation)
     }
 
@@ -523,6 +621,9 @@ final class TalkSession {
         let wasLive: Bool = phase == .live
         if wasLive { report(.ended, why: why) }
         go += 1
+        phoneCall?.close()
+        phoneCall = nil
+        isPhoneCall = false
         awaitingProvider?.cancel()
         awaitingProvider = nil
         receiving?.cancel()

@@ -20,7 +20,7 @@ from dotagent.core.errors import NotFoundError
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.llm.router import parse_model_ref
-from dotagent.server import UI_SOURCE
+from dotagent.server import UI_SOURCE, VOICE_SOURCE
 from dotagent.server.context import ServerContext
 from dotagent.server.sending import SendingKind, send_once, sent_target, settled_target
 from dotagent.server.views import (
@@ -66,6 +66,11 @@ def _answered_task(target: str, thread_id: str) -> str | None:
 def _picked(request: QueueMessageRequest) -> bool:
     """Whether the message carries picks of the composer (plugins, skills, accounts, plan first)."""
     return bool(request.plugins or request.skills or request.accounts or request.plan_first)
+
+
+def _source(request: QueueMessageRequest) -> str:
+    """Where the owner's message came from: typed, or said aloud in a call (item 3952)."""
+    return VOICE_SOURCE if request.spoken else UI_SOURCE
 
 
 async def _named_files(ctx: ServerContext, message: QueuedMessage) -> list[QueuedFile]:
@@ -160,6 +165,7 @@ async def _place_queued(
     """Where a message sent to a chat's queue goes (item 3116): routed to its task, started beside the run at work,
     steered into it, or queued here; and the run it started beside, when it started one."""
     store: Store = ctx.runtime.store
+    source: str = _source(request)
     # The pages name the agent of an agent's chat with each of its messages: the chat's own, not another's.
     own_agent: str | None = (await store.get_thread(thread_id)).agent_id
     plain: bool = request.agent_id in (None, own_agent) and request.once is None and not _picked(request)
@@ -176,7 +182,7 @@ async def _place_queued(
             request.speed,
             request.approvals,
             request.goal_mode,
-            UI_SOURCE,
+            source,
             mode_audit=mode_audit,
             sent_claim=sent_claim,
         )
@@ -195,7 +201,7 @@ async def _place_queued(
             request.speed,
             request.approvals,
             request.goal_mode,
-            UI_SOURCE,
+            source,
             mode_audit=mode_audit,
             sent_claim=sent_claim,
         )
@@ -204,7 +210,9 @@ async def _place_queued(
     # Steer (item 2441): what the router left here goes into the run at work, as a steer did before routing.
     # Not one the owner stopped since: it would take the message with it.
     if request.steer and not await ctx.manager.stopped_since_entry(thread_id):
-        into: str | None = await ctx.manager.steer_at_work(thread_id, request.text, files, sent_claim=sent_claim)
+        into: str | None = await ctx.manager.steer_at_work(
+            thread_id, request.text, files, source=source, sent_claim=sent_claim
+        )
         if into is not None:
             return _STEERED + into, None
     # What starts here, where it was sent, waits for a free task of a chat with several (item 2012).
@@ -222,7 +230,7 @@ async def _place_queued(
         request.approvals,
         request.goal_mode,
         request.agent_id,
-        UI_SOURCE,
+        source,
         mode_audit=mode_audit,
         sent_claim=sent_claim,
     )
@@ -273,7 +281,9 @@ async def _place_message(ctx: ServerContext, thread_id: str, sent: QueueMessageR
     # retry queue the message twice (item 2697). Only a message delivered to its run answers now: one left in the
     # queue answers when it reaches a run, so deleting or moving it leaves its card open (item 2697).
     if placed:
-        await close_answered_cards(ctx.manager, _answered_task(target, thread_id), request.text, sent_at, UI_SOURCE)
+        await close_answered_cards(
+            ctx.manager, _answered_task(target, thread_id), request.text, sent_at, _source(request)
+        )
     return await queue_receipt(ctx, thread_id, target, started)
 
 

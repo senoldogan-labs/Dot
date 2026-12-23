@@ -624,6 +624,9 @@ class QueueMessageRequest(FrozenModel):
     # Sent while a run works (item 2441; always, item 2772): routed as any message is, and a message the
     # router leaves where it was sent goes into the run at work there rather than into its queue.
     steer: bool = False
+    # Said aloud in a call the iPhone itself hears (item 3952): the message is a spoken request wherever it goes, whose
+    # outward steps wait for the owner's tap (item 2652). It only ever asks more, so the sender's word is enough.
+    spoken: bool = False
 
 
 def sent_choices(request: StartRunRequest | QueueMessageRequest) -> MessageChoices:

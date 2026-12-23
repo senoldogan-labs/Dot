@@ -59,8 +59,10 @@ enum TalkBackground: String, CaseIterable, Identifiable, Sendable {
     var isDark: Bool { self != .plain }
 }
 
-/// What is chosen: the voice, its speed and the background.
+/// What is chosen: who hears and speaks, the voice, its speed and the background.
 struct TalkChoices: Equatable, Sendable {
+    /// This iPhone's own voice until the owner picks another (item 3952): it needs no key and costs nothing.
+    var service: TalkService = .phone
     var voice: TalkVoice = .kore
     var pace: TalkPace = .normal
     var background: TalkBackground = .plain
@@ -74,6 +76,7 @@ struct TalkChoices: Equatable, Sendable {
 @MainActor
 @Observable
 final class TalkSettings {
+    static let serviceKey: String = "talk.service"
     static let voiceKey: String = "talk.voice"
     static let paceKey: String = "talk.pace"
     static let backgroundKey: String = "talk.background"
@@ -89,9 +92,18 @@ final class TalkSettings {
     /// The choices `defaults` holds.
     static func kept(in defaults: UserDefaults) -> TalkChoices {
         TalkChoices(
+            service: defaults.string(forKey: serviceKey).flatMap(TalkService.init(rawValue:)) ?? .phone,
             voice: defaults.string(forKey: voiceKey).flatMap(TalkVoice.init(rawValue:)) ?? .kore,
             pace: defaults.string(forKey: paceKey).flatMap(TalkPace.init(rawValue:)) ?? .normal,
             background: defaults.string(forKey: backgroundKey).flatMap(TalkBackground.init(rawValue:)) ?? .plain)
+    }
+
+    /// The choices as they are kept now: Settings › Voice picks the service too, while a chat stands open.
+    func reread() { choices = Self.kept(in: defaults) }
+
+    func choose(service: TalkService) {
+        choices.service = service
+        defaults.set(service.rawValue, forKey: Self.serviceKey)
     }
 
     func choose(voice: TalkVoice) {

@@ -18,7 +18,10 @@ struct CallSettingsSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
-                    group(String(localized: "Voice", comment: "Call settings: the group of the voice's names")) { voices }
+                    group(TalkService.groupWords) { services }
+                    if choices.service == .google {
+                        group(String(localized: "Voice", comment: "Call settings: the group of the voice's names")) { voices }
+                    }
                     group(String(localized: "Speaking speed", comment: "Call settings: the group that sets how fast the voice speaks")) { paces }
                     group(String(localized: "Background", comment: "Call settings: the group of the call screen's backgrounds")) { backgrounds }
                     if let notice = talk.voiceNotice {
@@ -49,6 +52,36 @@ struct CallSettingsSheet: View {
                 .accessibilityAddTraits(.isHeader)
             content()
         }
+    }
+
+    // MARK: Who hears and speaks
+
+    private var services: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            ForEach(TalkService.allCases) { service in
+                let on: Bool = choices.service == service
+                Button { talk.choose(service: service) } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(service.title).textRole(.body).foregroundStyle(Tone.text)
+                        Text(service.detail).textRole(.caption).foregroundStyle(Tone.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
+                    .padding(Space.s)
+                    .background(on ? Tone.action.opacity(0.16) : Tone.nested, in: RoundedRectangle(cornerRadius: Radius.inner))
+                    .overlay { RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(on ? Tone.action : Color.clear, lineWidth: 1.5) }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("call.service.\(service.rawValue)")
+            }
+            if talk.isOn, (choices.service == .phone) != talk.isPhoneCall {
+                Text(String(localized: "From your next call on.", comment: "Call settings: another voice service was picked during a call"))
+                    .textRole(.label).foregroundStyle(Tone.secondary)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: choices.service)
     }
 
     // MARK: The voice
@@ -117,6 +150,24 @@ struct CallSettingsSheet: View {
 }
 
 // MARK: Words
+
+extension TalkService {
+    static var groupWords: String { String(localized: "Calls with Dot", comment: "Voice settings: the group that picks who hears and speaks in a call") }
+
+    var title: String {
+        switch self {
+        case .phone: String(localized: "This iPhone, free", comment: "Voice settings: calls are heard and spoken by the phone itself")
+        case .google: String(localized: "Google Gemini Live", comment: "Voice settings: calls go through Google's voice service")
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .phone: String(localized: "Your iPhone writes down what you say and reads the answer aloud. For a more natural voice, download one in the iPhone's Settings › Accessibility.", comment: "Voice settings: what a call by the phone itself means")
+        case .google: String(localized: "Needs your Google AI Studio key and credit. What the microphone hears goes to Google.", comment: "Voice settings: what a call through Google means")
+        }
+    }
+}
 
 extension TalkVoice {
     /// "Female" or "Male", under the voice's name.

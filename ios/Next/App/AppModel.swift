@@ -1171,6 +1171,21 @@ final class AppModel {
     /// The owner's words for a chat: queued behind the run at work (D10 default) or, with `steer`, into it.
     @discardableResult
     func send(_ text: String, thread: String, steerInto run: String?, files: [OutgoingAttachment], picks: MessagePicks) async -> String? {
+        await keep(thread: thread, steerInto: run) { engine in
+            if let run { return try await engine.steer(text, run: run, thread: thread, attachments: files) }
+            return try await engine.send(text, thread: thread, attachments: files, picks: picks)
+        }
+    }
+
+    /// What the owner said aloud in a call (item 3952), which the Mac takes as a spoken request.
+    func say(_ text: String, thread: String, steerInto run: String?, files: [OutgoingAttachment]) async -> String? {
+        await keep(thread: thread, steerInto: run) { engine in
+            try await engine.say(text, into: run, thread: thread, attachments: files)
+        }
+    }
+
+    /// Keeps a message with `enqueue` until the Mac has it: its key, or `nil` when it could not be kept.
+    private func keep(thread: String, steerInto run: String?, _ enqueue: (Engine) async throws -> String) async -> String? {
         #if DEBUG
             // A fixture draws without an engine or an outbox: what the owner sends there is taken as kept (its drafts too
             // stay off the phone's storage, `draft(of:)`), so the composer's tests see a send clear the draft (item 1765). Since
@@ -1184,12 +1199,7 @@ final class AppModel {
         let timed: Bool = timesAnswer(in: held, steerInto: run, unsent: pending(in: thread), online: online)
         let runsBefore: Set<String> = Set((held?.view?.runs.map(\.id) ?? []) + (held.map { Array($0.runs.keys) } ?? []))
         do {
-            let key: String
-            if let run {
-                key = try await engine.steer(text, run: run, thread: thread, attachments: files)
-            } else {
-                key = try await engine.send(text, thread: thread, attachments: files, picks: picks)
-            }
+            let key: String = try await enqueue(engine)
             perf.timings = timed ? perf.timings.sent(key, thread: thread, at: tapped, runsBefore: runsBefore) : perf.timings.skipped()
             return key
         } catch {

@@ -18,7 +18,7 @@ final class TalkConnectionUITests: XCTestCase {
             host.scheme == "http", host.host == "127.0.0.1", let key = env["DOTNEXT_E2E_KEY"]
         else { throw XCTSkip("run e2e_talk.sh with a disposable Simulator") }
         let app = XCUIApplication()
-        app.launchArguments = ["-DotNextScene", "home", "-DotNextHost", raw, "-DotNextKey", key, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-DotNextScene", "home", "-DotNextHost", raw, "-DotNextKey", key, "-talk.service", "google", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let dot = app.buttons["home.bot.dot"]
         XCTAssertTrue(dot.waitForExistence(timeout: 30))
