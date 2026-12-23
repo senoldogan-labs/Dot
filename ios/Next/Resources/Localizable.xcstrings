@@ -1670,17 +1670,6 @@
         }
       }
     },
-    "%lld unread · %lld working": {
-      "comment": "Write picker: a bot's unread and working chat counts; the arguments are how many of each",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld okunmamış · %lld çalışıyor"
-          }
-        }
-      }
-    },
     "%lld waiting for you": {
       "comment": "New chat's day: how many things wait for the owner",
       "localizations": {
@@ -13379,28 +13368,6 @@
         }
       }
     },
-    "Main chat": {
-      "comment": "Write picker: opens the bot's main chat, or its empty chat when it has none",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ana sohbet"
-          }
-        }
-      }
-    },
-    "Main chat with %@": {
-      "comment": "Write picker: VoiceOver label of a bot's main chat button; the argument is its name",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ ile ana sohbet"
-          }
-        }
-      }
-    },
     "Maintenance": {
       "comment": "Settings row: updates and what happens after a restart",
       "localizations": {
@@ -14481,7 +14448,7 @@
       }
     },
     "New chat": {
-      "comment": "Bot chat menu: starts a new chat with the bot or the group, on a Mac from before Start fresh\nChat list toolbar: starts a new chat\nComponent gallery (debug builds): a heading or sample text\nKeyboard: starts a new chat (item 3556)\nWrite picker: opens a new empty chat with the bot",
+      "comment": "Bot chat menu: starts a new chat with the bot or the group, on a Mac from before Start fresh\nComponent gallery (debug builds): a heading or sample text\nKeyboard: starts a new chat (item 3556)\nWrite picker: opens a new empty chat with the bot",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -21053,6 +21020,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Uygulamalarda ve becerilerde ara"
+          }
+        }
+      }
+    },
+    "Search bots": {
+      "comment": "New chat sheet: the search field over the bots",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Botlarda ara"
           }
         }
       }

@@ -1492,11 +1492,10 @@ struct HiddenBotsSheet: View {
 /// What the write button and the sheet it opens are called.
 private var newChatWords: String { String(localized: "New chat", comment: "Write picker: opens a new empty chat with the bot") }
 
-/// The New chat sheet (items 3573 and 3951), a tap on Home's write button: New group chat and New bot at its top, as a
-/// messenger's new chat has them, then Dot and the other bots of Home's list in its order, each with its face, its name
-/// and how many of its chats are unread and at work, and its main chat or a new empty one to open. The counts are the list data Home already has: unread as a bot's row counts it
-/// (a muted bot's unread stands at none, as its row shows), working as Home's Working filter counts it
-/// (`homeChatsAtWork`). Hidden bots and bots that exist only inside a team stand where Home leaves them.
+/// The New chat sheet (items 3573, 3951 and 3966), a tap on Home's write button. What makes something new stands first,
+/// as two tiles side by side; under them the bots of Home's list in its order, each one row: its face, its name and
+/// what it is for. Where a bot stands is Home's to say. A tap opens its chat, a long press offers an empty one.
+/// Hidden bots and bots that exist only inside a team stand where Home leaves them.
 struct WritePickerSheet: View {
     let openMain: (Bot) -> Void
     let openNew: (Bot) -> Void
@@ -1504,76 +1503,143 @@ struct WritePickerSheet: View {
     let newTeam: () -> Void
     let close: () -> Void
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    @State private var words: String = ""
+
+    /// A list shorter than this is read at a glance and needs no search.
+    private static let searchFrom: Int = 6
 
     private var bots: [Bot] { model.bots.filter { listsAsRow($0, pinned: model.pinnedBots) && !standsHidden($0) } }
+    private var shown: [Bot] { pickerBots(bots, matching: words) }
 
     var body: some View {
-        List {
-            makeRow(
-                title: String(localized: "New group chat", comment: "Home: makes a group chat with some bots"),
-                systemImage: "person.3", identifier: "home.newTeam", action: newTeam)
-            makeRow(
-                title: String(localized: "New bot", comment: "Home: makes a new bot"),
-                systemImage: "person.crop.circle.badge.plus", identifier: "home.newBot", action: newBot)
-            ForEach(bots) { bot in
-                row(bot)
-                    .listRowBackground(Tone.sheet)
-                    .listRowInsets(EdgeInsets(top: Space.s, leading: Space.gutter, bottom: Space.s, trailing: Space.gutter))
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.xl) {
+                if words.isEmpty { tiles }
+                if shown.isEmpty, !words.isEmpty {
+                    ContentUnavailableView.search(text: words).padding(.top, Space.xxl)
+                } else {
+                    GroupedSection(header: String(localized: "Bots", comment: "Group chat: the bots of the team"), footer: nil) {
+                        ForEach(shown) { row($0) }
+                    }
+                }
             }
+            .padding(.horizontal, Space.groupedGutter)
+            .padding(.vertical, Space.s)
+            .readableColumn()
         }
-        .listStyle(.plain)
-        .listSectionSeparator(.hidden, edges: .top)
+        .scrollDismissesKeyboard(.immediately)
+        .modifier(PickerSearch(words: $words, offered: bots.count >= Self.searchFrom))
         .inspectorSheet(title: newChatWords, close: close)
     }
 
-    /// A making row at the sheet's top (items 3615 and 3951), identifiers kept.
-    private func makeRow(title: String, systemImage: String, identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: Space.m) {
-                Image(systemName: systemImage)
-                    .font(.system(.body, weight: .medium)).foregroundStyle(Tone.text)
-                    .frame(width: 40, height: 40)
-                Text(title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
-                Spacer(minLength: 0)
-            }
-            .frame(minHeight: Metric.hit)
-            .contentShape(Rectangle())
+    private var tiles: some View {
+        let layout: AnyLayout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: Space.s)) : AnyLayout(HStackLayout(spacing: Space.s))
+        return layout {
+            MakeTile(
+                title: String(localized: "New bot", comment: "Home: makes a new bot"),
+                faces: [MakeTile.unborn], action: newBot)
+                .accessibilityIdentifier("home.newBot")
+            MakeTile(
+                title: String(localized: "New group chat", comment: "Home: makes a group chat with some bots"),
+                faces: MakeTile.company, action: newTeam)
+                .accessibilityIdentifier("home.newTeam")
         }
-        .buttonStyle(.plain)
-        .listRowBackground(Tone.sheet)
-        .listRowInsets(EdgeInsets(top: Space.s, leading: Space.gutter, bottom: Space.s, trailing: Space.gutter))
-        .accessibilityIdentifier(identifier)
     }
 
     private func row(_ bot: Bot) -> some View {
-        let unread: Int = model.mutedBots.contains(bot.id) ? 0 : bot.unread
-        let working: Int = homeChatsAtWork(bots: [bot], groups: []).count
-        let counts: String = String(
-            localized: "\(unread) unread · \(working) working",
-            comment: "Write picker: a bot's unread and working chat counts; the arguments are how many of each")
-        return VStack(alignment: .leading, spacing: Space.s) {
+        let role: String = shownRole(bot.record)
+        let spoken: String = [bot.record.name, role].filter { !$0.isEmpty }.joined(separator: ", ")
+        return Button { openMain(bot) } label: {
             HStack(spacing: Space.m) {
-                LivingBotFace(id: bot.id, look: bot.record.look, size: 40, alive: working > 0)
-                VStack(alignment: .leading, spacing: Space.xxs) {
+                BotFace(id: bot.id, look: bot.record.look, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(bot.record.name).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
-                    Text(counts).textRole(.footnote).foregroundStyle(Tone.secondary).tabularNumbers()
+                    if !role.isEmpty {
+                        Text(role).textRole(.footnote).foregroundStyle(Tone.secondary)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                    }
                 }
                 Spacer(minLength: 0)
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(bot.record.name + ", " + counts)
-            .accessibilityIdentifier("writePicker.bot.\(bot.id)")
-            HStack(spacing: Space.s) {
-                Button(String(localized: "Main chat", comment: "Write picker: opens the bot's main chat, or its empty chat when it has none")) { openMain(bot) }
-                    .accessibilityLabel(String(localized: "Main chat with \(bot.record.name)", comment: "Write picker: VoiceOver label of a bot's main chat button; the argument is its name"))
-                    .accessibilityIdentifier("writePicker.main.\(bot.id)")
-                Button(String(localized: "New chat", comment: "Write picker: opens a new empty chat with the bot")) { openNew(bot) }
-                    .accessibilityLabel(String(localized: "New chat with \(bot.record.name)", comment: "Share sheet: start a new chat with one of the owner's agents; the name is the agent's"))
-                    .accessibilityIdentifier("writePicker.new.\(bot.id)")
-            }
-            .buttonStyle(.bordered)
-            .frame(maxWidth: .infinity, minHeight: Metric.hit)
+            .padding(.horizontal, Space.groupedGutter)
+            .frame(minHeight: Metric.rowWithDescription)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(RowPressStyle())
+        .contextMenu {
+            Button { openNew(bot) } label: { AppMenuLabel(newChatWords, systemImage: "square.and.pencil") }
+                .accessibilityIdentifier("writePicker.new.\(bot.id)")
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(spoken)
+        .accessibilityAction { openMain(bot) }
+        .accessibilityAction(named: Text(newChatWords)) { openNew(bot) }
+        .accessibilityIdentifier("writePicker.bot.\(bot.id)")
+    }
+}
+
+/// The bots whose name or purpose holds each of the written words, whatever their case and accents; all of them for no
+/// words.
+func pickerBots(_ bots: [Bot], matching words: String) -> [Bot] {
+    let parts: [Substring] = words.split(whereSeparator: \.isWhitespace)
+    return bots.filter { bot in
+        let text: String = bot.record.name + " " + shownRole(bot.record)
+        return parts.allSatisfy { text.localizedStandardContains($0) }
+    }
+}
+
+/// The search field of the New chat sheet, where the list is long enough to want one.
+private struct PickerSearch: ViewModifier {
+    @Binding var words: String
+    let offered: Bool
+
+    func body(content: Content) -> some View {
+        if offered {
+            content.searchable(
+                text: $words, placement: .navigationBarDrawer(displayMode: .always),
+                prompt: Text(String(localized: "Search bots", comment: "New chat sheet: the search field over the bots")))
+        } else {
+            content
+        }
+    }
+}
+
+/// A tile that makes something new: its icon over its words, half the sheet's width (item 3966).
+private struct MakeTile: View {
+    let title: String
+    let faces: [AgentLook]
+    let action: () -> Void
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 40
+
+    /// The face of a bot still to be made, and the faces of a group: of the bots' own family, no bot's own.
+    static let unborn: AgentLook = AgentLook(shape: BotShape.cloud.rawValue, expression: "calm", colour: BotColour.green.rawValue)
+    static let company: [AgentLook] = [(BotShape.squircle, BotColour.orange), (.pebble, .pink), (.droplet, .blue)].map {
+        AgentLook(shape: $0.0.rawValue, expression: "calm", colour: $0.1.rawValue)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: Space.s) {
+                HStack(spacing: -side * 0.2) {
+                    ForEach(faces, id: \.self) { BotFace(id: "", look: $0, size: side) }
+                }
+                Text(title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(Space.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topTrailing) {
+                AppGlyph(name: "plus", size: 20, font: .system(.body, weight: .medium)).foregroundStyle(Tone.secondary)
+                    .padding(Space.m)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .background(Tone.card, in: RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
     }
 }
 
