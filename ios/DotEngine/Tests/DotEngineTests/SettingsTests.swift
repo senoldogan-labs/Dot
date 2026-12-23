@@ -148,6 +148,11 @@ final class SettingsFailureTests: XCTestCase {
         XCTAssertEqual(settingsFailure(.status(path: "/api/code-review", code: 404, body: #"{"detail":"Not Found"}"#)), .daemonTooOld, "an unknown route")
         XCTAssertEqual(settingsFailure(.status(path: "/api/memories/x", code: 404, body: #"{"message":"no note x","context":{}}"#)), .other("no note x"), "a missing item is not an old daemon")
         XCTAssertEqual(settingsFailure(.status(path: "/api/x", code: 500, body: "")), .other("HTTP 500"))
+        // A Face ID yes of a phone the Mac does not trust yet (item 3947), whichever status the route refuses it with.
+        for code: Int in [403, 422] {
+            let body: String = #"{"message":"not trusted","context":{"code":"face_id_not_trusted"}}"#
+            XCTAssertEqual(settingsFailure(.status(path: "/api/payments/passkeys/x/confirm", code: code, body: body)), .faceNotTrusted)
+        }
         XCTAssertEqual(settingsFailure(.undecodable(path: "/api/code-review", detail: "keyNotFound")), .unreadable(path: "/api/code-review"))
     }
 }

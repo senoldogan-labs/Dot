@@ -360,6 +360,32 @@ async def test_a_phone_approves_only_with_its_own_face_id_over_what_it_was_shown
         assert again.status_code == 200, again.text
 
 
+async def test_a_phone_whose_face_id_waits_is_told_to_trust_it_in_dot_pair(home: _Home) -> None:
+    _acme(home)
+    face: ec.EllipticCurvePrivateKey = ec.generate_private_key(ec.SECP256R1())
+    point: bytes = face.public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+    )
+    async with _daemon(home) as daemon:
+        phone, key = await daemon.phones.pair("Dot Next", 1000)
+        waiting: JsonObject = {"phone_id": phone.id, "public_key": base64.b64encode(point).decode(), "added_at": 1.0}
+        keys: JsonObject = {"phones": {}, "passkeys": [], "established": True, "pending": [waiting]}
+        (home.path / "payment_keys.json").write_text(json.dumps(keys), encoding="utf-8")
+        digest: str = await _waiting_digest(daemon)
+        at: int = int(time.time())
+        signature: bytes = face.sign(f"dot-plugin-server:v1:{at}:{digest}".encode(), ec.ECDSA(hashes.SHA256()))
+
+        answer: httpx.Response = await daemon.client.post(
+            APPROVE,
+            headers={"Authorization": f"Bearer {key}"},
+            json={"digest": digest, "at": at, "signature": base64.b64encode(signature).decode()},
+        )
+
+        assert answer.status_code == 403, answer.text
+        assert answer.json()["context"] == {"code": "face_id_not_trusted"}, answer.text
+        assert not _starts(home)
+
+
 async def test_a_run_can_neither_read_nor_write_the_record_of_approvals(home: _Home) -> None:
     _acme(home)
     async with _daemon(home) as daemon:

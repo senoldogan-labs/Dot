@@ -1392,7 +1392,11 @@ extension AppModel {
                     approval: ask.id, proof: PaymentProofBody(phone: phoneId(ofKey: engine.api.key) ?? "", signature: signature), allowing: allowing)
                 await DeliveredNotices.remove(approval: ask.id)
             } catch {
-                if error.statusCode == 409 {
+                if error.faceIdNotTrusted {
+                    askPhases[ask.id] = .faceNotTrusted
+                    // The Mac took no answer: once it trusts this phone, the same card takes the yes.
+                    answeredAsks.removeAll { $0 == ask.id }
+                } else if error.statusCode == 409 {
                     let phase: AskPhase = await phaseOfRefusedPayment(ask.id, engine: engine, refusal: error)
                     askPhases[ask.id] = phase
                     // A card that still takes an answer was not answered here.

@@ -1,0 +1,6 @@
+{
+  "This phone's Face ID is not trusted yet; its code is under Settings, Devices. Approve it on the phone that approves your payments, or in Dot Pair on your Mac if no other phone does, and only where you see the same code.": "Bu telefonun Face ID'si henüz tanınmıyor; kodu Ayarlar, Cihazlar sayfasında. Ödemelerini onaylayan telefonda, öyle bir telefon yoksa Mac'indeki Dot Pair'de onayla; yalnızca aynı kodu gördüğün yerde.",
+  "Compare this phone's code with the one on the phone that approves your payments, or in Dot Pair on your Mac if no other phone does.": "Bu kodu ödemelerini onaylayan telefondaki kodla, öyle bir telefon yoksa Mac'indeki Dot Pair'de görünen kodla karşılaştır.",
+  "This device's code could not be read, so do not trust it yet.": "Bu cihazın kodu okunamadı, bu yüzden henüz güvenme.",
+  "Code %@. Paired %@. Approve with Face ID only if that device shows the same code.": "Kod %1$@. Eşleştirme: %2$@. Yalnızca o cihazda aynı kod görünüyorsa Face ID ile onayla."
+}

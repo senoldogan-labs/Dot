@@ -92,7 +92,7 @@ from dotagent.notify.money import MoneyTeller
 from dotagent.notify.push import PushKeys, read_or_create_keys
 from dotagent.oauth.accounts import Accounts
 from dotagent.oauth.keychain import Keychain, keychain_file
-from dotagent.payments.keys import PaymentKeys, payment_proven
+from dotagent.payments.keys import PaymentKeys, keys_lock_path, payment_proven, phone_key_waits
 from dotagent.phone.asks import PhoneLink
 from dotagent.plugins.catalog import PluginShelf, load_plugins, plugin_roots
 from dotagent.plugins.types import PluginCatalog
@@ -389,6 +389,7 @@ def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
         phones_path(),
         # What proves a payment's yes (item 2339): a key written there would answer payments.
         payment_keys_path(),
+        keys_lock_path(payment_keys_path()),
         dot_home() / "hooks.json",
         dot_home() / "hooks.json.lock",
         vapid_path(),
@@ -869,7 +870,9 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         approvals: ApprovalBroker = ApprovalBroker(store, bus, config.policy.approval_timeout_s)
         approvals.switch_free(config.policy.free)
         # A payment's yes needs the owner's own proof (item 2339), judged by the keys they registered.
-        approvals.prove_payments_with(partial(payment_proven, PaymentKeys(payment_keys_path())))
+        keys: PaymentKeys = PaymentKeys(payment_keys_path())
+        approvals.prove_payments_with(partial(payment_proven, keys))
+        approvals.name_waiting_keys_with(partial(phone_key_waits, keys))
         assistant: Assistant = Assistant(config.assistant, owner_name)
         main_model: MainModel = MainModel(config.models)
         runtime: Runtime = Runtime(

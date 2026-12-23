@@ -242,6 +242,7 @@ func askPhaseWords(_ phase: AskPhase) -> String? {
         detail.isEmpty
             ? String(localized: "The Mac refused the answer", comment: "Ask dock: the answer was refused without a reason")
             : String(localized: "The Mac refused the answer: \(detail)", comment: "Ask dock: the answer was refused; the argument is the Mac's words")
+    case .faceNotTrusted: faceNotTrustedWords()
     case .retry: String(localized: "The answer could not be sent", comment: "Ask dock: sending failed; Try again follows")
     }
 }

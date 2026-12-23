@@ -646,7 +646,7 @@ struct AskCard: View {
 
     private var isFailure: Bool {
         switch entry.phase {
-        case .refused, .retry: true
+        case .refused, .retry, .faceNotTrusted: true
         default: false
         }
     }

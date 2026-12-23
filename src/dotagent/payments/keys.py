@@ -5,24 +5,30 @@ web UI, each usable once a paired phone confirmed it after Face ID.
 Who may add a Face ID key (item 2342, the security review of item 2339): a phone's key is no proof of the owner, since
 the installation's token pairs a phone. So only the first Face ID key ever is trusted on first use; once one was, every
 later key waits (``pending``) until a registered key's Face ID approves it, over :func:`key_message`, and the trust is
-never opened again, a removed phone's key included (``established``). The owner who lost every phone starts again by
-removing ``payment_keys.json`` by hand, which a run the sandbox holds cannot.
+never opened again, a removed phone's key included (``established``). While no phone's key is registered, so that no
+phone can approve a waiting one, the owner trusts it in Dot Pair after Touch ID or the Mac's password (item 3947), and
+so they do a key registered already under the id its phone had before it was paired again. Dot Pair writes this file
+itself, as the daemon cannot tell it from any other holder of the installation's token, so no route does it. Whoever
+changes the file, Dot Pair or the daemon, holds :func:`keys_lock_path` meanwhile.
 
 :class:`PaymentKeys` is the adapter over the file (blocking: call it off the event loop); :class:`PaymentVerifier`
 judges a proof against it.
 """
 
 import asyncio
+import fcntl
 import hashlib
 import os
 import secrets
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
 
-from dotagent.core.errors import InvalidValueError, NotFoundError
+from dotagent.core.errors import InvalidValueError, NotFoundError, PhoneRefused
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.payments.proof import (
@@ -40,6 +46,13 @@ from dotagent.store.models import ApprovalRecord
 log = get_logger(__name__)
 
 _ID_BYTES: int = 9
+_LOCK_MODE: int = 0o600
+# The machine code of the refusal of a yes whose phone's key Dot does not trust yet (item 3947), which Dot Next reads.
+FACE_ID_NOT_TRUSTED: str = "face_id_not_trusted"
+FACE_ID_NOT_TRUSTED_WORDS: str = (
+    "this phone's Face ID is not trusted yet: approve it on the phone that approves your payments, or, if no other "
+    "phone does, open Dot Pair on your Mac and trust this phone"
+)
 
 
 class Passkey(FrozenModel):
@@ -58,8 +71,9 @@ class Passkey(FrozenModel):
 
 
 class PendingKey(FrozenModel):
-    """A Face ID key a paired phone sent while another was registered: it answers nothing until a registered key's Face
-    ID approves it."""
+    """A Face ID key a paired phone sent after a key was trusted: it answers nothing until a registered key's Face ID
+    approves it, or, while none is registered or the same key is under another phone's id, the owner trusts it in Dot
+    Pair (item 3947)."""
 
     phone_id: str
     public_key: str
@@ -103,6 +117,17 @@ def phone_signed(content: KeysFile, phone_id: str, message: bytes, signature: st
     return key is not None and signed_by(key, message, signature)
 
 
+def key_waits(content: KeysFile, phone_id: str) -> bool:
+    """Whether Dot does not trust the Face ID key of ``phone_id`` yet (item 3947): the key it sent waits, or no phone's
+    key is registered at all (pure). It only words a refusal: what is refused is :func:`phone_signed`'s to say."""
+    return not content.phones or any(key.phone_id == phone_id for key in content.pending)
+
+
+def untrusted_face_id() -> PhoneRefused:
+    """The refusal of a phone's Face ID yes while :func:`key_waits` for its key."""
+    return PhoneRefused(FACE_ID_NOT_TRUSTED_WORDS, {"code": FACE_ID_NOT_TRUSTED})
+
+
 # A hand-off's yes says the owner did the step themselves: Dot pays nothing on it.
 _HANDOFF: str = "handoff"
 
@@ -112,6 +137,11 @@ def is_payment(record: ApprovalRecord) -> bool:
     is no hand-off (whose yes says the owner did it themselves, so Dot pays nothing)."""
     flags: object = record.args.get("flags")
     return isinstance(flags, list) and "financial" in flags and record.severity != _HANDOFF
+
+
+def keys_lock_path(path: Path) -> Path:
+    """The lock that whoever changes the keys file at ``path`` holds, the daemon and Dot Pair alike (item 3947)."""
+    return path.with_name(f"{path.name}.lock")
 
 
 class PaymentKeys:
@@ -134,6 +164,17 @@ class PaymentKeys:
             return content.model_copy(update={"established": True})
         return content
 
+    @contextmanager
+    def _changing(self) -> Iterator[None]:
+        """Hold the file's lock until the block ends: a change reads the file and writes it whole, so two at once (two
+        requests, or one and Dot Pair) take turns and both keep their change."""
+        descriptor: int = os.open(keys_lock_path(self._path), os.O_RDWR | os.O_CREAT, _LOCK_MODE)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(descriptor)
+
     def _write(self, content: KeysFile) -> None:
         temporary: Path = self._path.with_name(f".{self._path.name}.{secrets.token_hex(4)}")
         temporary.write_text(content.model_dump_json(indent=2), encoding="utf-8")
@@ -146,48 +187,53 @@ class PaymentKeys:
         (``pending``, replacing what that phone sent before)."""
         if phone_public_key(public_key) is None:
             raise InvalidValueError("the phone's key is not a P-256 public key", {"phone": phone_id})
-        content: KeysFile = self.read()
-        if content.phones.get(phone_id) == public_key:
-            return "same"
-        if not content.established and not content.phones:
-            self._write(content.model_copy(update={"phones": {phone_id: public_key}, "established": True}))
-            log.info("payment_phone_key_trusted_first", phone=phone_id)
-            return "trusted"
-        waiting: list[PendingKey] = [key for key in content.pending if key.phone_id != phone_id]
-        waiting.append(PendingKey(phone_id=phone_id, public_key=public_key, added_at=time.time()))
-        self._write(content.model_copy(update={"pending": waiting}))
+        with self._changing():
+            content: KeysFile = self.read()
+            if content.phones.get(phone_id) == public_key:
+                return "same"
+            if not content.established and not content.phones:
+                self._write(content.model_copy(update={"phones": {phone_id: public_key}, "established": True}))
+                log.info("payment_phone_key_trusted_first", phone=phone_id)
+                return "trusted"
+            waiting: list[PendingKey] = [key for key in content.pending if key.phone_id != phone_id]
+            waiting.append(PendingKey(phone_id=phone_id, public_key=public_key, added_at=time.time()))
+            self._write(content.model_copy(update={"pending": waiting}))
         log.warning("payment_phone_key_pending", phone=phone_id)
         return "pending"
 
     def approve_key(self, phone_id: str, endorser: str, signature: str) -> None:
         """Trust the waiting key of ``phone_id`` on the Face ID signature of the registered key of ``endorser`` over
         :func:`key_message`; :class:`InvalidValueError` when it does not hold."""
-        content: KeysFile = self.read()
-        waiting: PendingKey | None = next((key for key in content.pending if key.phone_id == phone_id), None)
-        if waiting is None:
-            raise NotFoundError("no key of that phone waits", {"phone": phone_id})
-        if not phone_signed(content, endorser, key_message(phone_id, waiting.public_key), signature):
-            raise InvalidValueError("the approving phone's Face ID signature does not hold", {"phone": phone_id})
-        self._write(
-            content.model_copy(
-                update={
-                    "phones": {**content.phones, phone_id: waiting.public_key},
-                    "pending": [key for key in content.pending if key.phone_id != phone_id],
-                }
+        with self._changing():
+            content: KeysFile = self.read()
+            waiting: PendingKey | None = next((key for key in content.pending if key.phone_id == phone_id), None)
+            if waiting is None:
+                raise NotFoundError("no key of that phone waits", {"phone": phone_id})
+            if not phone_signed(content, endorser, key_message(phone_id, waiting.public_key), signature):
+                if key_waits(content, endorser):
+                    raise InvalidValueError(FACE_ID_NOT_TRUSTED_WORDS, {"code": FACE_ID_NOT_TRUSTED})
+                raise InvalidValueError("the approving phone's Face ID signature does not hold", {"phone": phone_id})
+            self._write(
+                content.model_copy(
+                    update={
+                        "phones": {**content.phones, phone_id: waiting.public_key},
+                        "pending": [key for key in content.pending if key.phone_id != phone_id],
+                    }
+                )
             )
-        )
         log.info("payment_phone_key_approved", phone=phone_id, by=endorser)
 
     def forget_phone(self, phone_id: str) -> bool:
         """A removed phone's key goes, and so does every passkey it confirmed; whether there was anything of it."""
-        content: KeysFile = self.read()
-        phones: dict[str, str] = {key: value for key, value in content.phones.items() if key != phone_id}
-        kept: list[Passkey] = [passkey for passkey in content.passkeys if passkey.confirmed_by != phone_id]
-        waiting: list[PendingKey] = [key for key in content.pending if key.phone_id != phone_id]
-        left: KeysFile = content.model_copy(update={"phones": phones, "passkeys": kept, "pending": waiting})
-        if left == content:
-            return False
-        self._write(left)
+        with self._changing():
+            content: KeysFile = self.read()
+            phones: dict[str, str] = {key: value for key, value in content.phones.items() if key != phone_id}
+            kept: list[Passkey] = [passkey for passkey in content.passkeys if passkey.confirmed_by != phone_id]
+            waiting: list[PendingKey] = [key for key in content.pending if key.phone_id != phone_id]
+            left: KeysFile = content.model_copy(update={"phones": phones, "passkeys": kept, "pending": waiting})
+            if left == content:
+                return False
+            self._write(left)
         return True
 
     def add_passkey(self, credential_id: str, public_key: str, rp_id: str, origin: str, label: str) -> Passkey:
@@ -204,32 +250,37 @@ class PaymentKeys:
             created_at=time.time(),
             confirmed_by=None,
         )
-        content: KeysFile = self.read()
-        self._write(content.model_copy(update={"passkeys": [*content.passkeys, passkey]}))
+        with self._changing():
+            content: KeysFile = self.read()
+            self._write(content.model_copy(update={"passkeys": [*content.passkeys, passkey]}))
         log.info("payment_passkey_added", passkey=passkey.id, rp_id=rp_id)
         return passkey
 
     def confirm_passkey(self, passkey_id: str, phone_id: str, signature: str) -> Passkey:
         """Confirm the passkey ``passkey_id`` by the signature of the paired phone ``phone_id``'s Face ID key over
         :func:`passkey_message`; :class:`InvalidValueError` when it does not hold."""
-        content: KeysFile = self.read()
-        found: Passkey | None = next((key for key in content.passkeys if key.id == passkey_id), None)
-        if found is None:
-            raise NotFoundError("no such passkey", {"passkey": passkey_id})
-        if not phone_signed(content, phone_id, passkey_message(passkey_id), signature):
-            raise InvalidValueError("the phone's Face ID signature does not hold", {"passkey": passkey_id})
-        confirmed: Passkey = found.model_copy(update={"confirmed_by": phone_id})
-        self._write(
-            content.model_copy(
-                update={"passkeys": [confirmed if key.id == passkey_id else key for key in content.passkeys]}
+        with self._changing():
+            content: KeysFile = self.read()
+            found: Passkey | None = next((key for key in content.passkeys if key.id == passkey_id), None)
+            if found is None:
+                raise NotFoundError("no such passkey", {"passkey": passkey_id})
+            if not phone_signed(content, phone_id, passkey_message(passkey_id), signature):
+                if key_waits(content, phone_id):
+                    raise InvalidValueError(FACE_ID_NOT_TRUSTED_WORDS, {"code": FACE_ID_NOT_TRUSTED})
+                raise InvalidValueError("the phone's Face ID signature does not hold", {"passkey": passkey_id})
+            confirmed: Passkey = found.model_copy(update={"confirmed_by": phone_id})
+            self._write(
+                content.model_copy(
+                    update={"passkeys": [confirmed if key.id == passkey_id else key for key in content.passkeys]}
+                )
             )
-        )
         log.info("payment_passkey_confirmed", passkey=passkey_id, phone=phone_id)
         return confirmed
 
     def remove_passkey(self, passkey_id: str) -> None:
-        content: KeysFile = self.read()
-        self._write(content.model_copy(update={"passkeys": [k for k in content.passkeys if k.id != passkey_id]}))
+        with self._changing():
+            content: KeysFile = self.read()
+            self._write(content.model_copy(update={"passkeys": [k for k in content.passkeys if k.id != passkey_id]}))
 
 
 def proves(content: KeysFile, record: ApprovalRecord, proof: PaymentProof) -> bool:
@@ -247,6 +298,11 @@ def proves(content: KeysFile, record: ApprovalRecord, proof: PaymentProof) -> bo
     return found is not None and passkey_asserts(
         found, proof, payment_challenge(record.id), passkey.rp_id, (passkey.origin,)
     )
+
+
+async def phone_key_waits(keys: PaymentKeys, phone_id: str) -> bool:
+    """:func:`key_waits` by the keys file as it stands (read off the event loop)."""
+    return key_waits(await asyncio.to_thread(keys.read), phone_id)
 
 
 async def payment_proven(keys: PaymentKeys, record: ApprovalRecord, proof: PaymentProof) -> bool:

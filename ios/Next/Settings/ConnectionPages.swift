@@ -145,6 +145,8 @@ struct MacPage: View {
             } else if model.transport == .keyRefused || run?.diagnosis.firstFailure?.1.refusesTheKey == true {
                 FailureBanner(failure: .keyRefused, retry: nil)
             }
+            // First, while a key waits: a refused Face ID sends the owner here to read its code (item 3947).
+            PendingPaymentKeysSection()
             GroupedSection(
                 header: String(localized: "This Mac", comment: "Settings row: the paired Mac"),
                 footer: String(localized: "Manages pairing and device access.", comment: "Devices: what the Mac can manage")
@@ -200,7 +202,6 @@ struct MacPage: View {
                 }
             }
             if let awakeProblem { FailureBanner(failure: awakeProblem, retry: nil) }
-            PendingPaymentKeysSection()
             PaymentPasskeysSection()
         }
         .task {

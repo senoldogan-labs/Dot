@@ -71,7 +71,7 @@ from dotagent.mcp.signin import (
 from dotagent.mcp.starters import prompt_draft
 from dotagent.mcp.types import LEFT_OUT_PATH, LeftOutTool, McpCatalogue, McpFailure
 from dotagent.oauth.accounts import CameBack, denial_reason
-from dotagent.payments.keys import PaymentKeys, mcp_add_message, phone_signed
+from dotagent.payments.keys import PaymentKeys, key_waits, mcp_add_message, phone_signed, untrusted_face_id
 from dotagent.plugins.approval import forget_plugin
 from dotagent.plugins.removal import is_dots_own, move_to_trash, trash_folder
 from dotagent.plugins.types import Plugin, ServerDefinition
@@ -414,6 +414,8 @@ async def _check_phone_add(scope: Scope, body: McpServerAdd, challenges: _AddCha
         or not phone_signed(keys, phone, message, body.signature)
     ):
         log.warning("mcp_phone_add_refused", server=name, phone=phone)
+        if key_waits(keys, phone):
+            raise untrusted_face_id()
         raise PhoneRefused("adding this connected app needs a fresh Face ID yes on this phone", {})
 
 

@@ -42,6 +42,7 @@ public struct Words: Equatable, Sendable {
     public let setup: SetupWords
     public let apps: AppWords
     public let passwords: PasswordWords
+    public let faces: FaceWords
 }
 
 /// The words of "Set up on this Mac" (item 3859).
@@ -221,7 +222,8 @@ public let englishWords: Words = Words(
         talkUnsafe: "Dot was started with CADENCE_SMART_TURN, a voice model it cannot check. Remove it and restart Dot."
     ),
     apps: englishAppWords,
-    passwords: englishPasswordWords
+    passwords: englishPasswordWords,
+    faces: englishFaceWords
 )
 
 public let turkishWords: Words = Words(
@@ -328,7 +330,8 @@ public let turkishWords: Words = Words(
         talkUnsafe: "Dot, denetleyemediği bir ses modeli olan CADENCE_SMART_TURN ile başlatılmış. Onu kaldırıp Dot'u yeniden başlat."
     ),
     apps: turkishAppWords,
-    passwords: turkishPasswordWords
+    passwords: turkishPasswordWords,
+    faces: turkishFaceWords
 )
 
 /// The words for the first of `languages` (`Locale.preferredLanguages`) Dot Pair speaks; English otherwise.

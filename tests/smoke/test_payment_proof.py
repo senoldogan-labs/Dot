@@ -21,7 +21,7 @@ from dotagent.agent.manager import RunManager
 from dotagent.agent.parking import KEPT_SEND_KEY
 from dotagent.core.errors import PaymentNotProven, RunConflict
 from dotagent.evals.runner import SCRIPTED_MODEL
-from dotagent.payments.keys import key_message
+from dotagent.payments.keys import FACE_ID_NOT_TRUSTED, key_message
 from dotagent.payments.proof import PaymentProof, b64url, passkey_message, payment_challenge, payment_message
 from dotagent.runtime import Runtime
 from dotagent.store.models import ApprovalRecord, EventRecord, RunRecord
@@ -234,6 +234,36 @@ async def test_the_owners_face_approves_a_new_devices_key(own_home: Path) -> Non
             "client_data": "", "authenticator_data": "",
         }  # fmt: skip
         assert (await client.post(f"/approvals/{card.id}/decision", json=_yes(proof), headers=MAC)).status_code == 200
+
+
+async def test_a_payments_yes_by_a_key_that_waits_is_refused_in_words_that_say_where_to_trust_it(
+    own_home: Path,
+) -> None:
+    """Item 3947: the owner removed their one phone and paired it again. No phone is left to approve its key, so its
+    yes is refused as before, now with a code and the way to Dot Pair."""
+    async with served(own_home) as (client, _, runtime):
+        old_id, old = await pair_phone(client)
+        old_face = ec.generate_private_key(ec.SECP256R1())
+        await client.post("/phone/payment-key", json={"public_key": _point(old_face)}, headers=old)
+        assert (await client.delete(f"/phone/phones/{old_id}", headers=MAC)).status_code == 204
+        new_id, new = await pair_phone(client)
+        new_face = ec.generate_private_key(ec.SECP256R1())
+        sent: httpx.Response = await client.post(
+            "/phone/payment-key", json={"public_key": _point(new_face)}, headers=new
+        )
+        assert sent.json()["sent"] == "pending", sent.text
+        card: ApprovalRecord = await _payment_card(runtime, "high", ["financial"])
+        proof: dict[str, str] = {
+            "kind": "phone", "key_id": new_id, "signature": _sign(new_face, payment_message(card.id)),
+            "client_data": "", "authenticator_data": "",
+        }  # fmt: skip
+
+        answered: httpx.Response = await client.post(f"/approvals/{card.id}/decision", json=_yes(proof), headers=MAC)
+
+        assert answered.status_code == 403, answered.text
+        assert answered.json()["context"]["code"] == FACE_ID_NOT_TRUSTED, answered.text
+        assert "open Dot Pair on your Mac" in answered.json()["message"], answered.text
+        assert (await runtime.store.get_approval(card.id)).status == "pending"
 
 
 async def test_a_payments_yes_stored_without_its_proof_is_not_used(own_home: Path) -> None:

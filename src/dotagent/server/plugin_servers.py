@@ -14,7 +14,14 @@ from dotagent.core.errors import NotFoundError, PhoneRefused, PluginError, RunCo
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import payment_keys_path, plugin_approvals_path
 from dotagent.notify.owner import tell_owner
-from dotagent.payments.keys import KeysFile, PaymentKeys, phone_signed, plugin_server_message
+from dotagent.payments.keys import (
+    KeysFile,
+    PaymentKeys,
+    key_waits,
+    phone_signed,
+    plugin_server_message,
+    untrusted_face_id,
+)
 from dotagent.plugins.approval import PluginApprovals, digest_of, keep_approval, keep_told, read_approvals
 from dotagent.plugins.catalog import read_again
 from dotagent.plugins.types import NamedSetting, ServerDefinition
@@ -111,6 +118,8 @@ async def _check_phone_approval(request: Request, body: McpPluginApproval, spent
     message: bytes = plugin_server_message(body.at, body.digest)
     if abs(time.time() - body.at) > _SKEW_S or not phone_signed(keys, phone, message, body.signature):
         log.warning("plugin_server_approval_refused", phone=phone)
+        if key_waits(keys, phone):
+            raise untrusted_face_id()
         raise PhoneRefused(_NEEDS_FACE_ID, {})
     signed: tuple[str, int, str] = (phone, body.at, body.digest)
     spent.difference_update([one for one in spent if abs(time.time() - one[1]) > _SKEW_S])

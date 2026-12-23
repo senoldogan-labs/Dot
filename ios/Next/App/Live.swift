@@ -118,7 +118,7 @@ func homeLinkLine(transport: Transport, visibleLink: LinkLine?, lastContact: Dou
     switch failure {
     case .unreachable, .notDotsAnswer:
         link = visibleLink ?? LinkLine(lastContact: lastContact)
-    case .keyRefused, .notForAPhone, .daemonTooOld, .unreadable, .notYourDot, .other:
+    case .keyRefused, .notForAPhone, .daemonTooOld, .unreadable, .notYourDot, .faceNotTrusted, .other:
         return HomeLinkLine(words: nil, bannerShows: true)
     case nil:
         link = visibleLink

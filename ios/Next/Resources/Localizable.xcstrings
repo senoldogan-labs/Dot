@@ -5589,6 +5589,23 @@
         }
       }
     },
+    "Code %@. Paired %@. Approve with Face ID only if that device shows the same code.": {
+      "comment": "This Mac: the code of a device's payment key, when it came, and how to approve it",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code %1$@. Paired %2$@. Approve with Face ID only if that device shows the same code."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kod %1$@. Eşleştirme: %2$@. Yalnızca o cihazda aynı kod görünüyorsa Face ID ile onayla."
+          }
+        }
+      }
+    },
     "Code and diffs": {
       "comment": "Appearance section: how code blocks are drawn",
       "localizations": {
@@ -5761,6 +5778,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sıkışık"
+          }
+        }
+      }
+    },
+    "Compare this phone's code with the one on the phone that approves your payments, or in Dot Pair on your Mac if no other phone does.": {
+      "comment": "This Mac: under the code of this phone's Face ID key that the Mac does not trust yet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kodu ödemelerini onaylayan telefondaki kodla, öyle bir telefon yoksa Mac'indeki Dot Pair'de görünen kodla karşılaştır."
           }
         }
       }
@@ -17829,17 +17857,6 @@
         }
       }
     },
-    "Paired %@. Approve with Face ID.": {
-      "comment": "This Mac: when a device's payment key came, and how to approve it",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ eşleşti. Face ID ile onayla."
-          }
-        }
-      }
-    },
     "Paired Mac": {
       "comment": "Profile: label of the read-only paired Mac name",
       "localizations": {
@@ -26233,6 +26250,17 @@
         }
       }
     },
+    "This device's code could not be read, so do not trust it yet.": {
+      "comment": "This Mac: a device's Face ID key waits and its code cannot be shown",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu cihazın kodu okunamadı, bu yüzden henüz güvenme."
+          }
+        }
+      }
+    },
     "This draft was answered elsewhere.": {
       "comment": "Draft: it was sent or discarded on another screen",
       "localizations": {
@@ -26493,6 +26521,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu telefon gönderilmeyen öğelerini okuyamadı. Bu mesajları yeniden göndermen gerekebilir."
+          }
+        }
+      }
+    },
+    "This phone's Face ID is not trusted yet; its code is under Settings, Devices. Approve it on the phone that approves your payments, or in Dot Pair on your Mac if no other phone does, and only where you see the same code.": {
+      "comment": "A Face ID yes the Mac refused because it does not trust this phone's Face ID key yet; Dot Pair is the Mac's pairing app",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu telefonun Face ID'si henüz tanınmıyor; kodu Ayarlar, Cihazlar sayfasında. Ödemelerini onaylayan telefonda, öyle bir telefon yoksa Mac'indeki Dot Pair'de onayla; yalnızca aynı kodu gördüğün yerde."
           }
         }
       }
