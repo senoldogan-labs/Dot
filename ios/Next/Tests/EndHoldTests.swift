@@ -153,4 +153,29 @@ final class EndHoldTests: XCTestCase {
         XCTAssertEqual(hold.passes, EndHold.budget)
         XCTAssertEqual(EndHold(), EndHold(), "a chat that opens starts with a new hold")
     }
+
+    /// Item 4009: "Show steps" off in This chat while the owner reads a long chat keeps the topmost row in sight that
+    /// the conversation still draws, in the blocks' order, whatever order the scroll said them in.
+    func testTurningShowStepsOffKeepsTheTopmostRowInSightThatStays() {
+        let drawn: [String] = ["u:1", "steps:t:1", "r:1", "u:2", "steps:t:2", "r:2"]
+        let surviving: Set<String> = ["u:1", "r:1", "u:2", "r:2"]
+        XCTAssertEqual(anchorWhenStepsGo(visible: ["steps:t:1", "r:1", "u:2"], drawn: drawn, surviving: surviving), "r:1")
+        XCTAssertEqual(anchorWhenStepsGo(visible: ["u:2", "r:1"], drawn: drawn, surviving: surviving), "r:1", "the blocks' order, not the scroll's")
+    }
+
+    /// A screen of steps alone has no row of its own to keep: the next row the conversation draws, below them, or the
+    /// last above them where the steps end the chat.
+    func testAScreenOfStepsAloneKeepsTheNextRowThatStays() {
+        let drawn: [String] = ["u:1", "steps:t:1", "r:1", "u:2", "steps:t:2"]
+        let surviving: Set<String> = ["u:1", "r:1", "u:2"]
+        XCTAssertEqual(anchorWhenStepsGo(visible: ["steps:t:1"], drawn: drawn, surviving: surviving), "r:1", "the next row below the steps")
+        XCTAssertEqual(anchorWhenStepsGo(visible: ["steps:t:2"], drawn: drawn, surviving: surviving), "u:2", "steps at the end: the last row above them")
+    }
+
+    func testNoRowInSightOrNoneStayingKeepsNothing() {
+        let drawn: [String] = ["u:1", "steps:t:1", "r:1"]
+        XCTAssertNil(anchorWhenStepsGo(visible: [], drawn: drawn, surviving: ["u:1", "r:1"]), "the scroll said nothing yet")
+        XCTAssertNil(anchorWhenStepsGo(visible: ["steps:t:1"], drawn: drawn, surviving: []), "the conversation draws none of them")
+        XCTAssertNil(anchorWhenStepsGo(visible: ["gone"], drawn: drawn, surviving: ["u:1", "r:1"]), "a row no longer drawn")
+    }
 }

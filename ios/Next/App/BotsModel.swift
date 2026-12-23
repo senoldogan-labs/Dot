@@ -258,11 +258,13 @@ extension AppModel {
     /// Starts fresh with the bot `id` (item 2609; Dot's id for Dot): the Mac's pointer to its main chat names none, and
     /// nothing is deleted; the agents are read again, so the bot opens on an empty chat. Why not, when the Mac refused.
     func startFresh(_ id: String) async -> SettingsFailure? {
-        switch await write({ api throws(DaemonRequestError) in try await api.startFresh(id) }) {
-        case .success:
-            await loadAgents()
-            return nil
-        case .failure(let box): return box.failure
+        await freshStart("bot:\(id)") {
+            switch await self.write({ api throws(DaemonRequestError) in try await api.startFresh(id) }) {
+            case .success:
+                await self.loadAgents()
+                return nil
+            case .failure(let box): return box.failure
+            }
         }
     }
 
@@ -270,12 +272,30 @@ extension AppModel {
     /// nothing is deleted; the teams are read again, so the group chat opens on an empty chat. Why not, when the Mac
     /// refused.
     func startFreshTeam(_ id: String) async -> SettingsFailure? {
-        switch await write({ api throws(DaemonRequestError) in try await api.startFreshTeam(id) }) {
-        case .success:
-            await loadTeams()
-            return nil
-        case .failure(let box): return box.failure
+        await freshStart("team:\(id)") {
+            switch await self.write({ api throws(DaemonRequestError) in try await api.startFreshTeam(id) }) {
+            case .success:
+                await self.loadTeams()
+                return nil
+            case .failure(let box): return box.failure
+            }
         }
+    }
+
+    /// One Start fresh at a time for a bot or a team (item 4009), held here and not in each screen: its offer
+    /// stays on screen while a press is on its way, and the same bot's chat and profile (a team's group chat
+    /// and its profile) can both be open. A press while one is on its way waits on that press and takes its
+    /// answer, so no screen shows the empty chat before the Mac has said, or a refusal the Mac never gave it.
+    func freshStart(_ key: String, _ press: @escaping @MainActor () async -> SettingsFailure?) async -> SettingsFailure? {
+        if let running = freshStarts[key] { return await running.task.value }
+        let turn: UUID = UUID()
+        let task: Task<SettingsFailure?, Never> = Task { () -> SettingsFailure? in
+            let failure: SettingsFailure? = await press()
+            if freshStarts[key]?.turn == turn { freshStarts[key] = nil }
+            return failure
+        }
+        freshStarts[key] = (turn, task)
+        return await task.value
     }
 
     /// The chats whose Hide or Unhide is on its way to the Mac (item 2465): the lists show it at once.

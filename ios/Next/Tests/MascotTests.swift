@@ -284,4 +284,29 @@ final class MascotTests: XCTestCase {
         session.apply(doneFeed, now: start.addingTimeInterval(20))
         XCTAssertEqual(session.state, .idle, "the same end is not shown twice")
     }
+
+    /// Item 4009: switching Show Dot in chats off while a reaction plays covers the session with the same
+    /// feed, so the reaction expires instead of playing again when it is switched back on. The chat feeds
+    /// the cover itself on the switch (``ChatScreen``), as it does when Talk starts or ends.
+    func testSwitchingShowDotOffAndOnDoesNotReplayAPlayingReaction() {
+        let session: MascotSession = MascotSession()
+        let start: Date = Date(timeIntervalSince1970: 6_000)
+        func end(_ run: String, _ status: String) -> MascotFeed.RunEnd {
+            MascotFeed.RunEnd(runId: run, status: status, endReason: nil)
+        }
+        session.apply(MascotFeed(runEnds: [end("run-1", "done")]), now: start)
+        session.apply(
+            MascotFeed(work: .thinking, runEnds: [end("run-1", "done"), end("run-2", "running")]),
+            now: start.addingTimeInterval(2))
+        let doneFeed: MascotFeed = MascotFeed(runEnds: [end("run-1", "done"), end("run-2", "done")])
+        session.apply(doneFeed, now: start.addingTimeInterval(4))
+        XCTAssertEqual(session.state, .completed)
+        XCTAssertEqual(session.playId, "run-2/completed")
+        // Show Dot in chats off, then on: the same feed, covered, then shown.
+        session.apply(doneFeed, now: start.addingTimeInterval(6), covered: true)
+        XCTAssertEqual(session.state, .idle, "covered, the playing reaction expires")
+        session.apply(doneFeed, now: start.addingTimeInterval(8), covered: false)
+        XCTAssertEqual(session.state, .idle, "switching back on does not replay it")
+        XCTAssertEqual(session.playId, DotEngine.MascotState.idle.rawValue)
+    }
 }

@@ -1325,7 +1325,8 @@ final class ChatUITests: XCTestCase {
         let fold: XCUIElement = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Worked for")).firstMatch
         XCTAssertTrue(fold.waitForExistence(timeout: 10))
         XCTAssertFalse(fold.label.contains("·"), "no counts: \(fold.label)")
-        // A stored step's thinking is one folded row, "Thought" and the chevron; its words show once opened. The fold the
+        // A stored step's thinking is one folded row showing its first line, named "Thought" and that line for
+        // VoiceOver (item 4009); the whole of it shows once opened. The fold the
         // step's thinking stands in, the last one above the step's answer, holds the failed command: it is drawn open.
         let answer: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Your Tuesday and Thursday")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 5))
@@ -1334,7 +1335,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(stepFold?.value as? String, "Expanded", "the fold of the failed step is drawn open in Show all")
         let thought: XCUIElement = app.buttons["thought.row"]
         XCTAssertTrue(thought.waitForExistence(timeout: 5))
-        XCTAssertEqual(thought.label, "Thought")
+        XCTAssertEqual(thought.label, "Thought: Compare the calendar with the dentist's free slots before answering.")
         XCTAssertGreaterThanOrEqual(thought.frame.height, 44 - 0.01, "the thought row is a 44 pt target (item 3646)")
         let words: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Compare the calendar")).firstMatch
         XCTAssertFalse(words.exists, "no sentence of the thinking while folded")

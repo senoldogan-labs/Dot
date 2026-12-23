@@ -512,6 +512,10 @@ final class AppModel {
     var agentsProblem: SettingsFailure?
     /// Why a new bot's first meeting did not start, by agent id, for its chat's banner (the bot was made).
     var welcomeProblems: [String: SettingsFailure] = [:]
+    /// The Start fresh on its way for a bot or a team, by `bot:<id>` or `team:<id>` (item 4009): every screen
+    /// that offers it for the same bot or team waits on the one press, so no second press runs beside it. The
+    /// turn names the press, so one let go with its Mac cannot take a later press's place away.
+    @ObservationIgnored var freshStarts: [String: (turn: UUID, task: Task<SettingsFailure?, Never>)] = [:]
     /// The bots the owner pinned to the top of the home, in their order (kept on this phone).
     var pinnedBots: [String] = UserDefaults.standard.stringArray(forKey: "pinnedBots") ?? [] {
         didSet { UserDefaults.standard.set(pinnedBots, forKey: "pinnedBots") }
@@ -929,6 +933,7 @@ final class AppModel {
         botsMemo = nil
         agentsProblem = nil
         welcomeProblems = [:]
+        freshStarts = [:]
         palette = nil
         mentionChats = []
         models = []

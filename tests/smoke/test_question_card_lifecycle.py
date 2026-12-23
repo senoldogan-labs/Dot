@@ -31,7 +31,7 @@ from dotagent.server import REVIEW_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.store.models import ApprovalRecord, RunRecord
+from dotagent.store.models import ApprovalRecord, ChatChoices, RunRecord
 from dotagent.tools.meta import ASK_USER_TOOL, CLOSE_QUESTION_TOOL, FINISH_TOOL
 from dotagent.tools.shell import read_login_env
 
@@ -317,6 +317,79 @@ async def test_a_steer_sent_again_closes_the_cards_its_first_sending_left_open(
                     await asyncio.sleep(0.05)
                 assert (await runtime.store.get_run(run.id)).status == "done"
                 await steered_once()
+            finally:
+                release.set()
+
+
+async def test_a_run_sent_again_closes_the_cards_its_first_sending_left_open(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4009: a keyed ``POST /api/runs`` into an existing chat, admitted and then failing on the write
+    after it (keeping Auto as the chat's mode), left the card its words answered open, and sending it again
+    returned the run and closed nothing. Sent again, it closes the cards asked by its first sending, starts
+    no second run, and a card asked since stays open."""
+    release: asyncio.Event = asyncio.Event()
+    with scratch_home() as home, eval_environment(home, {}):
+        async with _daemon(login_env, release, 0.2) as (runtime, manager, address), _api(address) as client:
+            try:
+                run: RunRecord = await manager.start(
+                    "Colour the buttons",
+                    "task",
+                    SCRIPTED_MODEL,
+                    None,
+                    "test",
+                    None,
+                    None,
+                    "standard",
+                    None,
+                    "ask",
+                    False,
+                    (),
+                )
+                cards: list[ApprovalRecord] = await _asked(runtime, run)
+                open_card: ApprovalRecord = cards[1]
+                release.set()
+                assert (await manager.wait(run.id)).status == "done"
+                # The chat keeps a mode of its own, so the Auto message below writes it after admission.
+                await runtime.store.set_chat_choices(
+                    run.thread_id,
+                    ChatChoices(mode="task", model=None, effort=None, approvals=None, goal_mode=None),
+                )
+                body: JsonObject = {
+                    "goal": TYPED,
+                    "thread_id": run.thread_id,
+                    "model": SCRIPTED_MODEL,
+                    "approvals": "ask",
+                    "mode": "auto",
+                    "key": "run-cards-000001",
+                }
+
+                async def fails_at_the_end(_thread_id: str, _choices: ChatChoices) -> None:
+                    raise StoreError("the disk is full", {})
+
+                with monkeypatch.context() as failing:
+                    failing.setattr(runtime.store, "set_chat_choices", fails_at_the_end)
+                    first: httpx.Response = await client.post("/api/runs", json=body)
+                assert first.status_code >= 500, first.text
+                assert (await runtime.store.get_approval(open_card.id)).status == "left"
+                admitted: list[RunRecord] = await runtime.store.list_runs(10, run.thread_id)
+                assert len(admitted) == 2
+                # Asked after the message first came in: the retry answers no card that new.
+                later: ApprovalRecord = await runtime.store.create_left_approval(
+                    run.id,
+                    ASK_USER_TOOL,
+                    SIZE,
+                    "question",
+                    {"question": SIZE, "options": SIZES, "multiple": False, MID_RUN_KEY: True},
+                )
+                again: httpx.Response = await client.post("/api/runs", json=body)
+                assert again.status_code == 201, again.text
+                assert again.json()["id"] == admitted[0].id
+                assert len(await runtime.store.list_runs(10, run.thread_id)) == 2
+                answered: ApprovalRecord = await runtime.store.get_approval(open_card.id)
+                assert (answered.status, answered.decided_by, answered.note) == ("approved", CHAT_DECIDER, TYPED)
+                assert (await runtime.store.get_approval(later.id)).status == "left"
+                assert (await manager.wait(admitted[0].id)).status == "done"
             finally:
                 release.set()
 

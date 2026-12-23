@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 _SCRIPT: Path = Path(__file__).resolve().parents[2] / "scripts" / "weakened_tests.py"
 
 
@@ -384,3 +386,24 @@ def test_what_is_live_in_a_python_file_is_read_from_the_file_at_head(tmp_path: P
         )
         assert done.returncode == expected, (name, done.stdout, done.stderr)
         assert said in done.stdout + done.stderr, (name, done.stdout, done.stderr)
+
+
+def test_a_git_failure_reading_a_file_at_head_raises_and_a_file_that_is_not_utf8_falls_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4009: added lines mean the file stands at ``--head``; git failing there must not silently
+    return to the per-hunk reading. A file whose text is not UTF-8 keeps that fallback."""
+    repo: Path = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_a.py").write_bytes(b"def test_a() -> None:\n    assert b'\xff'\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "main")
+    monkeypatch.chdir(repo)
+    diff = weakened.parse_diff(_diff("tests/test_a.py", [], ["    assert count == 2"]))[0]
+    assert weakened._at_head(diff, "main") is diff
+    with pytest.raises(RuntimeError, match="git cat-file"):
+        weakened._at_head(diff, "no-such-head")

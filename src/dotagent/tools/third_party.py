@@ -30,8 +30,12 @@ def _as_written(workspace: Path) -> tuple[Path, ...]:
 
 
 def _where_link_leads(store: Path) -> list[Path]:
-    """Where the link ``store`` leads, hop by hop, by the words of each link alone; empty when it is no link. A place
-    in a folder that is itself reached by a link is given by both its names, since a file tool resolves its path."""
+    """Where the link ``store`` leads, hop by hop; empty when it is no link. Each hop is given by the words of the
+    link alone (``readlink``, a relative target joined to the link's folder and normalized) and also with the hop's
+    parent folder resolved by ``realpath`` and the hop's own name put back (``realpath(at.parent) / at.name``), which
+    the next hop is read from when that is a new name: the ``realpath`` step resolves the parent folder only, never
+    the hop itself. A place in a folder that is itself reached by a link is given by both its names, since a file
+    tool resolves its path."""
     led: list[Path] = []
     at: Path = store
     while len(led) < _MOST_LINKS:
@@ -54,8 +58,9 @@ def _mail_stores() -> tuple[Path, ...]:
     """Where macOS keeps the owner's mail, messages and notes, which others wrote or share: under the Library as the
     kernel names it and as the home folder spells it. Nothing in them is asked for here, since that may show the owner
     a question of macOS: a path into one is told by its words (item 3987). A store folder that is itself a link counts
-    where it leads too, found with ``readlink`` on the link itself and never by asking macOS about the store
-    (item 4011)."""
+    where it leads too, hop by hop: each hop is found with ``readlink`` on the link itself and is also named with its
+    parent folder resolved by ``realpath`` and its own name put back, so that step resolves the target's parent
+    folder only and never the target itself (item 4011)."""
     stores: list[Path] = []
     for library in (expand_path("~/Library", Path.home()), Path.home() / "Library"):
         for folder in ("Mail", "Messages", "Group Containers/group.com.apple.notes"):

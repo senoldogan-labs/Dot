@@ -30,15 +30,20 @@ class InertManager:
     def __init__(self, store: Store) -> None:
         self.store = store
         self.calls = 0
+        self.answered: list[tuple[str, str, float]] = []
 
     async def answered_in_chat(self, thread_id: str, text: str, sent_at: float) -> None:
-        return None
+        self.answered.append((thread_id, text, sent_at))
+
+    async def chat_message_choices(self, _thread_id: str, sent: object, _named: object) -> object:
+        return sent
 
     async def start_picked(
         self, goal: str, mode: RunMode, *_args: object, sent_claim: SentClaim | None = None, **_kwargs: object
     ) -> RunRecord:
         self.calls += 1
-        tid = (await self.store.create_thread("Fixture", "ui")).id
+        named: object = _args[1] if len(_args) > 1 else None
+        tid = named if isinstance(named, str) else (await self.store.create_thread("Fixture", "ui")).id
         return await self.store.create_run(
             tid, goal, mode, "x", None, "ui", "off", "standard", None, "ask", False, None, None, sent_claim=sent_claim
         )
@@ -88,6 +93,26 @@ async def test_failure_after_run_admission_keeps_its_receipt(scene: Scene, stage
         again = await _start_run(ctx, request, asyncio.Lock())
         assert again.id == runs[0]
     assert manager.calls == 1 and records(path) == (runs, receipts)
+
+
+async def test_a_run_sent_again_closes_the_cards_its_first_sending_left_open(scene: Scene) -> None:
+    """Item 4009: into an existing chat, failing after admission on the write that keeps Auto, the cards the
+    words answered stayed open and the retry closed nothing. The run and its receipt are the real code's,
+    not a target written by hand; sent again, the cards close as of the first sending."""
+    ctx, store, manager, path = scene
+    thread = await store.create_thread("Colour", "ui")
+    request = StartRunRequest(goal="Blue", key=KEY, mode="auto", thread_id=thread.id)
+    with patch.object(store, "chat_choices", side_effect=OSError("disk")), pytest.raises(StoreError) as failed:
+        await _start_run(ctx, request, asyncio.Lock())
+    assert failed.value.context["stage"] == "auto"
+    runs, receipts = records(path)
+    assert receipts == runs and manager.calls == 1
+    assert manager.answered == []
+    settled = await store.settled_sent(f"run:{KEY}", 0)
+    assert settled is not None
+    again = await _start_run(ctx, request, asyncio.Lock())
+    assert again.id == runs[0] and manager.calls == 1
+    assert manager.answered == [(thread.id, "Blue", settled.sent_at)]
 
 
 async def test_a_message_taken_before_is_answered_before_its_files_are_looked_for(scene: Scene) -> None:

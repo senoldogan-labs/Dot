@@ -244,6 +244,12 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(thoughtPreview("\n**The price** is pale.\nI'll darken it.", live: false), "The price is pale.")
         XCTAssertEqual(thoughtPreview("First line.\nSecond line.\nThe thi", live: true), "Second line.", "the newest whole line")
         XCTAssertNil(thoughtPreview("Half a li", live: true))
+        // Item 4009: read from the end it needs; the answers are the ones the whole-text read gave.
+        XCTAssertEqual(thoughtPreview("First line.\n\n\n", live: true), "First line.", "empty whole lines at the end")
+        XCTAssertEqual(thoughtPreview("First line.\nSecond line.\n", live: true), "Second line.")
+        XCTAssertNil(thoughtPreview("\n\nHalf a li", live: true))
+        XCTAssertNil(thoughtPreview("  \n\n", live: false))
+        XCTAssertEqual(thoughtPreview("  \n**Only** this.\nMore.", live: false), "Only this.")
 
         XCTAssertEqual(stripTileWidth(CGSize(width: 3000, height: 1000)), ThumbSize.stripWidth.upperBound)
         XCTAssertEqual(stripTileWidth(CGSize(width: 100, height: 1000)), ThumbSize.stripWidth.lowerBound)

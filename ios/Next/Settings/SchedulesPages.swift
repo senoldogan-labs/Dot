@@ -348,7 +348,9 @@ struct SchedulesPage: View {
                     }
                 }
             }
-            if let told = refused ?? problem { FailureBanner(failure: told, retry: nil) }
+            // Both stand at once (item 4009): why the last change was refused, over why the last read failed.
+            if let refused { FailureBanner(failure: refused, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             if let said { Notice(tone: .info, message: said, dismiss: { self.said = nil }) }
             LoadedPage(state: state, retry: { Task { await load() } }) { schedules in
                 if schedules.isEmpty {

@@ -832,6 +832,23 @@
         }
       }
     },
+    "%@: %@": {
+      "comment": "VoiceOver: a folded thought; its name, then its first line",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %@"
+          }
+        }
+      }
+    },
     "%@: %lld of its %lld attempts this week failed": {
       "comment": "Manager review: a bot whose runs fail",
       "localizations": {
