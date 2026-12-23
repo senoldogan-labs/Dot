@@ -224,6 +224,39 @@ enum Metric {
     static let toolDetailMax: CGFloat = 210
 }
 
+/// The slot a row's leading mark stands in (item 4006): `Metric.iconSlot` wide at the default text size, and wider
+/// as the text grows, the way the list rows' slot already scales, so a grown icon keeps its distance from the words
+/// beside it. One shared width for the slot and for the indents under it, so the words of every row still start on
+/// one line.
+private struct IconSlot: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var width: CGFloat = Metric.iconSlot
+
+    func body(content: Content) -> some View {
+        content.frame(width: width)
+    }
+}
+
+/// The indent of what stands under a row's words, past the scaled slot and the gap beside it (item 4006).
+private struct IconSlotIndent: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var width: CGFloat = Metric.iconSlot
+
+    func body(content: Content) -> some View {
+        content.padding(.leading, width + Space.xs)
+    }
+}
+
+extension View {
+    /// Stand in the row's scaled icon slot (item 4006).
+    func iconSlot() -> some View {
+        modifier(IconSlot())
+    }
+
+    /// Stand under a row's words, past its scaled icon slot (item 4006).
+    func iconSlotIndent() -> some View {
+        modifier(IconSlotIndent())
+    }
+}
+
 /// The continuous rounded rectangle of a radius token.
 func rounded(_ radius: CGFloat) -> RoundedRectangle {
     RoundedRectangle(cornerRadius: radius, style: .continuous)

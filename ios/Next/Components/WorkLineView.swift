@@ -190,7 +190,7 @@ struct WorkLineView: View {
                 HStack(spacing: Space.xs) {
                     // The face, never a tool's mark: the words say what the work is (item 2472).
                     LivingBotFace(id: face.id, look: face.look, size: Metric.iconSlot, alive: workLineMoves(now))
-                        .frame(width: Metric.iconSlot)
+                        .iconSlot()
                     Group {
                         if workLineMoves(now) {
                             Text(words + "…").textRole(.footnote).lineLimit(1).modifier(Shimmer())
@@ -246,7 +246,7 @@ struct HideStepsLine: View {
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: Space.xs) {
-                Symbol(name: "chevron.up", context: .status).foregroundStyle(Tone.tertiary).frame(width: Metric.iconSlot)
+                Symbol(name: "chevron.up", context: .status).foregroundStyle(Tone.tertiary).iconSlot()
                 Text(String(localized: "Hide steps", comment: "Work line with the steps open: folds the chat's steps back (item 2240)"))
                     .textRole(.footnote).lineLimit(1).foregroundStyle(Tone.secondary)
                 WorkedFor(since: since)
@@ -368,7 +368,7 @@ struct WaitingLine: View {
                     if open { reveal() }
                 } label: {
                     HStack(spacing: Space.xs) {
-                        Symbol(name: "apple.terminal", context: .tool).foregroundStyle(Tone.tertiary).frame(width: Metric.iconSlot)
+                        Symbol(name: "apple.terminal", context: .tool).foregroundStyle(Tone.tertiary).iconSlot()
                         Text(words).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(2)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
@@ -403,7 +403,7 @@ struct WaitingLine: View {
                 OutputBox(
                     text: detail, role: .code, points: terminalSize, ink: Tone.secondary, anchorsAtEnd: false,
                     maxHeight: Metric.toolDetailMax * 2)
-                    .padding(.leading, Metric.iconSlot + Space.xs)
+                    .iconSlotIndent()
                     .padding(.bottom, Space.xs)
                     .transition(.opacity)
             }
@@ -457,7 +457,7 @@ struct EndWaitButton: View {
 struct StartingLine: View {
     var body: some View {
         HStack(spacing: Space.xs) {
-            TypingDots().frame(width: Metric.iconSlot)
+            TypingDots().iconSlot()
             Text(ChatStatus.starting.word + "…").textRole(.footnote).lineLimit(1).modifier(Shimmer())
             Spacer(minLength: 0)
         }
