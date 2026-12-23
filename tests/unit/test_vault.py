@@ -279,6 +279,27 @@ def test_a_filled_value_inside_another_secret_leaves_no_part_of_it(
     assert error.message == "saw ***"
 
 
+def test_a_batch_of_lines_reads_the_secrets_dot_holds_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3988: the secrets Dot holds are read once for a batch of lines, and once for a cut text, not once a line;
+    what is masked, and with what, is unchanged."""
+    key: str = "key_live_abc12xyzDEF34567890"
+    reads: list[bool] = []
+
+    def known(*, filled: bool) -> tuple[str, ...]:
+        reads.append(filled)
+        return (key,)
+
+    monkeypatch.setattr("dotagent.browser.session.known_secrets", known)
+    session: BrowserSession = _session(tmp_path)
+    held = session._held("chat")
+    lines: list[str] = [session.held_back("chat", f"line {n} key {key}", held=held) for n in range(5)]
+    assert lines == [f"line {n} key ***" for n in range(5)]
+    assert reads == [True]
+    cut: str = session._held_back_cut("chat", f"key {key} " + "a" * 20_000, 1_000)
+    assert cut.startswith("key *** ") and key not in cut
+    assert reads == [True, True]
+
+
 def test_a_value_is_masked_as_an_address_and_a_json_string_write_it_too() -> None:
     value: str = 'S3cret Passw0rd!"'
     text: str = 'at /home?pass=S3cret+Passw0rd%21%22 and /x/S3cret%20Passw0rd%21%22 and {"v": "S3cret Passw0rd!\\""}'

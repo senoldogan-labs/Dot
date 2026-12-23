@@ -6,7 +6,16 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from dotagent.desktop.remote_hold import Challenge, HoldRefused, RemoteHold, Scope, TargetFacts, refused_reason
+from dotagent.desktop.remote_hold import (
+    Challenge,
+    HoldRefused,
+    Lease,
+    PendingHold,
+    RemoteHold,
+    Scope,
+    TargetFacts,
+    refused_reason,
+)
 
 NOW = 1_000.0
 SCOPE = Scope("main", frozenset({"pointer", "keyboard"}), 900)
@@ -57,6 +66,46 @@ def test_enable_and_challenge_share_the_hold_mutex(monkeypatch: pytest.MonkeyPat
     _enabled(hold)
     hold.challenge("phone-a", SCOPE, NOW)
     assert mutex.__enter__.call_count == mutex.__exit__.call_count == 3
+
+
+def test_held_by_another_reads_without_the_mutex_and_judges_expiry_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3988: the live screen asks on the event loop for every frame, so who holds the Mac is read without the
+    mutex; a holder past its time, or ended, counts as none, as the locked expiry would make it."""
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: NOW)
+    hold = _hold()
+    mutex = MagicMock()
+    monkeypatch.setattr(hold, "mutex", mutex)
+    assert not hold.held_by_another("phone-a")
+    hold._pending = PendingHold("phone-b", "hold-1", NOW + 60, NOW + 60)
+    assert hold.held_by_another("phone-a") and not hold.held_by_another("phone-b")
+    hold._pending = PendingHold("phone-b", "hold-1", NOW, NOW)
+    assert not hold.held_by_another("phone-a")
+    hold._pending = None
+    hold.lease = Lease("phone-b", "hold-1", SCOPE, NOW - 10, NOW + 60)
+    assert hold.held_by_another("phone-a") and not hold.held_by_another("phone-b")
+    hold.lease.expires_at = NOW
+    assert not hold.held_by_another("phone-a")
+    hold.lease.expires_at = NOW + 60
+    hold.lease.ended = "expiry"
+    assert not hold.held_by_another("phone-a")
+    mutex.__enter__.assert_not_called()
+
+
+def test_a_hold_being_taken_is_never_seen_as_nobodys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3988: the wait of a hold ends only once its lease stands, as another phone's watch reads both unlocked."""
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: NOW)
+    hold = _hold()
+    _enabled(hold, "phone-b")
+    seen: list[bool] = []
+    clear = hold._clear_pending
+
+    def cleared() -> None:
+        clear()
+        seen.append(hold.held_by_another("phone-a"))
+
+    monkeypatch.setattr(hold, "_clear_pending", cleared)
+    _started(hold, "phone-b")
+    assert seen == [True]
 
 
 def test_start_refuses_replay_scope_mismatch_and_a_second_hold(monkeypatch: pytest.MonkeyPatch) -> None:

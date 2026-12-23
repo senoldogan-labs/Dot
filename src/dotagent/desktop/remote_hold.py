@@ -507,10 +507,12 @@ class RemoteHold:
                 409,
                 "desktop work is finishing; check Mac jobs, then retry this signed hold within two minutes",
             )
-        self._clear_pending()
         self._spend(challenge.nonce, now)
         self._epoch += 1
+        # The lease stands before the wait for it ends: held_by_another reads without the mutex, the wait first, and
+        # would else see nobody between the two (item 3988).
         self.lease = Lease(phone_id, hold_id, scope, now, min(now + TTL_S, now + scope.max_duration_s))
+        self._clear_pending()
         log.info("desktop_hold_granted", phone=phone_id, reason="signed_take")
         return self.lease
 
@@ -588,12 +590,20 @@ class RemoteHold:
         if self.lease is lease:
             self._end("unwatched")
 
-    @_serialized
     def held_by_another(self, phone_id: str) -> bool:
-        """Whether a phone other than ``phone_id`` holds the Mac, or has a signed hold waiting for it (item 3770)."""
-        self._expire(hold_clock())
-        holder: Lease | PendingHold | None = self.lease or self._pending
-        return holder is not None and holder.phone_id != phone_id
+        """Whether a phone other than ``phone_id`` holds the Mac, or has a signed hold waiting for it (item 3770).
+
+        Read without the mutex (item 3988): the live screen asks on the event loop for every frame, and every writer
+        rebinds ``lease`` and ``_pending`` under the mutex to a holder whose phone never changes. The wait is read
+        before the lease, and a take writes them in the other order, so a hold that is being taken is always seen. A
+        holder past its time counts as none, as :meth:`_expire` would make it; ending it is left to the next locked
+        call."""
+        now: float = hold_clock()
+        pending: PendingHold | None = self._pending
+        lease: Lease | None = self.lease
+        if lease is not None:
+            return lease.ended is None and now < min(lease.expires_at, lease.hard_end) and lease.phone_id != phone_id
+        return pending is not None and now < pending.deadline and pending.phone_id != phone_id
 
     @property
     @_serialized

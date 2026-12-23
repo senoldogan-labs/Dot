@@ -236,6 +236,10 @@ KNOWN_SECRET_MIN_CHARS: int = 8
 # is the shortest value filled into a page that is masked too (item 3776), as a word of its own: four digits are a PIN,
 # and three characters would stand for too many ordinary words and numbers.
 HELD_SECRET_MIN_CHARS: int = 4
+# What a known secret (:func:`mask_held`) is masked with, wherever it is masked: the executor's pass over a tool's
+# result and the browser's own pass over its lines share it, so a value masked by one reads the same as by the other
+# (item 3988).
+SECRET_MASK: str = "***"
 
 # The marks of Markdown a plain line leaves out (``plain_line``): a fence's line whole; a heading's, a quote's and a
 # list item's mark at the start of a line; bold, strike and code marks anywhere. A link or an image keeps its words.
@@ -428,8 +432,8 @@ def mask_held(text: str, known: Sequence[str], held: Sequence[str]) -> str:
     of both go in one pass, the longest first, so that a value inside another is masked with it."""
     exact: tuple[str, ...] = (*(value for value in known if len(value) >= KNOWN_SECRET_MIN_CHARS), *held)
     short: tuple[str, ...] = tuple(value for value in known if len(value) < KNOWN_SECRET_MIN_CHARS)
-    masked: str = mask_values(text, exact, "***", HELD_SECRET_MIN_CHARS)
-    return mask_words(masked, short, "***", HELD_SECRET_MIN_CHARS)
+    masked: str = mask_values(text, exact, SECRET_MASK, HELD_SECRET_MIN_CHARS)
+    return mask_words(masked, short, SECRET_MASK, HELD_SECRET_MIN_CHARS)
 
 
 def redact_held(text: str, known: Sequence[str], held: Sequence[str]) -> str:

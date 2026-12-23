@@ -75,15 +75,22 @@ type UpdateResult = Literal["updated", "failed", "went_back", "back_failed", "he
 
 
 class CommandOutput(FrozenModel):
-    """What a command did: its words, its exit code (``None``: it did not start, or ran past its time and was ended)
-    and the end of what it printed, or why it did not run."""
+    """What a command did: its words, whether it started at all, its exit code (``None``: it did not start, or ran
+    past its time and was ended) and the end of what it printed, or why it did not run."""
 
     argv: tuple[str, ...]
     code: int | None
     output: str
+    started: bool = True
 
     def told(self) -> str:
-        ended: str = "did not finish" if self.code is None else f"ended with {self.code}"
+        ended: str = (
+            "was not started"
+            if not self.started
+            else "did not finish"
+            if self.code is None
+            else f"ended with {self.code}"
+        )
         return f"'{' '.join(self.argv)}' {ended}: {self.output[-_TOLD_KEPT:].strip()}"
 
 
@@ -113,7 +120,7 @@ async def run_tool(argv: Sequence[str], env: Mapping[str, str], cwd: Path, timeo
             start_new_session=True,
         )
     except OSError as error:
-        return CommandOutput(argv=words, code=None, output=f"it could not start: {error}")
+        return CommandOutput(argv=words, code=None, output=str(error), started=False)
     try:
         async with asyncio.timeout(timeout_s):
             out, _ = await process.communicate()
@@ -384,7 +391,7 @@ async def _install_in(
     settled: dict[str, str] = manager_env(install, env, own)
     above: list[Path] = await asyncio.to_thread(cargo_settings_above, own)
     if above and isinstance(install, CargoInstall):
-        return CommandOutput(argv=argv, code=None, output=f"cargo was not started, as it would also read {above[0]}")
+        return CommandOutput(argv=argv, code=None, output=f"it would also read {above[0]}", started=False)
     installed: CommandOutput = await run_tool(argv, settled, own, timeout_s)
     if installed.code != 0 or not isinstance(install, NpmInstall):
         return installed
@@ -451,7 +458,10 @@ async def update_program(
         return outcome("updated", f"{program.name} was updated from {old} to {new}.", ran.told())
     still: str = await version_text(Path(check.path), env)
     if ran.code != 0 and ran.argv == argv and parse_version(still) == parse_version(old):
-        return outcome("failed", f"{program.name} could not be updated to {new}; {old} still runs.", why)
+        # A command that never started is recorded as a failed version all the same, so the line says that removing
+        # what was in the way does not bring this version back (item 3988).
+        again: str = "" if ran.started else f" {new} is not tried again until a newer version is out."
+        return outcome("failed", f"{program.name} could not be updated to {new}; {old} still runs.{again}", why)
     went_back: str = await _put_back(program, check, install, tool, env, kept_dir)
     if went_back == "":
         return outcome("went_back", f"{program.name} {new} failed its check, so Dot put {old} back.", why)
