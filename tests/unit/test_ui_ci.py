@@ -319,10 +319,13 @@ def test_the_ui_workflows_run_for_a_pull_request_with_a_select_job_and_no_privil
 
 def test_the_smoke_job_runs_on_dots_own_mac_and_never_for_a_fork() -> None:
     """Item 3214: the macOS smoke job runs on the self-hosted Mac (labels dot-mac), and only after `select` said so,
-    which a fork's or a draft's pull request never does. With DOT_MACS off it runs on GitHub's (item 3865)."""
+    which a fork's or a draft's pull request never does. With DOT_MACS off it runs on GitHub's (item 3865): a pull
+    request's on an Intel one, whose pool has machines while the Apple silicon one has none (item 3939), and the
+    night's on Apple silicon, as the owner's Mac is."""
     jobs = yaml.safe_load((_WORKFLOWS / "smoke-macos.yml").read_text(encoding="utf-8"))["jobs"]
     assert " ".join(jobs["smoke"]["runs-on"].split()) == (
-        """${{ vars.DOT_MACS == 'true' && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}"""
+        """${{ vars.DOT_MACS == 'true' && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') """
+        """|| github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}"""
     )
     assert jobs["smoke"]["needs"] == ["select"]
     assert "needs.select.outputs.run == 'true'" in jobs["smoke"]["if"]
@@ -370,10 +373,13 @@ def test_only_the_first_part_of_mains_gate_asks_for_the_main_runner() -> None:
 # What a runs-on holds when it can name a Mac of Dot's: a label of theirs, or a value read from somewhere else.
 _MAY_BE_DOTS_MAC: tuple[str, ...] = ("self-hosted", "dot-mac", "fromJSON", "matrix.", "inputs.", "needs.", "vars.")
 # The one way such a runs-on may be written: the switch first, then conditions joined by `&&` alone (an `||` or a
-# parenthesis could lead around the switch), and one of GitHub's macOS runners otherwise.
+# parenthesis could lead around the switch), and one of GitHub's macOS runners otherwise, a pull request's an Intel one
+# where the job says so (item 3939).
 _SWITCHED: re.Pattern[str] = re.compile(
     r"\$\{\{ vars\.DOT_MACS == 'true' && (?:(?!\|\|)[^()])*?"
-    r"""fromJSON\('\["self-hosted",[^\]]*\]'\) \|\| 'macos-(?:26|26-intel|latest)' \}\}"""
+    r"""fromJSON\('\["self-hosted",[^\]]*\]'\) \|\| """
+    r"""(?:github\.event_name == 'pull_request' && 'macos-26-intel' \|\| )?"""
+    r"""'macos-(?:26|26-intel|latest)' \}\}"""
 )
 
 
