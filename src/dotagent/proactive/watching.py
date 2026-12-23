@@ -29,7 +29,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path
 from dotagent.core.types import FrozenModel
 from dotagent.desktop.remote_hold import DesktopInputPaused
-from dotagent.notify.owner import tell_owner
+from dotagent.notify.owner import ACTIVITY_ROUTE, tell_owner
 from dotagent.proactive import NOTICE_SOURCE, WATCHER_SOURCE
 from dotagent.proactive.judge import Verdict, judge
 from dotagent.proactive.looks import Gathered, Item, look_calendar, look_check, look_github, look_mail
@@ -310,9 +310,7 @@ async def _tell(
             ),
         )
     route: str | None = await _keep_line(runtime, manager, watcher, text)
-    await tell_owner(
-        runtime.bus, watcher.name, text, "#/settings/schedules" if route is None else route, "watcher", watcher.id
-    )
+    await tell_owner(runtime.bus, watcher.name, text, ACTIVITY_ROUTE if route is None else route, "watcher", watcher.id)
     await update_state(
         runtime.store,
         watcher.id,
@@ -340,9 +338,7 @@ async def _tell_the_rest(runtime: Runtime, manager: RunManager, watcher: Watcher
     """The items past the hour's limit, said in one line, and written down as handled."""
     text: str = f"and {len(rest)} more"
     route: str | None = await _keep_line(runtime, manager, watcher, text)
-    await tell_owner(
-        runtime.bus, watcher.name, text, "#/settings/schedules" if route is None else route, "watcher", watcher.id
-    )
+    await tell_owner(runtime.bus, watcher.name, text, ACTIVITY_ROUTE if route is None else route, "watcher", watcher.id)
     await _keep(runtime, watcher, [one.item.key for one in rest])
 
 
@@ -357,7 +353,7 @@ async def _tell_state(runtime: Runtime, manager: RunManager, watcher: WatcherRec
     try:
         route: str | None = await _keep_line(runtime, manager, watcher, text)
         await tell_owner(
-            runtime.bus, watcher.name, text, "#/settings/schedules" if route is None else route, "watcher", watcher.id
+            runtime.bus, watcher.name, text, ACTIVITY_ROUTE if route is None else route, "watcher", watcher.id
         )
     except DotError:
         log.exception("watcher_state_not_told", watcher_id=watcher.id)

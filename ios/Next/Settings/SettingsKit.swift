@@ -14,6 +14,8 @@ enum SettingsPage: Hashable, Sendable {
     case chat
     case voice
     case schedules
+    /// Dot's own Activity, which a notice of the brief, the watchers or Dot's list opens (item 3940); no row leads here.
+    case activity
     /// What Dot keeps for the owner with no trigger, and who wrote it, read-only (item 2851).
     case unscheduled
     /// The pages the owner saved from a chat, and one of them with its revisions by the saved output's id (item 2870).

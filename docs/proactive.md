@@ -2,8 +2,9 @@
 
 Dot does not only answer when it is asked. Each morning it writes you a brief and sends you its first line (item 570),
 and its watchers tell you when a mail, a calendar event or a GitHub notification you care about comes (item 571). Both
-are set in Settings › Scheduled tasks, and what Dot tells you on its own goes through one place, which the phone's push, the desktop's
-notifications and, when it is on, iMessage share (see [Telling you](#telling-you)).
+are set on the phone, on the **Activity** page of Dot's profile under **Dot comes to you**, and what Dot tells you on
+its own goes through one place, which the phone's push and, when it is on, iMessage share (see
+[Telling you](#telling-you)).
 
 **Both are on from the day you sign a mail and calendar account in** (item 2269, your word of 2026-11-30: before it
 each was yours to switch on, and from 2026-11-29 to 11-30 none was). As the daemon starts with an account signed in,
@@ -15,38 +16,33 @@ you can change: a mail a person wrote you that needs your answer or your action,
 payment, an offer, an appointment, a deadline or a reply to something you sent; not newsletters, marketing, receipts or
 automatic notifications). Their names and words are in the language you write to Dot in (Turkish when most of your
 newest messages in the app are, as `channels/words.py` hears it, else English). They are
-yours from then on: switch the brief off on its card, change or delete a watcher in its panel, and neither is given
+yours from then on: switch the brief off on its row, change or delete a watcher in its form, and neither is given
 again, nor is anything without an account. Dot's own initiative ([On its own](#on-its-own)) stays off until you switch
-it on. What is given is told once, as it is given (*Dot now comes to you*, a tell like any other: your phone's push and
-the desktop's notification): what Dot does from now on, that you switch it off under Scheduled tasks, and that you can
-let it work on its own there, which is the offer in place of a default; the tell opens that page.
+it on. What is given is told once, as it is given (*Dot now comes to you*, a tell like any other): what Dot does from now
+on, that you switch it off under Activity on Dot's profile, and that you can let it work on its own there, which is the
+offer in place of a default; the tell opens that page.
 
 ## Morning brief
 
 **Experimental (Deneysel).** See [Maturity](maturity.md): last proven 2026-11-09 and switched off since, so it is
 unproven until a real firing proves it again (item 3133).
 
-The **Morning brief** card stands under your schedules in Settings › Scheduled tasks, as one line: its name, when it writes
-("Every day at 08:00", or Off) and its switch (item 609); its **Settings** button opens them in a dialog, so that the
-page keeps its size (item 615). The settings are the time of day (08:00, read in `[scheduler]
-timezone`, which is the zone of this Mac unless the configuration says another), every day or the weekdays, and a box,
-**Also tell me about…**, for your own lines, one thing each (at most 20 lines of 300 characters). Switched on, Dot
-writes the brief at that time, and your phone gets the push of its first line, which opens the brief in its chat.
-**Write one now**, in the dialog's foot beside Save, saves what you changed first and starts one by hand, as Run now of
-a schedule does; the dialog says when the next one comes and when the last one was written, and leads to it. Cancel, the
-cross and Escape close the dialog, asking first whether to discard what you changed; a refusal of the daemon (a line of
-more than 300 characters) is said inside it, with what you typed still there.
+The **Morning brief** row stands under **Dot comes to you**: its name, when it writes ("Every day at 08:00", or Off) and
+its switch. A tap offers **Time and days**, **Write one now** (which starts one by hand, as Run now of a schedule does)
+and the last brief's chat. The settings are the time of day (08:00, read in `[scheduler] timezone`, which is the zone of
+this Mac unless the configuration says another), every day or the weekdays, and a box, **Also tell me about**, for your
+own lines, one thing each (at most 20 lines of 300 characters). Switched on, Dot writes the brief at that time, and your
+phone gets the push of its first line, which opens the brief in its chat. The sheet asks before it drops what you
+changed, and says inside it why the daemon refused.
 
 **It is a schedule.** The brief is a schedule of the scheduler you already have (see
-[Schedules](memory-and-schedules.md#schedules)), marked as the brief, so that it shows in the list under the card with a
-**Brief** label, and switches off there too, which the card follows. It fires once at its time; a firing missed because
-the daemon was off or the Mac asleep is skipped, not replayed; its failures count as any schedule's (`[scheduler]
-stop_after_failures`, five in a row by default, item 3522). Its row has no form of its own: **Edit the brief's
-settings**, in its **…**, opens them, since its goal is not text you edit. A brief that was never switched on makes
-no schedule, and one switched off keeps its schedule (switched off)
-and what you set. When its schedule was changed in the list to times the card cannot show, the card and the phone say
-so instead of showing the card's time; switching the brief off or on, or saving its settings unchanged, keeps those
-times, and only changing the time or the days on the card replaces them with the card's (item 3411).
+[Schedules](memory-and-schedules.md#schedules)), marked as the brief, so that it stands in Settings › Scheduled tasks too
+and switches off there as well. It fires once at its time; a firing missed because the daemon was off or the Mac asleep is
+skipped, not replayed; its failures count as any schedule's (`[scheduler] stop_after_failures`, five in a row by default,
+item 3522). A brief that was never switched on makes no schedule, and one switched off keeps its schedule (switched off)
+and what you set. When its schedule was changed in the list to times its page cannot show, the row says so; switching the
+brief off or on, or saving its lines alone, keeps those times, and only changing the time or the days replaces them (item
+3411).
 
 **It only reads.** Its run mode is `research`, whatever its row says (the mode is set again at every firing, so a change
 of the schedule through the API does not make a brief that acts): it can read, search, browse and look at the screen,
@@ -107,12 +103,11 @@ goes to your phone's push service and, with iMessage on, to Apple's iMessage ser
 unproven until a real firing proves it again (item 3133).
 
 The morning brief's twin at the end of the day (item 930), after Codync's lead bot, which checks in at 09:00 and 18:00
-to follow up on what is open and offer the next step. Scheduled tasks › Evening check-in is one line: its time and its
+to follow up on what is open and offer the next step. **Evening check-in**, under the brief, is one row: its time and its
 switch (`GET` and `PUT /api/checkin`, `{enabled, time, days}`; off at 18:00 every day until you switch it on). As the
 brief's does, the answer of `GET /api/checkin` also has `custom` and `cron`: when the check-in's schedule was changed in
-the schedules list to times the card cannot show, the card and the phone's line say it runs at other times instead of
-showing the card's time (item 3133); switching it off or on, or saving it unchanged, keeps those times, and only
-changing the time or the days on the card replaces them with the card's (item 3411). On, Dot
+the schedules list to times its page cannot show, the row says it runs at other times (item 3133); switching it off or on
+keeps those times, and only changing the time or the days replaces them (item 3411). On, Dot
 writes it at that time as a schedule of its own, which only reads (`research`; its notice is always), in one chat
 for all check-ins, named "Evening check-in". Its run reads Dot's record of itself in a fence, as the brief's does
 (what waits for you, the work orders waiting, the runs that failed), and one part of its
@@ -124,8 +119,8 @@ first line, at most 140 characters, goes to your phone and iMessage under *Your 
 
 ## Standing orders
 
-**Standing orders** (item 2846) is the top of Scheduled tasks: one read-only list of everything you told Dot to do later
-or when something happens. Each row is a schedule, a loop, the morning brief, the evening check-in or a watcher,
+`GET /api/standing-orders` (item 2846) answers one read-only list of everything you told Dot to do later or when
+something happens; no page of the phone shows it. Each entry is a schedule, a loop, the morning brief, the evening check-in or a watcher,
 with:
 
 - what sets it off: a **time**; for a schedule with a guard, what the guard looks at (**mail**, **GitHub**, **a page
@@ -133,51 +128,27 @@ with:
 - what it does: it **tells you**, or it **starts a task** (and the bot that task runs as, when it is not Dot);
 - when it last fired and fires next, and whether it is **paused** or **failing**, with why when its record says.
 
-`GET /api/standing-orders` answers it, behind the same token as the rest. The switch on a row is the one its kind
-already has (a schedule's enable and disable, a watcher's change); **Edit** goes where that kind is edited: a
-schedule's page, the brief's or check-in's card, or the Watchers panel. Nothing is made or deleted from the list.
+Each is changed where its kind is: a schedule in Settings › Scheduled tasks, the brief, the check-in and the watchers
+under **Dot comes to you**.
 
 ## Unscheduled
 
-**Unscheduled** (item 2850) is the section under the top of Scheduled tasks for what Dot keeps for you that no time or
+**Unscheduled** (item 2850) is a page of Settings › Scheduled tasks for what Dot keeps for you that no time or
 event starts: the things on Dot's own list that are to do or being done. It is read-only: no trigger can be added from
 it, and nothing is made, changed or deleted. Each row has its title, why, where it stands (**Doing now** or **To do**),
 which list it is on (**Dot's list**) and who wrote it:
 
 - **You wrote it**: a thing you put on Dot's list yourself;
 - **Dot wrote it**: a thing a task or Dot's own search for work put on its list (even a task you asked for: only the
-  card's own box marks a thing as yours).
+  box of **On its own** marks a thing as yours).
 
-`GET /api/standing-orders/unscheduled` answers it, behind the same token as the rest. Dot's list is changed on its own
-card ([On its own](#on-its-own)).
-
-## Next 7 days
-
-**Next 7 days** (item 2859) is the section under the standing orders in Scheduled tasks that lists the coming week's tasks
-of every schedule that is switched on (the morning brief, the evening check-in and the loops among them), grouped by day,
-the earliest first, in the Mac's time zone. It is read-only: nothing is started, moved or switched from it. Each task says
-it is **Scheduled**, the bot it runs as (Dot when it has none) and its time, and marks:
-
-- **May not start: watched sources**: the schedule looks at its watched sources first, and a firing that finds them as
-  they were when its last task ended starts no task;
-- **May not start: your check**: the schedule runs your check first, which may say not to start a task;
-- **May not start: Mac asleep**: shown on every task when `[daemon] keep_awake` is off, as then nothing of Dot's keeps the
-  Mac from sleeping. With it on (the default) Dot holds the Mac awake from three minutes before a task, so the section
-  says once, under the days, that a Mac already asleep or with its lid closed stays asleep: a firing that comes then
-  starts late when the Mac wakes, within `[scheduler] catch_up_s`, or not at all;
-- **Overlaps**: a task of another schedule falls within five minutes of this one, named on both.
-
-A schedule that is switched off, or runs as a paused bot, has no tasks here. One that fires very often lists its next 48
-tasks and the section says it has more. The times are those the scheduler fires at (the same computation, not a second
-one), so a schedule's own time zone and a one-time schedule's moment are as the schedule says. `GET
-/api/standing-orders/agenda` answers it, behind the same token as the rest.
+`GET /api/standing-orders/unscheduled` answers it, behind the same token as the rest. Dot's list is changed on
+its own page ([On its own](#on-its-own)).
 
 ## Watchers
 
-**Watchers** is the panel under the brief in Scheduled tasks (with none, its head says *None yet* and a line says what a
-watcher does, item 609); **New watcher** makes one, and a watcher's pencil changes it, in a dialog (item 615) that
-asks before it drops what you typed and says inside it why the daemon refused (twenty watchers are the most). A
-watcher has:
+**Watchers** is a row under **Dot comes to you**; its page makes, changes and deletes them, in a form that asks before it
+drops what you typed and says why the daemon refused (twenty watchers are the most). A watcher has:
 
 - a **kind**: **New mail** in a Google or Microsoft account you signed in (see [Mail and
   calendars](runs.md#mail-and-calendars)); **Calendar**, an event about to start in one of those accounts; or
@@ -251,7 +222,7 @@ in the sidebar, unread, with the newest tell as its last line. The line is a run
 watcher and what kind, its result is the tell), kept by `RunManager.keep_notice` and marked untrusted: what a third
 party wrote is in its result only, never in its goal, which a later run in that chat would take as yours. A tell that
 could not be kept (a run is at work in that chat, one of the daemon's own too, item 2522) goes out all the same and
-opens Scheduled tasks.
+opens Activity.
 
 **The run a watcher starts.** With **Tell me and start a task**, each item told starts a run, in a chat of its own named
 for the watcher and the item, at most `[watchers] runs_per_hour` (5) an hour from one watcher: a tell past that goes out
@@ -269,7 +240,7 @@ and `judged_per_look`.
 ## On its own
 
 **Dot works for you on its own while the Mac is idle** (item 715, an idea of makecindy/cindy's companions). The **On its
-own** card under the watchers in Scheduled tasks has its switch (off until you switch it on) and Dot's own list: the things it
+own** page under **Dot comes to you** has its switch (off until you switch it on) and Dot's own list: the things it
 means to do for you, each with why it helps you, where it stands (to do, doing now, done, let go) and how many runs
 tried it; a row opens the chat of the run that did it. A run puts a thing on the list with the tool `todo_add` (a
 follow-up its work calls for, something you asked to be done later, a chore it noticed), and takes back with `todo_drop`
@@ -280,9 +251,8 @@ its reason: it says no work; your own box takes what you write. While the switch
 nothing and says so in one sentence — nothing would run the thing — so the run can offer you a scheduled task instead
 (item 3523); what is already on the list stays, and your own box still takes what you write. A run given a thing ends as it is done; Dot marks it
 done, or to try again when the run failed, and the run is told never to change the list or Dot's database itself. You
-put one on it with the box at the card's foot; **Remove** takes a thing to do off it, **Again** puts back one that was
-let go. The card's title folds the rest of it away, its switch and its count (**On · 2 to do**) still in sight, and
-opens it again; the browser keeps the choice (item 929).
+put one on it with the box at the page's foot; **Remove** takes a thing to do off it, **Again** puts back one that was
+let go.
 A thing moves only from where it stood when it was read (item 1048): one let go while its try was being weighed stays
 let go, and one let go before its run started is not started.
 
@@ -441,13 +411,12 @@ tell that was held when it was switched off is let go; the phone's push is not c
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/brief` | the brief as its card shows it: whether it is on (its schedule exists and is switched on), `time` and `days` (read from the schedule's cron; `custom` when that was changed in the list to a time the card cannot show), your `lines`, the `zone`, its `schedule_id`, when it fires next and last fired, how the last firing went, the run to open (`last_run_id`), the first lines of the newest brief actually written with the day it was written in the schedule's zone (`excerpt`, `excerpt_day`, item 3604: from the brief's own firings, never your reply in its chat, its markdown kept as written; both null while no brief was written) and how many mail and calendar accounts are signed in |
+| `GET /api/brief` | the brief as its page shows it: whether it is on (its schedule exists and is switched on), `time` and `days` (read from the schedule's cron; `custom` when that was changed in the list to a time the page cannot show), your `lines`, the `zone`, its `schedule_id`, when it fires next and last fired, how the last firing went, the run to open (`last_run_id`), the first lines of the newest brief actually written with the day it was written in the schedule's zone (`excerpt`, `excerpt_day`, item 3604: from the brief's own firings, never your reply in its chat, its markdown kept as written; both null while no brief was written) and how many mail and calendar accounts are signed in |
 | `GET /api/watchers` | the watchers, in the order they were made, each with its choices (`kind`, `account`, `words`, `minutes`, `action`, `goal`, `check`, `enabled`) and how its looks go: `primed` (its first look is made), `looked_at`, `next_look_at`, `last` (what the last look came to), `error` and `error_at` (why the last one failed), `told` (tells in the last hour); never the keys of what it handled |
 | `GET /api/watchers/options` | what the form offers: the `accounts` signed in, whether GitHub's token is kept (`github`, never the token), the `minutes` each kind starts with, `tells_per_hour` and `runs_per_hour`, and whether the watchers look at all (`looking`) |
 | `POST /api/watchers` | make one, 201: `{"name", "kind": "mail" \| "calendar" \| "github" \| "check", "enabled", "account", "words", "minutes", "action": "tell" \| "run", "goal", "check"}`; 422 for what its kind lacks (mail needs an account and words, the calendar an account, GitHub takes none, a check takes no account and needs `check`, the file name of an executable script in Dot's checks folder, which no other kind takes; a run needs its goal), for `minutes` outside 1 to 1440, and past 20 watchers |
 | `PATCH /api/watchers/{id}` | change the whole of its choices, as for a new one; what it handled is kept unless its kind, its account or its check changed, and one switched on again looks at once (404 for none) |
 | `DELETE /api/watchers/{id}` | delete it; answers what was deleted; the chats of the runs it started stay (404 for none) |
-| `POST /api/watchers/{id}/try` | Check now: one look at once, whatever its time: `{"outcome": {"first", "found", "told", "summary", "error"}, "watcher": …}`; a look that fails answers 200 with the failure in `outcome.error`, and `found` and `told` say how far it came (404 for none; 409 for a watcher switched off, while `[watchers] enabled` is false and while the emergency stop is engaged) |
 | `GET /api/initiative` | Dot's own initiative (item 715): `enabled`, `looked_at` (its last look for work), `idle_readable` (whether macOS says how long the Mac has been idle; without it nothing starts, and the card says so), `approvals` (the mode its runs start in, `[initiative] approvals`, which the card says: item 756), `peak_hours_utc`
 (item 826) and `costly_tokens`
 (`[initiative] retry_under_tokens`, item 916), and `todos`, what is being done and to do, then what was done or let go in the last two weeks, each with `id`, `title`, `why`, `source` (`owner` or `run`), `status`, `attempts`, `run_id`, `note` and `updated_at` |

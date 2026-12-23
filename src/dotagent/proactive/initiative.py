@@ -34,7 +34,7 @@ from dotagent.core.errors import DotError, HopLimitReached, NotFoundError
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path
 from dotagent.desktop.presence import idle_seconds
-from dotagent.notify.owner import tell_owner
+from dotagent.notify.owner import ACTIVITY_ROUTE, tell_owner
 from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE, NOTICE_SOURCE, WATCHER_SOURCE
 from dotagent.proactive.brief import BRIEF_CLOSE, BRIEF_OPEN, Quoted, record_parts
 from dotagent.proactive.text import one_line, quoted
@@ -76,8 +76,6 @@ _QUOTE_CHARS: int = 160
 _LATER_READ: int = 10
 # How long no run of its own is tried after one could not be started (a model or a setting that refuses it).
 _AFTER_A_FAILED_START_S: float = 600.0
-# The page whose card lists the things (item 715), which a tell of a thing no run tried opens.
-_LIST_ROUTE: str = "#/settings/schedules"
 _STATE_WORDS: dict[str, str] = {"open": "to do", "doing": "being done", "done": "done", "dropped": "let go"}
 type _TickMode = Literal["stop", "urgent", "idle"]
 
@@ -761,7 +759,7 @@ class Initiative:
             self._runtime.bus,
             LET_GO_TITLE,
             one_line(f"{todo.title}: {note}", _TELL_CHARS),
-            f"#/runs/{run_id}" if run_id is not None else _LIST_ROUTE,
+            f"#/runs/{run_id}" if run_id is not None else ACTIVITY_ROUTE,
             "initiative",
             "",
         )

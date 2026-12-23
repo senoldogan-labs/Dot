@@ -228,6 +228,7 @@ struct SettingsDestination: View {
         case .chat: ChatSettingsPage(opensAtReactions: start.opensChatAtReactions)
         case .voice: VoicePage()
         case .schedules: SchedulesPage(editsFirst: start.editsFirstSchedule, createsNew: start.createsSchedule, scope: .all)
+        case .activity: ActivityScreen(scope: .all)
         case .unscheduled: UnscheduledPage()
         case .saved: SavedPage()
         case .savedOutput(let id): SavedViewerPage(id: id)

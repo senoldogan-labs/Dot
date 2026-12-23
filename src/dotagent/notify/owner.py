@@ -19,6 +19,8 @@ OWNER_TOLD_EVENT: str = "owner_told"
 TITLE_CHARS: int = 80
 TEXT_CHARS: int = 400
 ROUTE_PREFIX: str = "#/"
+# The phone's Activity page, which holds the brief, the check-in, Dot's own list and the watchers (item 3940).
+ACTIVITY_ROUTE: str = "#/activity"
 _ROUTE_CHARS: int = 200
 
 
