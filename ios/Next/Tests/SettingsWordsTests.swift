@@ -78,6 +78,14 @@ final class SettingsWordsTests: XCTestCase {
         let once: String = scheduleLine(schedule(enabled: false, status: "done", failed: 0, ranOnce: true), now: now, locale: english)
         XCTAssertTrue(once.contains(word("Ran once")) && !once.contains(word("Paused")), "nobody paused it: \(once)")
         XCTAssertTrue(next.hasPrefix(word("Every day at \("08:00")") + " · ") && next.contains("in 1 hour"), next)
+        // Item 3626: Tasks says one thing of each, so its rows stay one line long.
+        func short(enabled: Bool, status: String, failed: Int) -> String {
+            scheduleTasksLine(schedule(enabled: enabled, status: status, failed: failed, ranOnce: false), now: now, locale: english)
+        }
+        XCTAssertEqual(short(enabled: true, status: "failed", failed: 3), word("Failed \(3) times in a row"))
+        XCTAssertEqual(short(enabled: true, status: "done", failed: 0), word("Next start: \("in 1 hour")"))
+        XCTAssertEqual(short(enabled: false, status: "done", failed: 0), word("Paused"))
+        XCTAssertEqual(short(enabled: false, status: "failed", failed: 3), word("Failed \(3) times in a row"), "its switch shows the pause")
     }
 
     /// Item 3662: a save refused because the schedule changed meanwhile says so in the owner's language, by the Mac's words.

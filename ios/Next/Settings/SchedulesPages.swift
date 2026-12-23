@@ -109,36 +109,56 @@ func scheduleNoteWords(_ status: String) -> String {
     return scheduleStoppedWords(status) ?? status
 }
 
-/// The second line of a schedule (PLAN §13 N2 nit: next/last run, paused, failed).
-func scheduleLine(_ schedule: ScheduleView, now: Date, locale: Locale) -> String {
+/// A time beside now, as a schedule's lines say it: "in 1 hour", "yesterday" (pure).
+private func scheduleTime(_ seconds: Double, now: Date, locale: Locale) -> String {
     let relative: RelativeDateTimeFormatter = RelativeDateTimeFormatter()
     relative.locale = locale
     relative.dateTimeStyle = .named
-    func ago(_ seconds: Double) -> String { relative.localizedString(for: Date(timeIntervalSince1970: seconds), relativeTo: now) }
+    return relative.localizedString(for: Date(timeIntervalSince1970: seconds), relativeTo: now)
+}
+
+/// Where a schedule stands: ran once, paused, or its next start; `nil` when it has none (pure).
+private func scheduleStanding(_ schedule: ScheduleView, now: Date, locale: Locale) -> String? {
     let record: ScheduleRecord = schedule.record
-    var parts: [String] = [rhythmWords(cron: record.cron, runAt: record.cron == nil ? record.runAt : nil, locale: locale) ?? schedule.when]
-    let stopped: String? = scheduleStoppedWords(record.lastStatus)
     if schedule.ranOnce == true {
-        parts.append(String(localized: "Ran once", comment: "Schedule: a one-time task that ran at its time and has no run left"))
-    } else if !record.enabled {
-        parts.append(stopped ?? String(localized: "Paused", comment: "Schedule: switched off"))
-    } else if schedule.agent?.pausedAt != nil {
-        parts.append(String(localized: "Its agent is paused", comment: "Schedule: the agent it runs as is paused"))
-    } else if let next = record.nextRunAt {
-        parts.append(
-            String(localized: "Next start: \(ago(next))", comment: "Schedule: when it runs next (relative)"))
+        return String(localized: "Ran once", comment: "Schedule: a one-time task that ran at its time and has no run left")
     }
-    if record.enabled, let stopped { parts.append(stopped) }
-    if scheduleFailed(record.lastStatus) {
-        // The count is of tasks that ran: a time that started none does not add to it, and is told alone.
-        parts.append(
-            unstartedReason(record.lastStatus) == nil && record.runsFailedInRow > 1
-                ? String(localized: "Failed \(record.runsFailedInRow) times in a row", comment: "Schedule: its last runs failed")
-                : String(localized: "Last attempt failed", comment: "Schedule: its last run failed"))
-    } else if let last = record.lastRunAt {
-        parts.append(String(localized: "Last attempt: \(ago(last))", comment: "Schedule: when it ran last (relative)"))
+    if !record.enabled {
+        return scheduleStoppedWords(record.lastStatus) ?? String(localized: "Paused", comment: "Schedule: switched off")
     }
-    return parts.joined(separator: " · ")
+    if schedule.agent?.pausedAt != nil {
+        return String(localized: "Its agent is paused", comment: "Schedule: the agent it runs as is paused")
+    }
+    return record.nextRunAt.map {
+        String(localized: "Next start: \(scheduleTime($0, now: now, locale: locale))", comment: "Schedule: when it runs next (relative)")
+    }
+}
+
+/// How a schedule's last tasks failed; `nil` when they did not (pure).
+private func scheduleFailureWords(_ record: ScheduleRecord) -> String? {
+    guard scheduleFailed(record.lastStatus) else { return nil }
+    // The count is of tasks that ran: a time that started none does not add to it, and is told alone.
+    return unstartedReason(record.lastStatus) == nil && record.runsFailedInRow > 1
+        ? String(localized: "Failed \(record.runsFailedInRow) times in a row", comment: "Schedule: its last runs failed")
+        : String(localized: "Last attempt failed", comment: "Schedule: its last run failed")
+}
+
+/// The second line of a schedule (PLAN §13 N2 nit: next/last run, paused, failed).
+func scheduleLine(_ schedule: ScheduleView, now: Date, locale: Locale) -> String {
+    let record: ScheduleRecord = schedule.record
+    let rhythm: String = rhythmWords(cron: record.cron, runAt: record.cron == nil ? record.runAt : nil, locale: locale) ?? schedule.when
+    let last: String? = scheduleFailureWords(record) ?? record.lastRunAt.map {
+        String(localized: "Last attempt: \(scheduleTime($0, now: now, locale: locale))", comment: "Schedule: when it ran last (relative)")
+    }
+    let stopped: String? = record.enabled ? scheduleStoppedWords(record.lastStatus) : nil
+    return [rhythm, scheduleStanding(schedule, now: now, locale: locale), stopped, last].compactMap(\.self).joined(separator: " · ")
+}
+
+/// The one thing Tasks says of a schedule (item 3626): what went wrong with its last tasks, else where it stands, else
+/// its rhythm. Its switch shows a pause beside a failure; the page of all says the whole.
+func scheduleTasksLine(_ schedule: ScheduleView, now: Date, locale: Locale) -> String {
+    let wrong: String? = scheduleFailureWords(schedule.record) ?? scheduleStoppedWords(schedule.record.lastStatus)
+    return wrong ?? scheduleStanding(schedule, now: now, locale: locale) ?? schedule.when
 }
 
 /// What a verified result cost (item 2139), as the web's `perResult` says it: the dollars of `cost` (every run's,
@@ -313,7 +333,6 @@ struct SchedulesPage: View {
     @State private var results: [String: RunResults] = [:]
     /// The offers to run a schedule only when something changed (item 2362), read with the list.
     @State private var offers: [IdleSchedule] = []
-    @Environment(\.locale) private var locale: Locale
 
     var body: some View {
         SettingsScroll(title: String(localized: "Scheduled tasks", comment: "Settings row")) {
@@ -429,15 +448,7 @@ struct SchedulesPage: View {
     /// which run and which wait is seen at once.
     private func row(_ schedule: ScheduleView) -> some View {
         HStack(spacing: Space.s) {
-            Button { editing = schedule } label: {
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(schedule.record.name).textRole(.body).foregroundStyle(schedule.record.enabled ? Tone.text : Tone.secondary).multilineTextAlignment(.leading)
-                    Text(scheduleLine(schedule, now: .now, locale: locale)).textRole(.footnote)
-                        .foregroundStyle(scheduleFailed(schedule.record.lastStatus) ? Tone.failure : Tone.secondary).multilineTextAlignment(.leading)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
+            Button { editing = schedule } label: { ScheduleWords(schedule: schedule, line: scheduleLine) }
             .buttonStyle(.plain)
             .accessibilityHint(String(localized: "Opens the edit", comment: "VoiceOver: a schedule's name opens its edit sheet"))
             // The ink switch draws its label, so the label is empty and VoiceOver hears the name.

@@ -308,7 +308,9 @@ check from the simulator with no Google key. The same by hand:
    opens the search field at the foot and focuses it; no field stands there until then, and its ✕ closes it (item
    3804). The three roots share one head: the root's large title at the left of the navigation bar's own row, with no
    empty row above it (item 3810). Tasks lists the chats at work now, each with **Stop**, which ends what the chat's own
-   Stop ends without opening it, then the newest chats (item 3905). At its foot, while something works, **Stop everything**
+   Stop ends without opening it, then the scheduled tasks, the next to start first, each with its next start, or that its
+   last tasks failed, and its switch (item 3626; a tap opens its edit, **Manage scheduled tasks** the page of all), then the newest chats
+   (item 3905). At its foot, while something works, **Stop everything**
    asks once and engages the Mac's emergency stop; Tasks and Settings then offer **Release the stop**. It is never kept
    for later: with the Mac out of reach it says so. The bar hides
    over a pushed chat and while the keyboard is up. Settings is a root of its own, no sheet and no close button
