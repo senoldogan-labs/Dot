@@ -1,13 +1,21 @@
 """The ways a shell line, a listing or a search comes to a file others wrote (item 3896)."""
 
+import os
 import time
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from dotagent.policy.paths import expand_path
-from dotagent.tools.third_party import lists_third_party, matches_third_party, mentions_third_party
+from dotagent.tools import third_party
+from dotagent.tools.third_party import (
+    holds_third_party,
+    lists_third_party,
+    matches_third_party,
+    mentions_third_party,
+)
 
 
 @pytest.fixture
@@ -143,3 +151,58 @@ def test_a_long_line_of_different_words_is_read_in_seconds(workspace: Path) -> N
     began: float = time.process_time()
     assert not mentions_third_party(line, workspace, workspace)
     assert time.process_time() - began < 10
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "cat $'crawl/host/001.md'",
+        r"cat $'cr\x61wl/host/001.md'",
+        r"cat ~/Library/$'Mail/V10/a\x2eemlx'",
+        "cat crawl\\\n/host/001.md",
+        "echo x\\\\\ncd crawl\ncat 001.md",
+        "zsh -c \"cat $'crawl/host/001.md'\"",
+        "cat <<EOF | sh\ncat $'crawl/host/001.md'\nEOF",
+    ],
+)
+def test_a_path_counts_however_the_shell_writes_it(workspace: Path, line: str) -> None:
+    """Item 3987."""
+    assert mentions_third_party(line, workspace, workspace)
+
+
+def test_mail_messages_and_notes_are_told_by_their_words_alone(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3987: this check asks the kernel about no path in them; the file tools mark a file of theirs as the shell
+    does."""
+    library: Path = Path.home() / "Library"
+    for store in ("Mail", "Messages", "Group Containers/group.com.apple.notes"):
+        (library / store).mkdir(parents=True)
+    asked: list[str] = []
+
+    def spied[**P, R](real: Callable[P, R]) -> Callable[P, R]:
+        def call(*args: P.args, **kwargs: P.kwargs) -> R:
+            asked.append(os.fspath(args[0]))  # type: ignore[arg-type]  # every one of these takes a path first
+            return real(*args, **kwargs)
+
+        return call
+
+    for name in ("lexists", "realpath", "islink", "isdir"):
+        monkeypatch.setattr(os.path, name, spied(getattr(os.path, name)))
+    monkeypatch.setattr(third_party, "kernel_path", spied(third_party.kernel_path))
+    for line in (
+        "cat ~/Library/Mail/V10/a.emlx",
+        "cd ~/Library && ls Messages",
+        "cd ~/Library/Messages && cat chat.db",
+        "ls -R ~/Library/Group\\ Containers/group.com.apple.notes",
+        "echo see ~/Library/Mail/V10",
+    ):
+        assert mentions_third_party(line, workspace, workspace), line
+    assert asked and not [path for path in asked if any(f"/Library/{name}" in path for name in ("Mail", "Messages"))]
+    assert not [path for path in asked if "group.com.apple.notes" in path]
+    note: Path = library / "Group Containers" / "group.com.apple.notes" / "NoteStore.sqlite"
+    assert holds_third_party(note, workspace)
+    assert lists_third_party(note.parent.parent, 2, workspace)
+    assert not lists_third_party(library, 1, workspace)
+    assert matches_third_party([f"{note}:1:x"], library, workspace)
+    assert not mentions_third_party("ls ~/Library/Preferences", workspace, workspace)
