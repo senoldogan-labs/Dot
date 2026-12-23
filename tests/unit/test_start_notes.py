@@ -160,3 +160,32 @@ async def test_a_note_merged_away_since_it_was_handed_does_not_come_back_as_curr
 
         assert render_note(merged) in again and render_note(changed) in again
         assert render_note(kept) not in again and render_note(gone) not in again
+
+
+async def test_after_compaction_a_replaced_note_is_gone_and_only_its_current_successor_is_handed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _room(tmp_path, monkeypatch) as (index, store, runtime, run):
+        first, second, sibling = await _recalled(index)
+        handed = await notes_to_hand(runtime, run, (first, sibling), "")
+        await store.retire_memory(first.id, (REST_TAG,), second.id)
+
+        again = await notes_handed_again(runtime, handed, None, 0, (), "")
+        assert first.content not in again and first.id in again
+        assert render_note(second) in again and render_note(sibling) in again
+
+        # The two original notes now reach the same current note, one by replacement, merge, then replacement.
+        merged = await old_merge(store, [second.id, sibling.id], sibling.id, REST_TAG, time.time())
+        latest = (await save_memory(index, CHANGED_TO, (), None, None, None, False)).record
+        await store.retire_memory(merged.id, (REST_TAG,), latest.id)
+        again = await notes_handed_again(runtime, handed, None, 0, (), "")
+        assert again.count(render_note(latest)) == 1
+        assert first.content not in again and second.content not in again and sibling.content not in again
+        assert first.id in again and sibling.id in again
+        assert await notes_handed_again(runtime, handed, None, 0, (), again) == ""
+
+        # A forgotten successor is not a reason to fall back to any old text.
+        await forget_memory(index, latest.id)
+        again = await notes_handed_again(runtime, handed, None, 0, (), "")
+        assert all(note.content not in again for note in (first, second, sibling, latest))
+        assert first.id in again and sibling.id in again

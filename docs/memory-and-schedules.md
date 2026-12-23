@@ -28,7 +28,8 @@ from its prompt cache (the first word of an answer came after 30 to 50 seconds o
 handed is not repeated while its text stands, comes again when it changed (a correction of yours, a run's update), and
 is named as forgotten when it was, since the old text stays in the chat; a note folded into a summary, in
 the run or since, is handed again after the summary, as it stands then, and a note named as forgotten is named again
-when the summary folded that line away (item 3795).
+when the summary folded that line away (item 3795). If a newer note replaced it, or a merge took it in, its old
+text is not handed again. Dot names its old id and hands the current note if it can still be found and shown.
 
 The notes can be put in order, pinned and forgotten with your yes (item 584). On the phone an open note has **Edit**,
 **Pin** (or **Unpin**) and **Forget**, and the notes that rest stand under **Resting**. The pin keeps a note awake: a
