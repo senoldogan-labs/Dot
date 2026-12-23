@@ -19,7 +19,7 @@ from typing import Literal
 import structlog
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from py_vapid import Vapid, b64urlencode
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from dotagent.agent.approvals import QUESTION_LEFT_EVENT
 from dotagent.core.errors import DotError
@@ -139,6 +139,15 @@ class PushMessage(FrozenModel):
     state: PushState
     title_tr: str | None = None
     body_tr: str | None = None
+
+    @field_validator("phone_title")
+    @classmethod
+    def _is_fixed(cls, title: str) -> str:
+        """Refuse a title Apple would read that is not one of Dot's fixed ones (item 3933): a watcher's or a flat's own
+        words must not leave the Mac unsealed because a new notice passed them here."""
+        if title not in PHONE_TITLES:
+            raise ValueError("phone_title must be one of PHONE_TITLES")
+        return title
 
 
 class PushTotals(FrozenModel):

@@ -85,12 +85,7 @@ final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         let route: String? = info["route"] as? String
         let run: String? = route.flatMap(PhoneRunLink.run(inRoute:))
         Task { @MainActor in
-            let options: UNNotificationPresentationOptions = if let run, push.shouldPresent(run: run) {
-                [.banner, .list, .sound, .badge]
-            } else {
-                [.badge]
-            }
-            completion(options)
+            completion(PhonePush.presentation(shown: run.map(push.shouldPresent(run:)) ?? false, counted: model.iconCount != nil))
         }
     }
 }
@@ -149,6 +144,14 @@ final class PhonePush {
     /// this phone has not switched Tell me even in the open chat on (item 3540).
     nonisolated static func shouldPresent(run: String, visibleRuns: Set<String>, tellEvenInOpenChat: Bool) -> Bool {
         tellEvenInOpenChat || !visibleRuns.contains(run)
+    }
+
+    /// What an alert that comes while the app is open does. The number on the icon is the app's own while it has the
+    /// Mac's list (`counted`, item 3933): the alert's counts every question, the app's the chats that wait.
+    nonisolated static func presentation(shown: Bool, counted: Bool) -> UNNotificationPresentationOptions {
+        var options: UNNotificationPresentationOptions = shown ? [.banner, .list, .sound] : []
+        if !counted { options.insert(.badge) }
+        return options
     }
 
     // MARK: Which Mac a push is from (item 3657)

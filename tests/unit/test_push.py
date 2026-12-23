@@ -489,7 +489,7 @@ async def test_a_busy_push_service_is_asked_once_more(tmp_path: Path, monkeypatc
     subscription: PushSubscription = PushSubscription(
         endpoint="https://push.example/busy", p256dh=p256dh, auth=auth, created_at=_NOW
     )
-    message: PushMessage = PushMessage(title="t", phone_title="p", body="b", route="#/runs", state="failed")
+    message: PushMessage = PushMessage(title="t", phone_title="A task failed", body="b", route="#/runs", state="failed")
     await push.send_push(keys, subscription, message)
     assert taken == ["https://push.example/busy"]
     answers.extend([503, 503])
@@ -558,7 +558,7 @@ async def test_a_push_is_signed_with_a_subject_apple_takes_and_a_refusal_keeps_i
     subscription: PushSubscription = PushSubscription(
         endpoint="https://web.push.apple.com/a", p256dh=p256dh, auth=auth, created_at=_NOW
     )
-    message: PushMessage = PushMessage(title="t", phone_title="p", body="b", route="#/runs", state="failed")
+    message: PushMessage = PushMessage(title="t", phone_title="A task failed", body="b", route="#/runs", state="failed")
     with pytest.raises(PushError) as refused:
         await push.send_push(keys, subscription, message)
     assert claims == [{"sub": push.SUBJECT}]
@@ -596,7 +596,7 @@ async def test_a_push_is_signed_by_pywebpush_itself_with_the_project_page_as_its
     subscription: PushSubscription = PushSubscription(
         endpoint="https://web.push.apple.com/a", p256dh=p256dh, auth=auth, created_at=_NOW
     )
-    message: PushMessage = PushMessage(title="t", phone_title="p", body="b", route="#/runs", state="failed")
+    message: PushMessage = PushMessage(title="t", phone_title="A task failed", body="b", route="#/runs", state="failed")
     await push.send_push(keys, subscription, message)
     token: str = posted[0]["authorization"].removeprefix("vapid t=").split(",")[0]
     payload: str = token.split(".")[1]

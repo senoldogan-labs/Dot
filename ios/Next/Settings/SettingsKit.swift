@@ -83,6 +83,9 @@ extension AppModel {
         return fixtureAPI
     }
 
+    /// The number on the app's icon, how many chats wait, while the list is the Mac's own; `nil` leaves it as it is.
+    var iconCount: Int? { settingsAPI != nil && list.freshness == .live ? list.needsYou : nil }
+
     /// Takes developer mode as the Mac says it in `assistant` (item 3020); a Mac before the setting says nothing, and the
     /// phone's copy stays.
     func keep(_ assistant: AssistantView) {

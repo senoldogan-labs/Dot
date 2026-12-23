@@ -178,7 +178,7 @@ struct HomeShell: View {
             open(request.place)
         }
         // The app icon's number is how many chats wait, while the list is the Mac's own: an alert sets it, nothing took it back.
-        .onChange(of: iconCount, initial: true) { _, count in
+        .onChange(of: model.iconCount, initial: true) { _, count in
             if let count { DeliveredNotices.setIconCount(count) }
         }
         // A chat link or a notification of another Mac (items 3450 and 3657): Home, and words that name the other Mac, not this phone's pairing.
@@ -322,8 +322,6 @@ struct HomeShell: View {
     }
 
     private var placeAsked: PlaceRequest? { model.settingsAPI == nil ? nil : model.requestedPlace }
-
-    private var iconCount: Int? { model.settingsAPI != nil && model.list.freshness == .live ? model.list.needsYou : nil }
 
     @MainActor private func open(_ place: PlaceRequest.Place) {
         let going: Bool = sheetOpen

@@ -4,6 +4,14 @@ import XCTest
 @testable import DotNext
 
 final class TasksSchedulesTests: XCTestCase {
+    /// Item 3933: Tasks says it is empty once the Mac has said it holds no schedule, not while that is being read.
+    func testTasksIsEmptyOnlyOnceTheSchedulesWereRead() {
+        let day: TodayDay = TodayDay(waiting: [], working: [], recent: [])
+        XCTAssertEqual(tasksEmpty(day, schedules: .loading), .reading)
+        XCTAssertEqual(tasksEmpty(day, schedules: .loaded([])), .nothing)
+        XCTAssertNil(tasksEmpty(day, schedules: .failed(.unreachable)))
+    }
+
     /// Item 3626: the next to start stands first and the paused last; one that ran at its one time is not on Tasks.
     func testTasksListsWhatStartsNextFirst() {
         func schedule(_ id: String, enabled: Bool, next: Double?, ranOnce: Bool) -> ScheduleView {
