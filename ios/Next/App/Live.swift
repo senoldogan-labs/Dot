@@ -1024,6 +1024,7 @@ struct ChatRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                     Text(chat.title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        .accessibilityIdentifier(dynamicTypeSize.isAccessibilitySize ? "chats.wrappedTitle" : "chats.oneLineTitle")
                     Spacer(minLength: Space.xs)
                     if !dynamicTypeSize.isAccessibilitySize { RowTrailing(time: chat.time) }
                 }

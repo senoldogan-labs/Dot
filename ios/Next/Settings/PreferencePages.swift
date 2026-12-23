@@ -576,6 +576,7 @@ struct PreviewCard<Preview: View>: View {
                     // Past AX1 a word ("Sistem") is wider than a card and would break inside itself; a long press shows
                     // the name large instead.
                     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .accessibilityIdentifier("appearance.previewTitle")
             }
             .padding(.horizontal, Space.xs)
             .padding(.vertical, Space.m)

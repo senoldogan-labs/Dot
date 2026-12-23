@@ -67,19 +67,20 @@ final class HomeUITests: XCTestCase {
     /// Item 3946: Tasks opened from Settings has its scheduled tasks, over a network that takes its time, and they stand at
     /// once when the owner comes back to it.
     func testTasksHasItsScheduledTasksWhenOpenedFromSettings() {
-        let app: XCUIApplication = launch("n2-home-write", defaults: ["-slowSchedules", "YES"])
+        let app: XCUIApplication = launch("n2-home-write", defaults: ["-slowSchedules", "YES", "-holdScheduleRefresh", "YES"])
         let settings: XCUIElement = app.buttons["home.tab.settings"]
         let tasks: XCUIElement = app.buttons["home.tab.tasks"]
-        let schedules: XCUIElement = app.buttons["home.tasks.schedules.manage"]
+        let row: XCUIElement = app.descendants(matching: .any)["home.tasks.schedule.sch_mail"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
         settings.tap()
         XCTAssertTrue(app.buttons["settings.access"].waitForExistence(timeout: 10))
         tasks.tap()
-        XCTAssertTrue(schedules.waitForExistence(timeout: 10), "the first visit reads them")
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the first visit reads a scheduled task from the Mac")
         settings.tap()
         XCTAssertTrue(app.buttons["settings.access"].waitForExistence(timeout: 10))
+        XCTAssertFalse(row.exists, "Tasks has left the screen")
         tasks.tap()
-        XCTAssertTrue(schedules.waitForExistence(timeout: 10), "the second visit has them too")
+        XCTAssertTrue(row.exists, "the saved row is there on return, before any second answer")
     }
 
     /// On a Turkish phone the last Settings row clears the floating bar and opens; a scrolled

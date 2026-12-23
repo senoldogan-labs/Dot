@@ -48,6 +48,14 @@ def test_a_run_of_main_keeps_the_environment_the_macos_smoke_tests_of_a_pull_req
     smoke = yaml.safe_load((folder / "smoke-macos.yml").read_text(encoding="utf-8"))
     machine: str = keeper["jobs"]["environment"]["runs-on"]
     assert f"'pull_request' && '{machine}'" in smoke["jobs"]["smoke"]["runs-on"]
-    on: dict[str, dict[str, list[str]]] = keeper[True]  # YAML 1.1 reads `on` as true.
+    on = keeper[True]  # YAML 1.1 reads `on` as true.
+    assert keeper["permissions"] == {"contents": "read"}
+    for job in keeper["jobs"].values():
+        assert job.get("permissions", {}) in ({}, {"contents": "read"}), "a cache job asks for more than contents: read"
+    environment = keeper["jobs"]["environment"]
+    assert "if" not in environment, "the environment job must run on its schedule"
+    prepare = [step for step in environment["steps"] if step.get("uses") == "$/.github/actions/prepare"]
+    assert len(prepare) == 1 and "if" not in prepare[0], "the cache job must run prepare, including on its schedule"
+    assert any(event.get("cron") for event in on.get("schedule", [])), "the cache must be refreshed on a schedule"
     assert "pull_request" not in on
     assert {"uv.lock", "pyproject.toml"} <= set(on["push"]["paths"])

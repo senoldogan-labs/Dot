@@ -344,7 +344,7 @@ jobs:
             chat-detail) ONLY="-only-testing:DotNextUITests/AccessibilityAuditUITests -only-testing:DotNextUITests/ChoiceCardUITests -only-testing:DotNextUITests/InspectorSheetUITests" ;;
             settings-detail) ONLY="-only-testing:DotNextUITests/GlobalSettingsUITests -only-testing:DotNextUITests/ReachSettingsUITests -only-testing:DotNextUITests/SettingsDesignUITests -only-testing:DotNextUITests/ThemeUITests -only-testing:DotNextUITests/ToolsSettingsUITests" ;;
             controls) ONLY="-only-testing:DotNextUITests/SettingsControlsUITests/testEveryControlOfTheNativePagesDoesSomething" ;;
-            rows) ONLY="-only-testing:DotNextUITests/SettingsControlsUITests/testEveryRowOfSettingsOpensItsPage" ;;
+            rows) ONLY="-only-testing:DotNextUITests/SettingsControlsUITests/testEveryRowOfSettingsOpensItsPage -only-testing:DotNextUITests/HomeUITests" ;;
             *) echo "no tests named for the part $PART" >&2; exit 2 ;;
           esac
           if [ "$PART" = settings ]; then

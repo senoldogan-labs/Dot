@@ -3,6 +3,7 @@ holding a secret or a privileged token."""
 
 import importlib.util
 import re
+import shlex
 from pathlib import Path
 from types import ModuleType
 
@@ -121,11 +122,22 @@ def test_a_pull_request_builds_on_dots_mac_and_the_long_parts_on_githubs_runner(
     for name in ("build", "tests"):
         xcode = next(step for step in jobs[name]["steps"] if step.get("name") == "Xcode")
         assert xcode["if"] == "runner.environment == 'github-hosted'", name
-    xcodegen = next(step for step in jobs["build"]["steps"] if step.get("name") == "XcodeGen")
+
+
+def test_xcodegen_download_uses_the_pinned_release() -> None:
+    steps = _workflow()["jobs"]["build"]["steps"]
+    xcodegen = next(step for step in steps if step.get("name") == "XcodeGen")
     # Homebrew compiled it for 13 minutes on an Intel Mac (item 3937): the release's own file, checked by its hash.
     assert xcodegen["run"].startswith("if ! command -v xcodegen > /dev/null; then")
     assert "brew" not in xcodegen["run"] and "shasum -a 256 -c" in xcodegen["run"]
-    assert re.fullmatch(r"[0-9a-f]{64}", xcodegen["env"]["SHA256"])
+    pins = xcodegen["env"]
+    assert pins["VERSION"] == "2.49.1"
+    assert pins["SHA256"] == "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
+    # Preserve the quoting: single quotes would send the literal $VERSION instead of expanding it.
+    # Ignore comments so mentioning the expected release there cannot satisfy the check.
+    lines = xcodegen["run"].replace("\\\n", " ").splitlines()
+    (download,) = [shlex.split(line, comments=True, posix=False) for line in lines if line.lstrip().startswith("curl ")]
+    assert '"https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"' in download
 
 
 def test_pull_requests_compile_dotnextci_without_running_ui_shards() -> None:

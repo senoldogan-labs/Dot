@@ -17,6 +17,7 @@ from dotagent.fresh_start_core import DB_NAME, DB_SIDECARS
 
 # Kept untouched: keys, accounts, pairings, configuration, programs and the owner's own words. ``skills`` is
 # kept but for its ``learned-*`` folders; ``daemon.pid``'s lock is held by the safety core while it acts.
+# The removed web interface left ``looks``, ``themes`` and its web push key. A fresh start preserves them.
 KEEP_PATHS: frozenset[str] = frozenset({
     "added-servers.json", "api-token", "backups", "bin", "browser-profile", "browser-profiles", "claude_code",
     "connected-servers.json", "daemon.pid", "Dot.app", ".dot-app-build", "hooks.json", "hooks.json.lock",
@@ -28,7 +29,7 @@ KEEP_PATHS: frozenset[str] = frozenset({
 KEEP_PREFIXES: tuple[str, ...] = (".env", "backups-", "config.toml")
 # Emptied, the folder staying: work, pictures, journals, learned skills, held secrets and run state.
 # ``checks`` goes too (a watcher's check file names the reset schedules); ``site-actions`` holds saved actions.
-# ``meetings-profile`` is kept: a Chrome profile signed in to the owner's Google account, like ``browser-profile``.
+# The retired meetings feature may have left a signed-in ``meetings-profile``; it is kept, not reopened.
 RESET_DIRS: frozenset[str] = frozenset({
     "browser-incognito", "checks", "downloads", "evals", "held-secrets", "job-replays", "playbooks",
     "pr_review", "problem-reports", "process-groups", "run-owners", "screenshots", "site-actions",
@@ -40,8 +41,8 @@ RESET_FILES: frozenset[str] = frozenset(
     {"STOP", "browser-tabs.json", "browser-tabs.lock", "browser-tabs.tmp", "daemon.running"}
 )
 LEARNED_SKILL_PREFIX: str = "learned-"
-# Carried into the new store byte for byte: the vault, the phones' push registrations (so a paired phone keeps
-# hearing Dot), the owner's allow/deny rules, and the day's spend and pacing counters (a fresh start never lifts
+# Carried into the new store byte for byte: the vault, iPhone APNs registrations, old web push rows (not used
+# for delivery), the owner's allow/deny rules, and the day's spend and pacing counters (a fresh start never lifts
 # a cap a run already used up today). Every other table starts empty (``kv`` carries only the keys below): chats, runs,
 # memories, agents, teams, schedules, todos, correspondents, the harness tables and both search
 # indexes, whose shadow tables follow them. Nothing learned is carried.
