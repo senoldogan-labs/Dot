@@ -300,7 +300,7 @@ struct HomeShell: View {
     /// The round write button beside the bar (items 3573 and 3615), on every root.
     private var writeButton: some View {
         let dot: Bot? = model.bots.first { $0.isDot }
-        return WriteButton(dotName: dot?.record.name, open: {
+        return WriteButton(dotName: dot?.record.name, openDot: {
             tab = .chats
             if let dot {
                 selection = BotRoute(bot: dot.id, thread: dot.rowChat(muted: model.mutedBots.contains(dot.id)).thread, find: nil)
@@ -714,27 +714,25 @@ struct UnreadMark: View {
     }
 }
 
-/// Write to Dot (item 3573), the round button beside the floating bar (item 3615): a tap opens Dot as its row
-/// does (an ask or an unread chat before its main chat); a long press opens the picker of bots, each with its
-/// counts, to open its main chat or a new empty one. VoiceOver gets the picker as an action, so the long press
-/// is not the only way.
+/// The round button beside the floating bar (items 3573 and 3615): a tap opens the New chat sheet, with New bot, New
+/// group chat and every bot (item 3951: under a long press the owner could not find them); a long press opens Dot at
+/// once, as its row does (an ask or an unread chat before its main chat). VoiceOver gets the long press as an action.
 struct WriteButton: View {
     let dotName: String?
-    let open: () -> Void
+    let openDot: () -> Void
     let openPicker: () -> Void
-    /// When the long press last opened the picker, so the tap that ends it does not also open Dot.
+    /// When the long press last opened Dot, so the tap that ends it does not also open the sheet.
     @State private var pressedAt: Date?
 
     var body: some View {
         Button {
             if let pressedAt, Date().timeIntervalSince(pressedAt) < 1 { return }
-            open()
+            openPicker()
         } label: {
             Image(systemName: "square.and.pencil")
                 .font(.system(.body, weight: .medium))
-                .foregroundStyle(Tone.text)
-                // The circle keeps its size beside the bar, so its sign stops growing before it fills it.
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .foregroundStyle(Tone.text)
                 .frame(width: 48, height: 48)
                 .interactiveGlass(in: Circle())
         }
@@ -744,12 +742,12 @@ struct WriteButton: View {
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.5).onEnded { _ in
                 pressedAt = .now
-                openPicker()
+                openDot()
             })
-        .accessibilityLabel(String(localized: "Write to \(dotName ?? "Dot")", comment: "Home: the write button, opens Dot as its row does; the argument is Dot's name"))
-        .accessibilityHint(String(localized: "Long press to choose a bot", comment: "Home: VoiceOver hint of the write button"))
-        .accessibilityAction(named: Text(String(localized: "Choose a bot", comment: "Home: VoiceOver action of the write button, opens the picker of bots"))) {
-            openPicker()
+        .accessibilityLabel(newChatWords)
+        .accessibilityShowsLargeContentViewer { Label(newChatWords, systemImage: "square.and.pencil") }
+        .accessibilityAction(named: Text(String(localized: "Write to \(dotName ?? "Dot")", comment: "Home: the write button, opens Dot as its row does; the argument is Dot's name"))) {
+            openDot()
         }
         .accessibilityIdentifier("home.write")
     }
@@ -1485,10 +1483,12 @@ struct HiddenBotsSheet: View {
     }
 }
 
-/// The bots to write to (item 3573), a long press on Home's write button: Dot first, then the other bots of Home's
-/// list in its order, each with its face, its name and how many of its chats are unread and at work, and its main
-/// chat or a new empty one to open; at its foot, New bot and New group chat (item 3615 slice 2, where the
-/// top-right "+" menu stood). The counts are the list data Home already has: unread as a bot's row counts it
+/// What the write button and the sheet it opens are called.
+private var newChatWords: String { String(localized: "New chat", comment: "Write picker: opens a new empty chat with the bot") }
+
+/// The New chat sheet (items 3573 and 3951), a tap on Home's write button: New group chat and New bot at its top, as a
+/// messenger's new chat has them, then Dot and the other bots of Home's list in its order, each with its face, its name
+/// and how many of its chats are unread and at work, and its main chat or a new empty one to open. The counts are the list data Home already has: unread as a bot's row counts it
 /// (a muted bot's unread stands at none, as its row shows), working as Home's Working filter counts it
 /// (`homeChatsAtWork`). Hidden bots and bots that exist only inside a team stand where Home leaves them.
 struct WritePickerSheet: View {
@@ -1503,23 +1503,24 @@ struct WritePickerSheet: View {
 
     var body: some View {
         List {
+            makeRow(
+                title: String(localized: "New group chat", comment: "Home: makes a group chat with some bots"),
+                systemImage: "person.3", identifier: "home.newTeam", action: newTeam)
+            makeRow(
+                title: String(localized: "New bot", comment: "Home: makes a new bot"),
+                systemImage: "person.crop.circle.badge.plus", identifier: "home.newBot", action: newBot)
             ForEach(bots) { bot in
                 row(bot)
                     .listRowBackground(Tone.sheet)
                     .listRowInsets(EdgeInsets(top: Space.s, leading: Space.gutter, bottom: Space.s, trailing: Space.gutter))
             }
-            makeRow(
-                title: String(localized: "New bot", comment: "Home: makes a new bot"),
-                systemImage: "person.crop.circle.badge.plus", identifier: "home.newBot", action: newBot)
-            makeRow(
-                title: String(localized: "New group chat", comment: "Home: makes a group chat with some bots"),
-                systemImage: "person.3", identifier: "home.newTeam", action: newTeam)
         }
         .listStyle(.plain)
-        .inspectorSheet(title: String(localized: "Write to a bot", comment: "Title of the picker a long press on Home's write button opens"), close: close)
+        .listSectionSeparator(.hidden, edges: .top)
+        .inspectorSheet(title: newChatWords, close: close)
     }
 
-    /// A making row at the picker's foot (item 3615 slice 2): the old "+" menu's two entries, identifiers kept.
+    /// A making row at the sheet's top (items 3615 and 3951), identifiers kept.
     private func makeRow(title: String, systemImage: String, identifier: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Space.m) {
