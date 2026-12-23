@@ -7,6 +7,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -1228,6 +1229,12 @@ def _context_tokens(config: AppConfig, ref: ModelRef) -> int:
     return CONTEXT_TOKENS
 
 
+def _calibrated(counted: int, estimated: int, ratio: float) -> float:
+    """The next steps' calibration of the estimate for a model that counted ``counted`` tokens where ``estimated``,
+    already weighed by ``ratio``, were expected: within bounds, so that one odd count does not mislead the next."""
+    return min(3.0, max(0.4, counted / (estimated / ratio)))
+
+
 def _effective_context_tokens(config: AppConfig, ref: ModelRef, learned: Mapping[str, int]) -> int:
     """The step's context window: :func:`_context_tokens`, narrowed to a smaller ceiling learned after an earlier
     provider context-length rejection of ``ref`` in this run (item 2925)."""
@@ -1364,13 +1371,14 @@ async def _fit_context(
     ratio: float,
     ledger: RunLedger,
     context_tokens: int,
+    origin: str,
 ) -> tuple[list[Message], int, RunLedger]:
-    """Fit the prompt to the step's window: drop stale screenshots, shorten
+    """Fit the prompt to the step's window, weighed as the model ``origin`` the step goes to is sent it (item 3989:
+    a routed step's prompt is not the run's own model's): drop stale screenshots, shorten
     old output, then compact. The messages a compaction keeps and the parts of its note are sized to the context, so
     that a compaction leaves room for the steps after it. :class:`CompactionSteeredError` when a message to the run
     arrived while the summary was written: the history, stored and given, is then as it was."""
     config: AgentConfig = agent.runtime.config.agent
-    origin: str = agent.run.model
     current: list[Message] = drop_old_images(history, config.keep_recent_screenshots)
     estimated: int = round(estimate_tokens([system, *current], specs, origin) * ratio)
     if estimated > context_tokens * config.context_elide_share:
@@ -2169,12 +2177,13 @@ async def _estimated_after_skill_reads(
     specs: Sequence[ToolSpec],
     ratio: float,
     estimated: int,
+    origin: str,
 ) -> int:
     """``estimated`` for the step, after the missing ranges of the skills the run needs are read again
     (:func:`_complete_skill_reads`): the estimate again when a read was made, else ``estimated``."""
     names: tuple[str, ...] = _needed_skill_names(history, goal, named)
     if await _complete_skill_reads(agent, history, registry, context, offered, names, can_see, attempted):
-        return round(estimate_tokens([system, *history], specs, agent.run.model) * ratio)
+        return round(estimate_tokens([system, *history], specs, origin) * ratio)
     return estimated
 
 
@@ -4844,7 +4853,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     last_marks: tuple[int, ...] = ()
     last_settled_mark: int | None = None
     step_origin: CallOrigin = CallOrigin(run_id=run.id, purpose="step")
-    ratio: float = 1.0
+    ratios: dict[str, float] = {}  # The estimate's calibration against each model's own counts (item 3989).
     # The text replies the loop told to finish (``NO_TOOL_NOTE``) since the run last acted: their steps and texts. A
     # finish that follows them with no other call may restate them (item 620).
     noted_replies: list[tuple[int, str]] = []
@@ -4900,17 +4909,18 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     named_skills: tuple[str, ...] = opening.picks.skills
     registry: ToolRegistry = callable_tools
 
-    async def fit_step_context(window: int, offered: tuple[ToolSpec, ...]) -> int:
+    async def fit_step_context(window: int, offered: tuple[ToolSpec, ...], origin: str) -> int:
         nonlocal history, ledger
         compactions_before: int = ledger.compactions
-        history, estimated, ledger = await _fit_context(agent, history, system, offered, ratio, ledger, window)
+        ratio: float = ratios.get(origin, 1.0)
+        history, estimated, ledger = await _fit_context(agent, history, system, offered, ratio, ledger, window, origin)
         # A compaction folded messages away, and with them the notes recalled for this message that they carried, this
         # message's own or an earlier one's: those the context no longer carries are handed again after the summary
         # (item 404), as they stand now, stored, so that the next message's prefix holds them too.
         if ledger.compactions > compactions_before:
             await _keep_loop()
             again: str = await _notes_after_compaction(history, goal, started_text, listed_since, recalled_now)
-            noted: int = estimated + round(estimate_tokens([user_message(again, ())], (), agent.run.model) * ratio)
+            noted: int = estimated + round(estimate_tokens([user_message(again, ())], (), origin) * ratio)
             note: Message | None = await _note_within_the_window(agent, again, noted, window)
             if note is not None:
                 history.append(note)
@@ -4932,6 +4942,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             offered,
             ratio,
             estimated,
+            origin,
         )
 
     # The run's acting steps, for its checkpoints (item 909), and the judge asked at each.
@@ -5065,7 +5076,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         step_ref: ModelRef = ref if routed is None else routed.ref
         step_window: int = _effective_context_tokens(runtime.config, step_ref, learned_windows)
         try:
-            estimated: int = await fit_step_context(step_window, offered)
+            estimated: int = await fit_step_context(step_window, offered, step_ref.label)
         except CompactionSteeredError:
             # What the step was to be asked with stands (``route_skip``, ``retry_after_compaction``).
             log.info("compaction_steered", run_id=run.id, step=steps + 1)
@@ -5101,8 +5112,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             cache_read=other_mark,
             prompt_reuse="conversation",
             cache_ttl=cache_ttl,
-            # The estimate is of the prompt as the run's own model is sent it: a routed step's is another.
-            estimated_tokens=round(estimated / ratio) if step_ref == ref else None,
+            estimated_tokens=round(estimated / ratios.get(step_ref.label, 1.0)),
         )
         if not parts_told:
             parts_told = True
@@ -5172,7 +5182,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 step_window,
                 estimated,
                 offered,
-                fit_step_context,
+                partial(fit_step_context, origin=step_ref.label),
                 learned_windows,
                 step_ref.label,
             )
@@ -5247,10 +5257,9 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             context = replace(context, output_chars=scaffold.tool_output_chars)
             if not info.vision:
                 history = drop_old_images(history, 0)
-            # The step is asked again on the new model, whose tokens the estimate has not been fitted to.
+            # The step is asked again on the new model, whose own calibration weighs the estimate (item 3989).
             await sink(_RESET)
             steps -= 1
-            ratio = 1.0
             continue
         finally:
             # A step that ended without its stream's end (it failed, or the run stopped) leaves no words heard for a
@@ -5260,7 +5269,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         allowed = None
         step_seconds: float = time.monotonic() - asked_at
         if reply.usage.input_tokens > 0 and estimated > 0:
-            ratio = min(3.0, max(0.4, reply.usage.input_tokens / (estimated / ratio)))
+            ratios[step_ref.label] = _calibrated(reply.usage.input_tokens, estimated, ratios.get(step_ref.label, 1.0))
         # The tokens join the run's totals as the router records the call; the side calls' tokens join them too.
         await runtime.store.set_run_steps(run.id, steps)
         assistant: Message = assistant_from_reply(reply, step_ref.label)

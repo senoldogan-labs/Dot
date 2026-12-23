@@ -17,7 +17,7 @@ import json
 import re
 from collections.abc import Sequence
 from typing import Final
-from urllib.parse import SplitResult, urlsplit, urlunsplit
+from urllib.parse import SplitResult, unquote, urlsplit, urlunsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -372,6 +372,8 @@ def split_front_matter(text: str) -> tuple[ProfileFront, str]:
         return ProfileFront(), text
     try:
         raw: object = yaml.safe_load(found.group(1))
+    except RecursionError as exc:
+        raise InvalidValueError("the front matter is nested too deeply to read", {}) from exc
     except yaml.YAMLError as exc:
         raise InvalidValueError("the front matter between the --- lines is not YAML", {"error": str(exc)}) from exc
     if raw is None:
@@ -425,6 +427,8 @@ def _greyling_yaml(text: str) -> GreylingTemplate | None:
         return None
     try:
         raw: object = yaml.safe_load(text)
+    except RecursionError as exc:
+        raise InvalidValueError("the template.yaml is nested too deeply to read", {}) from exc
     except yaml.YAMLError:
         return None
     if not isinstance(raw, dict):
@@ -437,21 +441,40 @@ def _greyling_yaml(text: str) -> GreylingTemplate | None:
         ) from exc
 
 
+# How a JSON object or array opens, or one in an array: a quote, a bracket that closes or opens another value, or the
+# end of a text cut off there. ``{{name}}``, ``[[a link]]`` and ``[a note]`` open plain words.
+_OPENS_AS_JSON: Final[re.Pattern[str]] = re.compile(
+    r"""\{\s*(?:["}]|$)|\[\s*(?:["\]]|$|\{\s*(?:["}]|$)|\[\s*(?:["\]\[{]|$))"""
+)
+
+
 def _shared_file(text: str) -> AgentFile | None:
-    """``text`` as the file a bot of Dot is shared as (item 315), or ``None`` when it is no JSON object. JSON of
-    anything else, and such a file cut off, are refused: neither is instructions."""
-    if not text.lstrip().startswith("{"):
+    """``text`` as the file a bot of Dot is shared as (item 315), or ``None`` when it is not JSON-looking. JSON of
+    anything else, and such a file cut off wherever it was cut, are refused: neither is instructions (item 3989).
+    A byte order mark before it is read past. Plain instructions opening with a bracketed word or a citation
+    still read as instructions: only a structural opening is taken for JSON."""
+    head: str = text.lstrip(" \t\r\n\ufeff\u200b\u2060")
+    if not head.startswith(("{", "[")):
         return None
     try:
-        raw: object = json.loads(text)
+        raw, end = json.JSONDecoder().raw_decode(head)
+    except RecursionError as exc:
+        raise InvalidValueError("the shared bot's file is nested too deeply to read", {}) from exc
     except json.JSONDecodeError as exc:
-        if '"dot-agent"' not in text:
+        if _OPENS_AS_JSON.match(head) is None:
             return None
         raise InvalidValueError("the shared bot's file is cut off or broken", {"error": str(exc)}) from exc
+    if head[end:].strip():
+        # A complete array before plain words is a citation, not a file; an object with words after it is neither.
+        if isinstance(raw, list):
+            return None
+        raise InvalidValueError("the shared bot's file is cut off or broken", {})
     if not isinstance(raw, dict) or raw.get("format") != "dot-agent":
         raise InvalidValueError("the JSON is not the file a bot was shared as", {})
     try:
-        return AgentFile.model_validate_json(text)
+        return AgentFile.model_validate_json(head)
+    except RecursionError as exc:
+        raise InvalidValueError("the shared bot's file is nested too deeply to read", {}) from exc
     except ValidationError as exc:
         raise InvalidValueError(
             "the file is a shared bot's but lacks what one holds", {"error": str(exc.errors()[0]["msg"])}
@@ -505,7 +528,17 @@ def draft_of_text(text: str, source: str, known: Sequence[str]) -> BotDraft:
     _refuse_secrets([text], known)
     draft: BotDraft = _draft_of(text, source)
     # Again as they read: the escapes of a JSON or YAML file can hide a key from the look at its text.
-    _refuse_secrets([draft.name, draft.role, draft.instructions, *draft.refuses], known)
+    words: list[str] = [
+        draft.name,
+        draft.role,
+        draft.instructions,
+        *draft.refuses,
+        *draft.tools,
+        draft.needs,
+        draft.source,
+    ]
+    # Joined and unquoted too: a secret split across the tools, or percent-encoded in the source, is still one.
+    _refuse_secrets([*words, "".join(words), unquote(draft.source)], known)
     if len(draft.instructions) > MOST_INSTRUCTION_CHARS:
         raise InvalidValueError(
             "the instructions are longer than a bot's may be",

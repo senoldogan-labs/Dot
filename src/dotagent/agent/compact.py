@@ -43,7 +43,7 @@ def message_chars(message: Message, origin: str) -> int:
     """The characters of ``message`` as the model ``origin`` (``provider:model``) is sent it, its images left out."""
     return (
         len(message.content)
-        + len(message.thinking or "")
+        + (len(message.thinking or "") if message.thinking_origin == origin else 0)
         + sum(len(call.name) + len(dumps_compact(call.arguments)) for call in message.tool_calls)
         + _replayed_chars(message, origin)
     )
