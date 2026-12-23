@@ -18,6 +18,8 @@ from dotagent.store.models import EventRecord
 
 # A live-only piece of what a step's model writes: ``kind`` ``text`` or ``thinking``, or ``reset`` to drop both.
 DELTA_EVENT: str = "delta"
+# Live only: a step's model writes a tool call, or no longer does (item 4008): no word of it, and no call yet.
+TOOL_PREPARATION_EVENT: str = "tool_preparation"
 # The run id of the events of Dot itself rather than of a run; they are live only.
 SYSTEM_RUN_ID: str = "_system"
 # The event of Dot itself at a start after the daemon before it did not end cleanly (it was killed, crashed, or ended

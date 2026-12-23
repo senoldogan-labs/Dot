@@ -18436,6 +18436,17 @@
         }
       }
     },
+    "Preparing the next step": {
+      "comment": "Work line: the model writes the command, file or search it does next; nothing runs yet (item 4008)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonraki adımı hazırlıyor"
+          }
+        }
+      }
+    },
     "Preview of a command's output": {
       "comment": "VoiceOver: the terminal preview in Appearance",
       "localizations": {

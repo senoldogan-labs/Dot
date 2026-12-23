@@ -179,7 +179,7 @@ struct DotMascot: View {
 /// wait on the owner is "🙋 Waiting for you", and a call with no word of its own is "⚙️ Working".
 func mascotStatusWords(_ now: WorkNow) -> String {
     switch now {
-    case .queued, .typing, .thinking, .compacting: String(localized: "💭 Thinking", comment: "Chat header under Dot's name: its model is thinking (item 3009)")
+    case .queued, .typing, .thinking, .preparing, .compacting: String(localized: "💭 Thinking", comment: "Chat header under Dot's name: its model is thinking (item 3009)")
     case .tool(let step): mascotToolWords(step.tool)
     case .handoff: String(localized: "🤝 With a helper", comment: "Chat header under Dot's name: work handed to a helper (item 3009)")
     case .told: String(localized: "⚙️ Working", comment: "Chat header under Dot's name: Dot is at work (item 3009)")
@@ -243,7 +243,7 @@ func typingShown(_ now: WorkNow, showsMascot: Bool, line: ChatWorkLine) -> Bool 
     return switch now {
     case .writing, .waitingForYou, .waitingAway, .modelWait, .stopping: false
     case .tool, .handoff: line != .fold
-    case .queued, .typing, .thinking, .told, .compacting: true
+    case .queued, .typing, .thinking, .preparing, .told, .compacting: true
     }
 }
 
@@ -276,7 +276,7 @@ struct MascotAtWork: Equatable, Sendable {
         words = mascotStatusWords(now)
         // The live line is more precise than Thinking: the word stands down while it shows; VoiceOver keeps the state.
         let thinking: Bool = switch now {
-        case .queued, .typing, .thinking, .compacting: true
+        case .queued, .typing, .thinking, .preparing, .compacting: true
         default: false
         }
         if case .modelWait = line { showsWords = false }
