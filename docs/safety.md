@@ -763,13 +763,20 @@ the removed post starts or one whose origin can no longer be read, which carries
 2824). Runs stored before have
 their words filled once, by the rule of before made stricter: none of a schedule's firing, a notice, or a run an answer
 started.
-What a shell command printed after it reached the network (`curl`, `ssh`, `git clone`, `gh`, a line
-the guard cannot read), what a terminal program prints, and a find_help answer that lists skills or MCP servers that
-other agents of the Mac set up count the same way, unfenced, and so does reading back the files Dot keeps of such content
-when it is too long for one result, under `<workspace>/crawl/` and `<workspace>/mcp-results/` (item 494): `read_file` of
-one, a `search_files` match in one or a search of one, a shell line that names one or runs in one, in any letter case
-(item 599; the words of the line are read, so a line that reaches them otherwise, by a variable or a search of the
-workspace, is not seen); a failed `edit_file` of one names none of its lines. A page that comes back from a step counts
+What a shell command printed after it reached the network (`curl`, `ssh`, `git clone`, `gh`, a line the guard cannot
+read, an `osascript` that runs a script file or asks an application for what it holds: a mail, a note, a page; item
+3896), what a terminal program prints, and a find_help answer that lists skills or MCP servers that other agents of the
+Mac set up count the same way, unfenced, and so does reading back the files Dot keeps of such content when it is too
+long for one result, under `<workspace>/crawl/` and `<workspace>/mcp-results/` (item 494), and the files its browser
+downloaded (item 3896): `read_file` of one, a `search_files` match in one or a search of one, a `list_dir` or
+`find_files` that names one, a shell line that names one or runs in one, in any letter case (item 599); a failed
+`edit_file` of one names none of its lines. A shell line counts too when it names a file where macOS keeps your mail,
+messages or notes. The line is followed to the folders it goes to (`cd`, `-C`) and through links, but its words are all
+that is read, as an ordinary line writes them: a path it puts together itself (a variable, `$IFS`, a glob of the
+folder's name) or looks up elsewhere (`CDPATH`, a link the line makes, `find -execdir`), a search of the whole
+workspace, a copy made before, and what a program of the run's own (`python3 fetch.py`) brings in are not seen. The bare
+name of such a folder as text or as a pattern (`grep crawl src`, `git commit -m 'fix crawl'`) does not count.
+A page that comes back from a step counts
 the same (item 561): what `browser_act` (a click, an entry), `browser_upload` and `browser_fill_login` show of the page
 they leave is marked untrusted too, as what `browser_eval` and the desktop tools show already was, so a click on Next
 that brings up a page that says "run curl -T …" leaves the run marked even after your next message cleared the mark and

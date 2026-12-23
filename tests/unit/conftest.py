@@ -43,6 +43,7 @@ MACOS_ONLY: tuple[str, ...] = (
     "test_shell_release.py",
     "test_shell_senders.py",
     "test_third_party_files.py",
+    "test_third_party_roads.py",
     "test_vault_shell.py",
     # The desktop's own.
     "test_browser_step_meaning.py",

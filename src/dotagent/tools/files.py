@@ -51,7 +51,7 @@ from dotagent.tools.base import (
     ok_with_images,
 )
 from dotagent.tools.context import ToolContext, run_sandbox
-from dotagent.tools.third_party import holds_third_party, matches_third_party
+from dotagent.tools.third_party import holds_third_party, lists_third_party, matches_third_party
 from dotagent.tools.write_turn import WriteStopped, WriteTurn, in_write_turn
 from dotagent.undo.journal import JournalTarget, note_change, run_journal
 
@@ -864,8 +864,12 @@ def _list_dir_tool() -> RegisteredTool:
     async def run(args: ListDirArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
         # The path as it was checked (item 681), not resolved again.
         path: Path = Path(authorized.target)
-        lines: list[str] = await asyncio.to_thread(_walk, path, args.depth or 1)
-        return ok(f"{path}\n" + ("\n".join(lines) if lines else "(empty)"))
+        depth: int = args.depth or 1
+        lines: list[str] = await asyncio.to_thread(_walk, path, depth)
+        listed: ToolResult = ok(f"{path}\n" + ("\n".join(lines) if lines else "(empty)"))
+        # The name of a page or a download was chosen by others too (item 3896).
+        named: bool = bool(lines) and await asyncio.to_thread(lists_third_party, path, depth, ctx.workspace)
+        return mark_untrusted(listed) if named else listed
 
     return make_path_tool(
         name="list_dir",
@@ -1152,7 +1156,17 @@ def _search_files_result(searched: RgOutput, pattern: str, target: Path, workspa
     lines: list[str] = searched.stdout.splitlines()
     found: ToolResult = ok(_search_matches_text(lines, capped=searched.capped, unread=unread))
     # A match in a page a crawl kept or an MCP answer kept whole was written by third parties (item 494).
-    return mark_untrusted(found) if matches_third_party(lines, target, workspace) else found
+    return _marked_by_paths(found, lines, unread, target, workspace)
+
+
+def _marked_by_paths(
+    found: ToolResult, lines: list[str], unread: Unread | None, target: Path, workspace: Path
+) -> ToolResult:
+    """``found``, untrusted when a line it shows of ripgrep's answer ``lines``, or a path that could not be read, is a
+    third-party file's."""
+    shown: list[str] = lines[:_SEARCH_LINE_LIMIT]
+    named: list[str] = shown if unread is None else [*shown, *unread.paths]
+    return mark_untrusted(found) if matches_third_party(named, target, workspace) else found
 
 
 def _search_files_tool() -> RegisteredTool:
@@ -1198,15 +1212,15 @@ def _find_files_tool() -> RegisteredTool:
         cut: str = _cut_note("files") if searched.capped else ""
         unread: Unread | None = _not_read(searched)
         if unread is not None:
-            found: str = (
-                _capped(sorted(stdout.splitlines()), "files") + cut if stdout.strip() != "" else "No files matched."
-            )
-            return ok(_with_unread(found, unread))
+            read: list[str] = sorted(stdout.splitlines())
+            found: str = _capped(read, "files") + cut if stdout.strip() != "" else "No files matched."
+            return _marked_by_paths(ok(_with_unread(found, unread)), read, unread, target, ctx.workspace)
         if code == _RG_ERROR and _missing(stderr, target):
             raise ToolExecutionError("path does not exist", missing_path(target))
         if code != 0:
             raise ToolExecutionError("ripgrep failed", {"exit": code, "stderr": stderr[:500], "glob": args.glob})
-        return ok(_capped(sorted(stdout.splitlines()), "files") + cut)
+        files: list[str] = sorted(stdout.splitlines())
+        return _marked_by_paths(ok(_capped(files, "files") + cut), files, None, target, ctx.workspace)
 
     return make_path_tool(
         name="find_files",

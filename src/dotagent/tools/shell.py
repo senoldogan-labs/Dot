@@ -234,7 +234,7 @@ def build_shell_tool() -> RegisteredTool:
         fetched: bool = assess_shell(
             args.command, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
         ).fetches
-        kept: bool = mentions_third_party(args.command, cwd, ctx.workspace)
+        kept: bool = await asyncio.to_thread(mentions_third_party, args.command, cwd, ctx.workspace)
         return ToolResult(
             text=text, images=(), is_error=ending is not Ending.EXITED or code != 0, untrusted=fetched or kept
         )

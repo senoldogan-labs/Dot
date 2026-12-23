@@ -398,7 +398,7 @@ async def _wait(args: WaitArgs, ctx: ToolContext, authorized: ActionInfo) -> Too
 async def _wait_or_end(args: WaitArgs, ctx: ToolContext, authorized: ActionInfo, ended: asyncio.Event) -> ToolResult:
     check: Check
     if args.command is not None and args.command.strip():
-        check = _command_check(args, ctx, authorized.target)
+        check = await asyncio.to_thread(_command_check, args, ctx, authorized.target)
     elif args.url is not None and args.url.strip():
         check = _url_check(args, ctx, authorized.target)
     else:

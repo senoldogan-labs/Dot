@@ -1089,6 +1089,19 @@ _JS_ESCAPE: re.Pattern[str] = re.compile(r"\\x([0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4
 # pbpaste``, ``arch -arm64e pbpaste``, ``ssh -o ProxyCommand=pbpaste``); and ``osascript`` with the clipboard named
 # anywhere on the line, whatever way its script comes (a pipe, a here-document, a variable, a glued ``-e``).
 _PBPASTE: re.Pattern[str] = re.compile(r"\bpbpaste\b", re.IGNORECASE)
+# An AppleScript that may ask an application, or a framework of macOS, for what it holds: ``tell app "Mail"``, ``using
+# terms from``, ``use framework``, a raw code (``«class capp»``); or that runs another script (``run script``, ``load
+# script``), which is not read. One in JavaScript is not looked through (item 3896): it can do nothing on a Mac without
+# an application or a framework, and it has too many ways to reach them by a name it builds.
+_AS_ASKS_AN_APP: re.Pattern[str] = re.compile(
+    r"\b(?:tell|app|application|framework|(?:run|load)[\s¬]+script)\b|«|<<(?:class|event)\b", re.IGNORECASE
+)
+# What an AppleScript holds beside its own words, read from the start so that none is taken for a part of another: a
+# text, whose words ask nothing ("Your app is ready"), a name between bars, which may hold a quote, and a comment. One
+# with no end goes on to the end of the script, which then does not compile.
+_AS_ASIDE: re.Pattern[str] = re.compile(
+    r'"(?:[^"\\]|\\.)*+(?:"|\Z)|\|[^|\n]*+\||\(\*.*?(?:\*\)|\Z)|--[^\n]*+|^[ \t]*+#[^\n]*+', re.DOTALL | re.MULTILINE
+)
 _OSASCRIPT: re.Pattern[str] = re.compile(r"osascript", re.IGNORECASE)
 _CLIPBOARD_WORD: re.Pattern[str] = re.compile(r"clipboard", re.IGNORECASE)
 # Any pasteboard of the system's, named on the line: inline code in another language (``python3 -c`` with
@@ -4785,8 +4798,24 @@ def _osascript_source(args: list[str]) -> str | None:
 
 def _unreadable_script(why: str) -> list[Finding]:
     """A script the guard cannot read says nothing of what it sends, so it may send a message: judged as a script that
-    does (item 561)."""
-    return [_finding("high", ("external_send", "message_send"), f"{why}, so it may send a message")]
+    does (item 561). What it brings in is unknown too (item 3896)."""
+    return [_fetching("high", ("external_send", "message_send"), f"{why}, so it may send a message")]
+
+
+def _in_javascript(args: list[str]) -> bool:
+    """Whether ``osascript`` is told another language than its own (``-l JavaScript``, ``-l "$L"``), or JavaScript is
+    named at all (``-il JavaScript``)."""
+    named: list[str] = [
+        arg[2:] or following for arg, following in zip(args, [*args[1:], ""], strict=False) if arg.startswith("-l")
+    ]
+    return any(language.casefold() != "applescript" for language in named) or any(
+        "javascript" in arg.casefold() for arg in args
+    )
+
+
+def _set_aside(part: re.Match[str]) -> str:
+    """What stands for a part of :data:`_AS_ASIDE` when the script's own words are read."""
+    return part[0] if part[0].startswith("|") else '""' if part[0].startswith('"') else " "
 
 
 def _assess_osascript(args: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
@@ -4800,6 +4829,9 @@ def _assess_osascript(args: list[str], scope: ShellScope, given: _Input) -> list
     if source is None:
         return _unreadable_script("runs a script file that cannot be inspected")
     findings: list[Finding] = _applescript_findings(source, scope)
+    if _in_javascript(args) or _AS_ASKS_AN_APP.search(_AS_ASIDE.sub(_set_aside, source)):
+        # As the apple_script tool's answer is: a mail, an event or a page others wrote (item 3896).
+        findings.append(_fetching("medium", (), "reads what an application holds"))
     if _SHELL_FILLS_IN.search(source):
         return [*_unreadable_script("runs a script the shell puts together as the line runs"), *findings]
     return findings
