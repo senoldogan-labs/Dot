@@ -568,6 +568,21 @@ final class ChatRulesTests: XCTestCase {
         XCTAssertFalse(secretFieldsReady(fields, values: ["ASC_ISSUER_ID": "abc", "ASC_KEY": String(repeating: "x", count: 40)]))
         XCTAssertFalse(secretFieldsReady(fields, values: ["ASC_ISSUER_ID": "69a6de70-made-up", "ASC_KEY": String(repeating: "x", count: 16385)]))
         XCTAssertTrue(secretFieldsReady(fields, values: ["ASC_ISSUER_ID": "69a6de70-made-up", "ASC_KEY": String(repeating: "x", count: 40)]))
+        // Item 3990: Return saves from the last box that takes typing once every field is ready, as Save securely
+        // does; this card ends in a file, so its Issuer ID box is that box. Earlier boxes and a card not yet ready
+        // never save on Return.
+        let ready: [String: String] = ["ASC_ISSUER_ID": "69a6de70-made-up", "ASC_KEY": String(repeating: "x", count: 40)]
+        XCTAssertTrue(secretReturnSaves(fields[0], fields: fields, values: ready))
+        XCTAssertFalse(secretReturnSaves(fields[0], fields: fields, values: ["ASC_ISSUER_ID": "69a6de70-made-up"]), "the file not yet picked")
+        XCTAssertFalse(secretReturnSaves(fields[1], fields: fields, values: ready), "a file field takes no typing")
+        let typed: [SecretField] = [
+            SecretField(name: "A_ID", label: "ID", kind: .text, least: 4, most: 8192),
+            SecretField(name: "A_KEY", label: "Key", kind: .secret, least: 4, most: 8192),
+        ]
+        let filled: [String: String] = ["A_ID": "made-up-id", "A_KEY": "made-up-key"]
+        XCTAssertTrue(secretReturnSaves(typed[1], fields: typed, values: filled))
+        XCTAssertFalse(secretReturnSaves(typed[0], fields: typed, values: filled), "not the last box")
+        XCTAssertFalse(secretReturnSaves(typed[1], fields: typed, values: ["A_KEY": "made-up-key"]), "a field left empty")
     }
 
     /// Item 2965: a hand-off of one payment click offers "Allow Dot to do this payment" with what is paid; no other hand-off

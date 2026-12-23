@@ -25,6 +25,7 @@ struct ChatGallery: View {
     @State private var failure: (reason: SettingsFailure, refresh: Bool)?
     @State private var photo: GalleryItem?
     @State private var file: GalleryItem?
+    @State private var reads = PageReads()
 
     private var listing: GalleryListing? { model.galleryCache[thread] }
 
@@ -112,11 +113,14 @@ struct ChatGallery: View {
 
     private func load(refresh: Bool = false) async {
         let cursor = refresh ? nil : listing?.nextBefore
-        guard !loading, refresh || listing == nil || cursor != nil else { return }
+        // A pull is never dropped for a read still on its way (item 3990): the model joins a first-page read or
+        // lets a "Load more" go for it, and only the newest load writes the failure or ends the wait.
+        guard refresh || (!loading && (listing == nil || cursor != nil)) else { return }
+        let mine: Int = reads.begin()
         loading = true
-        defer { loading = false }
+        defer { if reads.isNewest(mine) { loading = false } }
         let reason = await model.readGallery(thread, before: cursor)
-        if !Task.isCancelled { failure = reason.map { ($0, refresh) } }
+        if reads.accepts(mine) { failure = reason.map { ($0, refresh) } }
     }
 
     private func fileMeta(_ item: GalleryItem) -> String {

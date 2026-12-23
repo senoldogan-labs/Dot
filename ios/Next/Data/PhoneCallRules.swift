@@ -13,8 +13,27 @@ enum TalkService: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 }
 
+/// Whether a voice or pace pick reaches the Mac as a new talk: only in a live call through the Mac, one change at a
+/// time, and only when the pick differs from what the open socket speaks with. A call on this iPhone never opens a talk
+/// on the Mac when its pace changes (item 3990). Pure.
+func talkChangeReachesMac(isPhoneCall: Bool, live: Bool, switching: Bool, spoken: String, chosen: String) -> Bool {
+    !isPhoneCall && live && !switching && spoken != chosen
+}
+
 /// How long the owner is quiet before their turn is over: a breath within a sentence is shorter.
 let phoneTurnPause: Double = 1.3
+/// How loud the microphone must be, on `micLevel`'s 0 to 1 scale, to count as the owner beginning to speak before the
+/// recognizer has written any word: 0.2 is -40 dB, 10 dB above that scale's -50 dB silence floor and well under speech
+/// close to the phone. Loud is not the owner, though — a cough, a television or another person counts too — and quiet
+/// speech under it counts as silence until a word arrives; nothing here can tell those apart, so the value wants tuning
+/// on a phone, in a real room, against both cut-ins and answers held for noise.
+let phoneSpeechLevel: Float = 0.2
+/// How long after the last loud moment an answer still waits for the words that moment may have begun: the same pause
+/// that ends a turn, so words the recognizer is still writing down get as long as a breath within a sentence.
+let phoneSpeechQuiet: Double = phoneTurnPause
+/// How long a line is held at most for a sound that brings no words: a room with a television on is never quiet, and
+/// the answer is said there all the same.
+let phoneSpeechMost: Double = 4
 /// How long an answer may take before the call says that Dot is at it, and before it says the Mac has not begun.
 let phoneFillerAfter: Double = 5
 let phoneUnreachedAfter: Double = 45
@@ -30,6 +49,13 @@ let phoneSpokenLimit: Int = 600
 /// Whether the owner's turn is over: words were heard, and none came for `phoneTurnPause`. Pure.
 func phoneTurnEnded(words: String, changedAt: Double, now: Double) -> Bool {
     !words.isEmpty && now - changedAt >= phoneTurnPause
+}
+
+/// Whether a line to say waits: the owner has words in flight, or the microphone was loud a moment ago and the words it
+/// may have begun are not written down yet (`loudAt` is when it last was that loud, `-infinity` when never; `heldAt`
+/// when the line began to wait, `nil` for one that has not). Pure.
+func phoneAnswerWaits(words: String, loudAt: Double, heldAt: Double?, now: Double) -> Bool {
+    !words.isEmpty || (now - loudAt < phoneSpeechQuiet && now - (heldAt ?? now) < phoneSpeechMost)
 }
 
 /// What the call waits for after a turn was sent.

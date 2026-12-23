@@ -16,6 +16,7 @@ private func diagnosticNextStepWords(_ finding: DiagnosticFinding) -> String {
 struct DiagnosticsPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var summaryState: Loadable<DiagnosticHealth> = .loading
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Diagnostics", comment: "Maintenance: diagnose Dot on the Mac")) {
@@ -58,7 +59,9 @@ struct DiagnosticsPage: View {
     }
 
     private func loadSummary() async {
-        summaryState = await model.read { api throws(DaemonRequestError) in try await api.diagnosticHealth() }
+        let mine: Int = reads.begin()
+        let latest: Loadable<DiagnosticHealth> = await model.read { api throws(DaemonRequestError) in try await api.diagnosticHealth() }
+        if reads.accepts(mine) { summaryState = latest }
     }
 }
 
@@ -66,6 +69,7 @@ private struct DiagnosticProcessesPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.scenePhase) private var phase: ScenePhase
     @State private var state: Loadable<DiagnosticProcesses> = .loading
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Processes", comment: "Diagnostics: processes on the Mac")) {
@@ -92,14 +96,16 @@ private struct DiagnosticProcessesPage: View {
     }
 
     private func load() async {
+        let mine: Int = reads.begin()
         let latest = await model.read { api throws(DaemonRequestError) in try await api.diagnosticProcesses() }
-        if !Task.isCancelled { state = latest }
+        if reads.accepts(mine) { state = latest }
     }
 }
 
 private struct DiagnosticDiskPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<DiagnosticDisk> = .loading
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Disk", comment: "Diagnostics: Dot's use of disk space")) {
@@ -117,13 +123,16 @@ private struct DiagnosticDiskPage: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.diagnosticDisk() }
+        let mine: Int = reads.begin()
+        let latest: Loadable<DiagnosticDisk> = await model.read { api throws(DaemonRequestError) in try await api.diagnosticDisk() }
+        if reads.accepts(mine) { state = latest }
     }
 }
 
 private struct DiagnosticPausesPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<DiagnosticPauses> = .loading
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Pauses", comment: "Diagnostics: times Dot stopped responding")) {
@@ -152,13 +161,16 @@ private struct DiagnosticPausesPage: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.diagnosticPauses() }
+        let mine: Int = reads.begin()
+        let latest: Loadable<DiagnosticPauses> = await model.read { api throws(DaemonRequestError) in try await api.diagnosticPauses() }
+        if reads.accepts(mine) { state = latest }
     }
 }
 
 private struct DiagnosticLogsPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<DiagnosticLogs> = .loading
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Logs", comment: "Diagnostics: Dot's log files")) {
@@ -181,7 +193,9 @@ private struct DiagnosticLogsPage: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.diagnosticLogs() }
+        let mine: Int = reads.begin()
+        let latest: Loadable<DiagnosticLogs> = await model.read { api throws(DaemonRequestError) in try await api.diagnosticLogs() }
+        if reads.accepts(mine) { state = latest }
     }
 }
 
@@ -189,6 +203,7 @@ private struct DiagnosticLogPage: View {
     let name: String
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<DiagnosticLogTail> = .loading
+    @State private var reads = PageReads()
     @State private var filter: String = ""
 
     var body: some View {
@@ -221,6 +236,8 @@ private struct DiagnosticLogPage: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.diagnosticLog(name, lines: 300) }
+        let mine: Int = reads.begin()
+        let latest: Loadable<DiagnosticLogTail> = await model.read { api throws(DaemonRequestError) in try await api.diagnosticLog(name, lines: 300) }
+        if reads.accepts(mine) { state = latest }
     }
 }

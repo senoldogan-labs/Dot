@@ -333,6 +333,7 @@ struct SchedulesPage: View {
     @State private var results: [String: RunResults] = [:]
     /// The offers to run a schedule only when something changed (item 2362), read with the list.
     @State private var offers: [IdleSchedule] = []
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Scheduled tasks", comment: "Settings row")) {
@@ -517,9 +518,10 @@ struct SchedulesPage: View {
     }
 
     private func load() async {
+        let mine: Int = reads.begin()
         let read: Loadable<[ScheduleView]> = await model.read { api throws(DaemonRequestError) in try await api.schedules() }
-        // A read given up for a newer one says nothing.
-        guard !Task.isCancelled else { return }
+        // A read given up for a newer one says nothing (item 3990); each part below is asked again before it writes.
+        guard reads.accepts(mine) else { return }
         guard case .loaded(let all) = read else {
             // The list that was read before stays under the reason a later read failed.
             if state.value == nil { state = read } else if case .failed(let failure) = read { problem = failure }
@@ -529,17 +531,23 @@ struct SchedulesPage: View {
         state = .loaded(all.filter(scope.holds))
         // A schedule's results only add a section to its edit sheet: a Mac that cannot give them says so above the list.
         switch await model.write({ api throws(DaemonRequestError) in try await api.scheduleResults(days: 7) }) {
-        case .success(let week): results = Dictionary(uniqueKeysWithValues: week.compactMap { entry in entry.scheduleId.map { ($0, entry) } })
+        case .success(let week):
+            guard reads.accepts(mine) else { return }
+            results = Dictionary(uniqueKeysWithValues: week.compactMap { entry in entry.scheduleId.map { ($0, entry) } })
         case .failure(let box):
-            guard !Task.isCancelled else { return }
+            guard reads.accepts(mine) else { return }
             problem = box.failure
         }
         // The offers (item 2362) are read on their own; a Mac from before them has none to make, which is no problem.
         switch await model.read({ api throws(DaemonRequestError) in try await api.idleSchedules() }) {
-        case .loaded(let found): offers = found
-        case .failed(.daemonTooOld): offers = []
+        case .loaded(let found):
+            guard reads.accepts(mine) else { return }
+            offers = found
+        case .failed(.daemonTooOld):
+            guard reads.accepts(mine) else { return }
+            offers = []
         case .failed(let failure):
-            guard !Task.isCancelled else { return }
+            guard reads.accepts(mine) else { return }
             problem = failure
         case .loading: break
         }

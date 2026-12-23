@@ -68,6 +68,14 @@ public func secretFieldsReady(_ fields: [SecretField], values: [String: String])
     }
 }
 
+/// Whether Return in `field`'s box saves a card of several secrets (item 3990), as Save securely does: only in the last
+/// box that takes typing (a file field takes none, so a card ending in one saves from its last typed box), and only once
+/// every field is ready. Pure.
+public func secretReturnSaves(_ field: SecretField, fields: [SecretField], values: [String: String]) -> Bool {
+    guard field.kind != .file, fields.last(where: { $0.kind != .file })?.name == field.name else { return false }
+    return secretFieldsReady(fields, values: values)
+}
+
 /// An option of a question (item 192).
 public struct AskOption: Sendable, Equatable, Hashable {
     public let label: String
