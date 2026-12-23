@@ -16,6 +16,19 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// The label of a button that waits for the Mac: its title, or a spinner and `working` while it works (item 3695).
+struct WorkingLabel: View {
+    let title: String
+    let working: String?
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            if working != nil { ProgressView().controlSize(.small).tint(Tone.secondary) }
+            Text(working ?? title)
+        }
+    }
+}
+
 /// A secondary action: the nested fill with the ink as its label.
 struct SecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled: Bool

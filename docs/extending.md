@@ -496,7 +496,7 @@ either.
 
 **Add connected app** is at the top of **Settings › Connect apps**. Use **Connection address** to add an
 [MCP server](#mcp-servers) from the address the app gave you, or enter its Mac command in the same field.
-The dialog also asks for a name and keeps what you typed if Dot refuses it. On iPhone, **Add an app by address** asks for a name and an https address and adds it after Face ID (item 3511); a command, a typed key and a local address stay on the Mac.
+The dialog also asks for a name and keeps what you typed if Dot refuses it. On iPhone, **Add an app by address** asks for a name and an https address and adds it after Face ID (item 3511); an address that is not https or names no server is said before Face ID; a command, a typed key and a local address stay on the Mac.
 Connected lists, besides the services, every server Dot
 has from its config, a plugin or another agent, with **Ready** and its tools,
 **Left out** and why, or **Off**.

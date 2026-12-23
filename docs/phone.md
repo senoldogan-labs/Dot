@@ -1959,7 +1959,7 @@ Pull down to refresh all sections. Activity also refreshes on lifecycle events a
 - **Ready**: the drafts that wait (`GET /api/drafts`, a failed send among them, in red with the application's words). A
   draft opens as its card: to whom, the subject and the words, which may be changed; Send (with Mail or Messages) and
   Discard each ask first (`POST /api/drafts/{id}/send` and `/discard`); one answered on another screen (409) leaves the
-  list.
+  list. While it is sent or discarded the card stands still and says so; a refusal gives it back with your words.
 - **Plugins** (item 2062): the plugins the scout proposes (`GET /api/plugin-scout`), each with what it
   does, why it fits, what it needs, its publisher and its review's risk; Install (asking first when its review rates it
   medium or high risk) and Skip (`POST /api/plugin-scout/{id}/install|skip?kind=`). Above them, **Waiting for your

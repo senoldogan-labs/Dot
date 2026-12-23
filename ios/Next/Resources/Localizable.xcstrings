@@ -2865,6 +2865,17 @@
         }
       }
     },
+    "Adding…": {
+      "comment": "Connect apps: a custom connection is being added",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekleniyor…"
+          }
+        }
+      }
+    },
     "Address": {
       "comment": "Sign-in: where to go\nThis Mac: the Mac's tailnet address\nVault form: a street address",
       "localizations": {
@@ -7086,6 +7097,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vazgeçildi"
+          }
+        }
+      }
+    },
+    "Discarding…": {
+      "comment": "Draft: it is being dropped",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siliniyor…"
           }
         }
       }
@@ -24359,6 +24381,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'indeki hesaplar henüz okunamadı."
+          }
+        }
+      }
+    },
+    "The address has to start with https:// and name a server, like https://example.com/mcp.": {
+      "comment": "Connect apps: why the typed address of a custom connection cannot be added",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adres https:// ile başlamalı ve bir sunucu adı içermeli, örneğin https://example.com/mcp."
           }
         }
       }

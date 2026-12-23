@@ -4,7 +4,8 @@ import SwiftUI
 /// A draft a run wrote (item 314), as its card in a chat: to whom, the subject and the words, which the owner may
 /// change before Send. Nothing goes out before Send, and then Mail or Messages gets what the sheet holds; a send the
 /// application refused says why and can be sent again; Discard drops it. Both ask first. `settled` names a draft that
-/// no longer waits (sent, discarded, answered elsewhere), for the list to drop it.
+/// no longer waits (sent, discarded, answered elsewhere), for the list to drop it. While it is sent or discarded the
+/// sheet stands still and says which of the two is under way (item 3695).
 struct DraftSheet: View {
     let draft: DraftView
     let actions: ActivityActions
@@ -13,7 +14,7 @@ struct DraftSheet: View {
     @Environment(\.dismiss) private var dismiss: DismissAction
     @State private var subject: String = ""
     @State private var words: String = ""
-    @State private var sending: Bool = false
+    @State private var work: DraftWork?
     @State private var askingSend: Bool = false
     @State private var askingDiscard: Bool = false
     @State private var askingClose: Bool = false
@@ -41,24 +42,31 @@ struct DraftSheet: View {
                 if isMail {
                     GroupedSection(header: String(localized: "Subject", comment: "Draft: the subject of a mail"), footer: nil) {
                         TextField(String(localized: "Subject", comment: "Draft: the subject of a mail"), text: $subject).textRole(.body).padding(Space.groupedGutter)
+                            .disabled(work != nil)
                     }
                 }
                 GroupedSection(header: String(localized: "Words", comment: "Draft: the body of a mail or a message"), footer: nil) {
                     TextField(String(localized: "Words", comment: "Draft: the body of a mail or a message"), text: $words, axis: .vertical)
                         .lineLimit(4...20).textRole(.body).padding(Space.groupedGutter)
+                        .disabled(work != nil)
                 }
                 VStack(spacing: Space.s) {
                     Button { askingSend = true } label: {
-                        Text(isMail ? String(localized: "Send with Mail", comment: "Draft: sends the mail") : String(localized: "Send with Messages", comment: "Draft: sends the message"))
+                        WorkingLabel(
+                            title: isMail ? String(localized: "Send with Mail", comment: "Draft: sends the mail") : String(localized: "Send with Messages", comment: "Draft: sends the message"),
+                            working: work == .sending ? DraftWork.sending.words : nil)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(sending || words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(work != nil || words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Button { askingDiscard = true } label: {
-                        Text(String(localized: "Discard", comment: "Edit sheet: throws the changes away")).frame(maxWidth: .infinity)
+                        WorkingLabel(
+                            title: String(localized: "Discard", comment: "Edit sheet: throws the changes away"),
+                            working: work == .discarding ? DraftWork.discarding.words : nil)
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(DestructiveButtonStyle())
-                    .disabled(sending)
+                    .disabled(work != nil)
                     Button {
                         dismiss()
                         actions.openRun(draft.runId, nil)
@@ -66,15 +74,16 @@ struct DraftSheet: View {
                         Text(String(localized: "Open its chat", comment: "Draft: opens the chat of the run that wrote it")).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(SecondaryButtonStyle())
+                    .disabled(work != nil)
                 }
             }
             .padding(.horizontal, Space.gutter)
             .padding(.vertical, Space.groupedGutter)
         }
-        .fullSheet(title: isMail ? String(localized: "Mail", comment: "Draft: an email") : String(localized: "Message", comment: "Draft: an iMessage")) {
+        .fullSheet(title: isMail ? String(localized: "Mail", comment: "Draft: an email") : String(localized: "Message", comment: "Draft: an iMessage"), busy: work != nil) {
             if dirty { askingClose = true } else { dismiss() }
         }
-        .interactiveDismissDisabled(dirty || sending)
+        .interactiveDismissDisabled(dirty || work != nil)
         .confirmationDialog(
             String(localized: "Send this to \(recipients) now?", comment: "Draft: asks before sending; the argument is the recipients"), isPresented: $askingSend,
             titleVisibility: .visible
@@ -95,16 +104,24 @@ struct DraftSheet: View {
     }
 
     private func send() async {
-        sending = true
-        defer { sending = false }
+        begin(.sending)
+        defer { work = nil }
         let sent: DraftWords = DraftWords(to: draft.to, cc: isMail ? draft.cc : [], subject: isMail ? subject : "", body: words)
         settle(await model.settleDraft { api throws(DaemonRequestError) in try await api.sendDraft(draft.id, words: sent) })
     }
 
     private func discard() async {
-        sending = true
-        defer { sending = false }
+        begin(.discarding)
+        defer { work = nil }
         settle(await model.settleDraft { api throws(DaemonRequestError) in try await api.discardDraft(draft.id) })
+    }
+
+    /// What the last try came to goes with the next one, so that the same refusal is said again.
+    private func begin(_ next: DraftWork) {
+        work = next
+        problem = nil
+        refusal = nil
+        AccessibilityNotification.Announcement(next.words).post()
     }
 
     private func settle(_ outcome: DraftOutcome) {
@@ -128,10 +145,23 @@ struct DraftSheet: View {
     }
 }
 
+/// What the Mac is doing with the draft.
+private enum DraftWork {
+    case sending, discarding
+
+    var words: String {
+        switch self {
+        case .sending: String(localized: "Sending…", comment: "Draft card state: on its way")
+        case .discarding: String(localized: "Discarding…", comment: "Draft: it is being dropped")
+        }
+    }
+}
+
 extension View {
     /// The inspector's chrome (✕ leading, inline title, the sheet's ground) at full height: a draft's and a proposal's
-    /// actions stand at their foot, which a middle height leaves under the fold on a small phone.
-    func fullSheet(title: String, close: @escaping () -> Void) -> some View {
+    /// actions stand at their foot, which a middle height leaves under the fold on a small phone. ✕ waits while the
+    /// sheet is `busy`.
+    func fullSheet(title: String, busy: Bool, close: @escaping () -> Void) -> some View {
         NavigationStack {
             scrollContentBackground(.hidden)
                 .background(Tone.sheet)
@@ -140,6 +170,7 @@ extension View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
+                            .disabled(busy)
                     }
                 }
         }

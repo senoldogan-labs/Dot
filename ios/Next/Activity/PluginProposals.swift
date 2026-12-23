@@ -162,7 +162,7 @@ private struct PluginProposalSheet: View {
             .padding(.horizontal, Space.gutter)
             .padding(.vertical, Space.groupedGutter)
         }
-        .fullSheet(title: String(localized: "Plugin proposal", comment: "Activity: the sheet of a plugin proposal")) { dismiss() }
+        .fullSheet(title: String(localized: "Plugin proposal", comment: "Activity: the sheet of a plugin proposal"), busy: false) { dismiss() }
         .confirmationDialog(
             String(localized: "Install a plugin the review rates risky?", comment: "Plugin proposal: asks before installing one of medium or high risk"),
             isPresented: $askingInstall, titleVisibility: .visible
