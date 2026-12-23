@@ -206,3 +206,64 @@ def test_mail_messages_and_notes_are_told_by_their_words_alone(
     assert not lists_third_party(library, 1, workspace)
     assert matches_third_party([f"{note}:1:x"], library, workspace)
     assert not mentions_third_party("ls ~/Library/Preferences", workspace, workspace)
+
+
+def test_a_store_folder_that_is_a_link_is_marked_where_it_leads(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4011: the target of a linked store folder, read from the link itself, counts as the store too."""
+    real: Path = Path.home() / "Elsewhere" / "MailReal"
+    real.mkdir(parents=True)
+    library: Path = Path.home() / "Library"
+    library.mkdir()
+    (library / "Mail").symlink_to("../Elsewhere/MailReal")
+    asked: list[str] = []
+
+    def spied[**P, R](real_call: Callable[P, R]) -> Callable[P, R]:
+        def call(*args: P.args, **kwargs: P.kwargs) -> R:
+            asked.append(os.fspath(args[0]))  # type: ignore[arg-type]  # every one of these takes a path first
+            return real_call(*args, **kwargs)
+
+        return call
+
+    monkeypatch.setattr(third_party, "kernel_path", spied(third_party.kernel_path))
+    assert holds_third_party(real / "V10" / "a.emlx", workspace)
+    assert mentions_third_party("cat ~/Elsewhere/MailReal/V10/a.emlx", workspace, workspace)
+    assert matches_third_party([f"{real}/V10/a.emlx:1:x"], Path.home(), workspace)
+    assert not [path for path in asked if "MailReal" in path or "/Library/Mail" in path]
+
+
+def test_a_store_link_through_another_link_is_marked_by_both_names(workspace: Path) -> None:
+    """Item 4011: the folder the store's link names is a link too, and a file tool resolves both."""
+    synced: Path = Path.home() / "Cloud" / "Sync"
+    (synced / "Mail").mkdir(parents=True)
+    (Path.home() / "Sync").symlink_to(synced)
+    library: Path = Path.home() / "Library"
+    library.mkdir()
+    (library / "Mail").symlink_to(Path.home() / "Sync" / "Mail")
+    assert holds_third_party((synced / "Mail" / "V10" / "a.emlx").resolve(), workspace)
+    assert mentions_third_party("cat ~/Sync/Mail/V10/a.emlx", workspace, workspace)
+
+
+def test_a_workspace_link_into_a_store_is_followed_by_its_words(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4011: a link of the workspace that leads into a store is read by its words, so the kernel is not
+    asked about the store."""
+    library: Path = Path.home() / "Library"
+    (library / "Mail").mkdir(parents=True)
+    (workspace / "post").symlink_to("../../../Library/Mail")
+    asked: list[str] = []
+
+    def spied[**P, R](real_call: Callable[P, R]) -> Callable[P, R]:
+        def call(*args: P.args, **kwargs: P.kwargs) -> R:
+            asked.append(os.fspath(args[0]))  # type: ignore[arg-type]  # every one of these takes a path first
+            return real_call(*args, **kwargs)
+
+        return call
+
+    monkeypatch.setattr(os.path, "realpath", spied(os.path.realpath))
+    monkeypatch.setattr(third_party, "kernel_path", spied(third_party.kernel_path))
+    assert mentions_third_party("cat post/V10/a.emlx", workspace, workspace)
+    assert mentions_third_party("cd post && cat V10/a.emlx", workspace, workspace)
+    assert not [path for path in asked if "/Library/Mail" in path]
