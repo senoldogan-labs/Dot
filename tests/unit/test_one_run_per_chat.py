@@ -62,8 +62,9 @@ async def test_a_chat_whose_queued_message_another_process_starts_takes_that_run
             thread.id, "next", [], "task", None, None, "standard", None, NO_PICKS, None, None, None, "test"
         )
         assert await daemon.claim_queued(thread.id, "owner-a") == message
-        with pytest.raises(RunConflict, match=ACTIVE):
+        with pytest.raises(RunConflict, match="could not start a run on this thread; try again in a moment") as waiting:
             await _run(command, thread, None, "owner-b")
+        assert waiting.value.context == {"thread_id": thread.id, "run_ids": []}
         started: RunRecord = await _run(daemon, thread, None, "owner-a")
         await daemon.drop_claimed(thread.id)
         with pytest.raises(RunConflict, match=ACTIVE) as refused:

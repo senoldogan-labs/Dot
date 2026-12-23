@@ -300,7 +300,7 @@ def delegated_evidence(result: ToolResult) -> str:
     header, _, rest = result.text.partition("\n")
     if result.untrusted:
         return f"{header} Its report is fenced in the delegate result."
-    # The last line of a result that named a plan step says that the step closes: not part of the report.
+    # The proposed status is not part of the report used as evidence.
     lines: list[str] = [line for line in rest.split("\n") if not line.startswith("Plan step ")]
     report: str = " ".join(" ".join(lines).split())
     return f"{header} Report: {truncate_tail(report, _EVIDENCE_REPORT_CHARS)}" if report else header
@@ -314,7 +314,7 @@ def _fence(run: RunRecord, body: str, nonce: str) -> str:
 
 def render_outcome(outcome: DelegateOutcome, nonce: str, step: int | None, unplanned: str | None) -> ToolResult:
     """What the delegating run reads back: how the run ended, on which model, and its report, fenced when it saw
-    untrusted content; with ``step``, that the plan step closes from it; with ``unplanned`` (the note of a step the
+    untrusted content; with ``step``, the status proposed for the plan; with ``unplanned`` (the note of a step the
     plan did not have), that note first."""
     run: RunRecord = outcome.run
     # Without a note, the first line stays the plain header: it is what the evidence of the plan step starts with.
@@ -324,11 +324,11 @@ def render_outcome(outcome: DelegateOutcome, nonce: str, step: int | None, unpla
     report: str = run.result.strip() or _NO_REPORT
     body: str = f"{header}\n{_fence(run, report, nonce)}" if outcome.tainted else f"{header}\n{report}"
     verification: str = "" if has_verification(report) else f"\n{_NO_VERIFICATION}"
-    marked: str = "done" if run.status == "done" and not back else "failed"
-    closing: str = "" if step is None else f"\nPlan step {step} is marked {marked} with this as its evidence."
+    proposed: str = "done" if run.status == "done" and not back else "failed"
+    closing: str = "" if step is None else f"\nPlan step {step}: proposed status is {proposed}."
     text: str = f"{body}{verification}{closing}"
     # A part handed back reads as not done to the run that asked, its plan step too (item 2243).
-    result: ToolResult = ok(text) if marked == "done" else fail(text)
+    result: ToolResult = ok(text) if proposed == "done" else fail(text)
     return mark_untrusted(result) if outcome.tainted else result
 
 

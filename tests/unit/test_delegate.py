@@ -12,7 +12,7 @@ from dotagent.agent.plan import PlanItem
 from dotagent.agent.verify import CallFact, RunFacts
 from dotagent.llm.types import ToolCall
 from dotagent.store.models import RunRecord, RunStatus
-from dotagent.tools.base import ToolResult, fail, ok
+from dotagent.tools.base import ToolResult
 from dotagent.tools.context import DelegateOutcome
 from dotagent.tools.delegate import (
     DelegateArgs,
@@ -69,7 +69,7 @@ def test_a_step_the_plan_has_closes_and_one_it_does_not_have_is_a_note_that_clos
     outcome: DelegateOutcome = DelegateOutcome(run=_run("done"), tainted=False)
     planned: ToolResult = render_outcome(outcome, "abcd", 2, None)
     assert planned.text.startswith("Delegated run run_child on ollama:scripted ended as done after 4 steps.")
-    assert planned.text.endswith("Plan step 2 is marked done with this as its evidence.")
+    assert planned.text.endswith("Plan step 2: proposed status is done.")
     assert closing_step(2, planned) == 2
     assert delegated_evidence(planned).startswith("Delegated run run_child")
     unplanned: ToolResult = render_outcome(outcome, "abcd", None, unplanned_step_note(STEPS, 3))
@@ -169,13 +169,10 @@ def test_a_long_plan_does_not_crowd_out_the_checks_and_the_failures() -> None:
 
 
 def _closing(number: int, report: str, failed: bool = False) -> tuple[int, ToolOutcome]:
-    ended: str = "failed" if failed else "done"
-    text: str = (
-        f"Delegated run run_{report} on ollama:scripted ended as {ended} after 2 steps.\n{report}\n"
-        f"Plan step {number} is marked {ended} with this as its evidence."
-    )
+    run: RunRecord = _run("failed" if failed else "done").model_copy(update={"result": report})
+    result: ToolResult = render_outcome(DelegateOutcome(run=run, tainted=False), "abcd", number, None)
     call: ToolCall = ToolCall(id=f"call_{report}", name="delegate", arguments={"goal": report, "step": number})
-    return number, ToolOutcome(call=call, result=fail(text) if failed else ok(text), seconds=0.0, action=None)
+    return number, ToolOutcome(call=call, result=result, seconds=0.0, action=None)
 
 
 _CONFLICT: str = (
@@ -192,6 +189,10 @@ def test_two_delegate_calls_naming_one_plan_step_leave_it_open_and_say_so() -> N
     ):
         steps, problems = _with_delegated_closings(STEPS, closings)
         assert steps[0] == STEPS[0]
+        assert {o.result.text.splitlines()[-1] for number, o in closings if number == 1} == {
+            "Plan step 1: proposed status is done.",
+            "Plan step 1: proposed status is failed.",
+        }
         assert steps[1].status == "done" and "Report: summary" in steps[1].evidence
         assert problems == [_CONFLICT]
     # Reports that agree conflict all the same: each claims the step closes with its own report as the evidence,
