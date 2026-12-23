@@ -66,6 +66,11 @@ _BRACKETED: re.Pattern[str] = re.compile(
     rf"(?=[\w.]*+[(\[{{]|<[\w.]++:)"
     rf"(?:[\w.]*+[(\[{{]{_IN_BRACKETS}[)\]}}]|<[\w.]++:(?:[^\"'<>\n]++|{_STRING})*+>|[^\n]*+)"
 )
+_STRINGS: re.Pattern[str] = re.compile(_STRING)
+# A string that looks like a key wherever it stands: letters and digits run together, and no path.
+_KEY_SHAPED: re.Pattern[str] = re.compile(r"(?=[^\d]*\d)(?=[^A-Za-z]*[A-Za-z])[A-Za-z0-9_+=.\-][A-Za-z0-9_+/=.\-]{7,}")
+# How far into a call or a list a key is looked for: a line of many open brackets is not read to its end at each.
+_KEY_LOOK_CHARS: int = 2_000
 # Shell-shaped words for display redaction. Quoted and escaped pieces can be adjacent in the same word.
 _WORD: str = r"""(?:'[^'\n]*+'|"(?:[^"\\\n]++|\\[^\n])*+"|\\[^\n]|[^\s'"\\|;&]++)++"""
 _COMMAND_PART: re.Pattern[str] = re.compile(rf"""(?:{_WORD}|[^\S\n]++|['"\\])++""")
@@ -329,7 +334,7 @@ def redact_secrets(text: str) -> str:
 
 def _mask_fields(text: str, fields: re.Pattern[str]) -> str:
     """``text`` with the value of each of ``fields`` that is a secret masked, a call's or a list's to its end (item
-    3917)."""
+    3917), and one that holds what looks like a key whatever its first word is (item 3920)."""
     parts: list[str] = []
     start: int = 0
     found: re.Match[str] | None = fields.search(text)
@@ -337,11 +342,26 @@ def _mask_fields(text: str, fields: re.Pattern[str]) -> str:
         shown: str = _mask_field(found)
         parts += (text[start : found.start()], shown)
         start = found.end()
+        if shown == found.group() and _holds_key(found):
+            shown = f"{found['name']}{found['between']}***"
+            parts[-1] = shown
         if found["bare"] is not None and shown != found.group():
             whole: re.Match[str] | None = _BRACKETED.match(text, found.start("bare"))
             start = start if whole is None else max(start, whole.end())
         found = fields.search(text, start)
     return "".join((*parts, text[start:]))
+
+
+def _holds_key(field: re.Match[str]) -> bool:
+    """Whether the value of ``field`` is a call, a list or an object with a string in it that looks like a key."""
+    if field["bare"] is None:
+        return False
+    start: int = field.start("bare")
+    value: re.Match[str] | None = _BRACKETED.match(field.string, start, start + _KEY_LOOK_CHARS)
+    if value is None:
+        return False
+    strings: list[str] = [quoted[1:-1] for quoted in _STRINGS.findall(value.group())]
+    return any(_KEY_SHAPED.fullmatch(text) is not None and secret_value(field["name"], text, True) for text in strings)
 
 
 def mask_known(text: str, known: Sequence[str]) -> str:
