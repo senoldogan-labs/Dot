@@ -1141,6 +1141,18 @@
           "title": "Held",
           "type": "boolean"
         },
+        "message_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message Id"
+        },
         "messages": {
           "items": {
             "$ref": "#/$defs/QueuedMessageView"
