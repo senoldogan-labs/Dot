@@ -2853,13 +2853,22 @@ class Store:
         )
         return [_draft(row) for row in rows]
 
-    async def newest_step(self, run_id: str) -> EventRecord | None:
-        """The run's newest stored call of a tool or reply of its model: what it does now."""
-        row: aiosqlite.Row | None = await self._one(
-            "SELECT * FROM events WHERE run_id = ? AND kind IN ('tool_call', 'assistant') ORDER BY id DESC LIMIT 1",
-            (run_id,),
+    async def newest_steps(self, run_ids: Sequence[str]) -> dict[str, EventRecord]:
+        """One indexed seek per event kind and run, so a long tail of unrelated events is never revisited.
+        Only the later of each helper's two candidate rows needs its event data read."""
+        if not run_ids:
+            return {}
+        marks = ", ".join("(?)" for _ in run_ids)
+        rows = await self._all(
+            f"WITH wanted(run_id) AS (VALUES {marks}), heads AS MATERIALIZED ("
+            " SELECT (SELECT MAX(id) FROM events WHERE run_id = w.run_id AND kind = 'tool_call') AS call_id,"
+            " (SELECT MAX(id) FROM events WHERE run_id = w.run_id AND kind = 'assistant') AS answer_id"
+            " FROM wanted AS w)"
+            " SELECT e.* FROM heads AS h JOIN events AS e ON e.id = CASE"
+            " WHEN h.call_id IS NULL OR h.answer_id > h.call_id THEN h.answer_id ELSE h.call_id END",
+            tuple(run_ids),
         )
-        return None if row is None else _event(row)
+        return {row["run_id"]: _event(row) for row in rows}
 
     @_writing
     async def forget_deleted_threads(self, upto: int) -> None:
