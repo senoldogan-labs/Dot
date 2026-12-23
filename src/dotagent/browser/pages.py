@@ -312,6 +312,9 @@ class EarlyEvents:
         self._downloads: list[Download] = []
         # Whether the page is a tab now (:meth:`take`).
         self.taken: bool = False
+        # Whether Dot has decided the page is no tab of a chat (:meth:`no_tab`): until then, or until it is a tab,
+        # what it raised is kept also when it closes itself, for whoever decides whose it was (item 4012).
+        self.decided: bool = False
         self._on_dialog: Callable[[Dialog], Awaitable[None]] = self._keep_dialog
         self._on_download: Callable[[Download], Awaitable[None]] = self._keep_download
         page.on("dialog", self._hear_dialog)
@@ -346,6 +349,7 @@ class EarlyEvents:
     def no_tab(self) -> None:
         """The page is no tab of a chat (a quiet read's, a blank one, the owner's own): from now on its dialogs are
         answered as where nothing listens, and its downloads are left alone."""
+        self.decided = True
         self._on_dialog, self._on_download = answer_unowned_dialog, self._leave_download
 
     async def answer(self) -> None:
@@ -486,8 +490,11 @@ async def watch_downloads(tab: Tab) -> None:
 
 async def _on_download(tab: Tab, directory: Path, limits: DownloadLimits, download: Download) -> None:
     tab.events += 1
-    tab.nav_inflight = 0  # a download is not a navigation, so nothing is left to wait for
-    tab.nav_idle.set()
+    if download.page is tab.page:
+        # A download is not a navigation, so nothing is left to wait for. One of a tab that closed itself is noted on
+        # another tab (item 4012), whose own navigation goes on.
+        tab.nav_inflight = 0
+        tab.nav_idle.set()
     name: str = safe_download_name(download.suggested_filename)
     target: Path = await asyncio.to_thread(unique_download_path, directory, name)
     held: int = await asyncio.to_thread(folder_bytes, directory, target) if limits.quota_bytes > 0 else 0
@@ -752,6 +759,13 @@ async def answer_held(tab: Tab, dialogs: Sequence[Dialog]) -> None:
     """Answer, as the tab's own are, the dialogs its page raised before it was a tab (item 3993)."""
     for dialog in dialogs:
         await _on_dialog(tab, dialog)
+
+
+async def cancel_held(downloads: Sequence[Download]) -> None:
+    """Cancel downloads a page began before it was a tab, for a chat that let go of it meanwhile (item 4012)."""
+    for download in downloads:
+        with contextlib.suppress(PlaywrightError):
+            await download.cancel()
 
 
 async def save_held(tab: Tab, directory: Path, limits: DownloadLimits, download: Download) -> None:

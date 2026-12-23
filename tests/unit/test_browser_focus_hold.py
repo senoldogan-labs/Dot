@@ -93,11 +93,11 @@ async def test_both_pool_modes_share_arbiter_and_old_popup_is_not_replayed(
     assert main._owner_hold is own._owner_hold is hold
     own._chrome_pid = _CHROME
     reached_opener, continue_opener = asyncio.Event(), asyncio.Event()
-    opener_page = cast(Any, SimpleNamespace(url="about:blank"))
+    opener_page = cast(Any, SimpleNamespace(url="about:blank", is_closed=lambda: False))
     opener_tab = browser.Tab(page=opener_page)
     own._threads["fixture"] = browser.ThreadTabs()
     own._threads["fixture"].tabs.append(opener_tab)
-    register = AsyncMock()
+    register = AsyncMock(return_value=[])
     monkeypatch.setattr(own, "_guard_quietly", AsyncMock())
     monkeypatch.setattr(own, "_register", register)
 
