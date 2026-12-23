@@ -15,6 +15,24 @@ let ownerWait: String = "owner_wait"
 /// needs): "Waiting for you", not "The run failed".
 public let waitingEnd: String = "waiting"
 
+/// Whether a terminal run's end is shown as a wait on the owner (items 1061 and 2070). Its own needs are not its
+/// helper's needs. The known terminal status stands; when the view still says active, use the received end. The
+/// receipt's usage-limit notice takes precedence just as it does in the transcript. A read, never a run transition.
+public func endedWaitingOnOwner(
+    status: String?, endReason: String?, parentRunId: String?, finished: EventRecord?
+) -> Bool {
+    guard parentRunId == nil else { return false }
+    let stored = status.flatMap { ["done", "failed", "cancelled"].contains($0) ? $0 : nil }
+    let receiptStatus: String? = finished.flatMap { $0.kind == "run_finished" ? $0.data["status"]?.string : nil }
+    guard let terminal = stored ?? receiptStatus, ["done", "failed"].contains(terminal) else { return false }
+    let data: [String: JSONValue]? = receiptStatus == terminal ? finished?.data : nil
+    let reason: String? = data?["end_reason"]?.string ?? (stored == terminal ? endReason : nil)
+    if shownStatus(terminal, endReason: reason) != "done", data?["error"]?["kind"]?.string == "plan_limit" { return false }
+    if reason == ownerWait || data?["waiting"]?.bool == true { return true }
+    let needs: String = (data?["needs"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return terminal == "failed" && !needs.isEmpty
+}
+
 /// The mark under which the daemon writes what the goal check made of a run's answer (`store/endings.py`
 /// `GOAL_CHECK_MARK`): the check's own words, the run inspector's, never the answer's (item 2130).
 let goalCheckMark: String = "\n\n---\nGoal check: "

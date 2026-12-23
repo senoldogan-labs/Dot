@@ -457,12 +457,13 @@ struct WorkFoldView: View {
 enum PlanRunState: String, Sendable {
     case running, done, failed, cancelled, blocked, ending, queued, partial, unverified, waiting, unknown
 
-    init(status: String?, reason: String?, live: Bool, finished: EventRecord?) {
-        if let status, ["done", "cancelled", "failed"].contains(status) {
+    init(status: String?, reason: String?, live: Bool, finished: EventRecord?, parentRunId: String?) {
+        if endedWaitingOnOwner(status: status, endReason: reason, parentRunId: parentRunId, finished: finished) {
+            self = .waiting
+        } else if let status, ["done", "cancelled", "failed"].contains(status) {
             self = Self.outcome(status, reason: reason)
         } else if let finished {
-            let reason = finished.data["waiting"]?.bool == true ? "owner_wait" : finished.data["end_reason"]?.string
-            self = Self.outcome(finished.data["status"]?.string, reason: reason)
+            self = Self.outcome(finished.data["status"]?.string, reason: finished.data["end_reason"]?.string)
         } else if live, let status, ["running", "blocked", "ending", "queued"].contains(status) {
             self = Self(rawValue: status) ?? .unknown
         } else {
@@ -472,7 +473,6 @@ enum PlanRunState: String, Sendable {
 
     private static func outcome(_ status: String?, reason: String?) -> Self {
         guard let status, ["done", "cancelled", "failed"].contains(status) else { return .unknown }
-        if reason == "owner_wait", status != "cancelled" { return .waiting }
         if endedPartial(status: status, endReason: reason) { return .partial }
         if endedUnverified(status: status, endReason: reason) { return .unverified }
         return Self(rawValue: shownStatus(status, endReason: reason)) ?? .unknown

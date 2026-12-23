@@ -665,6 +665,7 @@ was cut off, are cards of their own directly over the capsule, never folded into
 The plan and the helpers are lines of the chat's ⋯ menu and stand nowhere over the box (item 3999): **Plan**, once the
 newest task made one, and **Helpers**, each with how many are done of all. The Plan line adds the task’s known state.
 It names a step only if one step was marked in progress; it does not guess from the next unchecked step.
+A failed task that needs the owner has the same waiting state here as at the end of the chat (item 4022).
 
 In Dot Next, Hide all and Zen hide failed steps while the task works. A tap on the live line opens the work in the chat,
 also with **Show steps** off (item 3999); a second tap, or the end of the task, folds it back. Steps one after another

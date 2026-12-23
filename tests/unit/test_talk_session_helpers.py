@@ -91,6 +91,23 @@ def test_start_failure_line_says_plainly_that_the_credit_or_the_limit_is_used_up
     assert _start_failure_line(RuntimeError(f"Gemini Live refused {refusal}"), words) == plain[line]
 
 
+@pytest.mark.parametrize(
+    ("language", "free_voice", "credit", "writing"),
+    [
+        ("en", "This iPhone, free", "add credit in Google AI Studio", "Writing to Dot goes on as before."),
+        ("tr", "Bu iPhone, ücretsiz", "Google AI Studio'dan kredi ekle", "Dot'a yazmak eskisi gibi çalışır."),
+    ],
+)
+def test_no_credit_names_the_iphone_voice_before_the_optional_credit(
+    language: TalkLanguage, free_voice: str, credit: str, writing: str
+) -> None:
+    line = _start_failure_line(RuntimeError("Gemini Live refused the connection (HTTP 402)"), WORDS[language])
+    assert free_voice in line
+    assert credit in line
+    assert line.index(free_voice) < line.index(credit)
+    assert writing in line
+
+
 def test_start_failure_line_keeps_the_reason_of_a_refused_key() -> None:
     refusal: RuntimeError = RuntimeError("Gemini Live refused the connection (HTTP 401)")
     assert _start_failure_line(refusal, WORDS["en"]) == WORDS["en"].refused.format(reason="HTTP 401")
