@@ -17,6 +17,9 @@ final class TouchTargetTests: XCTestCase {
         try assertTargets(of: LiveMiniPill(surface: .browser, live: true, expand: {}), count: 1)
         try assertTargets(of: Chip(title: "All", systemImage: nil, isSelected: true, action: {}), count: 1)
         try assertTargets(of: WordTarget(title: "Edit") { words in Button {} label: { words } }, count: 1)
+        // The cross, up, down and Done (item 3674).
+        try assertTargets(
+            of: FindBar(words: .constant("dentist"), index: 0, count: 5, step: { _ in }, close: {}, focusesWords: false), count: 4)
     }
 
     /// A new chat the Mac refused stands its two words one over the other: neither target covers the other.

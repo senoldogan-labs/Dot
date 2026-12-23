@@ -20680,6 +20680,17 @@
         }
       }
     },
+    "Searching…": {
+      "comment": "Home search: the Mac is asked for the messages and files that hold the words",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aranıyor…"
+          }
+        }
+      }
+    },
     "Secondary words": {
       "comment": "Component gallery (debug builds): a heading or sample text",
       "localizations": {
