@@ -1,8 +1,6 @@
 import DotEngine
 import SwiftUI
 
-private var browserPlace: String { String(localized: "Settings › Browser", comment: "Where on the Mac: browser settings") }
-
 private enum BrowserProfileAction {
     case clear(BrowserProfile)
     case delete(BrowserProfile)
@@ -21,9 +19,9 @@ struct BrowserSettingsPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Browser", comment: "Settings: Dot's browser")) {
-            if let problem { FailureBanner(failure: problem, macPlace: browserPlace, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             if let notice { Notice(tone: .info, message: notice, dismiss: { self.notice = nil }) }
-            LoadedPage(state: state, macPlace: browserPlace, retry: { Task { await load() } }) { settings in
+            LoadedPage(state: state, retry: { Task { await load() } }) { settings in
                 general(settings)
                 profiles(settings)
                 advanced(settings)
@@ -238,7 +236,7 @@ private struct BrowserLookPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Appearance of pages", comment: "Browser: opens page appearance")) {
-            if let problem { FailureBanner(failure: problem, macPlace: browserPlace, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             GroupedSection(header: String(localized: "Size of a page", comment: "Browser: page dimensions"), footer: nil) {
                 ToggleRow(systemImage: nil, title: String(localized: "Fit the window", comment: "Browser: make the page fill the window"),
                           description: nil, isOn: $fit, footnote: nil)
@@ -303,7 +301,7 @@ private struct BrowserPortPage: View {
     var body: some View {
         let title = String(localized: "Port for browser automation", comment: "Browser: Chrome's developer port")
         SettingsScroll(title: title) {
-            if let problem { FailureBanner(failure: problem, macPlace: browserPlace, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             GroupedSection(header: nil, footer: String(localized: "Choose a port number of 1024 or higher so scripts such as Playwright or Puppeteer can connect to Dot's Chrome. While it runs, any program on this Mac can use that connection without a password or key. Dot's Chrome won't start if another program is already using the port. 0 turns it off.", comment: "Browser: the optional port is local and does not ask for a key")) {
                 TextField(title, value: $port, format: .number.grouping(.never))
                     .keyboardType(.numberPad).textRole(.body).padding(Space.groupedGutter)

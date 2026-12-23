@@ -693,7 +693,7 @@ struct ScopeAddedRow: View {
         state = .removing
         switch await model.write({ api throws(DaemonRequestError) in try await api.removeScopeHosts(program: scope.program, hosts: scope.hosts) }) {
         case .success(let done): state = .removed(any: !done.removed.isEmpty)
-        case .failure(let box): state = .failed(failureWords(box.failure, macPlace: String(localized: "Terminal: dotx scope list", comment: "Where on the Mac: the scopes")))
+        case .failure(let box): state = .failed(failureWords(box.failure))
         }
     }
 }

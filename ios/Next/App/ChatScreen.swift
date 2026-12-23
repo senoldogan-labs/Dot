@@ -710,7 +710,7 @@ struct ChatScreen: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.m) {
                 if chat?.freshness == .deleted {
-                    Notice(tone: .info, message: String(localized: "This chat was deleted", comment: "Chat subtitle: the chat was deleted on the Mac or the web"), dismiss: nil)
+                    Notice(tone: .info, message: String(localized: "This chat was deleted", comment: "Chat subtitle: the chat was deleted"), dismiss: nil)
                 }
                 if let unreadable = chat?.unreadable, unreadable > 0 {
                     Notice(tone: .info, message: String(localized: "\(unreadable) steps could not be shown", comment: "Notice in a chat: frames the app could not read; the argument is how many"), dismiss: nil)

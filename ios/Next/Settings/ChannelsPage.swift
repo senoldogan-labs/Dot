@@ -13,13 +13,11 @@ struct ChannelsPage: View {
     @State private var told: String?
     @State private var busy: Bool = false
 
-    private let macPlace: String = String(localized: "Dot Pair", comment: "Where on the Mac: the app that sets iMessage up")
-
     var body: some View {
         SettingsScroll(title: String(localized: "Channels", comment: "Settings row: the owner's messaging apps as ways to reach Dot")) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             if let told { Notice(tone: .info, message: told, dismiss: { self.told = nil }) }
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { view in
+            LoadedPage(state: state, retry: { Task { await load() } }) { view in
                 imessage(view.imessage)
                 GroupedSection(
                     header: nil,

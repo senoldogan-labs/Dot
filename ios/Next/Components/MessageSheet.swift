@@ -157,7 +157,7 @@ struct OwnerMessageActions: ViewModifier {
                 if kept { model.endRewind(run: run.id) } else { model.releaseRewind(run: run.id) }
                 tell(ToastMessage(id: UUID(), text: rewoundWords(cut) + leftOutWords(leftOut), systemImage: "arrow.uturn.backward", actionTitle: nil))
             case .failure(let box):
-                failure = failureWords(box.failure, macPlace: String(localized: "the chat on the web", comment: "Where on the Mac a chat's action is done"))
+                failure = failureWords(box.failure)
             }
         }
     }
@@ -249,7 +249,7 @@ struct AnswerMessageActions: ViewModifier {
                 keys.done(run)
                 openChat(made.threadId)
             case .failure(let box):
-                failure = failureWords(box.failure, macPlace: String(localized: "the chat on the web", comment: "Where on the Mac a chat's action is done"))
+                failure = failureWords(box.failure)
             }
         }
     }

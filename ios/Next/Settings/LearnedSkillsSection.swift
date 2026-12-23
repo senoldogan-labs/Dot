@@ -4,7 +4,6 @@ import SwiftUI
 /// Settings › Skills: what Dot and its bots learned from their own work (item 3858). A bot's skill can be shared with
 /// the others, a resting one used again, and each deleted. With none learned the section is not there.
 struct LearnedSkillsSection: View {
-    let macPlace: String
     @Environment(AppModel.self) private var model: AppModel
     @State private var skills: [LearnedSkill] = []
     @State private var problem: SettingsFailure?
@@ -13,7 +12,7 @@ struct LearnedSkillsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.groupedGutter) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: { Task { await load() } }) }
+            if let problem { FailureBanner(failure: problem, retry: { Task { await load() } }) }
             if !skills.isEmpty {
                 GroupedSection(
                     header: String(localized: "Learned by Dot", comment: "Skills: the section of the skills Dot wrote from its own work"),

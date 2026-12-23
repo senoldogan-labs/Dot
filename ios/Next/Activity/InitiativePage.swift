@@ -19,8 +19,8 @@ struct InitiativePage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "On its own", comment: "Activity: Dot's own initiative while the Mac is idle")) {
-            if let problem { FailureBanner(failure: problem, macPlace: activityMacPlace, retry: nil) }
-            LoadedPage(state: state, macPlace: activityMacPlace, retry: { Task { await load() } }) { view in
+            if let problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: state, retry: { Task { await load() } }) { view in
                 GroupedSection(header: nil, footer: lead(view)) {
                     ToggleRow(
                         systemImage: "wand.and.stars", title: String(localized: "Work on its own while the Mac is idle", comment: "Own initiative: the switch"),
@@ -186,8 +186,8 @@ struct WatchersPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Watchers", comment: "Activity: what Dot keeps an eye on for the owner")) {
-            if let problem { FailureBanner(failure: problem, macPlace: activityMacPlace, retry: nil) }
-            LoadedPage(state: state, macPlace: activityMacPlace, retry: { Task { await load() } }) { watchers in
+            if let problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: state, retry: { Task { await load() } }) { watchers in
                 if watchers.isEmpty {
                     EmptyState(
                         title: String(localized: "No watchers", comment: "Watchers: none"), systemImage: "eye",

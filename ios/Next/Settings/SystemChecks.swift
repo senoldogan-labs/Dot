@@ -1,10 +1,6 @@
 import DotEngine
 import SwiftUI
 
-var systemPlace: String {
-    String(localized: "Settings › System", comment: "Where on the Mac: the System page")
-}
-
 struct SystemChecksPage: View {
     let permissions: MacPermissionsReading
     @Environment(AppModel.self) private var model: AppModel
@@ -12,7 +8,7 @@ struct SystemChecksPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Health checks", comment: "System: the Mac's diagnostic checklist")) {
-            LoadedPage(state: checks, macPlace: systemPlace, retry: { Task { await load() } }) { checks in
+            LoadedPage(state: checks, retry: { Task { await load() } }) { checks in
                 GroupedSection(header: nil, footer: nil) {
                     SystemCheckRows(checks: checks)
                 }
@@ -95,10 +91,10 @@ struct SystemRestartRow: View {
                     .disabled(progress.busy || sendingDeferred)
                     SystemDeferredRestart(immediateBusy: progress.busy, refresh: refresh, sending: $sendingDeferred, serviceChanged: serviceChanged)
                 } else if let problem = permissions.serviceProblem {
-                    FailureBanner(failure: .other(problem), macPlace: systemPlace, retry: { Task { await load() } })
+                    FailureBanner(failure: .other(problem), retry: { Task { await load() } })
                 }
             case .failed(let failure):
-                FailureBanner(failure: failure, macPlace: systemPlace, retry: { Task { await load() } })
+                FailureBanner(failure: failure, retry: { Task { await load() } })
             case .loading:
                 EmptyView()
             }
@@ -131,7 +127,7 @@ struct SystemRestartRow: View {
         case .unconfirmed:
             Notice(tone: .warn, message: String(localized: "Dot has not confirmed the restart yet. Check your Mac if it stays unreachable.", comment: "System: the restart could not be confirmed"), dismiss: nil)
         case .failed(let failure):
-            FailureBanner(failure: failure, macPlace: systemPlace, retry: nil)
+            FailureBanner(failure: failure, retry: nil)
         }
     }
 

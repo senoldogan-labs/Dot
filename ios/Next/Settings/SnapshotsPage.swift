@@ -10,12 +10,10 @@ struct SnapshotsPage: View {
     @State private var problem: SettingsFailure?
     @State private var busy: Bool = false
 
-    private let macPlace: String = String(localized: "Settings › Snapshots", comment: "Where on the Mac: the Snapshots page")
-
     var body: some View {
         SettingsScroll(title: String(localized: "Snapshots", comment: "Settings: capturing a Mac window for a message (item 2213)")) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { view in
+            if let problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: state, retry: { Task { await load() } }) { view in
                 GroupedSection(
                     header: nil,
                     footer: view.enabled && !view.listening

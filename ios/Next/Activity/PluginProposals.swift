@@ -6,10 +6,6 @@ import SwiftUI
 // Settings manages what is already there): a plugin the nightly scout found to install or skip (item 712), read and
 // answered in a sheet; above them, the servers of installed plugins that wait for the owner's approval (item 3735).
 
-private var proposalsOnTheMac: String {
-    String(localized: "Settings › Plugins", comment: "Where on the Mac: installed plugins")
-}
-
 /// What makes the section read again: a run or a lifecycle event heard, the connection back, the page read again.
 struct PluginProposalsWake: Equatable {
     let heard: Int
@@ -120,7 +116,7 @@ private struct PluginProposalSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.groupedGutter) {
-                if let problem { FailureBanner(failure: problem, macPlace: proposalsOnTheMac, retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 Text(pluginTitle(shown)).dotRole(.sheetTitle).foregroundStyle(Tone.text).fixedSize(horizontal: false, vertical: true)
                 Text(String(localized: "By \(shown.publisher) · \(tierWords(shown.tier))", comment: "Plugin proposal: its publisher and how far it is trusted"))
                     .textRole(.footnote).foregroundStyle(Tone.secondary)

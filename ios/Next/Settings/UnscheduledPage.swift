@@ -40,11 +40,9 @@ struct UnscheduledPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<[UnscheduledItem]> = .loading
 
-    private var macPlace: String { String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules") }
-
     var body: some View {
         SettingsScroll(title: String(localized: "Unscheduled", comment: "Settings row and page: what Dot keeps for the owner that no time or event starts")) {
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { items in
+            LoadedPage(state: state, retry: { Task { await load() } }) { items in
                 if items.isEmpty {
                     EmptyState(
                         title: String(localized: "Nothing unscheduled", comment: "Unscheduled: empty"), systemImage: "tray",

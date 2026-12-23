@@ -628,7 +628,7 @@ func fileFailureWords(_ error: DaemonRequestError) -> String {
     switch error.statusCode {
     case 404: String(localized: "Not on your Mac", comment: "File chip: the file the answer names is not on the Mac")
     case 422: error.detail.isEmpty ? String(localized: "Not shown from this place", comment: "File chip: the Mac does not show files of this folder") : error.detail
-    default: failureWords(settingsFailure(error), macPlace: String(localized: "the chat's file panel", comment: "Where on the Mac a file of an answer is shown"))
+    default: failureWords(settingsFailure(error))
     }
 }
 

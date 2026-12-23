@@ -47,7 +47,7 @@ struct FullDoctorSection: View {
                         }
                     }
                     if let failure {
-                        FailureBanner(failure: failure, macPlace: systemPlace, retry: { Task { await refresh() } })
+                        FailureBanner(failure: failure, retry: { Task { await refresh() } })
                     } else if report?.state == .running || feedback != nil {
                         Button(String(localized: "Check again", comment: "Health checks: read the latest result without starting a check")) {
                             Task { await refresh() }

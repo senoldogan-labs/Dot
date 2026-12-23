@@ -16,13 +16,11 @@ struct WebSearchPage: View {
     @State private var keyText: String = ""
     @State private var removing: SearchEngineView?
 
-    private let macPlace: String = String(localized: "Settings › Web search", comment: "Where on the Mac: the Web search page")
-
     var body: some View {
         SettingsScroll(title: String(localized: "Web search", comment: "Settings row: the engines Dot searches the web with")) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             if let told { Notice(tone: .info, message: told, dismiss: { self.told = nil }) }
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { view in
+            LoadedPage(state: state, retry: { Task { await load() } }) { view in
                 let order: [String] = view.engines.filter(\.on).map(\.engine)
                 GroupedSection(
                     header: String(localized: "Asked in this order", comment: "Web search section: the engines that are on, in turn"),

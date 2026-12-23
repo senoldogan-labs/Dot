@@ -51,7 +51,7 @@ struct ActivityReadIssue: View {
         layout {
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(part.title).textRole(.body).foregroundStyle(Tone.text)
-                Text(failureWords(failure, macPlace: activityMacPlace)).textRole(.footnote).foregroundStyle(Tone.secondary)
+                Text(failureWords(failure)).textRole(.footnote).foregroundStyle(Tone.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)

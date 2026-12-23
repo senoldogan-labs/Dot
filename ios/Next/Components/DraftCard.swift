@@ -204,12 +204,10 @@ struct DraftCard: View {
         }
     }
 
-    private var macPlace: String { String(localized: "the chat on the web", comment: "Where on the Mac a chat's action is done") }
-
     private func load() async {
         switch await model.draft(record.id) {
         case .loaded(let read): draft = read
-        case .failed(let reason): failure = failureWords(reason, macPlace: macPlace)
+        case .failed(let reason): failure = failureWords(reason)
         case .loading: break
         }
     }
@@ -241,7 +239,7 @@ struct DraftCard: View {
             if !decided.isOpen { edited = nil }
         case .failure(let box):
             // A draft answered elsewhere meanwhile (409) is read again, so the card shows how it stands.
-            failure = failureWords(box.failure, macPlace: macPlace)
+            failure = failureWords(box.failure)
             Task { await load() }
         }
     }

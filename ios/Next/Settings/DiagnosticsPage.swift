@@ -3,8 +3,6 @@ import DotLook
 import SwiftUI
 import UIKit
 
-private var diagnosticsPlace: String { String(localized: "Settings › Diagnostics", comment: "Where on the Mac: diagnostics") }
-
 private func diagnosticNextStepWords(_ finding: DiagnosticFinding) -> String {
     switch finding {
     case .healthy: String(localized: "No issues found — nothing to do right now.", comment: "Diagnostics: next step when the last 24 hours are healthy")
@@ -40,7 +38,7 @@ struct DiagnosticsPage: View {
     @ViewBuilder private var summaryCard: some View {
         switch summaryState {
         case .loading: ProgressView().tint(Tone.secondary).frame(maxWidth: .infinity).padding(Space.groupedGutter)
-        case .failed(let failure): FailureBanner(failure: failure, macPlace: diagnosticsPlace, retry: { Task { await loadSummary() } })
+        case .failed(let failure): FailureBanner(failure: failure, retry: { Task { await loadSummary() } })
         case .loaded(let health):
             let worst = diagnosticWorstFinding(health)
             let when = Date(timeIntervalSince1970: health.readAt).formatted(date: .abbreviated, time: .shortened)
@@ -71,7 +69,7 @@ private struct DiagnosticProcessesPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Processes", comment: "Diagnostics: processes on the Mac")) {
-            LoadedPage(state: state, macPlace: diagnosticsPlace, retry: { Task { await load() } }) { picture in
+            LoadedPage(state: state, retry: { Task { await load() } }) { picture in
                 GroupedSection(header: nil, footer: nil) {
                     ForEach(picture.processes) { process in
                         let cpu = (process.cpuPercent / 100).formatted(.percent.precision(.fractionLength(1)))
@@ -105,7 +103,7 @@ private struct DiagnosticDiskPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Disk", comment: "Diagnostics: Dot's use of disk space")) {
-            LoadedPage(state: state, macPlace: diagnosticsPlace, retry: { Task { await load() } }) { disk in
+            LoadedPage(state: state, retry: { Task { await load() } }) { disk in
                 GroupedSection(header: nil, footer: nil) {
                     ForEach(disk.folders) { folder in
                         ListRow(systemImage: nil, title: folder.name, description: folder.paths.joined(separator: "\n"),
@@ -129,7 +127,7 @@ private struct DiagnosticPausesPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Pauses", comment: "Diagnostics: times Dot stopped responding")) {
-            LoadedPage(state: state, macPlace: diagnosticsPlace, retry: { Task { await load() } }) { pauses in
+            LoadedPage(state: state, retry: { Task { await load() } }) { pauses in
                 GroupedSection(header: nil, footer: nil) {
                     if pauses.stalls.isEmpty {
                         ListRow(systemImage: "checkmark.circle",
@@ -164,7 +162,7 @@ private struct DiagnosticLogsPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Logs", comment: "Diagnostics: Dot's log files")) {
-            LoadedPage(state: state, macPlace: diagnosticsPlace, retry: { Task { await load() } }) { logs in
+            LoadedPage(state: state, retry: { Task { await load() } }) { logs in
                 GroupedSection(header: nil, footer: nil) {
                     if logs.files.isEmpty {
                         ListRow(systemImage: nil, title: String(localized: "No logs yet", comment: "Diagnostics: the Mac has no logs"),
@@ -195,7 +193,7 @@ private struct DiagnosticLogPage: View {
 
     var body: some View {
         SettingsScroll(title: name) {
-            LoadedPage(state: state, macPlace: diagnosticsPlace, retry: { Task { await load() } }) { tail in
+            LoadedPage(state: state, retry: { Task { await load() } }) { tail in
                 let needle = filter.trimmingCharacters(in: .whitespacesAndNewlines)
                 let lines = needle.isEmpty ? tail.lines : tail.lines.filter { $0.localizedCaseInsensitiveContains(needle) }
                 GroupedSection(header: nil, footer: nil) {

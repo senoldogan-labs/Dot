@@ -15,7 +15,7 @@ from dotagent.core.types import FrozenModel
 from dotagent.oauth.accounts import ProviderView
 from dotagent.oauth.providers import PROVIDERS, ProviderId
 from dotagent.server.context import ServerContext
-from dotagent.server.guard import from_a_phone, mac_only_context
+from dotagent.server.guard import DOT_PAIR, from_a_phone, mac_only_context
 from dotagent.server.views import SignInLink
 
 
@@ -51,7 +51,7 @@ def refuse_unless_on_this_mac(request: Request, message: str, context: Mapping[s
     if on_this_mac(request):
         return
     if from_a_phone(request.scope):
-        raise PhoneRefused(message, {**mac_only_context(), **(context or {})})
+        raise PhoneRefused(message, {**mac_only_context(DOT_PAIR), **(context or {})})
     raise SignInError(message, context or {})
 
 
@@ -68,7 +68,8 @@ def accounts_router(ctx: ServerContext) -> APIRouter:
         back to this Mac's own address, which a phone does not reach."""
         refuse_unless_on_this_mac(
             request,
-            "sign in on the Mac itself: the sign-in comes back to the Mac's own address, which a phone does not reach",
+            "sign in in Dot Pair on your Mac: the sign-in comes back to the Mac's own address, which a phone does not "
+            "reach",
             {"provider": provider},
         )
         return SignInLink(link=await ctx.runtime.accounts.start(provider, ctx.port, time.time()))
@@ -80,8 +81,8 @@ def accounts_router(ctx: ServerContext) -> APIRouter:
         it is signed in again without."""
         refuse_unless_on_this_mac(
             request,
-            "allow drafts on the Mac itself: the sign-in comes back to the Mac's own address, which a phone does "
-            "not reach",
+            "allow drafts in Dot Pair on your Mac: the sign-in comes back to the Mac's own address, which a phone "
+            "does not reach",
             {"provider": provider},
         )
         return SignInLink(link=await ctx.runtime.accounts.start_drafts(provider, address, ctx.port, time.time()))

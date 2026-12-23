@@ -31,7 +31,7 @@ struct MacGrantsSection: View {
             case .loading:
                 ProgressView()
             case .failed(let failure):
-                FailureBanner(failure: failure, macPlace: String(localized: "Settings › System", comment: "Where on the Mac: the System page"), retry: nil)
+                FailureBanner(failure: failure, retry: nil)
             case .loaded(let report):
                 grant("accessibility", String(localized: "Accessibility", comment: "Mac grant: accessibility access"), report.accessibility)
                 grant("input_events", String(localized: "Posting input events", comment: "Mac grant: sending keyboard and pointer input"), report.inputEvents)

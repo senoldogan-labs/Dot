@@ -13,14 +13,13 @@ func ruleAnswerWords(_ answer: RuleAnswer) -> String {
 }
 
 struct SavedRulesSection: View {
-    let macPlace: String
     @Environment(AppModel.self) private var model: AppModel
     @State private var rules: Loadable<[SavedRule]> = .loading
     @State private var adding: Bool = false
 
     var body: some View {
         GroupedSection(header: String(localized: "Rules", comment: "Settings row: what Dot may do without asking"), footer: nil) {
-            LoadedPage(state: rules, macPlace: macPlace, retry: { Task { await load() } }) { saved in
+            LoadedPage(state: rules, retry: { Task { await load() } }) { saved in
                 if saved.isEmpty {
                     ListRow(systemImage: nil, title: String(localized: "No rules yet", comment: "Rules: empty list"), description: nil, accessory: .none)
                 }
@@ -30,7 +29,7 @@ struct SavedRulesSection: View {
                         description: !rule.enabled ? String(localized: "Off", comment: "Rules: a rule is switched off") : rule.neverDecidedBy == nil
                             ? ruleAnswerWords(rule.behavior) : String(localized: "Never used", comment: "Rules: another rule always decides first"),
                         detail: nil
-                    ) { SavedRulePage(rule: rule, reach: ruleReach(rule, among: saved), macPlace: macPlace, changed: load) }
+                    ) { SavedRulePage(rule: rule, reach: ruleReach(rule, among: saved), changed: load) }
                 }
                 Button { adding = true } label: {
                     ListRow(systemImage: "plus", title: String(localized: "Add rule", comment: "Rules: add a rule from the owner’s words"), description: nil, accessory: .none)
@@ -40,7 +39,7 @@ struct SavedRulesSection: View {
         }
         .task { await load() }
         .refreshable { await load() }
-        .sheet(isPresented: $adding) { AddRuleSheet(macPlace: macPlace, added: load) }
+        .sheet(isPresented: $adding) { AddRuleSheet(added: load) }
     }
 
     private func load() async {
@@ -68,7 +67,6 @@ private func ruleReachWords(_ reach: RuleReach, enabled: Bool) -> String {
 
 private struct SavedRulePage: View {
     let reach: RuleReach
-    let macPlace: String
     let changed: () async -> Void
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.dismiss) private var dismiss: DismissAction
@@ -78,16 +76,15 @@ private struct SavedRulePage: View {
     @State private var busy: Bool = false
     @State private var confirmingDelete: Bool = false
 
-    init(rule: SavedRule, reach: RuleReach, macPlace: String, changed: @escaping () async -> Void) {
+    init(rule: SavedRule, reach: RuleReach, changed: @escaping () async -> Void) {
         _rule = State(initialValue: rule)
         self.reach = reach
-        self.macPlace = macPlace
         self.changed = changed
     }
 
     var body: some View {
         SettingsScroll(title: String(localized: "Details", comment: "Waiting line: opens the run inspector")) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             GroupedSection(header: nil, footer: ruleReachWords(reach, enabled: rule.enabled)) {
                 if !rule.description.isEmpty { ListRow(systemImage: nil, title: rule.description, description: nil, accessory: .none) }
                 ToggleRow(
@@ -104,9 +101,9 @@ private struct SavedRulePage: View {
             }
             if rule.enabled {
                 GroupedSection(header: String(localized: "Used lately", comment: "Rules detail: recent use of the rule"), footer: nil) {
-                    LoadedPage(state: activity, macPlace: macPlace, retry: { Task { await load() } }) { usage in
+                    LoadedPage(state: activity, retry: { Task { await load() } }) { usage in
                         if let problem = usage.problem {
-                            FailureBanner(failure: .other(problem), macPlace: macPlace, retry: nil)
+                            FailureBanner(failure: .other(problem), retry: nil)
                         } else if let entry = usage.rules.first(where: { $0.ruleId == rule.id }) {
                             ListRow(systemImage: nil, title: String(localized: "Steps decided", comment: "Rules detail: count of steps the rule decided"),
                                     description: usage.partial ? String(localized: "Only the newest steps were checked.", comment: "Rules: the estimate covers only part of the requested time") : nil,
@@ -175,7 +172,6 @@ private struct ReviewedRule {
 }
 
 private struct AddRuleSheet: View {
-    let macPlace: String
     let added: () async -> Void
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.dismiss) private var dismiss: DismissAction
@@ -189,7 +185,7 @@ private struct AddRuleSheet: View {
     var body: some View {
         NavigationStack {
             SettingsScroll(title: String(localized: "Add rule", comment: "Rules: add a rule from the owner’s words")) {
-                if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 if let reviewed {
                     reviewSection(reviewed)
                 } else {
@@ -235,7 +231,7 @@ private struct AddRuleSheet: View {
                 ListRow(systemImage: nil, title: String(localized: "Only the newest steps were checked.", comment: "Rules: the estimate covers only part of the requested time"), description: nil, accessory: .none)
             }
             if let problem = reviewed.preview.problem {
-                FailureBanner(failure: .other(problem), macPlace: macPlace, retry: nil)
+                FailureBanner(failure: .other(problem), retry: nil)
             }
             Button(String(localized: "Add it", comment: "Rules: confirm adding the previewed draft")) { Task { await save(reviewed.draft) } }
                 .buttonStyle(PrimaryButtonStyle()).disabled(reviewed.preview.problem != nil)

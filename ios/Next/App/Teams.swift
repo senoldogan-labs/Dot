@@ -7,8 +7,6 @@ import SwiftUI
 // bots in their order (`PUT /api/teams/{id}`); a team is removed on the Mac.
 // The group chat itself is `GroupChat.swift`'s.
 
-var teamsOnTheMac: String { String(localized: "Agents › Your teams", comment: "Where on the Mac: where teams are changed") }
-
 /// A team's bots as faces and names (`TeamFaces` draws `TeamMember`s).
 func teamMembers(_ team: TeamDetail) -> [TeamMember] {
     team.members.map { TeamMember(id: $0.id, name: $0.name, look: $0.look) }
@@ -78,7 +76,7 @@ struct GroupProfile: View {
     }
 
     @ViewBuilder private var notices: some View {
-        if let problem { FailureBanner(failure: problem, macPlace: teamsOnTheMac, retry: nil) }
+        if let problem { FailureBanner(failure: problem, retry: nil) }
         if team.members.isEmpty {
             Notice(
                 tone: .warn,
@@ -172,7 +170,7 @@ struct TeamEditPage: View {
     var body: some View {
         List {
             if let problem {
-                Section { FailureBanner(failure: problem, macPlace: teamsOnTheMac, retry: nil) }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                Section { FailureBanner(failure: problem, retry: nil) }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             }
             Section(String(localized: "Name", comment: "New group chat: the field of its name")) {
                 TextField(String(localized: "Launch, Research desk…", comment: "New group chat: example names"), text: $name)
@@ -270,7 +268,7 @@ struct NewTeamSheet: View {
     var body: some View {
         NavigationStack {
             SettingsScroll(title: String(localized: "New group chat", comment: "Home: makes a group chat with some bots")) {
-                if let problem { FailureBanner(failure: problem, macPlace: teamsOnTheMac, retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 GroupedSection(header: String(localized: "Name", comment: "New group chat: the field of its name"), footer: nil) {
                     TextField(String(localized: "Launch, Research desk…", comment: "New group chat: example names"), text: $name)
                         .textRole(.body)
@@ -398,7 +396,7 @@ struct BotTemplatesPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Templates", comment: "New bot: the bots to start from")) {
-            LoadedPage(state: templates, macPlace: agentsOnTheMac, retry: { Task { await load() } }) { shelf in
+            LoadedPage(state: templates, retry: { Task { await load() } }) { shelf in
                 // Item 2688: a sentence picks the bots that fit, or a bot is made for just that job, at the head of them.
                 NeedBox(shelf: shelf, made: made)
                 let groups: [TemplateGroup] = templateGroups(shelf, query: query, label: templateCategoryName, own: ownWords)
@@ -469,7 +467,7 @@ struct BotTemplatePage: View {
     var body: some View {
         SettingsScroll(title: template.name) {
             BotFace(id: template.id, look: template.look, size: 72).frame(maxWidth: .infinity).padding(.vertical, Space.s)
-            if let problem { FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             GroupedSection(header: nil, footer: template.needs.isEmpty ? nil : String(localized: "Needs: \(template.needs)", comment: "Template: what its bot needs of the Mac; the argument is that")) {
                 Text(template.role).textRole(.body).foregroundStyle(Tone.text).padding(Space.groupedGutter).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -493,7 +491,7 @@ struct BotTemplatePage: View {
                 GroupedSection(
                     header: String(localized: "Where it comes from", comment: "Template: the source of a catalogue bot's words (item 2286)"),
                     footer: String(
-                        localized: "Its words are someone else's, so it starts with only these actions: \(template.tools.joined(separator: ", ")). Give it more on the Mac.",
+                        localized: "Its words are someone else's, so it starts with only these actions: \(template.tools.joined(separator: ", ")). Give it more on its Actions page.",
                         comment: "Template: a catalogue bot's actions; the argument is their list")
                 ) {
                     Button {
@@ -556,7 +554,7 @@ struct ImportBotPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Import from text or a link", comment: "New bot: reads a shared profile into the form (item 2287)")) {
-            if let problem { FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             GroupedSection(
                 header: String(localized: "Profile or instructions", comment: "Import: the field of a pasted profile"),
                 footer: String(

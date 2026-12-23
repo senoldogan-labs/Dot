@@ -25,7 +25,6 @@ struct SystemDeferredRestart: View {
     private var live: Bool { model.transport == .up && phase == .active }
     private var canRequest: Bool { live && !sending && !immediateBusy && state.value?.waiting == false }
     private var title: String { String(localized: "Restart when idle", comment: "System: ask Dot to restart after its work") }
-    private var place: String { String(localized: "Settings › System", comment: "Where on the Mac: the System page") }
 
     var body: some View {
         Button { confirming = true } label: {
@@ -57,10 +56,10 @@ struct SystemDeferredRestart: View {
             Notice(tone: .warn, message: String(localized: "Dot did not confirm the restart request.", comment: "System: the restart request lost its connection before any answer"), dismiss: nil)
         }
         if let refusal {
-            FailureBanner(failure: refusal, macPlace: place, retry: nil)
+            FailureBanner(failure: refusal, retry: nil)
                 .accessibilityIdentifier("system.restartWhenIdleRefused")
         } else if case .failed(let failure) = state {
-            FailureBanner(failure: failure, macPlace: place, retry: { Task { await read() } })
+            FailureBanner(failure: failure, retry: { Task { await read() } })
                 .accessibilityIdentifier("system.restartWhenIdleReadFailed")
         }
     }

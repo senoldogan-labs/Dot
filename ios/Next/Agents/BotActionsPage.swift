@@ -18,12 +18,10 @@ struct BotActionsPage: View {
     @State private var saving: Bool = false
     @State private var problem: SettingsFailure?
 
-    private var macPlace: String { String(localized: "Agents", comment: "Where on the Mac: the Agents page") }
-
     var body: some View {
         SettingsScroll(title: String(localized: "Actions", comment: "Agents: the tools an agent may use")) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { picks in
+            if let problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: state, retry: { Task { await load() } }) { picks in
                 GroupedSection(
                     header: nil,
                     footer: String(

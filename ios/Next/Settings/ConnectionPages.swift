@@ -141,9 +141,9 @@ struct MacPage: View {
     var body: some View {
         SettingsScroll(title: String(localized: "Devices", comment: "Access row: the phones paired with Dot")) {
             if model.transport == .notYourDot {
-                FailureBanner(failure: .notYourDot, macPlace: "", retry: nil)
+                FailureBanner(failure: .notYourDot, retry: nil)
             } else if model.transport == .keyRefused || run?.diagnosis.firstFailure?.1.refusesTheKey == true {
-                FailureBanner(failure: .keyRefused, macPlace: "", retry: nil)
+                FailureBanner(failure: .keyRefused, retry: nil)
             }
             GroupedSection(
                 header: String(localized: "This Mac", comment: "Settings row: the paired Mac"),
@@ -199,7 +199,7 @@ struct MacPage: View {
                         .accessibilityIdentifier("mac.keepAwake")
                 }
             }
-            if let awakeProblem { FailureBanner(failure: awakeProblem, macPlace: String(localized: "config.toml ([server] keep_awake)", comment: "Mac configuration for keeping the Mac awake"), retry: nil) }
+            if let awakeProblem { FailureBanner(failure: awakeProblem, retry: nil) }
             PendingPaymentKeysSection()
             PaymentPasskeysSection()
         }
@@ -294,7 +294,7 @@ struct MacPage: View {
             case .failed(let failure):
                 ListRow(
                     systemImage: "exclamationmark.triangle",
-                    title: failureWords(failure, macPlace: String(localized: "Settings › System", comment: "Where on the Mac: the System page")),
+                    title: failureWords(failure),
                     description: nil, accessory: .none)
                     .accessibilityIdentifier("devices.doctor.failure")
             case .loaded(let doctorRun):
@@ -392,7 +392,6 @@ struct MacPage: View {
     private func loadDoctor(announce: Bool) async {
         guard !recheckingDoctor else { return }
         recheckingDoctor = true
-        let systemPlace: String = String(localized: "Settings › System", comment: "Where on the Mac: the System page")
         switch await model.read({ api throws(DaemonRequestError) in try await api.systemChecks() }) {
         case .loaded(let checks):
             doctor = .loaded(QuickDoctorRun(checks: checks, at: .now))
@@ -406,7 +405,7 @@ struct MacPage: View {
             doctor = .failed(failure)
             if announce {
                 toast = ToastMessage(
-                    id: UUID(), text: failureWords(failure, macPlace: systemPlace),
+                    id: UUID(), text: failureWords(failure),
                     systemImage: "exclamationmark.triangle", actionTitle: nil)
             }
         case .loading:
@@ -487,8 +486,8 @@ struct NotificationsPage: View {
                     .buttonStyle(SecondaryButtonStyle())
                 }
             }
-            if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › General", comment: "Where on the Mac: the General page"), retry: nil) }
-            LoadedPage(state: state, macPlace: String(localized: "Settings › General", comment: "Where on the Mac: the General page"), retry: { Task { await load() } }) { settings in
+            if let problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: state, retry: { Task { await load() } }) { settings in
                 GroupedSection(
                     header: String(localized: "Tell me when", comment: "Notifications section: the kinds of push"),
                     footer: String(localized: "Your Mac remembers which task notifications to send to this phone.", comment: "Notifications footer: these preferences belong to this phone")

@@ -773,7 +773,7 @@ private struct McpStarterSheet: View {
                     }
                 }
                 if let failure {
-                    Text(failureWords(failure, macPlace: title)).foregroundStyle(Tone.text)
+                    Text(failureWords(failure)).foregroundStyle(Tone.text)
                 }
             }
             .disabled(loading)

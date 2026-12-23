@@ -90,9 +90,9 @@ struct WatcherFormSheet: View {
                     ? String(localized: "New watcher", comment: "Title of the new watcher sheet")
                     : String(localized: "Watcher", comment: "Standing orders: the kind of a watcher")
             ) {
-                if let problem { FailureBanner(failure: problem, macPlace: activityMacPlace, retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 if let optionsProblem {
-                    FailureBanner(failure: optionsProblem, macPlace: activityMacPlace) { Task { await loadOptions() } }
+                    FailureBanner(failure: optionsProblem) { Task { await loadOptions() } }
                         .disabled(readingOptions)
                 }
                 GroupedSection(header: String(localized: "Name", comment: "Schedule edit: the name"), footer: nil) {

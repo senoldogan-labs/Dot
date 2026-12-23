@@ -152,7 +152,7 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(contacts.waitForExistence(timeout: 5))
         XCTAssertTrue(contacts.label.hasPrefix("Contacts, Connect,"), contacts.label)
         row("Mail").tap()
-        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Settings › Connect apps")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Dot Pair")).firstMatch.waitForExistence(timeout: 5))
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "access"
         shot.lifetime = .keepAlways

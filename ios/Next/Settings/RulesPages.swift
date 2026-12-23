@@ -42,12 +42,10 @@ struct RulesPage: View {
     @State private var confirmingJudgeOff: Bool = false
     @State private var busy: Bool = false
 
-    private var macPlace: String { String(localized: "Settings › Rules", comment: "Where on the Mac: the Rules page") }
-
     var body: some View {
         SettingsScroll(title: String(localized: "Rules", comment: "Settings row: what Dot may do without asking")) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { picture in
+            if let problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: state, retry: { Task { await load() } }) { picture in
                 let free: Bool = picture.free?.free ?? false
                 GroupedSection(
                     header: String(localized: "Approval mode", comment: "Rules: the mode tasks start in"),
@@ -83,7 +81,7 @@ struct RulesPage: View {
                     }
                 }
             }
-            SavedRulesSection(macPlace: macPlace)
+            SavedRulesSection()
         }
         .task { await load() }
         .refreshable { await load() }
@@ -100,7 +98,7 @@ struct RulesPage: View {
                 comment: "Rules: what stops happening when the extra checker goes off"))
         }
         .sheet(isPresented: $confirmingFree) {
-            FreeModeSheet(macPlace: macPlace) { free in
+            FreeModeSheet() { free in
                 problem = nil
                 show(free)
             }
@@ -114,7 +112,7 @@ struct RulesPage: View {
             GroupedSection(
                 header: String(localized: "Safety", comment: "Rules section: the sandbox of Dot's commands and the extra checker"),
                 footer: String(
-                    localized: "Switch the safe box on here; switching it off is done on your Mac, so a lost phone cannot loosen it. The extra checker switches on and off here.",
+                    localized: "Switch the safe box on here; switching it off is done in config.toml ([shell] sandbox) on your Mac, so a lost phone cannot loosen it. The extra checker switches on and off here.",
                     comment: "Rules: the safe box goes off only on the Mac, the extra checker both ways here")
             ) {
                 if let sandbox = picture.sandbox {

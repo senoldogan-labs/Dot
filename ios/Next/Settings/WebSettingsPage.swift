@@ -89,7 +89,7 @@ struct WebSettingsPage: View {
         } catch {
             proven = false
             loading = false
-            problem = failureWords(settingsFailure(error), macPlace: target.title)
+            problem = failureWords(settingsFailure(error))
         }
     }
 }

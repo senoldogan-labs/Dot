@@ -41,13 +41,12 @@ struct MemoryPage: View {
     @State private var editingAbout: MemoryNote?
     @State private var forgetting: MemoryNote?
 
-    private var macPlace: String { String(localized: "Settings › Memory", comment: "Where on the Mac: the Memory page") }
     private let pageSize: Int = 30
     @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
 
     var body: some View {
         SettingsScroll(title: String(localized: "Memory", comment: "Settings row")) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             if let notice {
                 Text(notice).textRole(.footnote).foregroundStyle(Tone.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Space.groupedGutter)
             }
@@ -66,7 +65,7 @@ struct MemoryPage: View {
                 .padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row)
             }
             if let hits {
-                LoadedPage(state: hits, macPlace: macPlace, retry: { Task { await search() } }) { found in
+                LoadedPage(state: hits, retry: { Task { await search() } }) { found in
                     if found.isEmpty {
                         SearchEmptyState(query: query)
                     } else {
@@ -76,7 +75,7 @@ struct MemoryPage: View {
                     }
                 }
             } else {
-                LoadedPage(state: notes, macPlace: macPlace, retry: { Task { await loadNotes(count: pageSize) } }) { state in
+                LoadedPage(state: notes, retry: { Task { await loadNotes(count: pageSize) } }) { state in
                     if state.items.isEmpty {
                         EmptyState(
                             title: String(localized: "Nothing remembered yet", comment: "Memory: no notes"), systemImage: "brain",
@@ -111,9 +110,9 @@ struct MemoryPage: View {
                     forget: { note in forgetting = note })
             // A Mac older than item 2297 has no notes about you to show; the rest of the page is there.
             case .failed(.daemonTooOld), .loading: EmptyView()
-            case .failed(let failure): FailureBanner(failure: failure, macPlace: macPlace, retry: { Task { await loadAbout() } })
+            case .failed(let failure): FailureBanner(failure: failure, retry: { Task { await loadAbout() } })
             }
-            LoadedPage(state: proposals, macPlace: macPlace, retry: { Task { await load() } }) { list in
+            LoadedPage(state: proposals, retry: { Task { await load() } }) { list in
                 GroupedSection(
                     header: String(localized: "Proposed changes", comment: "Memory: runs' rewrites of the owner's notes"),
                     footer: list.isEmpty
@@ -127,7 +126,7 @@ struct MemoryPage: View {
             case .loaded(let state):
                 embeddingsSection(state)
             case .failed(.daemonTooOld), .loading: EmptyView()
-            case .failed(let failure): FailureBanner(failure: failure, macPlace: macPlace, retry: { Task { await loadEmbeddings() } })
+            case .failed(let failure): FailureBanner(failure: failure, retry: { Task { await loadEmbeddings() } })
             }
             GroupedSection(header: nil, footer: String(localized: "A forgotten note waits here for a while, and can be brought back.", comment: "Memory: what the trash is")) {
                 NavigationLink(value: SettingsPage.memoryTrash) {
@@ -175,7 +174,7 @@ struct MemoryPage: View {
                 save: { note in Task { await saveWaiting(note) } },
                 dismiss: { note in Task { await dismissWaiting(note) } })
         case .loaded, .loading, .failed(.daemonTooOld): EmptyView()
-        case .failed(let failure): FailureBanner(failure: failure, macPlace: macPlace, retry: { Task { await loadWaiting() } })
+        case .failed(let failure): FailureBanner(failure: failure, retry: { Task { await loadWaiting() } })
         }
     }
 
@@ -445,7 +444,7 @@ struct MemoryNoteSheet: View {
     var body: some View {
         NavigationStack {
             SettingsScroll(title: editing ? String(localized: "Edit note", comment: "Memory: the edit's title") : String(localized: "Note", comment: "Memory: an open note's title")) {
-                if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › Memory", comment: "Where on the Mac: the Memory page"), retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 if editing {
                     GroupedSection(header: String(localized: "Note", comment: "Memory: an open note's title"), footer: nil) {
                         TextField(String(localized: "Note", comment: "Memory: an open note's title"), text: $content, axis: .vertical).lineLimit(3...14).textRole(.body).padding(Space.groupedGutter)
@@ -534,7 +533,7 @@ struct MemoryNewNoteSheet: View {
     var body: some View {
         NavigationStack {
             SettingsScroll(title: String(localized: "New note", comment: "Memory: adds a note")) {
-                if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › Memory", comment: "Where on the Mac: the Memory page"), retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 GroupedSection(header: String(localized: "Note", comment: "Memory: an open note's title"), footer: nil) {
                     TextField(String(localized: "What should Dot remember?", comment: "Memory: the new note's field"), text: $content, axis: .vertical)
                         .lineLimit(3...14).textRole(.body).padding(Space.groupedGutter)
@@ -576,12 +575,10 @@ struct MemoryTrashPage: View {
     @State private var problem: SettingsFailure?
     @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
 
-    private var macPlace: String { String(localized: "Settings › Memory", comment: "Where on the Mac: the Memory page") }
-
     var body: some View {
         SettingsScroll(title: String(localized: "Trash", comment: "Memory: the notes that were forgotten")) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
-            LoadedPage(state: trash, macPlace: macPlace, retry: { Task { await load() } }) { view in
+            if let problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: trash, retry: { Task { await load() } }) { view in
                 if view.items.isEmpty {
                     EmptyState(
                         title: String(localized: "The trash is empty", comment: "Memory: no forgotten notes"), systemImage: "trash",
@@ -650,7 +647,7 @@ struct TrashedNoteSheet: View {
     var body: some View {
         NavigationStack {
             SettingsScroll(title: String(localized: "Note", comment: "Memory: an open note's title")) {
-                if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › Memory", comment: "Where on the Mac: the Memory page"), retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 GroupedSection(
                     header: nil,
                     footer: String(localized: "Deleted for good \(Date(timeIntervalSince1970: item.purgedAt).formatted(.relative(presentation: .named).locale(locale))).", comment: "Memory trash: when the note goes for good")

@@ -58,7 +58,7 @@ struct NeedBox: View {
         // modifiers reach every child).
         VStack(alignment: .leading, spacing: Space.groupedGutter) {
             box
-            if let problem { FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             if let found { results(found) }
         }
         .sheet(item: $asking, onDismiss: presentAnswered) { ask in

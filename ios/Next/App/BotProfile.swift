@@ -75,8 +75,8 @@ struct BotProfile: View {
     var body: some View {
         SettingsScroll(title: "") {
             if let bot {
-                if let problem { FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: nil) }
-                if let recordProblem { FailureBanner(failure: recordProblem, macPlace: agentsOnTheMac, retry: { Task { await loadRecord() } }) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
+                if let recordProblem { FailureBanner(failure: recordProblem, retry: { Task { await loadRecord() } }) }
                 ProfileLayout(
                     name: bot.record.name, line: profileLine(bot), edit: bot.isDot ? nil : { editing = true },
                     chats: bot.chats.map(\.summary),
@@ -393,7 +393,7 @@ struct BotEditPage: View {
     var body: some View {
         SettingsScroll(title: String(localized: "Edit bot", comment: "Bot edit page title")) {
             if let bot {
-                if let problem { FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 BotFace(id: bot.id, look: look, size: 96).frame(maxWidth: .infinity).padding(.vertical, Space.s)
                 GroupedSection(header: String(localized: "Name", comment: "Rename alert: the field of the chat's new name"), footer: nil) {
                     TextField(String(localized: "Name", comment: "Rename alert: the field of the chat's new name"), text: $name)

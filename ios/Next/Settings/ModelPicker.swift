@@ -50,7 +50,6 @@ struct ModelPick: Identifiable {
     /// model.
     let none: String?
     /// Where the same choice stands on the Mac, for a refused save.
-    let macPlace: String
     let save: @MainActor (String, String?) async -> SettingsFailure?
 }
 
@@ -74,7 +73,7 @@ struct ModelPickerSheet: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Space.xl) {
-                    if let problem { FailureBanner(failure: problem, macPlace: pick.macPlace, retry: nil) }
+                    if let problem { FailureBanner(failure: problem, retry: nil) }
                     ModelCatalog(
                         providers: pick.candidates, use: .tools, defaultRef: defaultRef.isEmpty ? nil : defaultRef, chosenRef: chosen.isEmpty ? nil : chosen,
                         query: query, filter: filter, managesHidden: false, marks: $marks, pick: { option in choose(option) }, problem: nil, retry: {}

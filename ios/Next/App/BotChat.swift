@@ -285,14 +285,14 @@ private struct BotChatContent: View {
                     }
                     .safeAreaInset(edge: .top) {
                         if let problem {
-                            FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: nil)
+                            FailureBanner(failure: problem, retry: nil)
                                 .padding(.horizontal, Space.gutter)
                         }
                     }
             } else if let failure = model.agentsProblem {
                 // The list could not be read (a bot made a moment ago is not in the stale one): not a deleted bot.
                 VStack {
-                    FailureBanner(failure: failure, macPlace: agentsOnTheMac, retry: { Task { await model.loadAgents() } })
+                    FailureBanner(failure: failure, retry: { Task { await model.loadAgents() } })
                         .padding(.horizontal, Space.gutter)
                     Spacer()
                 }

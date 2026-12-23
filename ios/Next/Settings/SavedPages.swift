@@ -88,12 +88,12 @@ struct SavedPage: View {
     @State private var write = SavedWrite()
     @State private var problem: SettingsFailure?
 
-    private var macPlace: String { String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat; also where on the Mac") }
+    private var title: String { String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat") }
 
     var body: some View {
         VStack(spacing: 0) {
             if let problem {
-                FailureBanner(failure: problem, macPlace: macPlace, retry: nil)
+                FailureBanner(failure: problem, retry: nil)
                     .padding(Space.groupedGutter)
             }
             switch state {
@@ -103,7 +103,7 @@ struct SavedPage: View {
                 }
             case .failed(let failure):
                 feedback {
-                    FailureBanner(failure: failure, macPlace: macPlace, retry: { Task { await load() } })
+                    FailureBanner(failure: failure, retry: { Task { await load() } })
                 }
             case .loaded(let outputs):
                 if !outputs.isEmpty {
@@ -121,7 +121,7 @@ struct SavedPage: View {
         }
         .scrollEdgeEffectStyle(.hard, for: .top)
         .background(Tone.ground)
-        .navigationTitle(macPlace)
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: Binding(get: { search }, set: { text in
             // What was found last stays until the new answer is here (item 3919); a failure gives way to the wait.
@@ -269,7 +269,7 @@ struct SavedViewerPage: View {
     @State private var restoring: Bool = false
     @State private var note: SavedNote?
 
-    private var macPlace: String { String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat; also where on the Mac") }
+    private var title: String { String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat") }
 
     var body: some View {
         Group {
@@ -277,13 +277,13 @@ struct SavedViewerPage: View {
             case .loading:
                 LoadingState(message: String(localized: "Reading your Mac…", comment: "Settings: a page waits for its first read"))
             case .failed(let failure):
-                ScrollView { FailureBanner(failure: failure, macPlace: macPlace, retry: { Task { await load() } }).padding(Space.gutter) }
+                ScrollView { FailureBanner(failure: failure, retry: { Task { await load() } }).padding(Space.gutter) }
             case .loaded(let detail):
                 if detail.output.kind == "page" { viewer(detail) } else { savedFile(detail.output) }
             }
         }
         .background(Tone.ground)
-        .navigationTitle(state.value?.output.title ?? macPlace)
+        .navigationTitle(state.value?.output.title ?? title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
     }
@@ -355,7 +355,7 @@ struct SavedViewerPage: View {
         switch note {
         case .restored(let number): String(localized: "Restored as revision \(number)", comment: "Saved: after a restore; the argument is the new current revision")
         case .changedMeanwhile: String(localized: "This page changed since you opened it, so nothing was restored. It is shown as it is now; pick the revision again.", comment: "Saved: a restore was refused because the page changed meanwhile (409)")
-        case .failed(let failure): failureWords(failure, macPlace: macPlace)
+        case .failed(let failure): failureWords(failure)
         }
     }
 

@@ -51,7 +51,7 @@ func rowTime(_ seconds: Double, now: Date) -> String {
 func freshnessLine(freshness: Freshness, transport: Transport, savedAt: Double?, workingAt: Double?, now: Date) -> String? {
     switch freshness {
     case .live: return nil
-    case .deleted: return String(localized: "This chat was deleted", comment: "Chat subtitle: the chat was deleted on the Mac or the web")
+    case .deleted: return String(localized: "This chat was deleted", comment: "Chat subtitle: the chat was deleted")
     case .empty, .cached, .syncing:
         switch transport {
         case .offline:
@@ -125,7 +125,7 @@ func homeLinkLine(transport: Transport, visibleLink: LinkLine?, lastContact: Dou
     }
     guard let link else { return HomeLinkLine(words: nil, bannerShows: false) }
     let words: String = link.words + ". " + String(
-        localized: "Saved chats open, and what you write waits here. Check that your Mac is awake and Dot is open.",
+        localized: "Saved chats open, and what you write waits here. Check that your Mac is awake and Dot is running.",
         comment: "Home, while the Mac is unreachable: what still works and the one next step, after the unreachable words")
     return HomeLinkLine(words: words, bannerShows: false)
 }
@@ -605,7 +605,7 @@ struct ChatListView: View {
             } else {
                 failure = .unreachable
             }
-            toast = ToastMessage(id: UUID(), text: failureWords(failure, macPlace: String(localized: "Chats", comment: "Title of the chat list")), systemImage: "exclamationmark.triangle", actionTitle: nil)
+            toast = ToastMessage(id: UUID(), text: failureWords(failure), systemImage: "exclamationmark.triangle", actionTitle: nil)
         }
     }
 
@@ -1189,7 +1189,7 @@ struct BotNewChat: View {
         VStack(spacing: 0) {
             // The bot was made, but its first meeting did not start: why, so that a first message is the owner's informed next step.
             if let problem = model.welcomeProblems[botId] {
-                FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: nil)
+                FailureBanner(failure: problem, retry: nil)
                     .padding(.horizontal, Space.gutter)
             }
             Spacer(minLength: 0)

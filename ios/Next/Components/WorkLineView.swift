@@ -445,7 +445,7 @@ struct EndWaitButton: View {
         switch await model.write({ api throws(DaemonRequestError) in try await api.endWait(run: run) }) {
         case .success: failure = nil
         case .failure(let box):
-            failure = failureWords(box.failure, macPlace: String(localized: "the chat on the Mac", comment: "Where on the Mac: the chat whose wait is ended"))
+            failure = failureWords(box.failure)
         }
     }
 }

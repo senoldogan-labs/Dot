@@ -70,14 +70,13 @@ struct InstalledPluginsPage: View {
     @State private var query: String = ""
     @State private var searching: Bool = false
     @FocusState private var searchFocused: Bool
-    private var macPlace: String { String(localized: "Settings › Plugins", comment: "Where on the Mac: installed plugins") }
     init(startsOn: GalleryFilter) { _filter = State(initialValue: startsOn) }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.groupedGutter) {
-                if let problem = store.problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
+                if let problem = store.problem { FailureBanner(failure: problem, retry: nil) }
                 if searching { searchField }
-                LoadedPage(state: store.state, macPlace: macPlace, retry: { Task { await store.load(model) } }) { gallery in
+                LoadedPage(state: store.state, retry: { Task { await store.load(model) } }) { gallery in
                     galleryList(gallery)
                 }
             }

@@ -17,8 +17,8 @@ struct ProfilePage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Profile", comment: "Settings: the owner’s profile page")) {
-            if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › General", comment: "Where on the Mac: the General page"), retry: nil) }
-            LoadedPage(state: assistant, macPlace: String(localized: "Settings › General", comment: "Where on the Mac: the General page"), retry: { Task { await load() } }) { _ in
+            if let problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: assistant, retry: { Task { await load() } }) { _ in
                 GroupedSection(
                     header: String(localized: "Names", comment: "Profile section: Dot's and the owner's names"),
                     footer: String(localized: "Dot uses these names in chats, on the Mac and in messages it sends for you.", comment: "Profile: footer under the names")
@@ -171,7 +171,7 @@ struct GeneralPage: View {
                 }
             }
             if let developerProblem {
-                FailureBanner(failure: developerProblem, macPlace: String(localized: "Settings › General", comment: "Where on the Mac: the General page"), retry: nil)
+                FailureBanner(failure: developerProblem, retry: nil)
             }
             GroupedSection(header: String(localized: "Advanced", comment: "General section: developer mode (item 3020)"), footer: nil) {
                 ToggleRow(
@@ -179,7 +179,7 @@ struct GeneralPage: View {
                     description: nil,
                     isOn: Binding(get: { model.developerMode }, set: { on in switchDeveloperMode(on) }),
                     footnote: String(
-                        localized: "Shows the technical controls too: health and version details, Problems, Diagnostics, Speed, a task's cost and model, and a chat's mode, goal mode, plan first, reasoning and fast mode. Kept on your Mac, for the web and this iPhone alike.",
+                        localized: "Shows the technical controls too: health and version details, Problems, Diagnostics, Speed, a task's cost and model, and a chat's mode, goal mode, plan first, reasoning and fast mode. Kept on your Mac.",
                         comment: "General: what developer mode shows (item 3020)"))
                     .disabled(switchingDeveloper)
                     .accessibilityIdentifier("general.developerMode")
@@ -725,8 +725,8 @@ struct ChatSettingsPage: View {
                         comment: "Description of the Show the day in a new chat switch (item 3553)"))
                 .accessibilityIdentifier("settings.showHomeDay")
             }
-            if let problem = reactions.problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
-            LoadedPage(state: reactions.state, macPlace: macPlace, retry: { reactions.load(model) }) { config in
+            if let problem = reactions.problem { FailureBanner(failure: problem, retry: nil) }
+            LoadedPage(state: reactions.state, retry: { reactions.load(model) }) { config in
                 GroupedSection(
                     header: String(localized: "Reactions", comment: "Chat settings section: what reactions do"),
                     footer: String(localized: "These choices apply after a task ends. Turn on follow-ups to change them; when off, reactions are kept as feedback. ✋ can still hold an active task, and 📌 keeps a note.", comment: "Chat settings: when reaction choices apply and why they can be disabled")
@@ -748,10 +748,6 @@ struct ChatSettingsPage: View {
         }
         .task { reactions.load(model) }
         .onDisappear { reactions.closed() }
-    }
-
-    private var macPlace: String {
-        String(localized: "Settings › General › Reactions", comment: "Where on the Mac: the reactions settings")
     }
 }
 

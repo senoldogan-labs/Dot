@@ -80,16 +80,14 @@ struct VaultPage: View {
     @State private var problem: SettingsFailure?
     @State private var notice: String?
 
-    private var macPlace: String { String(localized: "Settings › Vault", comment: "Where on the Mac: the Vault page") }
-
     var body: some View {
         SettingsScroll(title: String(localized: "Vault", comment: "Settings row: Dot's logins, cards and contact details")) {
-            if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             if let notice {
                 Text(notice).textRole(.footnote).foregroundStyle(Tone.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Space.groupedGutter)
                     .accessibilityIdentifier("vault.notice")
             }
-            LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { listing in
+            LoadedPage(state: state, retry: { Task { await load() } }) { listing in
                 if listing.items.isEmpty {
                     EmptyState(
                         title: String(localized: "Nothing saved yet", comment: "Vault: no item"), systemImage: "lock",
@@ -116,7 +114,7 @@ struct VaultPage: View {
                     }
                     Text(
                         String(
-                            localized: "Dot never sees a password, a saved card's number, its expiry or its security code. What you type here is kept in your Mac's Keychain and is never shown on this phone; to read a saved one, or to import from a CSV file, open the Vault on your Mac.",
+                            localized: "Dot never sees a password, a saved card's number, its expiry or its security code. What you type here is kept in your Mac's Keychain and is never shown on this phone; to read a saved password, or to import passwords from a CSV file, open Dot Pair on your Mac, under Set up on this Mac.",
                             comment: "Vault: the footnote under the list")
                     )
                     .textRole(.footnote).foregroundStyle(Tone.tertiary).padding(.horizontal, Space.groupedGutter)
@@ -353,7 +351,7 @@ private struct VaultFormFrame<Fields: View>: View {
     var body: some View {
         NavigationStack {
             SettingsScroll(title: title) {
-                if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › Vault", comment: "Where on the Mac: the Vault page"), retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
                 fields()
                 if let existing {
                     GroupedSection(header: nil, footer: nil) {

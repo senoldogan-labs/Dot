@@ -17,9 +17,9 @@ struct PaymentPasskeysSection: View {
         VStack(alignment: .leading, spacing: 0) {
             if let keys, !keys.passkeys.isEmpty {
                 GroupedSection(
-                    header: String(localized: "Passkeys for payments", comment: "This Mac section: the web UI's passkeys that approve payments"),
+                    header: String(localized: "Passkeys for payments", comment: "This Mac section: the passkeys that approve payments"),
                     footer: String(
-                        localized: "A passkey approves payments in the web UI once you confirm it here with Face ID. Confirm only one you made yourself.",
+                        localized: "A passkey approves payments once you confirm it here with Face ID. Confirm only one you made yourself.",
                         comment: "This Mac: footer under the passkeys")
                 ) {
                     ForEach(keys.passkeys) { passkey in
@@ -44,7 +44,7 @@ struct PaymentPasskeysSection: View {
                     }
                 }
                 if let faceProblem { Text(faceProblem).font(.footnote).foregroundStyle(Tone.secondary) }
-                if let problem { FailureBanner(failure: problem, macPlace: "", retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
             }
         }
         .task { await load() }
@@ -65,7 +65,7 @@ struct PaymentPasskeysSection: View {
         do throws(PaymentFaceError) {
             signature = try PaymentFace.sign(
                 passkeyMessage(passkey: passkey.id),
-                reason: String(localized: "Let this passkey approve payments in the web UI.", comment: "Face ID prompt: why confirming a passkey asks"))
+                reason: String(localized: "Let this passkey approve payments.", comment: "Face ID prompt: why confirming a passkey asks"))
         } catch {
             faceProblem = String(localized: "Face ID is needed to confirm it; the passcode is not taken here.", comment: "This Mac: Face ID failed or is off")
             return
@@ -110,7 +110,7 @@ struct PendingPaymentKeysSection: View {
                         .disabled(busy)
                     }
                 }
-                if let problem { FailureBanner(failure: problem, macPlace: "", retry: nil) }
+                if let problem { FailureBanner(failure: problem, retry: nil) }
             }
         }
         .task { await load() }
