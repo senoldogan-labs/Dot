@@ -737,9 +737,10 @@ struct FindBar: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: Space.s) {
+        HStack(spacing: Space.xs) {
             HStack(spacing: Space.xs) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Tone.secondary)
+                // The words, how many hold them and the cross share a narrow field: the glass leaves for them.
+                if words.isEmpty { Image(systemName: "magnifyingglass").foregroundStyle(Tone.secondary) }
                 TextField(String(localized: "Find in chat", comment: "Bot chat menu: searches the open chat"), text: $words)
                     .textRole(.body)
                     .focused($focused)
@@ -749,16 +750,27 @@ struct FindBar: View {
                 if !words.isEmpty {
                     Text(count == 0 ? String(localized: "None", comment: "Find in chat: no block holds the words") : String(localized: "\(index + 1) of \(count)", comment: "Find in chat: which find is shown of how many"))
                         .textRole(.label).foregroundStyle(Tone.secondary).tabularNumbers()
+                    Button {
+                        words = ""
+                        focused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Tone.tertiary).frame(minWidth: Metric.hit, minHeight: Metric.hit).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(String(localized: "Clear the search", comment: "VoiceOver: empties the model search"))
+                    .accessibilityIdentifier("find.clear")
                 }
             }
-            .padding(.horizontal, Space.m)
+            .padding(.leading, Space.m)
+            .padding(.trailing, words.isEmpty ? Space.m : 0)
             .frame(minHeight: Metric.hit)
             .interactiveGlass(in: Capsule())
-            Button { step(-1) } label: { AppLabel(String(localized: "Previous", comment: "Find in chat: the find before"), systemImage: "chevron.up", textStyle: .footnote) }
-                .labelStyle(.iconOnly).disabled(count == 0)
-            Button { step(1) } label: { AppLabel(String(localized: "Next", comment: "Find in chat: the find after"), systemImage: "chevron.down", textStyle: .footnote) }
-                .labelStyle(.iconOnly).disabled(count == 0)
-            Button(String(localized: "Done", comment: "Find in chat: closes the bar"), action: close).fontWeight(.medium)
+            HStack(spacing: 0) {
+                Button { step(-1) } label: { AppLabel(String(localized: "Previous", comment: "Find in chat: the find before"), systemImage: "chevron.up", textStyle: .footnote).frame(minWidth: Metric.hit, minHeight: Metric.hit).contentShape(Rectangle()) }
+                    .labelStyle(.iconOnly).disabled(count == 0)
+                Button { step(1) } label: { AppLabel(String(localized: "Next", comment: "Find in chat: the find after"), systemImage: "chevron.down", textStyle: .footnote).frame(minWidth: Metric.hit, minHeight: Metric.hit).contentShape(Rectangle()) }
+                    .labelStyle(.iconOnly).disabled(count == 0)
+                Button(action: close) { Text(String(localized: "Done", comment: "Find in chat: closes the bar")).fontWeight(.medium).frame(minWidth: Metric.hit, minHeight: Metric.hit).contentShape(Rectangle()) }
+            }
         }
         .foregroundStyle(Tone.text)
         .padding(.horizontal, Space.gutter)

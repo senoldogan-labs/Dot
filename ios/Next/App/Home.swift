@@ -729,6 +729,8 @@ struct HomeList: View {
     @State private var query: String = ""
     @State private var hits: Loadable<[ChatHit]> = .loaded([])
     @State private var files: Loadable<[FileHit]> = .loaded([])
+    /// The words the Mac was last asked for (item 3674): it is asked once the typing pauses.
+    @State private var asked: String = ""
     /// The chip the search shows (All, Messages, Bots, Files); All again each time the search opens.
     @State private var scope: SearchScope = .all
     @State private var deleting: Bot?
@@ -753,10 +755,11 @@ struct HomeList: View {
                         .padding(.horizontal, Space.gutter)
                 }
                 if searching, !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    let words: String = query.trimmingCharacters(in: .whitespaces)
                     let found: HomeFinds = homeFinds(query, bots: bots, groups: model.groups, hits: hits.value ?? [], files: files.value ?? [])
                     HomeResults(
                         finds: scopedFinds(found, scope: scope), seeAll: scope == .all ? cutShort(found) : [], scope: scope,
-                        query: query.trimmingCharacters(in: .whitespaces), hits: hits, files: files,
+                        query: words, unasked: words != asked, hits: hits, files: files,
                         bots: bots, groups: model.groups, muted: model.mutedBots, open: open, pick: { scope = $0 })
                 } else {
                     list
@@ -817,17 +820,24 @@ struct HomeList: View {
         .task(id: query) {
             let words: String = query.trimmingCharacters(in: .whitespaces)
             guard !words.isEmpty else {
+                asked = ""
                 hits = .loaded([])
                 files = .loaded([])
                 return
             }
             do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            asked = words
             hits = .loading
             files = .loading
             async let said: Loadable<[ChatHit]> = model.searchChats(words)
             async let named: Loadable<[FileHit]> = model.searchFiles(words)
-            hits = await said
-            files = await named
+            // Left for other words, the read ends as a failure that is nobody's.
+            let messages: Loadable<[ChatHit]> = await said
+            guard !Task.isCancelled else { return }
+            hits = messages
+            let found: Loadable<[FileHit]> = await named
+            guard !Task.isCancelled else { return }
+            files = found
         }
         .confirmationDialog(
             String(localized: "Delete \(deleting?.record.name ?? "")?", comment: "Confirmation of deleting a bot; the argument is its name"),
@@ -1269,11 +1279,11 @@ struct HomeList: View {
                 .focused($searchFocused)
                 .submitLabel(.search)
                 .accessibilityIdentifier("home.search")
-            Button(action: closeSearch) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark.circle.fill", textStyle: .body) }
+            Button(action: closeSearch) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark.circle.fill", textStyle: .body).frame(minWidth: Metric.hit, minHeight: Metric.hit).contentShape(Rectangle()) }
             .labelStyle(.iconOnly)
             .foregroundStyle(Tone.tertiary)
         }
-        .padding(.horizontal, Space.m)
+        .padding(.leading, Space.m)
         .frame(height: 48)
         .interactiveGlass(in: Capsule())
         .padding(.horizontal, Space.gutter)
@@ -1628,6 +1638,8 @@ struct HomeResults: View {
     let scope: SearchScope
     /// The search's words, which Find in chat opens with.
     let query: String
+    /// The Mac was not asked for these words yet: what `hits` and `files` hold answers other words.
+    let unasked: Bool
     let hits: Loadable<[ChatHit]>
     let files: Loadable<[FileHit]>
     let bots: [Bot]
@@ -1721,22 +1733,32 @@ struct HomeResults: View {
                     }
                 }
             }
-            if case .failed(let failure) = hits, scope != .bots, scope != .files {
+            if let failure = messagesFailure {
                 problem(String(
                     localized: "Messages could not be searched: \(failureWords(failure, macPlace: ""))",
                     comment: "Home search: the Mac's search of messages failed; the argument is why"))
             }
-            if case .failed(let failure) = files, scope == .all || scope == .files {
+            if let failure = filesFailure {
                 problem(String(
                     localized: "Files could not be searched: \(failureWords(failure, macPlace: ""))",
                     comment: "Home search: the Mac's search of files failed; the argument is why"))
             }
-            if loading {
-                ProgressView().frame(maxWidth: .infinity).padding(Space.l)
-            } else if finds.isEmpty {
+            switch searchFoot(found: !finds.isEmpty, searching: loading, failed: messagesFailure != nil || filesFailure != nil) {
+            case .searching:
+                HStack(spacing: Space.xs) {
+                    ProgressView()
+                    Text(String(localized: "Searching…", comment: "Home search: the Mac is asked for the messages and files that hold the words"))
+                        .textRole(.body).foregroundStyle(Tone.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(Space.l)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("search.searching")
+            case .nothing:
                 Text(String(localized: "Nothing found", comment: "Home search: no bot, chat, message or file under the chosen chip holds the words"))
                     .textRole(.body).foregroundStyle(Tone.secondary).frame(maxWidth: .infinity).padding(Space.xl)
                     .accessibilityIdentifier("search.nothing")
+            case .none: EmptyView()
             }
         }
         .padding(.vertical, Space.s)
@@ -1746,10 +1768,21 @@ struct HomeResults: View {
     private var loading: Bool {
         switch scope {
         case .bots: false
-        case .messages: isLoading(hits)
-        case .files: isLoading(files)
-        case .all: isLoading(hits) || isLoading(files)
+        case .messages: unasked || isLoading(hits)
+        case .files: unasked || isLoading(files)
+        case .all: unasked || isLoading(hits) || isLoading(files)
         }
+    }
+
+    /// Why the messages could not be searched, under the chips that show them.
+    private var messagesFailure: SettingsFailure? {
+        guard !unasked, scope == .all || scope == .messages, case .failed(let failure) = hits else { return nil }
+        return failure
+    }
+
+    private var filesFailure: SettingsFailure? {
+        guard !unasked, scope == .all || scope == .files, case .failed(let failure) = files else { return nil }
+        return failure
     }
 
     private func isLoading<Value: Sendable>(_ state: Loadable<Value>) -> Bool {
@@ -1794,6 +1827,16 @@ struct HomeResults: View {
     private func title(of thread: String) -> String {
         (bots.flatMap(\.chats) + groups.flatMap(\.chats)).first { $0.summary.id == thread }?.summary.title ?? ""
     }
+}
+
+/// What stands under the finds of the home search.
+enum SearchFoot { case searching, nothing, none }
+
+/// The foot of the finds (pure, item 3674): "Nothing found" is said once the Mac answered for these words, and never
+/// beside a search that failed, which found nothing because it did not look.
+func searchFoot(found: Bool, searching: Bool, failed: Bool) -> SearchFoot {
+    if searching { return .searching }
+    return found || failed ? .none : .nothing
 }
 
 /// A search snippet's words without the daemon's marks (`[...]`), for VoiceOver.

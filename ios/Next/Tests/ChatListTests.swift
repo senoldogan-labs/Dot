@@ -378,4 +378,12 @@ final class ChatListTests: XCTestCase {
         XCTAssertFalse(showsFirstSteps(view(fresh: false, done: []), hidden: false), "not fresh")
         XCTAssertFalse(showsFirstSteps(view(fresh: true, done: ["name", "phone", "chat"]), hidden: false), "all done")
     }
+
+    func testNothingFoundIsSaidOnlyOnceTheMacAnswered() {
+        XCTAssertEqual(searchFoot(found: false, searching: true, failed: false), .searching)
+        XCTAssertEqual(searchFoot(found: true, searching: true, failed: false), .searching)
+        XCTAssertEqual(searchFoot(found: false, searching: false, failed: true), .none, "a failed search did not look")
+        XCTAssertEqual(searchFoot(found: true, searching: false, failed: false), .none)
+        XCTAssertEqual(searchFoot(found: false, searching: false, failed: false), .nothing)
+    }
 }
