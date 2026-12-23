@@ -2102,7 +2102,7 @@ private struct StepsFold: ViewModifier {
         content
             .onChange(of: run) { _, _ in
                 stopping = false
-                if !showsSteps { stepsShown = false }
+                stepsShown = false
             }
             .onChange(of: showsSteps) { _, shows in if !shows { stepsShown = false } }
     }
