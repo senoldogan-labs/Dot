@@ -30,7 +30,11 @@ final class PaletteContrastTests: XCTestCase {
         let inks: Set<String> = Set(pairs.map(\.ink))
         let surfaces: Set<String> = Set(pairs.map(\.surface))
         XCTAssertEqual(
-            inks, ["text", "secondary", "tertiary", "warn", "failure", "live", "glyph", "action", "onAction", "ground"])
+            inks,
+            [
+                "text", "secondary", "tertiary", "warn", "failure", "live", "glyph", "action", "onAction", "ground",
+                "clay", "clay at rest", "blue", "blue at rest", "quiet mark", "quiet mark at rest",
+            ])
         XCTAssertEqual(
             surfaces, ["ground", "card", "nested", "sheet", "glassFallback", "action", "warnFill", "attentionFill", "warn"])
     }

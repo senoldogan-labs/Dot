@@ -196,6 +196,40 @@ extension Palette {
     var attentionFill: RGB { card.mixed(with: warn, share: 0.06) }
 }
 
+/// The two providers whose mark has a colour of its own (item 3568); the others are drawn in the palette's ink.
+enum ProviderBrand: String, CaseIterable, Sendable {
+    case clay
+    case blue
+
+    fileprivate func colour(isDark: Bool) -> RGB {
+        switch self {
+        case .clay: RGB(hex: 0xD97757)
+        case .blue: RGB(hex: isDark ? 0x8AB4F8 : 0x4285F4)
+        }
+    }
+}
+
+extension Palette {
+    /// How much of a mark in the models' rail shows while its provider is not the chosen one.
+    static let restingMark: Double = 0.9
+
+    /// Every surface an ink may stand on.
+    var surfaces: [(name: String, colour: RGB)] {
+        [("ground", ground), ("card", card), ("nested", nested), ("sheet", sheet), ("glassFallback", glassFallback)]
+    }
+
+    /// A provider's mark (item 3697): its brand colour with as little of the ink mixed in as lets it be told from every
+    /// surface at 3:1, also while it rests. So every theme and Increase Contrast have it with no value of their own.
+    func mark(_ brand: ProviderBrand) -> RGB {
+        let own: RGB = brand.colour(isDark: isDark)
+        let shares: [Double] = (0...20).map { Double($0) / 20 }
+        let readable: RGB? = shares.lazy.map { own.mixed(with: text, share: $0) }.first { ink in
+            surfaces.allSatisfy { Contrast.ratio(ink.over($0.colour, alpha: Palette.restingMark), $0.colour) >= ContrastAudit.glyphMinimum }
+        }
+        return readable ?? text
+    }
+}
+
 /// One measured pair: an ink over the surface it may be drawn on.
 struct ContrastPair: Equatable, Sendable {
     let theme: AppTheme
@@ -218,22 +252,24 @@ enum ContrastAudit {
 
     static func pairs(of theme: AppTheme, _ variant: PaletteVariant) -> [ContrastPair] {
         let palette: Palette = Palette.of(theme, variant)
-        let surfaces: [(String, RGB)] = [
-            ("ground", palette.ground), ("card", palette.card), ("nested", palette.nested),
-            ("sheet", palette.sheet), ("glassFallback", palette.glassFallback),
-        ]
         let texts: [(String, RGB)] = [
             ("text", palette.text), ("secondary", palette.secondary), ("tertiary", palette.tertiary),
             ("warn", palette.warn), ("failure", palette.failure), ("live", palette.live),
         ]
         let glyphs: [(String, RGB)] = [("glyph", palette.glyph), ("action", palette.action)]
         var result: [ContrastPair] = []
-        for (surfaceName, surface) in surfaces {
+        for (surfaceName, surface) in palette.surfaces {
             for (inkName, ink) in texts {
                 result.append(pair(theme, variant, inkName, ink, surfaceName, surface, textMinimum))
             }
             for (inkName, ink) in glyphs {
                 result.append(pair(theme, variant, inkName, ink, surfaceName, surface, glyphMinimum))
+            }
+            // The providers' marks (item 3697), at rest too, when a little of the surface shows through them.
+            for (inkName, ink) in ProviderBrand.allCases.map({ ($0.rawValue, palette.mark($0)) }) + [("quiet mark", palette.secondary)] {
+                let resting: RGB = ink.over(surface, alpha: Palette.restingMark)
+                result.append(pair(theme, variant, inkName, ink, surfaceName, surface, glyphMinimum))
+                result.append(pair(theme, variant, "\(inkName) at rest", resting, surfaceName, surface, glyphMinimum))
             }
         }
         result.append(pair(theme, variant, "onAction", palette.onAction, "action", palette.action, textMinimum))
