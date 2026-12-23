@@ -5336,17 +5336,6 @@
         }
       }
     },
-    "Choose a bot": {
-      "comment": "Home: VoiceOver action of the write button, opens the picker of bots",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir bot seç"
-          }
-        }
-      }
-    },
     "Choose a file": {
       "comment": "Ask dock: picks the key file a card of secrets asks for",
       "localizations": {
@@ -7882,13 +7871,13 @@
         }
       }
     },
-    "Dot delegates work to bots. To add one, long-press the write button on Chats and tap New bot.": {
+    "Dot delegates work to bots. To add one, tap the write button on Chats, then New bot.": {
       "comment": "Agents: what agents are for and how to create a bot from the write picker on iPhone (item 3615)",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot işleri botlara devreder. Bir bot eklemek için Sohbetler'de yazma düğmesine uzun basıp Yeni bot'a dokun."
+            "value": "Dot işleri botlara devreder. Bir bot eklemek için Sohbetler'de yazma düğmesine, sonra Yeni bot'a dokun."
           }
         }
       }
@@ -13085,17 +13074,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Günlükler"
-          }
-        }
-      }
-    },
-    "Long press to choose a bot": {
-      "comment": "Home: VoiceOver hint of the write button",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir bot seçmek için uzun bas"
           }
         }
       }
@@ -28992,17 +28970,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mesaj yaz: %@"
-          }
-        }
-      }
-    },
-    "Write to a bot": {
-      "comment": "Title of the picker a long press on Home's write button opens",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir bota yaz"
           }
         }
       }

@@ -14,7 +14,7 @@ _GUIDANCE: tuple[tuple[str, str, str], ...] = (
     (
         "Agents/AgentsHome.swift",
         "New agents are made on your Mac.",
-        "long-press the write button on Chats and tap New bot.",
+        "tap the write button on Chats, then New bot.",
     ),
     ("App/Words.swift", "by you on the Mac or the web", "by you elsewhere"),
     (

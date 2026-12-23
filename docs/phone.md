@@ -353,11 +353,11 @@ check from the simulator with no Google key. The same by hand:
    At the end of a root list, and of a page pushed from Settings (item 3893), the last row clears the visible floating
    bar; a hidden bar reserves no gap. The bar and the write button hide over any chat pushed from a root, a chat opened from Settings' own pages (Agents, a group profile, a schedule's history) included, and come back when the last chat goes (item 3669). On pages pushed from Settings and on a bot's profile, the back button keeps its glass without shading the full width of the page (item 3630).
    Connect apps is a row of Settings (Connections), not a button at the foot of Chats (item 3804). Beside the bar the
-   round write button writes to Dot (item 3573): a tap opens Dot as
-   its row does, and a long press opens a picker of the bots — Dot first, then the others, each with how many of its
+   round write button opens **New chat** (item 3951): **New group chat** and **New bot**,
+   then the bots — Dot first, then the others, each with how many of its
    chats are unread and how many are working — to open a bot's **Main chat** (or its empty chat when it has none) or a
-   **New chat**, the empty chat above it that makes nothing until a message is sent there. At the picker's foot stand
-   **New bot** and **New group chat** (item 3615 slice 2), where the top-right "+" menu stood; there is no "+" on
+   **New chat**, the empty chat above it that makes nothing until a message is sent there. A long press on the button
+   opens Dot at once, as its row does (item 3573). There is no "+" on
    Chats or Tasks, and no Tasks | Chats switch or Settings switch for Tasks — Tasks is the bar's middle root.
    A row opens the chat it describes (item 2840): the unread chat of the bot, or of the group, else its main chat (the chat
    that moved last on a Mac that names none, and an empty chat after Start fresh). The row's last line, its time and its Done
