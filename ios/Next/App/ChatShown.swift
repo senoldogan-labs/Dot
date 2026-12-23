@@ -42,6 +42,14 @@ final class ChatShown {
     private var key: ShownKey?
     private var drawn: ChatDrawn = .empty
     private var decided: (version: Int, asks: [String: String])?
+    private let decisions: RunFacts<(ask: String, status: String)> = RunFacts { event in
+        guard event.kind == "approval_decided", let ask: String = event.data["approval_id"]?.string else { return nil }
+        return (ask, event.data["status"]?.string ?? "")
+    }
+    private let memory: RunFacts<MascotFeed.MemoryCall> = RunFacts { event in
+        guard event.kind == "tool_call", let tool: String = event.data["tool"]?.string, tool == "memory" || tool.hasSuffix("__memory") else { return nil }
+        return MascotFeed.MemoryCall(eventId: event.id, runId: event.runId, action: event.data["args"]?["action"]?.string)
+    }
 
     /// The chat's transcript and blocks for `key`, built only when `key` changed.
     func drawn(of chat: ChatProjection, key next: ShownKey) -> ChatDrawn {
@@ -64,15 +72,17 @@ final class ChatShown {
         }
     }
 
-    /// How each ask of the chat ended, by approval id (its `approval_decided` events), read once per picture.
+    /// The memory calls of `runs`, a run after the other.
+    func memoryCalls(of chat: ChatProjection?, runs: [String]) -> [MascotFeed.MemoryCall] {
+        runs.flatMap { run in chat?.runs[run].map { memory.facts(of: run, in: $0) } ?? [] }
+    }
+
+    /// How each ask of the chat ended, by approval id (its `approval_decided` events). A picture made by a piece of a
+    /// streamed reply reads no stored event again (item 3644).
     func decidedAsks(of chat: ChatProjection?, version: Int) -> [String: String] {
         if let decided, decided.version == version { return decided.asks }
         var asks: [String: String] = [:]
-        for timeline in chat?.runs.values.map({ $0 }) ?? [] {
-            for event in timeline.events where event.kind == "approval_decided" {
-                if let id = event.data["approval_id"]?.string { asks[id] = event.data["status"]?.string ?? "" }
-            }
-        }
+        for decision in decisions.facts(in: chat?.runs ?? [:]) { asks[decision.ask] = decision.status }
         decided = (version, asks)
         return asks
     }
