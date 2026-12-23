@@ -16,7 +16,7 @@ Proven by a real run on the owner's Mac, each with its date and evidence in the 
 watcher checks, the watchers of mail and calendar, Dot's own initiative, helpers
 and teams of agents, the pre-push review, runs on the Claude plan, OpenCode Go, the Anthropic API and Antigravity, shell
 and files, terminal sessions, Dot's Chrome and its vault logins, web search, mail and calendar, memory, the Mac's
-desktop, `code_run`, `watch_video`, notices over iMessage, dollar estimates, and the iPhone's calendar read through Dot
+desktop, `code_run`, `watch_video`, dollar estimates, and the iPhone's calendar read through Dot
 Next.
 
 **Experimental (Deneysel):** every feature whose row in the table below says unproven. The table is the only list:
@@ -27,7 +27,9 @@ run action, the iPhone's location.
 
 **The limit is 30 days** (`.github/workflows/maturity.yml`, daily, never in the gate). A row that lapses is proven again
 (a real run, its date and how) or turned to **unproven** with the date it was last proven: never moved forward without
-a new proof.
+a new proof. `scripts/maturity_proof.py` prints, for each row lapsing within a week, the aggregate counts and newest
+dates since the day after it was last proven, read from the owner's store read-only and with no content read
+(item 3976); the rows are then written from those counts, or turned unproven where a count is none.
 
 How the rows below were seeded (2026-11-25): from the owner's Dot store, read only, since its fresh start on
 2026-10-30: the runs by source and by model and how they ended, the tools' successful calls on real runs, the
@@ -37,26 +39,26 @@ content of a run is copied here, only counts and dates.
 <!-- maturity:start -->
 | Feature | Last proven | How | Known gaps |
 | --- | --- | --- | --- |
-| Chats and tasks | 2026-11-25 | 95 of 118 runs, sent from the web interface of that time, ended done since 2026-10-30 | |
-| Schedules | 2026-11-25 | 83 of 92 firings' runs ended done; 12 schedules fired on 2026-11-24 or 25 | Several of the owner's schedules end failed on their own tasks |
-| Helpers (delegate) | 2026-11-25 | 60 of 76 delegated runs ended done | |
-| Teams of agents | 2026-11-24 | 16 of 16 team runs ended done | |
-| The pre-push code review through Dot | 2026-11-25 | 282 of 315 review runs ended done | |
-| Runs on the Claude plan (`claude_code`) | 2026-11-25 | 360 of 415 runs ended done | |
-| Runs on OpenCode Go | 2026-11-25 | 181 of 210 runs ended done | |
-| Runs on the Anthropic API | 2026-11-24 | 1 of 1 run ended done | One run is thin proof |
-| Runs on Antigravity | 2026-11-22 | 2 of 3 runs ended done | |
-| Shell and files | 2026-11-25 | Thousands of successful `shell`, `read_file`, `edit_file` and `write_file` calls | |
-| Terminal sessions | 2026-11-24 | 98 successful `terminal_open` calls | |
-| Dot's Chrome (browser tools) | 2026-11-25 | 973 successful `browser_act` calls, `browser_open`, `browser_eval`, `browser_upload` | |
-| Logins from Dot's vault into the browser | 2026-11-25 | 19 successful `browser_fill_login` calls | |
-| Web search, fetch and crawl | 2026-11-25 | 158 successful `web_search`, 286 `web_fetch`, 30 `web_crawl` calls (a mode of `web_fetch` since item 2773) | |
-| Mail and calendar | 2026-11-25 | 29 successful `mail_search` and 12 `calendar_events` calls | |
-| Memory | 2026-11-24 | 39 successful saves and 12 searches (then the tools `memory_save` and `memory_search`; now the actions of `memory`) | |
-| The Mac's desktop and AppleScript | 2026-11-23 | 7 successful `desktop_screenshot` and 13 `apple_script` calls | Few calls |
-| Python with Dot's tools (`code_run`) | 2026-11-25 | 1 successful call | One call is thin proof |
-| Videos (`watch_video`) | 2026-11-23 | 1 successful call | One call is thin proof |
-| Notices to the owner over iMessage | 2026-11-25 | 20 notices sent, the newest on 2026-11-25 | Messages the owner sends to Dot over iMessage are not in this record |
+| Chats and tasks | 2026-12-23 | 335 of 418 runs ended done since 2026-11-26 | |
+| Schedules | 2026-12-23 | 250 of 284 firings' runs ended done since 2026-11-26; 15 schedules fired | Several of the owner's schedules end failed on their own tasks |
+| Helpers (delegate) | 2026-12-22 | 45 of 53 delegated runs ended done since 2026-11-26 |  |
+| Teams of agents | 2026-12-23 | 315 of 350 team runs ended done since 2026-11-25 |  |
+| The pre-push code review through Dot | 2026-12-23 | 2,547 of 2,602 review runs ended done since 2026-11-26 |  |
+| Runs on the Claude plan (`claude_code`) | 2026-12-23 | 3,154 of 3,273 runs ended done since 2026-11-26 |  |
+| Runs on OpenCode Go | 2026-12-23 | 120 of 168 runs ended done since 2026-11-26 |  |
+| Runs on the Anthropic API | 2026-12-13 | 234 of 267 runs ended done since 2026-11-25 |  |
+| Runs on Antigravity | 2026-12-19 | 8 of 11 runs ended done since 2026-11-23 |  |
+| Shell and files | 2026-12-23 | 6,217 successful `shell`, 20,997 `read_file`, 1,972 `edit_file` and 781 `write_file` calls since 2026-11-26 |  |
+| Terminal sessions | 2026-12-22 | 81 successful `terminal_open` calls since 2026-11-25 |  |
+| Dot's Chrome (browser tools) | 2026-12-23 | 1,963 successful `browser_act`, 2,231 `browser_open`, 1,069 `browser_eval` and 134 `browser_upload` calls since 2026-11-26 |  |
+| Logins from Dot's vault into the browser | 2026-12-23 | 62 successful `browser_fill_login` calls since 2026-11-26 |  |
+| Web search, fetch and crawl | 2026-12-23 | 694 successful `web_search` and 2,719 `web_fetch` calls since 2026-11-26 | The crawl mode of `web_fetch` was not used since 2026-11-25, when 30 calls had worked |
+| Mail and calendar | 2026-12-23 | 486 successful `mail_search` and 9 `calendar_events` calls since 2026-11-26 |  |
+| Memory | 2026-12-23 | 58 successful saves and 68 searches since 2026-11-25 (the actions of `memory`) |  |
+| The Mac's desktop and AppleScript | 2026-12-22 | 43 successful `desktop_screenshot` and 43 `apple_script` calls since 2026-11-24 |  |
+| Python with Dot's tools (`code_run`) | 2026-12-23 | 702 successful calls since 2026-11-26 |  |
+| Videos (`watch_video`) | 2026-12-18 | 23 successful calls since 2026-11-24 |  |
+| Notices to the owner over iMessage | unproven | Last proven 2026-11-25, when 20 notices had been sent; none since (item 3976) | **Experimental.** The phone's notifications took their place. Messages the owner sends to Dot over iMessage are not in this record |
 | Morning brief | unproven | Last proven 2026-11-09, when its schedule's last firing ended done; not proven again since (item 3133) | **Experimental.** Switched off by the owner since |
 | Evening check-in | unproven | Last proven 2026-11-08, when its schedule's last firing ended done; not proven again since (item 3133) | **Experimental.** Switched off by the owner since |
 | Watchers | 2026-12-03 | 4 tells by the owner's 2 mail and 2 calendar watchers, 2026-12-01 to 03 (notice runs `run_mx4r1c2c_bfd2af`, `run_mx61ja2k_195431`, `run_mx62jx6v_62c38e`, `run_mx76qvqe_4a77b4`); the calendar's came 15 minutes before its event | The GitHub kind and the run action are not on record |

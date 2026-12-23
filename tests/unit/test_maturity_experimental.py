@@ -26,6 +26,7 @@ EXPERIMENTAL: dict[str, str] = {
     "The iPhone's contacts (`phone_contacts_search`, item 2621)": "docs/phone.md",
     "DotNext APNs and lock-screen Live Activity": "docs/phone.md",
     "Charts and product cards (`show_cards`, items 1967 and 2123)": "docs/phone.md",
+    "Notices to the owner over iMessage": "docs/channels.md",
     "Talk to Dot (item 2652)": "docs/voice.md",
     "Making pictures (`generate_image`, item 1969)": "docs/image-generation.md",
     "Command schedules (item 2323)": "docs/memory-and-schedules.md",
