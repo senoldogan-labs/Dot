@@ -261,7 +261,7 @@ def test_a_script_that_drives_a_free_app_and_changes_a_file_another_run_changed_
     shared: str = str(tmp_path / "report.md")
     peers.saw("run-a", "write_file", _action("write", shared))
     script: str = 'tell application "Finder" to activate\ndo shell script "rm report.md"'
-    assessment: ShellAssessment = assess_applescript(script, tmp_path, tmp_path, (), ())
+    assessment: ShellAssessment = assess_applescript(script, "AppleScript", tmp_path, tmp_path, (), ())
     assert assessment.changes == (shared,)
     # A script that reaches the shell is a "shell" action of apple_script (tools/apple.py).
     action: ActionInfo = _action("shell", script).model_copy(update={"changes": assessment.changes})

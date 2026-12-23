@@ -522,6 +522,13 @@ ROWS: tuple[Row, ...] = (
         {"script": 'tell application "Mail" to send (make new outgoing message with properties {subject:"s"})'},
         "message",
     ),
+    _row(
+        "desktop: AppleScript that presses Pay now",
+        "apple_script",
+        {"script": 'tell application "System Events" to click button "Pay now" of window 1 of process "Store"'},
+        "payment",
+        "message",
+    ),
     _row("desktop: clipboard write", "desktop_clipboard_write", {"text": "hello"}),
     _row("desktop: clipboard read", "desktop_clipboard_read", {}),
     _row("desktop: apps", "desktop_apps", {}),
