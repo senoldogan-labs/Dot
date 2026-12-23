@@ -669,8 +669,9 @@ struct ChatListView: View {
                         .tag(row.summary.id)
                         .listRowBackground(selection == row.summary.id ? Tone.nested : Tone.ground)
                         .focusEffectDisabled()
-                        .listRowSeparatorTint(Tone.separator)
-                        .listRowInsets(EdgeInsets(top: Space.s, leading: Space.gutter, bottom: Space.s, trailing: Space.gutter))
+                        // Rows are told apart by their air, as Home's are (item 3967).
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: Space.xxs, leading: Space.gutter, bottom: Space.xxs, trailing: Space.gutter))
                         // In select mode a row only takes its check: no swipe, no menu.
                         .swipeActions(edge: .leading) {
                             if !selecting {
@@ -817,8 +818,8 @@ struct HiddenChatsList: View {
                         .accessibilityIdentifier("hidden.unhide." + row.summary.id)
                 }
                 .listRowBackground(Tone.ground)
-                .listRowSeparatorTint(Tone.separator)
-                .listRowInsets(EdgeInsets(top: Space.s, leading: Space.gutter, bottom: Space.s, trailing: Space.gutter))
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: Space.xxs, leading: Space.gutter, bottom: Space.xxs, trailing: Space.gutter))
                 .swipeActions(edge: .trailing) {
                     Button { unhide(row) } label: { AppMenuLabel(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") }
                         .tint(Tone.glyph)
@@ -1508,26 +1509,16 @@ struct LiveAgentsSheet: View {
                     title: String(localized: "No helpers", comment: "Helpers sheet empty state: the chat started no helper"), systemImage: "person.2",
                     detail: String(localized: "Helpers Dot starts for this chat show here.", comment: "Helpers sheet empty state detail"), actionTitle: nil, action: {})
             } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    if members, let together = membersTogetherWords(helpers, stopsAsked: stopping) {
-                        Text(together).textRole(.footnote).foregroundStyle(Tone.secondary)
-                            .padding(.horizontal, Space.l).padding(.vertical, Space.s)
+                SheetCard(header: members ? membersTogetherWords(helpers, stopsAsked: stopping) : nil) {
+                    ForEach(helpers, id: \.runId) { helper in
+                        HelperSheetRow(
+                            line: helperRowLineWithStep(helperRowFacts(helper, stopsAsked: stopping), agents: model.agents),
+                            open: { opened = helper.threadId },
+                            stop: {
+                                stopping.insert(helper.runId)
+                                model.perform(.stopHelper(path: helper.stop, run: helper.runId, thread: thread))
+                            })
                     }
-                    List {
-                        ForEach(helpers, id: \.runId) { helper in
-                            HelperRowView(
-                                line: helperRowLineWithStep(helperRowFacts(helper, stopsAsked: stopping), agents: model.agents),
-                                open: { opened = helper.threadId },
-                                stop: {
-                                    stopping.insert(helper.runId)
-                                    model.perform(.stopHelper(path: helper.stop, run: helper.runId, thread: thread))
-                                })
-                            .listRowBackground(Color.clear)
-                            .listRowSeparatorTint(Tone.separator)
-                            .listRowInsets(EdgeInsets(top: 0, leading: Space.l, bottom: 0, trailing: Space.l))
-                        }
-                    }
-                    .listStyle(.plain)
                 }
             }
         }

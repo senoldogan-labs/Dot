@@ -74,21 +74,13 @@ struct TasksSheet: View {
     /// The tasks read while the sheet is open, again after each change of the chat list: a task's state moves on in its
     /// own thread, which this chat's view may not have been read again for.
     @State private var fresh: TasksView?
-    @ScaledMetric(relativeTo: .body) private var face: CGFloat = 28
 
     private var tasks: [ChatTaskView] { (fresh ?? model.chat(thread)?.view?.tasks)?.tasks ?? [] }
 
     var body: some View {
-        List {
-            ForEach(tasks) { task in
-                row(task)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparatorTint(Tone.separator)
-                    .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-                    .listRowInsets(EdgeInsets(top: Space.xs, leading: Space.l, bottom: Space.xs, trailing: Space.l))
-            }
+        SheetCard(header: nil) {
+            ForEach(tasks) { task in row(task) }
         }
-        .listStyle(.plain)
         .task(id: model.list.revision) {
             // Changes come in bursts; one that is overtaken in the wait is not read.
             if fresh != nil { do { try await Task.sleep(for: .milliseconds(300)) } catch { return } }
@@ -100,41 +92,26 @@ struct TasksSheet: View {
     private func row(_ task: ChatTaskView) -> some View {
         let phase: TaskPhase = taskPhase(task)
         let unread: Bool = task.unread == true && !task.own
-        return HStack(spacing: Space.s) {
+        return HStack(alignment: .top, spacing: 0) {
             Button { open(task.threadId) } label: {
-                HStack(spacing: Space.s) {
-                    if let agentId = task.agentId {
-                        BotFace(id: agentId, look: lookOf(agentId, in: model.agents), size: face).accessibilityHidden(true)
-                    }
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        Text(taskTitleWords(task)).textRole(.body).fontWeight(unread ? .semibold : .regular).foregroundStyle(Tone.text).lineLimit(2)
-                        HStack(spacing: Space.xxs) {
-                            if let worker = taskWorkerWords(task) {
-                                Text(worker).textRole(.label).foregroundStyle(Tone.secondary).lineLimit(1)
-                                Text(verbatim: "·").textRole(.label).foregroundStyle(Tone.tertiary).accessibilityHidden(true)
-                            }
-                            Text(taskPhaseWords(phase)).textRole(.label)
-                                .foregroundStyle(phase == .waits ? ChatStatus.waitingOnYou.tone.color : phase == .failed ? Tone.failure : Tone.secondary)
-                                .fixedSize()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                WorkRow(
+                    faceId: task.agentId, look: task.agentId.flatMap { lookOf($0, in: model.agents) },
+                    title: taskTitleWords(task), detail: nil, state: taskPhaseWords(phase),
+                    stateInk: phase == .waits ? ChatStatus.waitingOnYou.tone.color : phase == .failed ? Tone.failure : Tone.secondary, doing: taskWorkerWords(task)
+                ) {
                     // A task whose end the owner has not seen (item 2756): its chat's row is unread for it until it opens.
                     if unread { Circle().fill(Tone.action).frame(width: 10, height: 10) }
                 }
-                .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
-                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityValue(unread ? String(localized: "task.unread", defaultValue: "Unread", comment: "Tasks sheet and capsule: a task whose end the owner has not seen") : "")
             if phase == .working {
-                Button(String(localized: "Stop", comment: "Chat toolbar: stops the run at work")) {
-                    model.perform(.stop(run: task.runId, thread: task.threadId))
-                }
-                .buttonStyle(SecondaryButtonStyle())
+                RowStop(name: taskTitleWords(task), identifier: "tasks.stop") { model.perform(.stop(run: task.runId, thread: task.threadId)) }
             }
         }
+        .padding(.leading, Space.m)
+        .padding(.trailing, phase == .working ? 0 : Space.m)
         .accessibilityIdentifier("tasks.row")
     }
 }

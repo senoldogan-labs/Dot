@@ -22,8 +22,9 @@ func queuedSteerFailureWords(_ error: DaemonRequestError) -> String {
     }
 }
 
-/// The chat's queue: edit or remove a message, reorder it, or send it now. An online steer keeps the current task running;
-/// the ink pill instead stops the current task and starts the queued message as the next task.
+/// The chat's queue: each message a card with its whole words (item 3967), a tap edits it, a swipe removes it, a drag
+/// reorders. Under the words, what may be done with it now, each a quiet chip: add it to the task at work (an online
+/// steer keeps that task running), run it beside that task, or stop the task and start it.
 struct QueueSheet: View {
     let thread: String
     let edit: (QueuedMessageView) -> Void
@@ -60,15 +61,10 @@ struct QueueSheet: View {
                         .listRowBackground(Color.clear)
                     }
                     ForEach(messages, id: \.id) { message in
-                        VStack(alignment: .leading, spacing: 0) {
-                            row(message)
-                            if message.separate { apartButton(message) }
-                            if model.offersQueuedSteer(in: thread) { steerButton(message) }
-                        }
-                        .listRowBackground(Color.clear)
-                        .listRowSeparatorTint(Tone.separator)
-                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-                        .listRowInsets(EdgeInsets(top: Space.xs, leading: Space.l, bottom: Space.xs, trailing: Space.l))
+                        row(message)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: Space.xxs, leading: Space.gutter, bottom: Space.xxs, trailing: Space.gutter))
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button(role: .destructive) { remove(message) } label: { AppMenuLabel(String(localized: "Remove", comment: "Queue sheet: removes a queued message"), systemImage: "trash") }
                                 .tint(Tone.failure)
@@ -105,25 +101,25 @@ struct QueueSheet: View {
     private func row(_ message: QueuedMessageView) -> some View {
         let ids: [String] = messages.map(\.id)
         let at: Int = ids.firstIndex(of: message.id) ?? 0
-        return HStack(spacing: Space.s) {
+        return VStack(alignment: .leading, spacing: 0) {
             Button { edit(message) } label: {
-                Text(message.text).textRole(.body).foregroundStyle(Tone.text).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(minHeight: Metric.hit).contentShape(Rectangle())
+                Text(message.text).textRole(.body).foregroundStyle(Tone.text).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("queue.row")
             .disabled(model.steeringQueued.contains(message.id))
             .accessibilityHint(String(localized: "Edits it in the composer", comment: "VoiceOver hint of a queued message"))
-            Button { model.perform(.sendQueuedNow(thread: thread, message: message.id)) } label: {
-                AppLabel(sendNowWords, systemImage: "arrow.up", textStyle: .footnote)
-                    .textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.onAction)
-                    .padding(.horizontal, Space.m).frame(minHeight: 34).background(Tone.action, in: Capsule())
-                    .frame(minHeight: Metric.hit).contentShape(Rectangle())
+            WrappingRow(spacing: Space.xs) {
+                if model.offersQueuedSteer(in: thread) { steerButton(message) }
+                if message.separate { apartButton(message) }
+                nowButton(message)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("queue.now")
-            .disabled(model.steeringQueued.contains(message.id))
         }
+        .padding(.horizontal, Space.m)
+        .padding(.vertical, Space.xs)
+        .background(Tone.card, in: rounded(Radius.section))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Queued \(at + 1) of \(ids.count): \(message.text)", comment: "VoiceOver: a queued message; the arguments are its place, the count and its words"))
         .accessibilityActions {
@@ -145,11 +141,27 @@ struct QueueSheet: View {
         }
     }
 
+    private var taskAtWork: Bool { model.chat(thread)?.view?.newest?.active == true }
+
+    /// What VoiceOver says of Send now: that it stops the task at work too.
     private var sendNowWords: String {
-        if model.chat(thread)?.view?.newest?.active == true {
+        if taskAtWork {
             return String(localized: "Stop task and send now", comment: "Queue sheet: stops any running task and starts a queued message now")
         }
         return String(localized: "Send now", comment: "Queue sheet: starts a queued message now when no task is shown at work")
+    }
+
+    private func nowButton(_ message: QueuedMessageView) -> some View {
+        Button { model.perform(.sendQueuedNow(thread: thread, message: message.id)) } label: {
+            Text(
+                taskAtWork
+                    ? String(localized: "Stop and send", comment: "Queue sheet, a short button: stops the running task and starts the queued message now")
+                    : String(localized: "Send now", comment: "Queue sheet: starts a queued message now when no task is shown at work"))
+        }
+        .buttonStyle(ChipButtonStyle())
+        .disabled(model.steeringQueued.contains(message.id))
+        .accessibilityLabel(sendNowWords)
+        .accessibilityIdentifier("queue.now")
     }
 
     private func steerButton(_ message: QueuedMessageView) -> some View {
@@ -160,23 +172,20 @@ struct QueueSheet: View {
                 if problem == nil { leaving.insert(message.id) }
             }
         } label: {
-            Label(String(localized: "Add to current task", comment: "Queue sheet: sends a queued message into the running task without stopping it"), systemImage: "arrow.turn.down.right")
-                .textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.action)
-                .frame(minHeight: Metric.hit).contentShape(Rectangle())
+            Text(String(localized: "Add to task", comment: "Queue sheet, a short button: sends a queued message into the running task without stopping it"))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChipButtonStyle())
         .disabled(model.steeringQueued.contains(message.id) || parting.contains(message.id))
+        .accessibilityLabel(String(localized: "Add to current task", comment: "Queue sheet: sends a queued message into the running task without stopping it"))
         .accessibilityIdentifier("queue.steer")
     }
 
-    /// **Run separately** (item 2131): under the message's words, quiet, as a link is; the ink pill stays Send now's.
+    /// **Run separately** (item 2131): the message starts as a task of its own, beside the one at work.
     private func apartButton(_ message: QueuedMessageView) -> some View {
         Button { runApart(message) } label: {
-            AppLabel(String(localized: "Run separately", comment: "Queue sheet: starts a queued message now as a task of its own, beside the one at work"), systemImage: "arrow.triangle.branch", textStyle: .footnote)
-                .textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.action)
-                .frame(minHeight: Metric.hit).contentShape(Rectangle())
+            Text(String(localized: "Run separately", comment: "Queue sheet: starts a queued message now as a task of its own, beside the one at work"))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChipButtonStyle())
         .disabled(parting.contains(message.id) || model.steeringQueued.contains(message.id))
         .accessibilityIdentifier("queue.apart")
         .accessibilityHint(String(localized: "Starts it now as a separate task, beside the one at work", comment: "VoiceOver hint of Run separately in the queue sheet"))

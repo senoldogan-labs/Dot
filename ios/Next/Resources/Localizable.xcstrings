@@ -2965,6 +2965,17 @@
         }
       }
     },
+    "Add to task": {
+      "comment": "Queue sheet, a short button: sends a queued message into the running task without stopping it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Göreve ekle"
+          }
+        }
+      }
+    },
     "Add to the list": {
       "comment": "Own initiative: the field of a new thing",
       "localizations": {
@@ -10062,6 +10073,7 @@
     },
     "Fill in the pending answers": {
       "comment": "Ask dock title while a question shows",
+      "extractionState": "stale",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -23085,6 +23097,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ durdur"
+          }
+        }
+      }
+    },
+    "Stop and send": {
+      "comment": "Queue sheet, a short button: stops the running task and starts the queued message now",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durdur ve gönder"
           }
         }
       }

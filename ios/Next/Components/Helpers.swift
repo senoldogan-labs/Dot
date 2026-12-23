@@ -130,20 +130,118 @@ struct HelperRowView: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([name, facts.phase.word, facts.title, line.doing].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+            .accessibilityLabel(helperSpokenWords(line))
             .accessibilityHint(String(localized: "Opens the helper's chat", comment: "VoiceOver hint of a helper row"))
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("helper.row")
-            if let stop, facts.phase.isLive {
-                Button(action: stop) {
-                    Symbol(name: "stop.circle", context: .row).foregroundStyle(Tone.secondary)
-                        .frame(width: Metric.hit, height: Metric.hit)
-                        .contentShape(Rectangle())
+            if let stop, facts.phase.isLive { RowStop(name: name, identifier: "helper.stop", stop: stop) }
+        }
+    }
+}
+
+/// What VoiceOver says of a helper's row: who, how it stands, its job, what it does now. Pure.
+func helperSpokenWords(_ line: HelperRowLine) -> String {
+    [helperName(line.facts), line.facts.phase.word, line.facts.title, line.doing].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+}
+
+/// The Stop of a row whose work goes on: a glyph of the row's scale in the secondary ink on a 44 pt target, never a
+/// filled square.
+struct RowStop: View {
+    /// What it stops, for VoiceOver.
+    let name: String
+    let identifier: String
+    let stop: () -> Void
+
+    var body: some View {
+        Button(action: stop) {
+            Symbol(name: "stop.circle", context: .row).foregroundStyle(Tone.secondary)
+                .frame(width: Metric.hit, height: Metric.hit)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "Stop \(name)", comment: "VoiceOver: the Stop button of a helper row; the argument is the helper's title"))
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// A row of a sheet about who works (item 3967: Helpers and This chat's tasks), as Home's rows are: the face at 40 pt,
+/// a name on the first line, its job under it, and under both how it stands in that state's ink and what it does now.
+struct WorkRow<Trailing: View>: View {
+    let faceId: String?
+    let look: AgentLook?
+    let title: String
+    let detail: String?
+    let state: String
+    let stateInk: Color
+    let doing: String?
+    @ViewBuilder let trailing: () -> Trailing
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var face: CGFloat = 40
+
+    var body: some View {
+        let large: Bool = dynamicTypeSize.isAccessibilitySize
+        HStack(alignment: .top, spacing: Space.s) {
+            if let faceId { BotFace(id: faceId, look: look, size: face).accessibilityHidden(true) }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                    Text(title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
+                        .lineLimit(large ? 3 : 1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    trailing()
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Stop \(name)", comment: "VoiceOver: the Stop button of a helper row; the argument is the helper's title"))
-                .accessibilityIdentifier("helper.stop")
+                if let detail, !detail.isEmpty {
+                    Text(detail).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(large ? 4 : 2)
+                }
+                (Text(state).foregroundStyle(stateInk) + Text(verbatim: doing.map { " · " + $0 } ?? "").foregroundStyle(Tone.tertiary))
+                    .textRole(.footnote).lineLimit(large ? 3 : 1)
             }
+            .multilineTextAlignment(.leading)
+        }
+        .padding(.vertical, Space.s)
+        .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+/// One helper in the Helpers sheet: a tap opens its chat, Stop stands beside one at work.
+struct HelperSheetRow: View {
+    let line: HelperRowLine
+    let open: () -> Void
+    let stop: () -> Void
+
+    var body: some View {
+        let facts: HelperRowFacts = line.facts
+        HStack(alignment: .top, spacing: 0) {
+            Button(action: open) {
+                WorkRow(
+                    faceId: facts.actorId, look: line.look, title: helperName(facts), detail: facts.title,
+                    state: facts.phase.word, stateInk: helperInk(facts.phase), doing: line.doing
+                ) { HelperClock(start: facts.startedAt, end: facts.endedAt) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(helperSpokenWords(line))
+            .accessibilityHint(String(localized: "Opens the helper's chat", comment: "VoiceOver hint of a helper row"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("helper.row")
+            if facts.phase.isLive { RowStop(name: helperName(facts), identifier: "helper.stop", stop: stop) }
+        }
+        .padding(.leading, Space.m)
+        .padding(.trailing, facts.phase.isLive ? 0 : Space.m)
+    }
+}
+
+/// The page of a sheet that is one card of rows (item 3967).
+struct SheetCard<Content: View>: View {
+    let header: String?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            GroupedSection(header: header, footer: nil) { content() }
+                .padding(.horizontal, Space.gutter)
+                .padding(.vertical, Space.xs)
+                .readableColumn()
         }
     }
 }
@@ -213,17 +311,13 @@ struct BackgroundWorkRow: View {
         @State private var stopsAsked: Set<String> = []
 
         var body: some View {
-            List {
+            SheetCard(header: nil) {
                 ForEach(helpers, id: \.runId) { helper in
-                    HelperRowView(
+                    HelperSheetRow(
                         line: helperRowLineWithStep(helperRowFacts(helper, stopsAsked: stopsAsked), agents: []), open: {},
                         stop: { stopsAsked.insert(helper.runId) })
-                        .listRowBackground(Color.clear)
-                        .listRowSeparatorTint(Tone.separator)
-                        .listRowInsets(EdgeInsets(top: 0, leading: Space.l, bottom: 0, trailing: Space.l))
                 }
             }
-            .listStyle(.plain)
             .inspectorSheet(title: String(localized: "Helpers", comment: "Title of the sheet of a chat's helpers"), close: close)
         }
     }

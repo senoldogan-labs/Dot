@@ -169,7 +169,7 @@ struct ConnectAppsSheet: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .pullsToRefresh { await load() }
-        .safeAreaInset(edge: .bottom) { searchCapsule }
+        .safeAreaInset(edge: .bottom) { searchCapsule.modifier(FloatingFootGround(ground: Tone.sheet)) }
     }
 
     @ViewBuilder private func builtinSection(_ builtin: BuiltinServerSwitch) -> some View {

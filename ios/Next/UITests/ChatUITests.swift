@@ -1834,7 +1834,7 @@ final class ChatUITests: XCTestCase {
     /// one "Submit answers" waits until every question has an answer and keeps the picks while paging.
     func testThreeQuestionsPageInOneCardWithSingleMultiAndWrittenAnswers() {
         let app: XCUIApplication = launch("n2-question")
-        XCTAssertTrue(app.staticTexts["Fill in the pending answers"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["User input needed"].waitForExistence(timeout: 10))
         // The fixture's live picture floats over the card's arrows: folded first, so the taps reach them.
         let hidePicture: XCUIElement = app.buttons["Hide the live picture"]
         if hidePicture.waitForExistence(timeout: 3) { hidePicture.tap() }

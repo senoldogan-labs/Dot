@@ -96,7 +96,7 @@ struct DraftCard: View {
             HStack(spacing: Space.xs) {
                 Symbol(name: mail ? "envelope" : "bubble.left", context: .tool).foregroundStyle(Tone.secondary)
                 Text(mail ? String(localized: "Email draft", comment: "Draft card eyebrow: an email Dot wrote") : String(localized: "Message draft", comment: "Draft card eyebrow: a message Dot wrote"))
-                    .dotRole(.cardMeta).foregroundStyle(Tone.secondary)
+                    .textRole(.footnote).foregroundStyle(Tone.secondary)
                 Spacer(minLength: 0)
                 Text(stateWord).textRole(.label).foregroundStyle(status == "failed" ? Tone.failure : Tone.warn)
             }
