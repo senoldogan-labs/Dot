@@ -287,6 +287,7 @@ it (before item 2140 `auto` let the main model answer, and a `yolo` run paid una
 decided one at a time, each from what the ones before it spent, so two runs paying at once cannot both take what is
 left of the day. Over a cap, on a site not listed, or when the page does not show the amount, the money hand-off holds
 in every mode, `yolo` and free mode too: Dot makes that payment only if you let it from the hand-off's card (below).
+A payment over the caps that you let it make counts against the site's day as well (item 3965).
 The caps make a question only of a payment Dot can check right before the click (the lone click of a named button with
 its amount, below); a batch or a click at a pixel is handed off. The caps are plain numbers compared with the number on
 the page, whatever its currency, so list sites that bill in one currency. Empty by default.
@@ -327,7 +328,7 @@ the run, when the yes lapsed (two minutes), the page is another address, the but
 currency is no longer the one asked at (a page whose text is longer than what is read counts as none); a dialog the
 click raises is not accepted. The next payment, and the same one again, asks again. It is never waived: a rule of yours
 that hands payments off does not hide the choice, but no mode and no model gives it. A payment you let Dot make on a
-site with caps is not counted against the site's day (it is recorded as your yes in the card's own record).
+site with caps counts against the site's day, and is recorded as your yes in the card's own record too.
 
 Your typed words are no proof, since the source of a message is the client's to declare and a task holding the
 installation's token could write one. A message you type in the chat while a payment's hand-off has been shown, whose
