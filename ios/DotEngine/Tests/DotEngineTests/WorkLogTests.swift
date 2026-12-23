@@ -291,6 +291,31 @@ final class WorkLogTests: XCTestCase {
             transcript(of: done, pending: [], mode: .showAll, streaming: true, context: .none).contains { if case .ended = $0 { true } else { false } })
     }
 
+    func testEndRowsDistinguishOwnerWaitFailureAndStopBeforeAndAfterTheViewRefresh() {
+        let cases: [(String, String, String)] = [
+            ("failed", "Choose a date.", waitingEnd),
+            ("failed", "", "failed"),
+            ("cancelled", "Choose a date.", "cancelled"),
+        ]
+        for (terminal, needs, expected) in cases {
+            let finished = event(10, "run_finished", ["status": .string(terminal), "result": .string("The report."),
+                                                     "needs": .string(needs)])
+            for snapshot in ["running", terminal] {
+                let projection = chat([run("run_a", status: snapshot)], [finished])
+                for items in [
+                    transcript(of: projection, pending: [], mode: .showAll, streaming: true, context: .none),
+                    conversation(of: projection, pending: [], streaming: true, context: .none),
+                ] {
+                    let endStatuses: [String] = items.compactMap { item in
+                        if case .ended("e:run_a", let status, _) = item { return status }
+                        return nil
+                    }
+                    XCTAssertEqual(endStatuses, [expected], "snapshot \(snapshot), terminal \(terminal), needs \(needs)")
+                }
+            }
+        }
+    }
+
     func testAUsageLimitIsItsOwnCardAndAFailureSaysItsCauseInOneLine() {
         let limited: ChatProjection = chat(
             [run("run_a", status: "failed")],

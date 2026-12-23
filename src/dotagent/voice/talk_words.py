@@ -192,8 +192,9 @@ TURKISH: TalkWords = TalkWords(
         "kontrol edip yeniden dene."
     ),
     no_credit=(
-        "Konuşma başlayamadı: ses servisinin kredisi bitti. Google AI Studio'dan kredi ekleyip yeniden dene. "
-        "Dot'a yazmak eskisi gibi çalışır."
+        "Konuşma başlayamadı: ses servisinin kredisi bitti. Ses servisi olmadan aramak için Ayarlar › Ses › "
+        "Dot ile aramalar bölümünde “Bu iPhone, ücretsiz” seçeneğini seç veya Google AI Studio'dan kredi ekleyip "
+        "yeniden dene. Dot'a yazmak eskisi gibi çalışır."
     ),
     limit_reached=(
         "Konuşma başlayamadı: ses servisinin kullanım sınırı şimdilik doldu. Biraz sonra yeniden dene; sürerse "
@@ -296,8 +297,9 @@ ENGLISH: TalkWords = TalkWords(
         "key in Settings, then try again."
     ),
     no_credit=(
-        "Talk could not start: the voice service's credit is used up. Add credit in Google AI Studio, then try "
-        "again. Writing to Dot goes on as before."
+        "Talk could not start: the voice service's credit is used up. Choose “This iPhone, free” in "
+        "Settings › Voice › Calls with Dot to call without a voice service, or add credit in Google AI Studio "
+        "and try again. Writing to Dot goes on as before."
     ),
     limit_reached=(
         "Talk could not start: the voice service's usage limit is reached for now. Try again in a while; if it "

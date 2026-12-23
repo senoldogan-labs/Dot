@@ -1922,7 +1922,7 @@ struct ChatScreen: View {
               let steps = plan(of: run.id, in: mode == .zen ? transcript(in: .showAll) : built.items),
               !steps.isEmpty else { return nil }
         return (steps, PlanRunState(status: run.status, reason: run.endReason, live: chat?.freshness == .live,
-                                    finished: run.isActive ? chat?.runs[run.id]?.finishedEvent : nil))
+                                    finished: chat?.runs[run.id]?.finishedEvent, parentRunId: run.parentRunId))
     }
 
     /// What the Chats button counts (items 2722 and 3596): how many of the owner's other chats work, wait on the owner

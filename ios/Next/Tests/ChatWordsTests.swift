@@ -57,18 +57,38 @@ final class ChatWordsTests: XCTestCase {
         let ended = empty.adding(stray)?.adding(event)
         XCTAssertNil(empty.finishedEvent)
         XCTAssertEqual(ended?.finishedEvent, event)
-        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: true, finished: ended?.finishedEvent), .partial)
-        XCTAssertEqual(PlanRunState(status: "cancelled", reason: nil, live: false, finished: event), .cancelled)
-        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: false, finished: nil), .unknown)
-        XCTAssertEqual(PlanRunState(status: "future", reason: nil, live: true, finished: nil), .unknown)
+        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: true, finished: ended?.finishedEvent, parentRunId: nil), .partial)
+        XCTAssertEqual(PlanRunState(status: "cancelled", reason: nil, live: false, finished: event, parentRunId: nil), .cancelled)
+        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: false, finished: nil, parentRunId: nil), .unknown)
+        XCTAssertEqual(PlanRunState(status: "future", reason: nil, live: true, finished: nil, parentRunId: nil), .unknown)
         let reasons: [(String, PlanRunState)] = [("unverified", .unverified), ("partial", .partial), ("goal_check_unavailable", .done), ("other", .failed), ("owner_wait", .waiting)]
         for (reason, state) in reasons {
-            XCTAssertEqual(PlanRunState(status: "failed", reason: reason, live: false, finished: nil), state)
+            XCTAssertEqual(PlanRunState(status: "failed", reason: reason, live: false, finished: nil, parentRunId: nil), state)
         }
         let waiting = EventRecord(id: 3, runId: "r", ts: 3, kind: "run_finished", data: ["status": .string("done"), "waiting": .bool(true)])
-        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: true, finished: waiting), .waiting)
+        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: true, finished: waiting, parentRunId: nil), .waiting)
         let blank = EventRecord(id: 4, runId: "r", ts: 4, kind: "run_finished", data: ["waiting": .bool(true)])
-        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: true, finished: blank), .unknown)
+        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: true, finished: blank, parentRunId: nil), .unknown)
+    }
+
+    func testPlanAndEndAgreeWhenTheFailureNeedsTheOwner() {
+        let needed = EventRecord(id: 1, runId: "r", ts: 1, kind: "run_finished",
+                                 data: ["status": .string("failed"), "needs": .string("Choose a date.")])
+        for state: String in ["running", "failed"] {
+            XCTAssertEqual(PlanRunState(status: state, reason: nil, live: true, finished: needed, parentRunId: nil), .waiting)
+        }
+        XCTAssertEqual(PlanRunState(status: "failed", reason: nil, live: false, finished: needed, parentRunId: nil), .waiting)
+        XCTAssertEqual(PlanRunState(status: "cancelled", reason: nil, live: true, finished: needed, parentRunId: nil), .cancelled)
+        let stopped = EventRecord(id: 3, runId: "r", ts: 3, kind: "run_finished",
+                                  data: ["status": .string("cancelled"), "needs": .string("Choose a date.")])
+        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: true, finished: stopped, parentRunId: nil), .cancelled)
+        let ordinary = EventRecord(id: 4, runId: "r", ts: 4, kind: "run_finished", data: ["status": .string("failed")])
+        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: true, finished: ordinary, parentRunId: nil), .failed)
+        XCTAssertEqual(PlanRunState(status: "failed", reason: nil, live: true, finished: needed, parentRunId: "parent"), .failed)
+        let limit = EventRecord(id: 2, runId: "r", ts: 2, kind: "run_finished",
+                                data: ["status": .string("failed"), "needs": .string("Choose a date."),
+                                       "error": .object(["kind": .string("plan_limit")])])
+        XCTAssertEqual(PlanRunState(status: "failed", reason: nil, live: true, finished: limit, parentRunId: nil), .failed)
     }
 
     /// The folded line of a helper's report (item 2899): the bot's name when a bot's reply is the report, else "A helper";

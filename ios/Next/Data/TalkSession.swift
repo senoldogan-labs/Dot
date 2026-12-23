@@ -243,7 +243,7 @@ final class TalkSession {
         /// The refusal as the Mac words it (`talk_words.py`, `no_credit`), for the fixture `n2-talk-refused`.
         func refuseForFixture() {
             notice = String(
-                localized: "Talk could not start: the voice service's credit is used up. Add credit in Google AI Studio, then try again. Writing to Dot goes on as before.",
+                localized: "Talk could not start: the voice service's credit is used up. Choose “This iPhone, free” in Settings › Voice › Calls with Dot to call without a voice service, or add credit in Google AI Studio and try again. Writing to Dot goes on as before.",
                 comment: "Debug fixture: the Mac's words when the voice service has no credit left")
         }
     #endif

@@ -52,7 +52,8 @@ no sound leaves the phone. The answer comes from the model the chat uses, as for
 - On iPhone, Connecting means the call is not ready yet. The call timer starts and the microphone begins sending audio on the voice service’s first listening, thinking, or speaking state. A greeting can come first. The connection’s hello does not start the timer or microphone.
 - If the voice service refuses to start the conversation, the call screen says so in your language, with the
   service's own reason; check the voice model and key in Settings, then try again. When your credit with the
-  service is used up, it says just that: add credit in Google AI Studio (item 3809). When a limit of your plan is
+  service is used up, it names **This iPhone, free** in **Settings › Voice › Calls with Dot** before saying you
+  could add credit in Google AI Studio (items 3809 and 4022). When a limit of your plan is
   reached, as a free key's can be, it says to try again in a while (item 3816).
 - When a task from a call fails for a reason Dot knows — Calendar's permission is off, the connection was lost, a
   file could not be found, or the service Dot uses is not answering — Dot says that cause and what to do next,

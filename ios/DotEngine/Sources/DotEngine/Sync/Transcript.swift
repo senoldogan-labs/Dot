@@ -1091,8 +1091,8 @@ private func finishedRunItems(
     }
     let message: String = error?["message"]?.string ?? ""
     let needs: String = (event.data["needs"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    let waits: Bool =
-        run.parentRunId == nil && (event.data["waiting"]?.bool == true || (stored == "failed" && !needs.isEmpty))
+    let waits: Bool = endedWaitingOnOwner(
+        status: run.status, endReason: run.endReason, parentRunId: run.parentRunId, finished: event)
     let resultIsTheError: Bool = !waits && status != "done" && (!message.isEmpty || harnessWords(result))
     let said: String = saidByRun(run, result: result, done: status == "done")
     if !said.isEmpty, !resultIsTheError {
@@ -1119,7 +1119,7 @@ private func storedEndRows(of run: RunRecord) -> [Built] {
         let answer: TranscriptItem = .answer(id: "r:\(run.id)", text: said, writing: false, endedAt: nil)
         items.append(Built(item: answer, category: .answer(final: true), start: run.createdAt, end: run.createdAt))
     }
-    if run.endReason == ownerWait {
+    if endedWaitingOnOwner(status: run.status, endReason: run.endReason, parentRunId: run.parentRunId, finished: nil) {
         let waiting: TranscriptItem = .ended(id: "e:\(run.id)", status: waitingEnd, detail: "")
         items.append(Built(item: waiting, category: .runEnd, start: run.createdAt, end: run.createdAt))
     } else if shown != "done" || endedSilently(run, result: result) {
