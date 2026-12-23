@@ -223,6 +223,12 @@ public func endOffer(run: RunRecord, newest: RunDetail?, chatWorking: Bool) -> E
     return EndOffer(resume: resume, retry: retry, cutOff: isNewest ? newest?.cutOff : nil)
 }
 
+/// Whether the end card of `run` offers its task to another model (item 3857; web `restartline.js`): its model declined
+/// it, it is the chat's newest and nothing works there. The daemon restarts no run of the retired Share mode. Pure.
+public func offersAnotherModel(run: RunRecord, newest: RunDetail?, chatWorking: Bool) -> Bool {
+    run.endReason == modelRefused && run.finishedAt != nil && run.mode != "share" && newest?.run.id == run.id && !chatWorking
+}
+
 /// Retry's new run (web `retry`, item 1185): the rewound message's words and files, with the choices the chat keeps, for
 /// the same agent, in the same chat even when the rewind left no run in it: the phone stays on the chat it retried in
 /// (the web opens a new chat then, which a phone would leave the owner looking at an empty one for). The kept effort

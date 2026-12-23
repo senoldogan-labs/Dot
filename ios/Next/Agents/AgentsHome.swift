@@ -118,6 +118,11 @@ struct AgentsHome: View {
                         }
                     }
                     .accessibilityIdentifier("agents.templates")
+                    NavigationRow(
+                        systemImage: "arrow.left.arrow.right", title: String(localized: "Handoffs", comment: "Agents: what Dot and its bots asked each other today"),
+                        description: nil, detail: nil
+                    ) { HandoffsPage() }
+                    .accessibilityIdentifier("agents.handoffs")
                 }
             }
         }

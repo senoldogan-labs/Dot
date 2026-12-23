@@ -160,7 +160,8 @@ kept as you write them; then **Notes about you** (item 2297, as on the Mac): a n
 **Forget** sends it to the trash. Settings › Access's row and its Memory row say how many wait ("1 to check").
 **Skills** first lists what Dot and its bots learned from their own work, when there is any (item 3858,
 `GET /api/skills/learned`): a bot's skill is shared with every bot or kept to its own, a resting one is used again, and
-one is deleted after a yes. Below it (item 2212, `PUT /api/skills/elsewhere`; renamed from From other AI apps in item 3271) it lists each skill
+one is deleted after a yes. Below it (item 2212, `PUT /api/skills/elsewhere`; renamed from From other AI apps in
+item 3271) it lists each skill
 of the Mac's other agents as a row folded shut; tapping it opens its details and the switch that adds or takes it back.
 The fold's chevron sits inside the row's trailing gutter, in the glyph ink; it turns down when the fold opens, and
 stays still under Reduce Motion (item 3564).
@@ -194,7 +195,9 @@ use the browser. Sign in opens the sign-in window cast to the phone, where taps,
 In **Agents**, Dot stays first and your bots and group chats share one list, in the same order as Home. Bots keep their
 faces and roles; group chats keep their bots' faces, the group's name and purpose. A row opens its profile, Dot's row
 Dot's.
-**Ready-made bots** are below the list. The daily handoff list is on the web, not in the phone’s Agents list.
+**Ready-made bots** and **Handoffs** are below the list. Handoffs (item 3857, `GET /api/team`) are what Dot and your
+bots asked each other today, the newest first, each with its answer; a row opens the chat the work belongs to. A bot's
+Edit page also holds what it never does, a line each.
 Its **Vault** (item 2118, Access › Passwords) is the web's
 Settings › Vault on the phone: the logins, cards and contact details grouped by kind with their counts, a search that
 finds an item by any of its words, **New item** (a login, a card or a contact), and a row that opens its form to change
@@ -1948,8 +1951,7 @@ first visit from any device marks it and shows nothing, so the card never pours 
 
 The iPhone app's Activity screen (Dot's profile › Activity, item 3601; there is no tab) shows what the owner needs
 away from the Mac to watch, answer or direct Dot's own work;
-the setup of it (the brief's time, the model that looks for work) stays on the Mac; a watcher is added and changed in
-Activity › Watchers (item 3443). The screen shows all of Dot's, and so does Dot's profile › Activity. An agent's profile › Activity opens the screen
+the model that looks for work stays on the Mac; a watcher is added and changed in Activity › Watchers (item 3443). The screen shows all of Dot's, and so does Dot's profile › Activity. An agent's profile › Activity opens the screen
 limited to that agent (`ActivityScreen(agent:)`, item 2022): it then lists that agent's runs and rows alone (by the
 row's `actor_id` and the run's `agent_id`), leaves out what belongs to Dot as a whole and Mark as read, never marks the
 moment, and counts that agent's runs among the fifty newest the daemon lists, so in a busy week the counts can be lower
@@ -1976,9 +1978,9 @@ Pull down to refresh all sections. Activity also refreshes on lifecycle events a
   the runs that delegated it, from the Mac (`GET /api/runs/{id}`) and opens the chat of the one no run started, under its
   bot's or its team's header; an older notification or link that carries only a run's id is enough. When the Mac cannot be
   reached a toast says so with **Retry**, which opens the run again, and it no longer only writes a line to the log.
-- **Dot comes to you**: the morning brief and the evening check-in with their switches (`PUT /api/brief`, `PUT
-  /api/checkin` with their time and days as they are), the brief's Write one now (`POST /api/schedules/{id}/run`) and
-  the last one's chat; **On its own** (`/api/initiative`: the switch, the list with Remove and Again, a thing added);
+- **Dot comes to you**: the morning brief and the evening check-in with their switches, **Time and days** (`PUT
+  /api/brief`, `PUT /api/checkin`; the brief's own lines too, item 3857), the brief's Write one now (`POST
+  /api/schedules/{id}/run`) and the last one's chat; **On its own** (`/api/initiative`: the switch, the list with Remove and Again, a thing added);
   **Watchers** (`GET /api/watchers`, each with how its looks go and its switch, sent whole with `PATCH
   /api/watchers/{id}`). The form of a watcher names under it what Add or Save still waits for. Without a signed-in
   account, or without GitHub, it offers **Connect apps**, which opens over it and leaves what was typed (item 3696).

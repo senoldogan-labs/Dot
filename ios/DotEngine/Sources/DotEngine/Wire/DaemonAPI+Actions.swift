@@ -5,6 +5,7 @@ import Foundation
 // `background.js`). A call is made once; the screen that made it says the failure and offers the tap again.
 
 private struct RewindBody: Encodable { let files: RewindFiles }
+private struct RestartBody: Encodable { let model: String }
 private struct RecapBody: Encodable { let force: Bool }
 private struct UndoBody: Encodable { let path: String }
 private struct BranchBody: Encodable {
@@ -50,6 +51,12 @@ extension DaemonAPI {
     /// it stopped. 409 when it can no longer be resumed.
     public func resume(run: String) async throws(DaemonRequestError) -> RunRecord {
         try await send("POST", "/api/runs/\(run)/resume", body: nil)
+    }
+
+    /// Starts the task of a run whose model declined it again, on another `model` (`POST /api/runs/{id}/restart`), as the
+    /// old run was set. 422 for a run that ended any other way, or for the model that declined it.
+    public func restart(run: String, model: String) async throws(DaemonRequestError) -> RunRecord {
+        try await send("POST", "/api/runs/\(run)/restart", body: Self.json(RestartBody(model: model)))
     }
 
     public func recap(run: String) async throws(DaemonRequestError) -> RecapView { try await get("/api/runs/\(run)/recap", query: []) }

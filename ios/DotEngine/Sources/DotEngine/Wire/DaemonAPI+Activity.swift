@@ -41,6 +41,13 @@ extension DaemonAPI {
         return try await self.brief()
     }
 
+    /// Sets when the brief is written and the owner's lines, and leaves it on or off as the Mac has it now, not as this
+    /// phone last read it (item 3857).
+    public func retimeBrief(time: String, days: String, lines: [String]) async throws(DaemonRequestError) -> BriefView {
+        let now: BriefView = try await brief()
+        return try await changeBrief(BriefChange(enabled: now.enabled, time: time, days: days, lines: lines))
+    }
+
     public func checkin() async throws(DaemonRequestError) -> CheckinView { try await get("/api/checkin", query: []) }
 
     public func changeCheckin(_ change: CheckinChange) async throws(DaemonRequestError) -> CheckinView {
@@ -54,6 +61,12 @@ extension DaemonAPI {
         }
         _ = try await setSchedule(schedule, enabled: on)
         return try await self.checkin()
+    }
+
+    /// Sets when the check-in is written, as `retimeBrief` does.
+    public func retimeCheckin(time: String, days: String) async throws(DaemonRequestError) -> CheckinView {
+        let now: CheckinView = try await checkin()
+        return try await changeCheckin(CheckinChange(enabled: now.enabled, time: time, days: days))
     }
 
     /// Starts a run of a schedule now, by hand (`POST /api/schedules/{id}/run`; 409 while one of its runs works, while

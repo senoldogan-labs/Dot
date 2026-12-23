@@ -25,25 +25,19 @@ Sizes: small is a row or a button on a route that exists, medium is a new screen
    - Web only (`W/views/rules.js:465`, `:494`): switch off or delete a rule that asks, and switch an allow rule on
      again. The engine refuses both from a phone (`S/routes_data.py:164`).
 5. **Choose the default model.** On the phone since item 3856.
-6. **Set the times of the morning brief and the evening check-in.** Phone, small.
-   - Web: `W/briefcard.js:206`, `W/checkincard.js:84`. Phone: on and off only, and it says to change times on the Mac
-     (`N/Activity/ActivityHome.swift:258`). Once or twice; the feature is experimental.
+6. **Set the times of the morning brief and the evening check-in.** On the phone since item 3857.
 7. **Stop everything from the phone.** On the phone since item 3905.
 8. **Set up, switch or remove the iMessage channel, with its two macOS grants.** Done in Dot Pair (item 3859).
    - Web: `W/views/channels.js:115`, `:205`, `:211`, `S/routes_channels.py:100`. Phone: read only, names Dot Pair
      (`N/Settings/ChannelsPage.swift:47`). Once.
 9. **Switch Talk to Dot on.** Done in Dot Pair (item 3859).
    - Web: `W/views/system.js:376`, `S/routes_talk.py:194`. Phone: names Dot Pair (`N/Data/TalkSession.swift:587`). Once.
-10. **Restart a task the model refused on another model.** Phone, small.
-    - Web: `W/restartline.js:47`, `S/routes_runs.py:1014`. Phone: none; send the words again by hand. Rare.
+10. **Restart a task the model refused on another model.** On the phone since item 3857.
 11. **Read a saved password, import passwords from a CSV file.** Dot Pair, medium.
     - Web: `W/vaultforms.js:214`, `W/views/vault.js:361`. Phone: says to open the Vault on the Mac
       (`N/Settings/VaultPages.swift:119`). A few times a month. Bulk delete and card photo: drop.
-12. **Edit a bot's "never does" list.** Phone, small.
-    - Web: `W/views/agents.js:782`. Phone: keeps the field and shows no editor
-      (`ios/DotEngine/Sources/DotEngine/Contract/BotModels.swift:208`). Rare.
-13. **See every handoff between bots.** Phone, small.
-    - Web: `W/views/team.js:74`. Phone: the call exists, no screen (`E/DaemonAPI+Teams.swift:347`). Now and then.
+12. **Edit a bot's "never does" list.** On the phone since item 3857.
+13. **See every handoff between bots.** On the phone since item 3857.
 14. **Delete or share a learned skill.** On the phone since item 3858.
 
 ## Directions that will point nowhere

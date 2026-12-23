@@ -522,6 +522,12 @@
                 )
             case ("GET", "/api/threads/search/files"):
                 return (200, #"[{"thread_id":"thr_fixture","run_id":"run_a","kind":"made","name":"ci-notes.md","path":"~/Desktop/ci-notes.md","attachment_id":null,"at":\#(now - 2900)}]"#)
+            // Today's handoffs (item 3857), the newest without its answer yet.
+            case ("GET", "/api/team"):
+                return (
+                    200,
+                    #"{"messages":[{"run_id":"run_h1","parent_run_id":"run_lead","from_id":"dot","from_name":"Dot","to_id":"ag_scout","to_name":"Scout","message":"Find **three** cafés near the market square with a site of their own.","reply":"Three found, each with an address and a site.","status":"done","ts":\#(now - 5400),"finished_at":\#(now - 5100)},{"run_id":"run_h2","parent_run_id":"run_lead","from_id":"ag_scout","from_name":"Scout","to_id":"ag_writer","to_name":"Writer","message":"Draft a short mail to the first café.","reply":null,"status":"running","ts":\#(now - 300),"finished_at":null}]}"#
+                )
             // A group chat (item 2285): the team Desk, Scout and Writer.
             case ("GET", "/api/teams"):
                 return (

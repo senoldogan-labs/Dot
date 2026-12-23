@@ -439,6 +439,17 @@
         }
       }
     },
+    "%@ is working on it": {
+      "comment": "Handoffs: no answer yet, the argument is the bot asked",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ üzerinde çalışıyor"
+          }
+        }
+      }
+    },
     "%@ k": {
       "comment": "Speed › Day by day: thousands; the argument is the figure",
       "localizations": {
@@ -606,6 +617,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ sn · %%95'i %@ sn"
+          }
+        }
+      }
+    },
+    "%@ to %@": {
+      "comment": "VoiceOver: a handoff between bots, the arguments are who asked and who was asked",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@ için"
           }
         }
       }
@@ -3191,6 +3213,17 @@
         }
       }
     },
+    "Also tell me about": {
+      "comment": "Morning brief: the owner's own lines",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şunları da anlat"
+          }
+        }
+      }
+    },
     "Also undo the file changes": {
       "comment": "Edit from here: rewinds the chat and puts the files back",
       "localizations": {
@@ -3649,6 +3682,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'tan her şeyi isteyebilirsin: bir iş, bir ders, Mac'te bir ayak işi."
+          }
+        }
+      }
+    },
+    "Ask Dot to bring one of your bots into a task, and what they say to each other shows here.": {
+      "comment": "Handoffs: how one comes about",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot’tan bir göreve botlarından birini katmasını iste; birbirlerine söyledikleri burada görünür."
           }
         }
       }
@@ -4678,17 +4722,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bilgi %@"
-          }
-        }
-      }
-    },
-    "Change brief and check-in times in Settings › Scheduled tasks on your Mac.": {
-      "comment": "Activity: where the brief and check-in times are set",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sabah özeti ve akşam değerlendirmesi saatlerini Mac’inde Ayarlar › Zamanlanmış görevler bölümünden değiştir."
           }
         }
       }
@@ -6408,6 +6441,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gün gün"
+          }
+        }
+      }
+    },
+    "Days": {
+      "comment": "Morning brief and evening check-in: on which days it is written",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Günler"
           }
         }
       }
@@ -10700,6 +10744,17 @@
         }
       }
     },
+    "Handoffs": {
+      "comment": "Agents: what Dot and its bots asked each other today",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devirler"
+          }
+        }
+      }
+    },
     "Hangs": {
       "comment": "Maintenance › Performance: the app froze",
       "localizations": {
@@ -11334,6 +11389,17 @@
         }
       }
     },
+    "In your Mac's time zone, %@.": {
+      "comment": "Morning brief and evening check-in: the zone its time is read in",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’inin saat diliminde: %@."
+          }
+        }
+      }
+    },
     "Include the app's text": {
       "comment": "Snapshots: the window's text and buttons go with the picture",
       "localizations": {
@@ -11605,6 +11671,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir sonraki adımdan itibaren, sen kapatana kadar her sohbette ve her modda geçerlidir: burada ya da Mac'inde tek dokunuşla kapanır. Mac'in, bu telefonun onu açtığını bir bildirimle gösterir."
+          }
+        }
+      }
+    },
+    "It is written at times this page cannot show, and stays so unless you change the time or the days.": {
+      "comment": "Morning brief and evening check-in: its schedule was changed to times the page has no form for",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sayfanın gösteremediği saatlerde yazılıyor. Saati ya da günleri değiştirmezsen öyle kalır."
           }
         }
       }
@@ -12308,7 +12385,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot'un öğrendikleri"
+            "value": "Dot’un öğrendikleri"
           }
         }
       }
@@ -14016,6 +14093,17 @@
         }
       }
     },
+    "Never does": {
+      "comment": "Bot edit page: the edges of the bot's job",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asla yapmaz"
+          }
+        }
+      }
+    },
     "Never notify": {
       "comment": "Schedule edit: does not notify about a firing",
       "localizations": {
@@ -14453,6 +14541,17 @@
         }
       }
     },
+    "No answer": {
+      "comment": "Handoffs: the bot asked ended without one",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yanıt yok"
+          }
+        }
+      }
+    },
     "No apps here": {
       "comment": "Connect apps: a chip lists nothing",
       "localizations": {
@@ -14790,6 +14889,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Artık açık değil"
+          }
+        }
+      }
+    },
+    "No messages today": {
+      "comment": "Handoffs: Dot and its bots asked each other nothing today",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bugün mesaj yok"
           }
         }
       }
@@ -16434,6 +16544,17 @@
         }
       }
     },
+    "One a line. The bot stops there whoever asks, and says so.": {
+      "comment": "Bot edit page: what the lines of Never does do",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her satıra bir tane. Kim isterse istesin bot orada durur ve bunu söyler."
+          }
+        }
+      }
+    },
     "One bar a day for the last %lld days; today's, on the right, is counted so far.": {
       "comment": "Speed › Day by day: footnote; the argument is how many days",
       "localizations": {
@@ -16474,6 +16595,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Her satıra bir tane: bir sayfanın adresi, “mail” ya da “github”. Her seferinde önce model olmadan okunur; görev yalnız biri son biten görevden beri değiştiyse ya da okunamadıysa başlar; altı başlatmadan en az birinde model yine de çalışır."
+          }
+        }
+      }
+    },
+    "One thing a line. Dot adds what it knows of itself, your calendar and your mail.": {
+      "comment": "Morning brief: what the owner's own lines are",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her satıra bir konu. Dot kendi bildiklerini, takvimini ve postanı da ekler."
           }
         }
       }
@@ -23692,6 +23824,17 @@
         }
       }
     },
+    "Tap the morning brief or the evening check-in to change its time.": {
+      "comment": "Activity: how the brief and check-in times are set",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saatini değiştirmek için sabah özetine ya da akşam değerlendirmesine dokun."
+          }
+        }
+      }
+    },
     "Task": {
       "comment": "Chat mode: Dot does the job on the Mac\nInspector section: the newest run\nNew schedule mode: do the job",
       "localizations": {
@@ -25232,6 +25375,17 @@
         }
       }
     },
+    "The roof repair, anything from the visa office": {
+      "comment": "Morning brief: an example of the owner's own lines",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çatı tamiri, vize ofisinden gelen her şey"
+          }
+        }
+      }
+    },
     "The run failed without a recorded reason.": {
       "comment": "Why a run failed: nothing was recorded",
       "localizations": {
@@ -25437,6 +25591,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu dosyayı görev oluşturdu; geri almak onu siler."
+          }
+        }
+      }
+    },
+    "The task starts again on %@.": {
+      "comment": "Toast: a declined task was given to another model, the argument is its name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev %@ ile yeniden başlıyor."
           }
         }
       }
@@ -26162,6 +26327,17 @@
         }
       }
     },
+    "Time and days": {
+      "comment": "Morning brief and evening check-in: opens when it is written",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat ve günler"
+          }
+        }
+      }
+    },
     "Time of day": {
       "comment": "New schedule: the clock time it runs at",
       "localizations": {
@@ -26455,6 +26631,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yeniden dene"
+          }
+        }
+      }
+    },
+    "Try another model": {
+      "comment": "Run end card: starts a task its model declined again on a model the owner picks",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka model dene"
           }
         }
       }
@@ -28673,6 +28860,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir sohbete yaz"
+          }
+        }
+      }
+    },
+    "Write to anyone but me": {
+      "comment": "Bot edit page: an example of what a bot never does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Benden başkasına yazmak"
           }
         }
       }
