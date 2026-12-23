@@ -32,7 +32,7 @@ enum ImageSizing {
         CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap(pixels)
     }
 
-    private static func pixels(_ source: CGImageSource) -> (width: Int, height: Int)? {
+    static func pixels(_ source: CGImageSource) -> (width: Int, height: Int)? {
         guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
             let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,
             let height = properties[kCGImagePropertyPixelHeight] as? NSNumber
@@ -62,7 +62,7 @@ enum ImageSizing {
         return image
     }
 
-    private static func thumbnail(_ source: CGImageSource, longest: CGFloat) -> UIImage? {
+    static func thumbnail(_ source: CGImageSource, longest: CGFloat) -> UIImage? {
         let options: [CFString: NSNumber] = [
             kCGImageSourceCreateThumbnailFromImageAlways: NSNumber(value: true),
             kCGImageSourceCreateThumbnailWithTransform: NSNumber(value: true),

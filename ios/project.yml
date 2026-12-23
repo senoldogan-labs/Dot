@@ -220,6 +220,8 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: NextShare
+      - path: Next/Data/ImageSizing.swift
+      - path: Next/Data/SharedPicture.swift
       - path: Next/Design/Palette.swift
       - path: Next/Design/Tokens.swift
       - path: Next/Design/ThemePalettes.swift
