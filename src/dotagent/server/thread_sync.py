@@ -545,16 +545,18 @@ async def _helpers(ctx: ServerContext, thread_id: str) -> list[HelperView]:
     working: set[str] = {*manager.active_run_ids(), *manager.elsewhere_run_ids()}
     released: set[str] = {entry.helper_run_id for entry in await kept_detached(store)}
     records: list[RunRecord] = [
-        record for record in await store.list_thread_helpers(thread_id, MOST_HELPERS) if record.thread_id != thread_id
+        manager.as_shown(record)
+        for record in await store.list_thread_helpers(thread_id, MOST_HELPERS)
+        if record.thread_id != thread_id
     ]
     # The bots these runs were messages to, in one read (item 2738): the phone says its failed or stopped run by its
     # name, even when the chat's window no longer holds that run's own events.
     names: dict[str, str] = await store.queued_agent_names([record.id for record in records])
+    working.update(record.id for record in records if record.status in _WORKING)
+    steps = await store.newest_steps([record.id for record in records if record.id in working])
     helpers: list[HelperView] = []
-    for record in records:
-        helper: RunRecord = manager.as_shown(record)
-        at_work: bool = helper.id in working or helper.status in _WORKING
-        newest: EventRecord | None = await store.newest_step(helper.id) if at_work else None
+    for helper in records:
+        newest: EventRecord | None = steps.get(helper.id)
         ref: ModelRef = parse_model_ref(helper.model)
         helpers.append(
             HelperView(
@@ -571,7 +573,7 @@ async def _helpers(ctx: ServerContext, thread_id: str) -> list[HelperView]:
                 model=ref.model,
                 effort=helper.effort,
                 step=None if newest is None else step_of(newest),
-                blocking=at_work and helper.id not in released,
+                blocking=helper.id in working and helper.id not in released,
                 stop=f"/api/runs/{helper.id}/cancel",
             )
         )
