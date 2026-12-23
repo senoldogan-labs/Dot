@@ -77,7 +77,7 @@ final class MascotTests: XCTestCase {
     }
 
     func testTheLineReflectsTheActualRowNotJustTheStepPreference() {
-        for now: WorkNow in [.queued, .typing] {
+        for now: WorkNow in [.queued, .typing, .preparing] {
             XCTAssertEqual(chatWorkLine(now, activity: nil, linesTheWork: false, stepsOpen: false), .live)
             XCTAssertEqual(chatWorkLine(now, activity: nil, linesTheWork: true, stepsOpen: true), .live)
         }

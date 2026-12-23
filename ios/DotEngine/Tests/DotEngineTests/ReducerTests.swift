@@ -61,6 +61,17 @@ final class ReducerTests: XCTestCase {
         XCTAssertEqual(chat.cursorQuery, "run_a:13,run_b:12")
     }
 
+    func testAViewThatBringsTheCallEndsTheSignOfItsWriting() {
+        // Item 4008: the stream's own copy of the call comes after the view's, adds nothing, and so would end nothing.
+        let running: RunRecord = record("run_a", status: "running", at: 1)
+        let (chat, connection): (ChatProjection, Int) = live(revision: 5, runs: [running])
+        let writing: ChatProjection = chat.preparing(step: 1, run: "run_a")
+        XCTAssertEqual(workNow(of: writing, run: "run_a", stopping: false), .preparing)
+        let call: EventRecord = event(5, "run_a", "tool_call", ["call_id": .string("c1"), "tool": .string("shell"), "args": .object(["command": .string("ls")])])
+        let read: ChatProjection = ChatReducer.viewLoaded(writing, view: view(revision: 6, runs: [running], events: [call]), connection: connection).0
+        guard case .tool? = workNow(of: read, run: "run_a", stopping: false) else { return XCTFail("the call is at work") }
+    }
+
     func testWordsBeingWrittenGoOnlyOnTheOpenStepAndEndWithItsStoredReply() {
         var (chat, connection): (ChatProjection, Int) = live(revision: 5, runs: [record("run_a", status: "running", at: 1)])
         let delta: (String, Int) -> StreamFrame = { text, step in

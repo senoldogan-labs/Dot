@@ -10,6 +10,8 @@ public enum WorkNow: Sendable, Equatable {
     case typing
     /// The model's thinking streams.
     case thinking
+    /// The model writes a tool call (item 4008): a long file or command takes it a while, and nothing runs yet.
+    case preparing
     /// A call at work, said with what it is about ("Running gh repo view").
     case tool(HelperStep)
     /// Work handed to an agent, by its name when the call names one.
@@ -91,6 +93,7 @@ public func workNow(of chat: ChatProjection, run: String, stopping: Bool) -> Wor
     {
         return .waitingAway
     }
+    if chat.preparing[run] != nil { return .preparing }
     if let wait = modelWait(events) {
         // A reopened chat's tail need not contain the ask that its view still holds.
         if chat.view?.asks.contains(where: { $0.runId == run && $0.status == "pending" && !decided.contains($0.id) }) == true {
@@ -133,7 +136,7 @@ public func workSummary(of chat: ChatProjection, run: String) -> String? {
 /// than the call at hand. A wait, its stop and words being written in sight are said as before. Pure.
 public func summarySays(_ now: WorkNow) -> Bool {
     switch now {
-    case .typing, .thinking, .tool, .handoff, .told: true
+    case .typing, .thinking, .preparing, .tool, .handoff, .told: true
     case .queued, .writing, .waitingForYou, .waitingAway, .modelWait, .compacting, .stopping: false
     }
 }

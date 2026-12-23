@@ -18,6 +18,15 @@ reply began. A run you started in a chat records once when its own first words s
 run Retry started names the run it was sent again for (`retried`, `{"retry_of"}`; the phone sends `retry_of` with `POST
 /api/runs`).
 
+While a step's model writes a tool call, which a long file or command makes slow, the run's live stream sends
+`tool_preparation` (item 4008), `{"step": 7, "preparing": true}`, and the phone's work line says "Preparing the next
+step". It says only that a call is being written: none has been sent, allowed or started. Dot's own models and your
+Claude plan both say it. It is told once until a retry
+starts the reply over, on the plan once for each call, and `false` follows when the reply ends, fails, is stopped or is cut short by a message of yours.
+Both are live only: never stored, never replayed and never read by a model. A `false` can be lost on a slow connection,
+so the phone also ends the sign at anything the run does next, at a disconnect and at a gap; it is not ended by time,
+since a long file takes minutes. A provider whose stream does not mark a call says nothing.
+
 Every run's prompt, on Dot's own models and on your Claude plan, tells the model to analyse thoroughly and recommend
 boldly (item 1023, your word of 2026-11-07): an analysis weighs every side that matters, its evidence, risks and costs,
 and a recommendation names the option it would take and why, even a big change, rather than a cautious list. What a

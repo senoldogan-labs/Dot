@@ -147,7 +147,7 @@ async def _watched[S](script: _Script, codec: StreamCodec[S], monkeypatch: pytes
     monkeypatch.setattr(loop, "_CHECK_EVERY_S", 0.02)
     router: ModelRouter = await _router(_Provider(script, codec), [])
     runtime = SimpleNamespace(router=router)
-    return await loop._complete_in_time(runtime, _REF, _REQUEST, shown, _ORIGIN, 30.0, 0.4)
+    return await loop._complete_in_time(runtime, _REF, _REQUEST, shown, _ORIGIN, 30.0, 0.4, 1)
 
 
 _PIECES: int = 40

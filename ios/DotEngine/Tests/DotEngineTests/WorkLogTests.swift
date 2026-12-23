@@ -463,6 +463,30 @@ final class WorkLogTests: XCTestCase {
         XCTAssertFalse(summarySays(.compacting), "the fast model's words are of the step before")
     }
 
+    /// Item 4008: the model writing a call is said until the call or anything after it comes, also when the sign's own end
+    /// is lost; a late one of a step already stored says nothing.
+    func testACallBeingWrittenIsSaidUntilTheRunGoesOn() {
+        func told(_ step: Int, _ preparing: Bool) -> StreamFrame {
+            .live(event(0, "tool_preparation", ["step": .int(step), "preparing": .bool(preparing)]))
+        }
+        func after(_ frames: [StreamFrame]) -> WorkNow? {
+            var held: ChatProjection = chat([run("run_a", status: "running")], [event(1, "run_started", [:])])
+            for frame in frames { held = ChatReducer.frame(held, frame, connection: held.marks.connection).0 }
+            return workNow(of: held, run: "run_a", stopping: false)
+        }
+        let shell: StreamFrame = .event(
+            event(5, "tool_call", ["call_id": .string("c1"), "tool": .string("shell"), "args": .object(["command": .string("ls")])]))
+        XCTAssertEqual(after([told(1, true)]), .preparing)
+        XCTAssertEqual(after([told(1, true), told(1, false)]), .typing)
+        XCTAssertEqual(after([told(2, true), told(1, false)]), .preparing, "the end of an older step is late")
+        guard case .tool? = after([told(1, true), shell]) else { return XCTFail("the call itself ends it") }
+        XCTAssertEqual(after([told(1, true), .event(event(5, "assistant", ["step": .int(1), "text": .string("")]))]), .typing)
+        XCTAssertEqual(after([.event(event(5, "assistant", ["step": .int(1), "text": .string("")])), told(1, true)]), .typing, "its step is stored")
+        XCTAssertEqual(after([told(1, true), .event(event(5, "work_words", ["text": .string("Testler")]))]), .preparing)
+        XCTAssertEqual(after([told(1, true), .resync]), .typing, "its end may be in the gap")
+        XCTAssertEqual(after([told(1, true), .defect(id: 5, kind: nil)]), .typing, "it may have been its end")
+    }
+
     func testModelWaitComesFromTheLastEventOfThisRunAndSurvivesReopening() throws {
         let earlier = event(2, "model_waiting", ["spent": .string("rate limited"), "retry_in_s": .int(600)])
         let back = event(3, "model_back", [:])

@@ -28,6 +28,9 @@ public enum StreamKind {
     public static let delta: String = "delta"
     /// The owner's spoken line of a Talk call as it is written down (id 0, `{"text", "final"}`, item 2886).
     public static let heard: String = "heard"
+    /// The model of a run's open step writes a tool call, or no longer does (id 0, `{"step", "preparing"}`, item 4008):
+    /// no call yet, only a sign that one comes.
+    public static let preparation: String = "tool_preparation"
 }
 
 /// Reads one SSE message as a frame. Pure.

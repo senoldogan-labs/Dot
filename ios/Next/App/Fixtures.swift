@@ -12,6 +12,8 @@
         /// The working chat while its model's thinking is written (item 2240): with the steps opened from the live line, the
         /// stream's "Thinking" row stands alone and the line only folds them back.
         case thinking = "n2-thinking"
+        /// The working chat while its model writes the next call (item 4008): "Preparing the next step".
+        case preparing = "n2-preparing"
         /// Two asks: an approval with a long command and a question with options.
         case asks = "n2-asks"
         /// A stopped run whose last question card was left open (item 3580, the owner's report of 2026-12-20): the
@@ -264,6 +266,7 @@
                 var chat: ChatProjection = ChatProjection.drawn(view: view, events: decode(eventsJSON(now: now)), freshness: freshness)
                 if self == .work { chat = chat.writing("Checking the second **calendar** now", run: "run_b") }
                 if self == .thinking { chat = chat.thinking("Which of the two free afternoons suits the dentist's slots better?", step: 5, run: "run_b") }
+                if self == .preparing { chat = chat.preparing(step: 5, run: "run_b") }
                 snapshot.chats[Self.thread] = chat
                 // The first helper's own chat, which the Helpers sheet opens (item 1880): its run names a parent run of
                 // another chat, and the chat shows that run's steps and answer.
@@ -587,8 +590,8 @@
             switch self {
             case .work:
                 events.append(#"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"steer","data":{"text":"A helper that read the calendar ended: Tuesday 14:00 and Thursday 10:30 are free.","of_dot":true}}"#)
-            case .thinking:
-                // The wait came back: the model is asked again and writes its thinking.
+            case .thinking, .preparing:
+                // The wait came back: the model is asked again and writes its thinking, or its next call.
                 events.append(#"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"tool_result","data":{"call_id":"b4","ok":true,"text":"ok"}}"#)
             case .asks, .homeWaiting, .homeOffline:
                 events.append(#"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"approval_requested","data":{"approval_id":"apr_1","severity":"medium","summary":"Run a command that deletes the build folder"}}"#)

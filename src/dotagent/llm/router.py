@@ -44,6 +44,7 @@ from dotagent.llm.types import (
     DeltaSink,
     ModelInfo,
     ModelReply,
+    PreparationSink,
     StreamDelta,
     split_model_ref,
 )
@@ -57,6 +58,29 @@ log = get_logger(__name__)
 # before it is closed (item 1314): the router counts the calls it makes itself (``complete``, ``model_info``), and a
 # caller that took the connector from ``provider`` before the key changed, and keeps it for a listing, has this long.
 _RETIRED_GRACE_S: float = 30.0
+
+
+async def _observed_reply(
+    provider: ChatProvider, request: ChatRequest, timed: DeltaSink, preparing: PreparationSink | None
+) -> ModelReply:
+    """Only a live run step asks for the call marker. Notify once until a reset; never forward its contents.
+    Clear as the provider exits, before recording the reply, handling an error or dispatching anything."""
+    if preparing is None:
+        return await provider.complete(request, timed)
+    active: bool = False
+
+    async def observe(delta: StreamDelta) -> None:
+        nonlocal active
+        await timed(delta)
+        if delta.kind in ("call", "reset") and active != (delta.kind == "call"):
+            active = delta.kind == "call"
+            await preparing(active)
+
+    try:
+        return await provider.complete(request, observe)
+    finally:
+        if active:
+            await preparing(False)
 
 
 class ModelRef(FrozenModel):
@@ -478,7 +502,15 @@ class ModelRouter:
         schedule on the model, and nothing else tells the owner."""
         self._money_listeners.append(listener)
 
-    async def complete(self, ref: ModelRef, request: ChatRequest, sink: DeltaSink, origin: CallOrigin) -> ModelReply:
+    async def complete(
+        self,
+        ref: ModelRef,
+        request: ChatRequest,
+        sink: DeltaSink,
+        origin: CallOrigin,
+        *,
+        preparing: PreparationSink | None = None,
+    ) -> ModelReply:
         """Send ``request`` to the provider of ``ref`` and hand the recorder what the call cost: its seconds and tokens,
         or, for a call that failed, the type of its error (:data:`CANCELLED` for one that a stop or the caller's
         timeout cut off; a connector that cannot be made, such as one without its key, fails the call too). The
@@ -489,7 +521,7 @@ class ModelRouter:
         started: float = time.monotonic()
         before: Pause | None = self._pauses.get(ref.label)
         # When the first word of the reply came (item 404); a retry's reset is not a word, the start of a tool call is
-        # (item 2303), and is told to no listener: it carries no words.
+        # (item 2303), and is never passed to the text sink: it carries no words.
         first: list[float] = []
 
         async def timed(delta: StreamDelta) -> None:
@@ -508,7 +540,7 @@ class ModelRouter:
                 served.append(provider)
                 ranked: ChatRequest = request.model_copy(update={"rank": rank_of(origin.purpose)})
                 with noted_in(sent):
-                    reply: ModelReply = await provider.complete(ranked, timed)
+                    reply: ModelReply = await _observed_reply(provider, ranked, timed, preparing)
         except asyncio.CancelledError:
             await self._record_failure(
                 _failed(ref, request, origin, time.monotonic() - started, _first(first), None, sent)

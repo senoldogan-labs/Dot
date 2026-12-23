@@ -140,6 +140,10 @@ public struct ChatProjection: Codable, Sendable, Equatable {
     /// The thinking of a run's open step as the model writes it (id-0 `thinking` deltas), by run id: the step's stored
     /// `assistant` event keeps it from then on. Live only: never cached.
     public internal(set) var thinking: [String: LiveThought] = [:]
+    /// The step whose model writes a tool call now, by run id (id-0 `tool_preparation` events, item 4008): a long file or
+    /// command takes a minute to write, with nothing else to show. The sign's end may be lost on the way, so whatever
+    /// the run does next ends it too. Live only: never cached.
+    public internal(set) var preparing: [String: Int] = [:]
     /// The newest nonblank text, thinking, or reset delta from an open step. Never restored from the cache.
     var streamActivity: [String: StreamActivity] = [:]
     /// The owner's spoken line of a Talk call as the Mac writes it down (item 2886), by run id: a run no model works,
@@ -213,6 +217,13 @@ public struct ChatProjection: Codable, Sendable, Equatable {
         return next
     }
 
+    /// The same chat with a call being written in `run`'s `step` (a fixture's live sign, item 4008).
+    public func preparing(step: Int, run: String) -> ChatProjection {
+        var next: ChatProjection = self
+        next.preparing[run] = step
+        return next
+    }
+
     /// The cursors the stream is opened with: each run held, its newest id (the newest 20 runs that hold events).
     public var cursors: [String: Int] {
         let held: [(String, RunTimeline)] = runs.filter { $0.value.cursor > 0 }.sorted { $0.value.cursor > $1.value.cursor }
@@ -247,6 +258,7 @@ public enum ChatReducer {
         next.marks = .none
         next.writing = [:]
         next.thinking = [:]
+        next.preparing = [:]
         next.streamActivity = [:]
         next.heard = [:]
         next.freshness = cached.freshness == .deleted ? .deleted : (cached.view == nil ? .empty : .cached)
@@ -269,6 +281,7 @@ public enum ChatReducer {
         next.marks.viewOwed = false
         next.writing = [:]
         next.thinking = [:]
+        next.preparing = [:]
         next.streamActivity = [:]
         next.heard = [:]
         next.freshness = state.view == nil ? .empty : .syncing
@@ -292,6 +305,7 @@ public enum ChatReducer {
         next.marks.synchronizedRevision = nil
         next.writing = [:]
         next.thinking = [:]
+        next.preparing = [:]
         next.streamActivity = [:]
         next.heard = [:]
         next.freshness = state.view == nil ? .empty : .cached
@@ -328,6 +342,7 @@ public enum ChatReducer {
                     timeline = added
                     // A step the view brought before the stream did ends its live words and thinking as the stream's
                     // own event would (the stream's copy then adds nothing, and so ends nothing).
+                    if endsPreparing(event) { next.preparing[event.runId] = nil }
                     if endsWriting(event) {
                         next.writing[event.runId] = nil
                         next.thinking[event.runId] = nil
@@ -394,6 +409,7 @@ public enum ChatReducer {
             let timeline: RunTimeline = next.runs[event.runId] ?? RunTimeline()
             guard let added: RunTimeline = timeline.adding(event) else { return (state, []) }
             next.runs[event.runId] = added
+            if endsPreparing(event) { next.preparing[event.runId] = nil }
             if endsWriting(event) {
                 next.writing[event.runId] = nil
                 next.thinking[event.runId] = nil
@@ -418,6 +434,10 @@ public enum ChatReducer {
             applyDelta(event, to: &next)
             return (next, [])
         case .live(let event):
+            if event.kind == StreamKind.preparation {
+                next.preparing = preparing(next.preparing, told: event, lookup: { next.runs[$0]?.replyBounds })
+                return (next, [])
+            }
             guard event.kind == StreamKind.heard, let line: HeardLine = heardLine(event, runs: next.runs) else { return (state, []) }
             next.heard[event.runId] = line
             return (next, [])
@@ -436,10 +456,13 @@ public enum ChatReducer {
             next.toldRevision = max(next.toldRevision ?? synced.revision, synced.revision)
             return settle(next)
         case .resync:
+            // What was lost may be the end of a call being written, or the call itself.
+            next.preparing = [:]
             if next.freshness == .live { next.freshness = .syncing }
             return oweView(next)
         case .defect(let id, _):
             next.unreadable += 1
+            next.preparing = [:]
             if let id, id > 0, let run: String = newestFollowedRun(next) {
                 next.runs[run] = (next.runs[run] ?? RunTimeline()).skipping(id)
             }
@@ -554,6 +577,27 @@ public enum ChatReducer {
         ["assistant", "tool_call", "run_finished"].contains(event.kind)
     }
 
+    /// The stored events that end the sign of a call being written, should its own end be lost: the call or the reply it
+    /// became, a wait for the model, a message that cuts the step short, and the run's end.
+    static func endsPreparing(_ event: EventRecord) -> Bool {
+        endsWriting(event) || ["model_waiting", "steer", "compacting"].contains(event.kind)
+    }
+
+    /// The steps whose model writes a call, once `event` told: one begins only on the run's open step, and an end that
+    /// comes late does not end the sign of a newer step.
+    static func preparing(
+        _ current: [String: Int], told event: EventRecord, lookup: (String) -> StoredReplyBounds?
+    ) -> [String: Int] {
+        guard let step: Int = event.data["step"]?.int, let begins: Bool = event.data["preparing"]?.bool else { return current }
+        var next: [String: Int] = current
+        if begins {
+            if isOpen(event, lookup: lookup) { next[event.runId] = step }
+        } else if let held: Int = current[event.runId], held <= step {
+            next[event.runId] = nil
+        }
+        return next
+    }
+
     /// Handle live words in stream order. The daemon clock can move backwards between two frames.
     private static func applyDelta(_ event: EventRecord, to next: inout ChatProjection) {
         guard let kind = event.data["kind"]?.string,
@@ -561,6 +605,7 @@ public enum ChatReducer {
         else { return }
         next.writing = writing(next.writing, delta: event)
         next.thinking = thinking(next.thinking, delta: event)
+        next.preparing[event.runId] = nil
         updateStreamActivity(event, kind: kind, in: &next)
     }
 

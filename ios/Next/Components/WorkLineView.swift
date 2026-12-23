@@ -13,6 +13,7 @@ func workLineWords(_ now: WorkNow) -> String? {
     case .queued: String(localized: "Waiting to start", comment: "Work line: a queued run has not started")
     case .typing: String(localized: "Typing", comment: "Work line: the run waits for its model to answer")
     case .thinking: String(localized: "Thinking", comment: "Capsule: the run's model is thinking")
+    case .preparing: String(localized: "Preparing the next step", comment: "Work line: the model writes the command, file or search it does next; nothing runs yet (item 4008)")
     // The compact line leaves raw commands in the detailed steps, as the web's work line does.
     case .tool(let step) where ToolKind.of(step.tool) == .command:
         step.line.isEmpty ? String(localized: "Working", comment: "Status word: a run is at work") : middleCut(step.line, 90)
@@ -157,7 +158,8 @@ enum ChatWorkLine: Equatable, Sendable {
 }
 
 /// An ask or Stop wins over a waiting command. Open steps can say the work themselves (item 2240); queued and typing
-/// always need the live line, even with steps visible (item 1919), as a summary under way does, which has no row (item 3762). The answer in sight speaks for itself.
+/// always need the live line, even with steps visible (item 1919), as a summary under way (item 3762) and a call being
+/// written (item 4008) do, which have no row. The answer in sight speaks for itself.
 func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, stepsOpen: Bool) -> ChatWorkLine {
     if case .modelWait(let reason, let retryAt) = now { return .modelWait(words: modelWaitWords(reason, retryAt: retryAt)) }
     if now != .stopping, now != .waitingForYou, case .tool(let step)? = activity, let words = waitingWords(step) {
@@ -165,7 +167,7 @@ func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, st
     }
     if linesTheWork, stepsOpen, streamDrawsTheWork(now) { return .fold }
     if now == .writing { return .none }
-    return linesTheWork || now == .queued || now == .typing || now == .compacting ? .live : .none
+    return linesTheWork || [.queued, .typing, .preparing, .compacting].contains(now) ? .live : .none
 }
 
 /// The live line: the bot's face, the words shimmering with "…", a soft fade when the words change.
@@ -201,8 +203,9 @@ struct WorkLineView: View {
                         .id(words)
                         .transition(.opacity)
                     if workLineMoves(now) { WorkedFor(since: since) }
-                    // Says that the line opens (item 3999).
+                    // Says that the line opens (item 3999), and that it folds while the steps are open (item 4008).
                     Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph)
+                        .rotationEffect(.degrees(stepsShown ? 180 : 0))
                     Spacer(minLength: 0)
                 }
                 // A button alone on its line: the 44 pt tap target (the design bar), as a tool row's is since item 3646.
@@ -230,7 +233,7 @@ struct WorkLineView: View {
 func streamDrawsTheWork(_ now: WorkNow) -> Bool {
     switch now {
     case .thinking, .tool, .handoff, .told, .waitingAway: true
-    case .queued, .typing, .writing, .waitingForYou, .modelWait, .compacting, .stopping: false
+    case .queued, .typing, .preparing, .writing, .waitingForYou, .modelWait, .compacting, .stopping: false
     }
 }
 

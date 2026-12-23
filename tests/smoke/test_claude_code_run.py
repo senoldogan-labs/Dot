@@ -408,6 +408,21 @@ async def test_a_call_after_a_finish_drops_what_the_finish_said(room: Room) -> N
     assert not await said_nothing_new(room.runtime.store, ended.id)
 
 
+async def test_a_step_on_the_plan_says_while_it_writes_a_call(room: Room) -> None:
+    """Item 4008: the phone says the next step is being written on the Claude plan too, and each sign ends with its
+    step; nothing of it is stored."""
+    async with room.runtime.bus.subscribe_kinds(frozenset({"tool_preparation"})) as signs:
+        ended: RunRecord = await _run(room, "Pay it: finish then check.")
+    told: list[tuple[object, object]] = []
+    while not signs.queue.empty():
+        event: EventRecord = signs.queue.get_nowait()
+        if event.run_id == ended.id:
+            assert event.id == 0
+            told.append((event.data["step"], event.data["preparing"]))
+    # Its steps: a finish, the check, the words after it, the finish that ends the turn.
+    assert told == [(1, True), (1, False), (2, True), (2, False), (4, True), (4, False)], told
+
+
 async def test_a_reply_after_a_finish_is_not_shown_as_a_second_answer(room: Room) -> None:
     """Item 1125: the program's turn ends, after the finish it called, with a reply that says the answer again: the
     run's answer is the finish's, and the step of that reply shows no text of its own (the chat showed both). Item

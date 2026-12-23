@@ -309,6 +309,7 @@ from dotagent.core.paths import agent_folder, playbooks_dir
 from dotagent.core.text import CHARS_PER_TOKEN, redact_held, redact_json, redact_known, truncate_middle
 from dotagent.core.together import await_together
 from dotagent.core.types import FrozenModel, JsonObject
+from dotagent.events import TOOL_PREPARATION_EVENT
 from dotagent.help.listed import SkillListing, listed_skills, skill_text, tools_in_order
 from dotagent.help.meaning import HelpVectorsCold
 from dotagent.llm.calls import CallOrigin
@@ -3407,6 +3408,7 @@ async def _complete_in_time(
     origin: CallOrigin,
     timeout_s: float,
     check_after_s: float,
+    step: int,
 ) -> ModelReply:
     """One step's model call, given ``timeout_s`` to answer. A model that does not answer in time fails like one whose
     connection broke (``ProviderTransportError``), so a routed step goes back to the run's own model, the run waits for
@@ -3424,8 +3426,18 @@ async def _complete_in_time(
         alive()
         await sink(delta)
 
+    run_id = origin.run_id
+
+    async def preparing(active: bool) -> None:
+        if run_id is not None:
+            await runtime.bus.emit(run_id, TOOL_PREPARATION_EVENT, {"step": step, "preparing": active}, False)
+
     with hearing_stream(alive):
-        call: asyncio.Task[ModelReply] = asyncio.ensure_future(runtime.router.complete(ref, request, hearing, origin))
+        call: asyncio.Task[ModelReply] = asyncio.ensure_future(
+            runtime.router.complete(
+                ref, request, hearing, origin, preparing=preparing if origin.purpose == "step" else None
+            )
+        )
     racing: set[asyncio.Task[ModelReply] | asyncio.Task[str]] = {call}
     address: str | None = runtime.router.address(ref)
     watch: asyncio.Task[str] | None = None
@@ -5143,8 +5155,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             )
         steps += 1
         asked_at: float = time.monotonic()
-        # The secrets Dot holds, masked in what the step streams and in the message it stores (item 551).
-        known_now, held_now = await _secrets_to_mask()
+        known_now, held_now = await _secrets_to_mask()  # masked in what the step streams and stores (item 551)
         sink.begin_held(known_now, held_now)
         try:
             call: Awaitable[ModelReply] = _complete_in_time(
@@ -5155,6 +5166,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 step_origin,
                 config.model_call_timeout_s,
                 config.connection_check_s,
+                steps,
             )
             step_guard = bool if past_limit is not None else agent.inbox.step_guard()
             heard: ModelReply | None = await _unless_stopped(

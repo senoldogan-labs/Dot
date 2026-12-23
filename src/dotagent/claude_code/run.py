@@ -201,6 +201,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.paths import claude_code_dir
 from dotagent.core.text import redact_known, truncate_middle
 from dotagent.core.types import JsonObject
+from dotagent.events import TOOL_PREPARATION_EVENT
 from dotagent.llm.calls import CALL_EVENT, ModelCall, call_event_data
 from dotagent.llm.claude_code import FAST_SETTINGS, ClaudeCodeProvider
 from dotagent.llm.router import ModelRef, offers_fast_mode, parse_model_ref
@@ -919,6 +920,10 @@ class _Follow:
     async def emit(self, kind: str, data: JsonObject, persisted: bool) -> None:
         await self.runtime.bus.emit(self.agent.run.id, kind, data, persisted)
 
+    async def preparing(self, active: bool) -> None:
+        """Say that the step writes a tool call, or no longer does (item 4008), as the router says it of Dot's own."""
+        await self.emit(TOOL_PREPARATION_EVENT, {"step": self.steps + 1, "preparing": active}, False)
+
     async def send(self, message: _Pending) -> None:
         """A message to the model, on the program's input (:class:`_Pending` says what it is)."""
         self.sent += 1
@@ -1099,6 +1104,7 @@ class _Follow:
                 if event.kind == "tool":
                     # The words before a call are shown before what the call does (item 2198).
                     await self.stream.show_heard()
+                    await self.preparing(True)
                 called: str | None = dot_tool(event.tool, self.door) if event.kind == "tool" else None
                 if called is not None:
                     self.step.tools.append(called)
@@ -1120,6 +1126,8 @@ class _Follow:
 
     async def step_ended(self, step: _Step) -> None:
         await self.stream.flush()
+        if "tool" in step.kinds.values():
+            await self.preparing(False)
         self.steps += 1
         self.finish = step.stop_reason
         self.last_input = step.input_tokens
