@@ -81,6 +81,9 @@ final class AppModel {
     @ObservationIgnored private var galleryReads: [String: (id: UUID, cursor: String?, task: Task<SettingsFailure?, Never>)] = [:]
     @ObservationIgnored private(set) var galleryEpoch = UUID()
     @ObservationIgnored private var sweptDrafts = false
+    @ObservationIgnored private var movedDrafts = false
+    /// Where the drafts' files stand (`PhoneDraftShelf.adopt`).
+    @ObservationIgnored private var draftFolder: URL = URL.applicationSupportDirectory.appending(path: "ComposerDraftFiles", directoryHint: .isDirectory)
     /// Changes whenever what is held of a Mac is let go (`resetPairedState`): an answer to a read asked before then is
     /// the other Mac's and is dropped (item 3738).
     @ObservationIgnored private(set) var pairedEpoch = UUID()
@@ -1657,13 +1660,15 @@ extension AppModel {
         await read { api throws(DaemonRequestError) in try await api.changes(run: run) }.value
     }
 
-    private var phoneDrafts: PhoneDraftShelf {
-        PhoneDraftShelf(defaults: .standard, folder: URL.cachesDirectory.appending(path: "ComposerDraftFiles", directoryHint: .isDirectory))
-    }
+    private var phoneDrafts: PhoneDraftShelf { PhoneDraftShelf(defaults: .standard, folder: draftFolder) }
 
     /// Fixtures neither read nor write personal drafts. A screen being dismissed after unpair cannot restore one.
     var draftShelf: PhoneDraftShelf? {
         guard fixtureMac == nil, !forgetting, phase != .unpaired else { return nil }
+        if !movedDrafts {
+            movedDrafts = true
+            draftFolder = phoneDrafts.adopt(URL.cachesDirectory.appending(path: "ComposerDraftFiles", directoryHint: .isDirectory))
+        }
         if !sweptDrafts, UIApplication.shared.isProtectedDataAvailable {
             sweptDrafts = true
             phoneDrafts.removeOrphans()

@@ -55,6 +55,7 @@ struct PhoneDraft: Codable, Equatable {
 @MainActor
 struct PhoneDraftShelf {
     let defaults: UserDefaults
+    /// The files of the drafts. Not in Caches: the system empties that when the phone is short of space (item 3740).
     let folder: URL
     private var fs: FileManager { .default }
     private var log: Logger { Logger(subsystem: "dev.dotagent.phone.next", category: "draft") }
@@ -81,6 +82,20 @@ struct PhoneDraftShelf {
               let record = defaults.object(forKey: "draft." + old) else { return }
         defaults.set(record, forKey: "draft." + new)
         defaults.removeObject(forKey: "draft." + old)
+    }
+
+    /// Takes over the files an earlier version kept in `old`, unless this one has kept some already, and says where the
+    /// drafts' files stand then: a move that failed leaves them in `old`, to be used there until a later start moves them.
+    func adopt(_ old: URL) -> URL {
+        guard fs.fileExists(atPath: old.path), !fs.fileExists(atPath: folder.path) else { return folder }
+        do {
+            try fs.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fs.moveItem(at: old, to: folder)
+            return folder
+        } catch {
+            log.error("Cannot move the composer draft files error=\(String(describing: error), privacy: .public)")
+            return old
+        }
     }
 
     func erase() {
