@@ -67,25 +67,6 @@ from dotagent.store import steer_sources
 from dotagent.store.backup import PARTIAL_DIR, Backup, list_backups, make_backup
 from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
 from dotagent.store.completion import CompletionReport, read_completion
-from dotagent.store.correction_receipts import (
-    CORRECTION_RECEIPT_LIMIT,
-    CORRECTION_RECEIPT_PREFIX,
-    CORRECTION_RETIRED_PREFIX,
-    CORRECTION_RETIRED_SQL,
-    CORRECTION_UNDO_PREFIX,
-    CORRECTION_UNDONE_PREFIX,
-    CorrectedMemoryResave,
-    CorrectionFollowupSkipped,
-    CorrectionReceipt,
-    CorrectionUndoReceipt,
-    OwnerUndoConfirmation,
-    correction_key_bounds,
-    correction_request,
-    correction_version,
-    index_correction_retirements,
-    mark_correction_retirement,
-    undo_request,
-)
 from dotagent.store.costs import uses_by_day, uses_of_runs, uses_of_schedules
 from dotagent.store.daily import DailyMetric, read_day
 from dotagent.store.embedding_identity import MODEL_KEY, EmbeddingEpoch, MemoryEmbedding, StoreVector
@@ -222,7 +203,6 @@ from dotagent.tools.team import TEAM_SOURCE
 
 if TYPE_CHECKING:
     from dotagent.agent.attachments import AttachedFile, UserInput
-    from dotagent.memory.correction import ObservedFact, OwnerConfirmation
 
 # How many help texts one SELECT asks for by text (SQLite binds up to 32,766 values a statement).
 _HELP_VECTORS_ASKED: int = 500
@@ -1304,7 +1284,7 @@ def _queued(row: aiosqlite.Row, mode_audit: str | None) -> QueuedMessage:
 # one that no merge put aside before one that did (item 584: the merged note stands for the notes it was made of).
 _SAME_TEXT: str = (
     "SELECT * FROM memories WHERE content = ? AND (agent_id IS ? OR agent_id IS NULL)"
-    f" ORDER BY merged_into IS NOT NULL, agent_id IS NULL, {CORRECTION_RETIRED_SQL} LIMIT 1"
+    " ORDER BY merged_into IS NOT NULL, agent_id IS NULL LIMIT 1"
 )
 # The orders of the list of notes (item 584), by the name :data:`MemoryOrder` gives: SQL written here, never taken from
 # a request.
@@ -2338,7 +2318,6 @@ async def _migrate(connection: aiosqlite.Connection, path: Path) -> None:
         for version, step in _MIGRATIONS:
             if version > found:
                 await step(connection)
-        await index_correction_retirements(connection, _memory)
         if found != SCHEMA_VERSION:
             # A pragma takes no parameter; the version is this module's own integer.
             await connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION:d}")
@@ -8166,7 +8145,6 @@ class Store:
         async def statements() -> tuple[MemoryRecord, bool]:
             row: aiosqlite.Row | None = await self._one(_SAME_TEXT, (content, agent_id))
             if row is not None:
-                await self._require_resavable(str(row["id"]), after_save=False)
                 return _memory(row), False
             return (
                 await self._insert_memory(content, tags, source_run, agent_id, vector, expires_at, tainted),
@@ -8550,8 +8528,7 @@ class Store:
     async def set_memory_tags(self, memory_id: str, tags: Sequence[str]) -> MemoryRecord:
         """Replace the tags of a memory; its text, its vector and ``updated_at`` stay: what the note says did not
         change, so a retag (the nightly ``rest``, merged tags) makes it no newer than its correction, nor a change a
-        running run is handed (item 157). It is not fenced against a correction's marker (item 3610): its callers
-        are the nightly ``rest`` and merges, while a resave retags through :meth:`resave_memory_match`, which is."""
+        running run is handed (item 157)."""
         await self._retag_memory_in(memory_id, ",".join(tags))
         await self._db.commit()
         return await self.get_memory(memory_id)
@@ -8564,7 +8541,6 @@ class Store:
         """Give a note the ``subject`` its run named (item 1729); its text, tags, vector and ``updated_at`` stay."""
 
         async def statements() -> MemoryRecord:
-            await self._require_resavable(memory_id, after_save=True)
             await self._set_memory_subject_in(memory_id, subject)
             return await self.get_memory(memory_id)
 
@@ -8744,18 +8720,10 @@ class Store:
         row = await self._one(_SAME_TEXT, (content, agent_id))
         return None if row is None else _memory(row)
 
-    async def _correction_retired(self, memory_id: str) -> bool:
-        row = await self._one(f"SELECT 1 FROM memories WHERE id = ? AND {CORRECTION_RETIRED_SQL}", (memory_id,))
-        return row is not None
-
-    async def _require_resavable(self, memory_id: str, *, after_save: bool) -> None:
-        if await self._correction_retired(memory_id):
-            raise CorrectionFollowupSkipped() if after_save else CorrectedMemoryResave()
-
     async def resave_memory_match(
         self, content: str, agent_id: str | None, tags: tuple[str, ...], expires_at: float | None, tainted: bool
     ) -> MemoryRecord:
-        """Re-read the exact current match and apply a legacy resave only if its retirement is not receipt-backed."""
+        """Save the note with this text again: read as it is now and written in one transaction."""
 
         async def statements() -> MemoryRecord:
             return await self._resave_memory_in(content, agent_id, tags, expires_at, tainted)
@@ -8771,10 +8739,8 @@ class Store:
         note = await self.find_memory_by_content(content, agent_id)
         if note is None:
             raise RunConflict("the matching note changed while saving; try again", {})
-        await self._require_resavable(note.id, after_save=False)
         if note.merged_into is not None:
             note = next(iter(await self.get_memories([note.merged_into])), note)
-            await self._require_resavable(note.id, after_save=False)
         if tainted and not note.tainted:
             return note
         merged = merged_resave_tags(note.tags, tags)
@@ -8801,8 +8767,8 @@ class Store:
     ) -> RunSave:
         """Save a note of Dot's as a run saves it, all of it or nothing (item 3706): the note (added, or the one that
         has the text already, saved again), its subject (``subject_of``), the notes it puts aside (``supersede``, told
-        the notes of its subject and those of ``near`` as they are now, without the ones a correction put aside) and,
-        on a new note, the ``kind`` its run named. Both are pure: a unit tried again after a lock asks them again."""
+        the notes of its subject and those of ``near`` as they are now) and, on a new note, the ``kind`` its run named.
+        Both are pure: a unit tried again after a lock asks them again."""
 
         async def statements() -> RunSave:
             created: bool = await self._one(_SAME_TEXT, (content, None)) is None
@@ -8822,8 +8788,8 @@ class Store:
             decided: Supersession = supersede(
                 note,
                 created,
-                [older for older in of_subject if not await self._correction_retired(older.id)],
-                [older for older in near_notes if not await self._correction_retired(older.id)],
+                of_subject,
+                near_notes,
             )
             resting: list[MemoryRecord] = []
             for retirement in decided.replaced:
@@ -8890,210 +8856,11 @@ class Store:
         await self._db.commit()
         return await self.get_memory(record.id) if cursor.rowcount > 0 else None
 
-    async def memory_correction_receipt(self, event_id: str) -> CorrectionReceipt | None:
-        """Read a committed result, even if its predecessor or successor later changed."""
-        async with self._write_lock:
-            return await self._correction_receipt_in(event_id)
-
-    async def _correction_receipt_in(self, event_id: str) -> CorrectionReceipt | None:
-        stored = await self.kv_get(CORRECTION_RECEIPT_PREFIX + event_id)
-        if stored is None:
-            return None
-        try:
-            receipt = CorrectionReceipt.model_validate_json(stored)
-        except ValidationError as error:
-            raise StoreError("stored correction receipt is invalid", {"event_id": event_id}) from error
-        if receipt.event_id != event_id:
-            raise StoreError("stored correction receipt names a different event", {"event_id": event_id})
-        return receipt
-
-    async def commit_memory_correction(
-        self,
-        confirmation: "OwnerConfirmation",
-        facts: Sequence["ObservedFact"],
-        vector: StoreVector | None,
-        *,
-        max_chars: int,
-        run_tainted: bool,
-        guard: Callable[[], Awaitable[None]] | None,
-    ) -> CorrectionReceipt:
-        """Commit a verified owner correction; the internal caller supplies independently scoped candidate IDs.
-
-        Scope is not stored on a note. Never infer it from its text or display subject, and never trust a tool's
-        arguments as consent. A locked readback after the transaction is the only success response.
-        """
-        from dotagent.memory.correction import CorrectionRefusal, CorrectionWriteRefused
-
-        event_id = confirmation.event_id
-
-        async def statements() -> CorrectionReceipt:
-            already = await self._correction_receipt_in(event_id)
-            if already is not None:
-                if already.request != correction_request(confirmation):
-                    raise CorrectionWriteRefused(CorrectionRefusal.EVENT_USED, event_id)
-                return already
-            if await self._undo_correction_receipt_in(event_id) is not None:
-                raise CorrectionWriteRefused(CorrectionRefusal.EVENT_USED, event_id)
-            if await self._correction_history_full():
-                raise CorrectionWriteRefused(CorrectionRefusal.CAPACITY, event_id)
-            return await self._write_correction_in(confirmation, facts, vector, max_chars, run_tainted, guard)
-
-        expected = await self._unit(statements)
-        readback = await self.memory_correction_receipt(event_id)
-        if readback != expected:
-            raise StoreError("committed correction receipt could not be verified", {"event_id": event_id})
-        return expected
-
-    async def _correction_history_full(self) -> bool:
-        """Only inside the correction write unit. Stop at the admission limit even on an older, larger store."""
-        row = await self._one(
-            "SELECT 1 FROM kv WHERE key >= ? AND key < ? LIMIT 1 OFFSET ?",
-            (*correction_key_bounds(CORRECTION_RECEIPT_PREFIX), CORRECTION_RECEIPT_LIMIT - 1),
-        )
-        return row is not None
-
-    async def _write_correction_in(
-        self,
-        confirmation: "OwnerConfirmation",
-        facts: Sequence["ObservedFact"],
-        vector: StoreVector | None,
-        max_chars: int,
-        run_tainted: bool,
-        guard: Callable[[], Awaitable[None]] | None,
-    ) -> CorrectionReceipt:
-        from dotagent.memory.correction import CorrectionRefusal, CorrectionWriteRefused, resolve_correction
-        from dotagent.memory.service import CORE_TAG, REST_TAG, checked_text, normalize_text
-
-        rows = {note.id: note for note in await self.get_memories([fact.note.id for fact in facts])}
-        current = [fact.model_copy(update={"note": rows[fact.note.id]}) for fact in facts if fact.note.id in rows]
-        draft = confirmation.draft
-        prior_id = confirmation.prior_correction_id
-        prior = None
-        if prior_id is not None and await self.kv_get(CORRECTION_UNDONE_PREFIX + prior_id) is None:
-            prior = await self._correction_receipt_in(prior_id)
-        if guard is not None:
-            await guard()  # No Store calls while this transaction holds the write lock.
-        decision = resolve_correction(
-            draft, confirmation, current, now=time.time(), run_tainted=run_tainted, prior=prior
-        )
-        if isinstance(decision, CorrectionRefusal):
-            raise CorrectionWriteRefused(decision, confirmation.event_id)
-        old = decision.predecessor
-        checked = checked_text(draft.content, max_chars)
-        if checked != normalize_text(draft.content):
-            raise CorrectionWriteRefused(CorrectionRefusal.NOT_CURRENT, confirmation.event_id)
-        # Owner authorship makes this note protected. A run's core tag must not turn it into a standing note.
-        tags = tuple(tag for tag in old.tags if tag != CORE_TAG)
-        new = await self._insert_memory(checked, tags, None, old.agent_id, vector, old.expires_at, False)
-        await self._db.execute("UPDATE memories SET subject = ? WHERE id = ?", (old.subject, new.id))
-        await self._retire_memory_in(old.id, (*old.tags, REST_TAG), new.id)
-        await mark_correction_retirement(self._db, old.id, new.id, confirmation.event_id)
-        receipt = CorrectionReceipt(
-            event_id=confirmation.event_id,
-            request=correction_request(confirmation),
-            predecessor_id=old.id,
-            successor_id=new.id,
-            predecessor_version=correction_version(await self.get_memory(old.id)),
-            successor_version=correction_version(await self.get_memory(new.id)),
-        )
-        await self._db.execute(
-            "INSERT INTO kv(key, value) VALUES(?, ?)",
-            (CORRECTION_RECEIPT_PREFIX + receipt.event_id, receipt.model_dump_json()),
-        )
-        if guard is not None:
-            await guard()
-        return receipt
-
-    async def memory_correction_undo_receipt(self, event_id: str) -> CorrectionUndoReceipt | None:
-        async with self._write_lock:
-            return await self._undo_correction_receipt_in(event_id)
-
-    async def _undo_correction_receipt_in(self, event_id: str) -> CorrectionUndoReceipt | None:
-        stored = await self.kv_get(CORRECTION_UNDO_PREFIX + event_id)
-        if stored is None:
-            return None
-        try:
-            receipt = CorrectionUndoReceipt.model_validate_json(stored)
-        except ValidationError as error:
-            raise StoreError("stored correction undo receipt is invalid", {"event_id": event_id}) from error
-        if receipt.event_id != event_id:
-            raise StoreError("stored correction undo receipt names a different event", {"event_id": event_id})
-        return receipt
-
-    async def undo_memory_correction(self, proof: OwnerUndoConfirmation) -> CorrectionUndoReceipt:
-        """Restore only the two exact versions shown to the verified owner. No route calls this yet."""
-        result = CorrectionUndoReceipt(
-            event_id=proof.event_id, correction_event_id=proof.correction.event_id, request=undo_request(proof)
-        )
-
-        async def statements() -> CorrectionUndoReceipt:
-            already = await self._undo_correction_receipt_in(result.event_id)
-            if already is not None:
-                if already != result:
-                    raise RunConflict("confirmation already used for a different undo", {"event_id": result.event_id})
-                return already
-            await self._undo_correction_in(proof)
-            await self._db.executemany(
-                "INSERT INTO kv(key, value) VALUES(?, ?)",
-                (
-                    (CORRECTION_UNDO_PREFIX + result.event_id, result.model_dump_json()),
-                    (CORRECTION_UNDONE_PREFIX + result.correction_event_id, result.event_id),
-                ),
-            )
-            return result
-
-        expected = await self._unit(statements)
-        if await self.memory_correction_undo_receipt(result.event_id) != expected:
-            raise StoreError("committed undo receipt could not be verified", {"event_id": result.event_id})
-        return expected
-
-    async def _undo_correction_in(self, proof: OwnerUndoConfirmation) -> None:
-        from dotagent.memory.service import REST_TAG, expired
-
-        receipt = proof.correction
-        context = {"event_id": proof.event_id}
-        if (
-            not proof.event_id.strip()
-            or await self._correction_receipt_in(proof.event_id) is not None
-            or await self._correction_receipt_in(receipt.event_id) != receipt
-            or await self.kv_get(CORRECTION_UNDONE_PREFIX + receipt.event_id) is not None
-        ):
-            raise RunConflict("undo requires a fresh confirmation for an unchanged correction", context)
-        rows = await self.get_memories((receipt.predecessor_id, receipt.successor_id))
-        if len(rows) != 2:
-            raise RunConflict("undo cannot restore missing notes", context)
-        old, new = rows
-        now = time.time()
-        if (
-            not new.created_at <= proof.at <= now
-            or expired(old, now)
-            or expired(new, now)
-            or old.replaced_by != new.id
-            or REST_TAG not in old.tags
-            or REST_TAG in new.tags
-            or correction_version(old) != receipt.predecessor_version
-            or correction_version(new) != receipt.successor_version
-        ):
-            raise RunConflict("undo cannot restore notes whose versions changed", context)
-        tag_text = ",".join(tag for tag in old.tags if tag != REST_TAG)
-        # A new revision prevents a stale confirmation from becoming valid again after the rollback.
-        revision = max(now, math.nextafter(max(old.updated_at, new.updated_at), math.inf))
-        await self._db.execute(
-            "UPDATE memories SET tags = ?, replaced_by = NULL, rested_at = NULL, updated_at = ? WHERE id = ?",
-            (tag_text, revision, old.id),
-        )
-        await self._db.execute("UPDATE memories_fts SET tags = ? WHERE id = ?", (fold_search(tag_text), old.id))
-        await self._retire_memory_in(new.id, (*new.tags, REST_TAG), old.id)
-        await self._db.execute("DELETE FROM kv WHERE key = ?", (CORRECTION_RETIRED_PREFIX + old.id,))
-        await mark_correction_retirement(self._db, new.id, old.id, proof.event_id)
-
     async def retire_memory(self, memory_id: str, tags: Sequence[str], replaced_by: str) -> MemoryRecord:
         """Put a note aside for the newer note ``replaced_by`` (item 306): it rests with ``tags`` (which hold ``rest``)
         and says what replaced it; its text, its vector and ``updated_at`` stay, as with :meth:`set_memory_tags`."""
 
         async def statements() -> MemoryRecord:
-            await self._require_resavable(replaced_by, after_save=True)
-            await self._require_resavable(memory_id, after_save=True)
             await self._put_aside_in(memory_id, tags, replaced_by)
             return await self.get_memory(memory_id)
 
@@ -9101,8 +8868,6 @@ class Store:
 
     async def _put_aside_in(self, memory_id: str, tags: Sequence[str], replaced_by: str) -> None:
         """The statements that retire a note for a newer one of its fact, in the caller's transaction."""
-        # A note the owner woke can be put aside by legacy supersede again; its old proof does not authorize it.
-        await self._db.execute("DELETE FROM kv WHERE key = ?", (CORRECTION_RETIRED_PREFIX + memory_id,))
         await self._retire_memory_in(memory_id, tags, replaced_by)
 
     async def _retire_memory_in(self, memory_id: str, tags: Sequence[str], replaced_by: str) -> None:

@@ -156,17 +156,6 @@ private struct NewsMoment: Equatable {
 /// One chat (wave N2, plan §4.1): the transcript with its work log, the ask dock in the composer's place, the
 /// composer with Send / Queue / Stop, the queue with its edit, the header's quick panels and the run inspector.
 struct ChatScreen: View {
-    #if DEBUG
-        @Environment(\.memoryCorrectionFixture) private var correctionFixture
-    #endif
-    private var hasCorrectionFixture: Bool {
-        #if DEBUG
-            correctionFixture != nil
-        #else
-            false
-        #endif
-    }
-
     let thread: String
     /// A panel open at once (the debug fixtures); `nil` in the app.
     let initialPanel: ChatPanel?
@@ -1287,7 +1276,7 @@ struct ChatScreen: View {
                 )
                 .frame(maxWidth: .infinity, alignment: .center)
             }
-            if !entries.isEmpty || hasCorrectionFixture {
+            if !entries.isEmpty {
                 AskDock(
                     entries: entries,
                     actor: actorName,
@@ -1295,7 +1284,7 @@ struct ChatScreen: View {
                     unfoldsForNew: !composer.isWriting,
                     folded: $dockFolded, placement: .floating)
             }
-            if (entries.isEmpty && !hasCorrectionFixture) || dockFolded {
+            if entries.isEmpty || dockFolded {
                 ChatComposerBar(
                     thread: thread, composer: composer, voice: voice, attachments: $attachments, quote: $quoted,
                     quoteAuthor: quoted.flatMap { quoteSide(of: $0, in: items[...]) }.map(quoteAuthor),
