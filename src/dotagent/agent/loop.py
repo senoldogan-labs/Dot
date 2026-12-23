@@ -51,6 +51,7 @@ from dotagent.agent.continuity import (
     missing_sections,
     new_ledger,
     reminder_note,
+    says_nothing,
     summary_part,
     with_actions,
     with_compacted_size,
@@ -942,13 +943,13 @@ async def _model_summary(
     made, last problem)``. ``part_chars`` is the part of the run's window the summary may take, so that a writer with a
     large window does not write more than a run with a small one can hold (item 3750).
 
-    An empty reply is asked again (the first try without reasoning, later ones with a little, since some models spend
-    their whole answer on thinking). The writer may write :func:`summary_output_cap` tokens at most: a reply cut there
-    is asked again once, whole and shorter. A summary far over its word limit is asked again with the limit and the
-    overrun in front of the prompt; one that lacks a section is asked again once, with the missing sections named and
-    the first reply carried along as a draft. The attempts stay within ``_SUMMARY_ATTEMPTS``; a second reply that still
-    lacks a section is returned as it is, for the check to say so. A provider error or a timeout ends the attempts at
-    once, as the provider already retried what can be retried.
+    An empty reply, or one of headings alone, is asked again (the first try without reasoning, later ones with a little,
+    since some models spend their whole answer on thinking). The writer may write :func:`summary_output_cap` tokens at
+    most: a reply cut there is asked again once, whole and shorter. A summary far over its word limit is asked again
+    with the limit and the overrun in front of the prompt; one that lacks a section is asked again once, with the
+    missing sections named and the first reply carried along as a draft. The attempts stay within ``_SUMMARY_ATTEMPTS``;
+    a second reply that still lacks a section is returned as it is, for the check to say so. A provider error or a
+    timeout ends the attempts at once, as the provider already retried what can be retried.
     """
     limits: _SummaryLimits = _summary_limits(_context_tokens(agent.runtime.config, ref), transcript, part_chars)
     max_words: int = limits.max_words
@@ -1001,8 +1002,9 @@ async def _model_summary(
                 asked_shorter = True
                 prompt = _SUMMARY_SHORTER_PROMPT.format(words=words, max_words=max_words) + base
             continue
-        if not text:
-            problem = f"the summary model returned no text (finish: {reply.raw_finish})"
+        if says_nothing(text):
+            nothing: str = "headings alone" if text else "no text"
+            problem = f"the summary model returned {nothing} (finish: {reply.raw_finish})"
             log.warning(
                 "summary_empty",
                 run_id=agent.run.id,

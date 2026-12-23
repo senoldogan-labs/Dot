@@ -263,9 +263,12 @@ is the answer (a small model that is offered both writes the call out as text).
   internal events** is pressed (item 1271), which stands in a chat that holds a compaction, of this turn or an earlier one;
   the facts under the side panel's More count them and say how many checks flagged something (item 260), and the Cost panel
   keeps the summaries' share. Next to the summary a continuity note keeps the goal, the plan with the state of each
-  step and its targets, and your newest 20 steering messages, oldest first. It marks goals over 4,000 characters and
-  messages over 600 as excerpts. If older messages fell out, it says how many; after restoring a full window, the
-  number is unknown. Later corrections and cancellations take precedence; the summary cannot replace missing words.
+  step and its targets, and what you told the run since, oldest first, up to your newest 60 messages. Your words take up
+  to three quarters of the note's pinned room and stand whole while they fit. When they do not, the longest are
+  shortened first and marked as excerpts, none under 600 characters; past that the oldest messages are left out, never
+  the goal or your newest message. The note says how many are not listed; after restoring a full window, the number is
+  unknown. Later corrections and cancellations take precedence; the summary cannot replace missing words, and one that
+  is only headings counts as no text (item 3633).
   The note also keeps the newest completed work and paths that fit in another tenth of the context (an entry too long
   for the room left is passed over for older ones). It says how many it leaves out, counting the paths and ids that
   fell out of the newest 60 of each the run keeps ("up to" then, as one used again is listed and counted), and the
