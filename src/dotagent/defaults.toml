@@ -439,7 +439,7 @@ tool_surface = "grouped"
 # How much the system prompt says (item 280). "full": how to work, each kind of tool at length, trust and safety.
 # "lean": the same rules of trust and safety, of hesitating and of how a run ends, and how to work and each kind of
 # tool in a few lines. With tool_surface = "grouped" as well, a run starts lean: the shortest prompt and the core tools.
-# "full" stays the default: the evals of item 280 (ROADMAP.md) did not show the lean start doing as well.
+# "full" stays the default: the evals of item 280 did not show the lean start doing as well.
 prompt = "full"
 # Whether the line of an MCP server's tool group in the prompt says what the server is for (item 659): the description
 # you wrote in its [[mcp]] table, Dot's words for a server that comes with it, or else what the server says of itself

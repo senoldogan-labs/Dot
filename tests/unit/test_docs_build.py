@@ -7,7 +7,7 @@ reads the files and fails on the pull request instead, with no network and no Mk
 
 - a page of ``docs/`` that is in neither ``nav`` nor ``exclude_docs``, and a ``nav`` entry whose page is not there;
 - a relative link (or image) of a page whose target is not a file under ``docs/``, with the file's case as written (a
-  Mac's file system forgives ``Safety.md``, the Linux runner does not), so a link to ``../ROADMAP.md`` or to a source
+  Mac's file system forgives ``Safety.md``, the Linux runner does not), so a link to ``../REVIEW.md`` or to a source
   file fails: it is plain text or its URL on GitHub;
 - a link to an anchor the target page does not have, a heading's slug as Python-Markdown's ``toc`` makes it, or an
   ``<a id="...">`` the page writes.

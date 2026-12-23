@@ -137,5 +137,5 @@ def test_a_guide_that_names_what_is_gone_is_stale() -> None:
 
 
 def test_a_guide_in_a_folder_links_from_that_folder() -> None:
-    text = "Up to 458: [ROADMAP.md](../ROADMAP.md); [gone](nowhere.md); [kept](./2591.md).\n"
+    text = "Rules: [REVIEW.md](../REVIEW.md); [gone](nowhere.md); [kept](./2591.md).\n"
     assert stale_names(text, "roadmap", ROOT, tracked(ROOT)) == ["roadmap/nowhere.md"]
