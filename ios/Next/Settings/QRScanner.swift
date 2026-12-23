@@ -4,9 +4,9 @@ import SwiftUI
 import UIKit
 import os
 
-/// Scans a pairing or address QR code (PARITY "Pair by QR"): the code for Dot Next
-/// (`GET /api/phone/pair-qr`, the address and the sign-in code, paired on one tap) or the address alone
-/// (`GET /api/phone/qr/dot`, the code then typed). Camera denied or missing says so and leaves the typed way open.
+/// Scans a pairing or address QR code (PARITY "Pair by QR"): Dot Pair's code for Dot Next (the address and the
+/// sign-in code, paired on one tap) or one that holds the address alone (the code then typed). Camera denied or
+/// missing says so and leaves the typed way open.
 struct QRScanSheet: View {
     let found: (PairingStart) -> Void
     @Environment(\.dismiss) private var dismiss: DismissAction

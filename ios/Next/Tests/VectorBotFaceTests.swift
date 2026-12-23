@@ -24,6 +24,25 @@ final class VectorBotFaceTests: XCTestCase {
         XCTAssertEqual(plain.1, .ink)
     }
 
+    /// A bot without a saved look wears the shape and colour its id's hash picks (FNV-1a over the UTF-16 code units,
+    /// eight hues), so it keeps its face across launches and versions.
+    func testABotWithoutASavedLookWearsTheHueOfItsIdsHash() {
+        let expected: [(id: String, hash: UInt32, shape: BotShape, colour: BotColour)] = [
+            ("run-1", 0x3c9d_57fc, .triangle, .blue),
+            ("run-2", 0x3f9d_5cb5, .hexagon, .violet),
+            ("campaign-7f3a", 0xea3a_c123, .capsule, .teal),
+            ("schedule-9", 0x25be_3cbe, .cloud, .pink),
+            ("", 0x811c_9dc5, .hexagon, .violet),
+            ("\u{DC}n\u{EF}c\u{F6}d\u{E9}-id", 0x7c02_86d4, .triangle, .blue),
+        ]
+        for row in expected {
+            XCTAssertEqual(hueHash(row.id), row.hash, row.id)
+            let worn = botLook(id: row.id, look: nil)
+            XCTAssertEqual(worn.0, row.shape, row.id)
+            XCTAssertEqual(worn.1, row.colour, row.id)
+        }
+    }
+
     func testTwoEyesKeepTheSameProportionsFromTheToolMarkToTheProfile() {
         for size: CGFloat in [13, 18, 24, 64] {
             let eyes = FaceEyes(size: size, shape: .circle, pose: .rest)

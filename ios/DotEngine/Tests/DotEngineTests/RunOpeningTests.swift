@@ -64,19 +64,19 @@ final class RunOpeningTests: XCTestCase {
         XCTAssertNil(PhoneRunLink.run(inRoute: "#/chat/thr_1"), "a route that names no run is not one")
     }
 
-    /// Item 3450: the link a chat's menu copies is the web's, and the phone opens it (and the older links) on the
-    /// paired Mac; another Mac's link is told apart, so Home can say so instead of asking this Mac for its run.
+    /// Item 3450: the link a chat's menu copies is this app's own, and the phone opens it (and the links an older Dot
+    /// wrote) on the paired Mac; another Mac's link is told apart, so Home can say so instead of asking this Mac for
+    /// its run.
     func testAChatLinkOpensOnThePairedMacAndAnotherMacsIsToldApart() throws {
-        let origin: URL = try XCTUnwrap(URL(string: "https://mac.tail0a1b2.ts.net"))
-        XCTAssertEqual(PhoneRunLink.webLink(origin: origin, run: "run_abc123"), "https://mac.tail0a1b2.ts.net/#/runs/run_abc123")
-        XCTAssertNil(PhoneRunLink.webLink(origin: origin, run: "thr_1"), "no link for an id that is not a run's")
+        XCTAssertEqual(PhoneRunLink.url(forRun: "run_abc123")?.absoluteString, "dotnext://run/run_abc123", "the copied link")
+        XCTAssertNil(PhoneRunLink.url(forRun: "thr_1"), "no link for an id that is not a run's")
         let paired: String = "mac.tail0a1b2.ts.net"
         func route(_ link: String) throws -> ChatLinkRoute {
             PhoneRunLink.route(url: try XCTUnwrap(URL(string: link)), pairedHost: paired)
         }
-        XCTAssertEqual(try route("https://mac.tail0a1b2.ts.net/#/runs/run_abc123"), .open(run: "run_abc123"), "the copied link")
+        XCTAssertEqual(try route("https://mac.tail0a1b2.ts.net/#/runs/run_abc123"), .open(run: "run_abc123"), "an older link")
         XCTAssertEqual(try route("https://mac.tail0a1b2.ts.net/#/runs/run_abc123?thread=thr_1"), .open(run: "run_abc123"), "an older link's query")
-        XCTAssertEqual(try route("dotnext://run/run_abc123"), .open(run: "run_abc123"), "this app's own link, as before")
+        XCTAssertEqual(try route("dotnext://run/run_abc123"), .open(run: "run_abc123"), "this app's own link, as copied")
         XCTAssertEqual(try route("https://other.tail0a1b2.ts.net/#/runs/run_abc123"), .anotherMac)
         XCTAssertEqual(
             PhoneRunLink.route(url: try XCTUnwrap(URL(string: "https://mac.tail0a1b2.ts.net/#/runs/run_abc123")), pairedHost: nil),

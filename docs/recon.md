@@ -75,7 +75,7 @@ page and rules fenced as outside words and marks the run as having read outside 
 copied them from a page it read. Each change to the store holds a lock on it, so two runs adding at once, or an add
 during Remove, both land.
 
-Whether runs may do this is your switch: **Settings › Rules › Tasks register bug bounty scopes themselves** (`[recon]
+Whether runs may do this is your switch: **Settings › Access › How Dot asks › Tasks register bug bounty scopes** on the phone (`[recon]
 runs_add_scopes`, on by default; item 2219). Off, runs are not offered `scope_add`, and a run gives you one command to
 type in your own terminal, Dot's own Python by its full path (`<python> -P -m dotagent scope add --program … --hosts …`,
 item 2666), so it works where `dotx` is not on your shell's `PATH`; the run does not execute it itself. It takes effect

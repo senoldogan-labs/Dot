@@ -155,6 +155,30 @@ def test_the_mac_apps_table_an_older_file_has_is_ignored_and_named_in_one_log_li
     assert seen == [("config_ignored_removed_keys", ("desktop_app",))]
 
 
+def test_the_settings_of_the_web_interface_are_ignored_and_named_in_one_log_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Items 3853 and 3924: the web interface is gone, and a ``config.toml`` that still has its ``[snapshots]`` and
+    ``[notify]`` tables or ``[channels] links`` loads."""
+    seen: list[tuple[str, object]] = []
+
+    def info(event: str, **kwargs: object) -> None:
+        seen.append((event, kwargs.get("keys")))
+
+    monkeypatch.setattr("dotagent.config.log.info", info)
+    path: Path = tmp_path / "config.toml"
+    path.write_text(
+        "[agent]\ngoal_patience = 2\n\n[snapshots]\nenabled = true\n\n"
+        '[notify]\nweb_push = true\n\n[channels]\nlinks = "tailnet"\n',
+        encoding="utf-8",
+    )
+    loaded = load_config(path)
+    assert loaded.agent.goal_patience == 2
+    assert not hasattr(loaded, "snapshots")
+    assert not hasattr(loaded.channels, "links")
+    assert seen == [("config_ignored_removed_keys", ("snapshots", "notify", "channels.links"))]
+
+
 def test_the_context_sizes_an_older_file_sets_are_ignored_and_named_in_one_log_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

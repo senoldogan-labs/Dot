@@ -109,7 +109,7 @@ private func titled(_ name: String) -> String {
     name.split(whereSeparator: { $0 == "-" || $0 == "_" }).map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
 }
 
-/// Whether a tool belongs to a feature still unproven in docs/maturity.md, as in the web's experimental.js.
+/// Whether a tool belongs to a feature still unproven in docs/maturity.md.
 func isExperimentalTool(_ tool: String) -> Bool {
     switch tool {
     case "add_proof", "browser_extension_load", "search_flights", "show_cards":

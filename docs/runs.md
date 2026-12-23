@@ -1439,7 +1439,8 @@ how many checks, or what the last check saw. On the owner's Mac, the runs of one
 runs (`sleep 60; gh pr checks …`), each poll a model turn.
 
 Each condition is classified as the tool it stands for, under that tool's name: a command as `shell`, an address as
-`web_fetch`, a file as `read_file`. So your rules for those tools in Settings › Rules bind a wait as they bind the tool.
+`web_fetch`, a file as `read_file`. So your rules for those tools (on the phone, Settings › Access › How Dot asks,
+under **Rules**) bind a wait as they bind the tool.
 A command is a check only when the shell guard reads it as reading on this Mac: risk `safe`, with no flag, no file it
 changes and nothing it fetches. It runs again and again, and a line that sends, writes or removes would do so each time,
 so any other line is refused before it runs. That includes a line the guard lets run unasked as `low`, such as `git

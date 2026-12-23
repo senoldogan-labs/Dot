@@ -234,7 +234,7 @@ attempts = 6
 max_concurrent = 4
 
 [providers.custom]
-# Providers you add (docs/models.md, Settings › AI services › Add a service): a server that speaks OpenAI's Chat
+# Providers you add here (docs/models.md): a server that speaks OpenAI's Chat
 # Completions ("chat"), OpenAI's Responses ("responses") or Anthropic's Messages ("messages"). The table's name is the
 # prefix of its models: "groq:llama-4-scout" for example.
 # [providers.custom.groq]
@@ -524,7 +524,8 @@ yolo_taint_check = true
 # mode: a message or mail sent for you, a public post and a project's change put live go unasked, in your chats and in
 # Dot's own, but in a run started by voice, which waits for your tap before them and before a deletion (item 2652). A refusal still stands (a research run stays
 # read-only, the limits of a site's pace hold), and so does the main model's check of a yolo run that
-# read outside content (yolo_taint_check above). Settings › Rules switches it while the daemon runs.
+# read outside content (yolo_taint_check above). The phone switches it while the daemon runs (Settings › Access › How
+# Dot asks).
 free = false
 # How long a question waits for your answer, in seconds. A message, a post or a release nobody answers in that time is
 # not refused but kept as a card with its draft, in every chat, and done once you say yes (item 922: "Dot bizden cevap
@@ -677,7 +678,8 @@ terminal_idle_s = 1800.0
 # ~/Library/LaunchAgents (best-effort, as the guard is; Apple Events are not covered, which docs/safety.md says).
 # false starts them without it; the shell guard still reads every line. The processes of a yolo run the owner started
 # start without it whatever this says.
-# Settings › Rules switches it while the daemon runs, from the next command on, and writes it here.
+# The phone switches it back on while the daemon runs (Settings › Access › How Dot asks), from the next command on, and
+# writes it here; off is set here or on the Mac.
 sandbox = true
 # The processes of a run nobody started (a schedule's, a watcher's, a run of Dot's own initiative, and what
 # goes on from one of them) start in that sandbox in every mode, yolo and free mode included, whatever sandbox says
@@ -1231,7 +1233,7 @@ owned_hosts = []
 scopes = []
 # Whether a run may register a program's scope itself with scope_add (item 2219): on, it reads the program's scope page
 # and registers it; off, scope_add is not offered and a run hands you a command using Dot's full Python path.
-# Settings › Rules switches it, on the Mac or a paired phone.
+# The phone switches it (Settings › Access › How Dot asks).
 runs_add_scopes = true
 # The bug bounty platforms whose pages may name a program's hosts when a run registers its scope with scope_add (item
 # 2215, docs/recon.md): a host a run adds must be written on the program's page it read, on one of these sites or

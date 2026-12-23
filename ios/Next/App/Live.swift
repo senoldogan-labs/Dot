@@ -609,12 +609,12 @@ struct ChatListView: View {
         }
     }
 
-    /// Copy link (item 3450), where the web's menu puts it: the same link the web makes, on the pasteboard. No
-    /// paired Mac (a fixture) or no run a link may carry, no item.
+    /// Copy link (item 3450): this app's own link to the chat (`dotnext://run/<id>`), on the pasteboard. No run a
+    /// link may carry, no item.
     @ViewBuilder private func copyLink(_ row: ThreadRow) -> some View {
-        if let host: DaemonHost = model.host, let link: String = PhoneRunLink.webLink(origin: host.origin, run: row.summary.latestRunId) {
+        if let link: URL = PhoneRunLink.url(forRun: row.summary.latestRunId) {
             Button(String(localized: "Copy link", comment: "Chat menu: copies the link that opens this chat"), systemImage: "link") {
-                UIPasteboard.general.string = link
+                UIPasteboard.general.string = link.absoluteString
                 toast = ToastMessage(
                     id: UUID(), text: String(localized: "Link copied", comment: "Toast: the chat's link is on the pasteboard"),
                     systemImage: "checkmark.circle", actionTitle: nil)

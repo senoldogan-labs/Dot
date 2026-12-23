@@ -79,9 +79,7 @@ def asking_phone(http: Request) -> str:
 
 
 PAIRING_ROUTE: str = "#/settings/phone"
-_WRONG_CODE: str = (
-    "that sign-in code is wrong, used or out of date; ask for a new one in Settings › Devices on your Mac"
-)
+_WRONG_CODE: str = "that sign-in code is wrong, used or out of date; take a new one from Dot Pair on your Mac"
 
 
 class _Pairing:
@@ -135,7 +133,7 @@ async def _pair_qr(ctx: ServerContext, current: PairingCode | None, http: Reques
     refuse_from_a_phone(http.scope, "show the picture of a sign-in code", DOT_PAIR)
     running: tuple[str, ...] = tuple(ctx.runtime.config.server.reach)
     if not running:
-        raise PhoneSetupError("Dot answers to no name on a tailnet yet: set it up in Settings › Devices first", {})
+        raise PhoneSetupError("Dot answers to no name on a tailnet yet: press Set up in Dot Pair on your Mac first", {})
     if current is None or current.expires_at <= time.time():
         raise PhoneSetupError("there is no sign-in code on screen: show one first", {})
     link: str = "dotnext://pair?" + urlencode({"host": f"https://{running[0]}", "code": current.code})

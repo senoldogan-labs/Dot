@@ -291,7 +291,7 @@ def drafts_advice(account: str) -> str:
     """How the owner lets Dot write drafts in ``account`` (item 2047)."""
     return (
         f"The sign-in of {account} does not let Dot write drafts: the owner presses Allow drafts and sending beside it "
-        "in Settings › Connect apps › Accounts, on the Mac, and says yes on the provider's page"
+        "in Dot Pair on the Mac, under Set up on this Mac › Mail, and says yes on the provider's page"
     )
 
 

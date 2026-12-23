@@ -158,7 +158,7 @@ class PairedPhones:
         leaves its code good."""
         if len(self._phones) >= MAX_PHONES:
             raise ConfigError(
-                f"{MAX_PHONES} phones are paired already: remove one in Settings › Devices on your Mac first",
+                f"{MAX_PHONES} phones are paired already: remove one under Phones in Dot Pair on your Mac first",
                 {"phones": len(self._phones)},
             )
 
