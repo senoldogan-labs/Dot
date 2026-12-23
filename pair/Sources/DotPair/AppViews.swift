@@ -256,10 +256,11 @@ struct AddAppSetup: View {
     @State private var scopes: String = ""
 
     private var words: AppWords { setup.words.apps }
+    private var typedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var typedAddress: String { address.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var withClient: Bool { isWebAddress(address) && usesClient }
     private var complete: Bool {
-        !name.isEmpty && !typedAddress.isEmpty && (!withClient || !clientID.isEmpty)
+        !typedName.isEmpty && !typedAddress.isEmpty && (!withClient || !clientID.isEmpty)
     }
 
     var body: some View {
@@ -269,8 +270,8 @@ struct AddAppSetup: View {
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("setup.appName")
             PlainWords(text: words.nameRule)
-            if let listing: AppListing = setup.apps, replacesAnApp(name, in: listing) {
-                PlainWords(text: words.replaces.replacingOccurrences(of: "%@", with: name))
+            if let listing: AppListing = setup.apps, replacesAnApp(typedName, in: listing) {
+                PlainWords(text: words.replaces.replacingOccurrences(of: "%@", with: typedName))
                     .accessibilityIdentifier("setup.replacesApp")
             }
             TextField(words.address, text: $address, axis: .vertical)
@@ -324,7 +325,7 @@ struct AddAppSetup: View {
                 scopes: scopes.split(whereSeparator: \.isWhitespace).map(String.init)
             )
             : nil
-        let (called, at): (String, String) = (name, typedAddress)
+        let (called, at): (String, String) = (typedName, typedAddress)
         clientID = ""
         clientSecret = ""
         Task { await setup.addServer(name: called, address: at, client: own) }

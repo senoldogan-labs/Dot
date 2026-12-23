@@ -111,9 +111,10 @@ public func addedApps(_ listing: AppListing) -> [ConnectedApp] {
     listing.servers.filter { $0.origin != .builtin }
 }
 
-/// Whether adding an app called `name` puts it in the place of one the owner has.
+/// Whether adding an app called `name` puts it in the place of one the owner has; the engine trims the name as here.
 public func replacesAnApp(_ name: String, in listing: AppListing) -> Bool {
-    addedApps(listing).contains { $0.name == name }
+    let called: String = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    return addedApps(listing).contains { $0.name == called }
 }
 
 /// The services only this Mac can add and that are not added yet: a phone adds the others itself.

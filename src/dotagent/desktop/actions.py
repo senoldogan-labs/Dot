@@ -30,7 +30,7 @@ from dotagent.desktop import apps, ax, cua, screen
 from dotagent.desktop import input as hid
 from dotagent.desktop.ax import ElementState
 from dotagent.desktop.call_stop import check_call_stop
-from dotagent.desktop.chords import key_of, parse_chord
+from dotagent.desktop.chords import Chord, key_of, parse_chord
 from dotagent.desktop.cua import BackgroundDriver, CuaResult, DriverRefused
 from dotagent.desktop.input import EventSource
 from dotagent.desktop.safety import DESKTOP_CLICKABLE_ROLES, AppRole, StepContext, enters_text, step_role
@@ -1007,11 +1007,20 @@ def _paste(env: StepEnv, step: Step, inspection: Inspection) -> Effect:
     return replace(pasted, checks=_written_checks(field, text))
 
 
-def _key(env: StepEnv, step: Step, inspection: Inspection) -> Effect:
-    key: str = _required(step.key, "key")
-    chord = parse_chord(key)
+def _checked_chord(env: StepEnv, key: str, inspection: Inspection) -> Chord:
+    """The chord ``key`` names, once it may be pressed, by the Mac's own keys or by the background driver's: text into
+    no password field, and no saved password pasted from the clipboard."""
+    chord: Chord = parse_chord(key)
     if enters_text(chord):
         _check_secure(env, inspection, "typing")
+    if chord.key == "v" and "cmd" in chord.modifiers:
+        hid.check_pasteable()
+    return chord
+
+
+def _key(env: StepEnv, step: Step, inspection: Inspection) -> Effect:
+    key: str = _required(step.key, "key")
+    chord: Chord = _checked_chord(env, key, inspection)
     hid.post(hid.chord_events(env.source, chord))
     return _effect(f"pressed {key} in {inspection.context.app}", None, True)
 
@@ -1219,9 +1228,7 @@ def _background_text(env: StepEnv, step: Step, inspection: Inspection) -> Effect
 
 def _background_key(env: StepEnv, step: Step, inspection: Inspection) -> Effect:
     key: str = _required(step.key, "key")
-    chord = parse_chord(key)
-    if enters_text(chord):
-        _check_secure(env, inspection, "typing")
+    chord: Chord = _checked_chord(env, key, inspection)
     window: WindowInfo = _focused_window(env)
     check_call_stop()
     result: CuaResult = _driver(env).call(

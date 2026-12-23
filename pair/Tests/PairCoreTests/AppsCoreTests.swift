@@ -27,7 +27,7 @@ private func offered(_ id: String, added: Bool, phone: Bool) -> AppService {
     #expect(service(named: "aws", in: listing)?.id == "aws")
     #expect(service(named: "kubernetes", in: listing)?.id == "kubernetes")
     #expect(appsState(listing) == .on)
-    #expect(replacesAnApp("aws", in: listing))
+    #expect(replacesAnApp("aws", in: listing) && replacesAnApp(" aws ", in: listing))
     #expect(!replacesAnApp("time", in: listing) && !replacesAnApp("kubernetes", in: listing))
 }
 

@@ -17,6 +17,7 @@ from dotagent.core.errors import DesktopError, DesktopPermissionError
 from dotagent.core.logs import get_logger
 from dotagent.core.text import fold_menu_title
 from dotagent.desktop.call_stop import check_call_stop
+from dotagent.desktop.input import check_pasteable
 from dotagent.desktop.types import INTERACTIVE_ROLES, AXElement, Node, Point, Rect, Snapshot, SnapshotScope
 
 _log = get_logger("dotagent.desktop.ax")
@@ -782,6 +783,8 @@ def choose_menu_item(app: AXElement, pid: int, path: Sequence[str]) -> str:
         if depth == len(path) - 1:
             if not read_state(match, pid).enabled:
                 raise DesktopError(f"the menu entry {' > '.join(pressed)} is disabled right now", {"pid": pid})
+            if _text(read_optional(match, "AXMenuItemCmdChar", pid)).casefold() == "v":  # Paste, in any language
+                check_pasteable()
             press(match, pid)
             return " > ".join(pressed)
         level = _entries_of(match, pid)

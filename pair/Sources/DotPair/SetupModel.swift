@@ -142,7 +142,8 @@ final class SetupModel {
         await act(sending: [own?.id, own?.secret].compactMap(\.self)) {
             let app: ConnectedApp = try await self.client.addServer(name: name, address: address, client: own)
             try await self.tried(app)
-            self.place = .app(app.name)
+            // The owner may have gone to another view while the engine worked: that view stays.
+            if self.place == .addApp { self.place = .app(app.name) }
         }
     }
 
@@ -151,8 +152,12 @@ final class SetupModel {
     }
 
     func removeApp(_ name: String) async {
-        await act { self.apps = try await self.client.removeApp(name) }
-        if problem == nil { show(.apps) }
+        var removed: Bool = false
+        await act(sending: [], toldOn: [.app(name), .apps]) {
+            self.apps = try await self.client.removeApp(name)
+            removed = true
+        }
+        if removed, place == .app(name) { show(.apps) }
     }
 
     /// Opens the sign-in page the engine waits on, then reads how the apps stand.
@@ -245,11 +250,16 @@ final class SetupModel {
 
     /// One press at a time: what it did not do is said in the engine's own words.
     private func act(_ work: () async throws -> Void) async {
-        await act(sending: [], work)
+        await act(sending: [], toldOn: [], work)
     }
 
-    /// A press that sends `secrets`: the words of a refusal never hold one of them.
     private func act(sending secrets: [String], _ work: () async throws -> Void) async {
+        await act(sending: secrets, toldOn: [], work)
+    }
+
+    /// A press that sends `secrets`: the words of a refusal never hold one of them. What went wrong is said on the view
+    /// it was pressed on, and on those of `places` when the owner went there meanwhile.
+    private func act(sending secrets: [String], toldOn places: [SetupPlace], _ work: () async throws -> Void) async {
         guard !busy else { return }
         busy = true
         turn += 1
@@ -260,8 +270,8 @@ final class SetupModel {
             followProblem = nil
             vaultProblem = nil
         } catch {
-            // 1Password may take minutes to answer: what went wrong is said on the view it was pressed on alone.
-            if began == turn { problem = hiding(secrets, in: reason(error, words: words)) }
+            // 1Password may take minutes to answer, and the view it was pressed on may be left by then.
+            if began == turn || place.map(places.contains) == true { problem = hiding(secrets, in: reason(error, words: words)) }
         }
         turn += 1
         busy = false

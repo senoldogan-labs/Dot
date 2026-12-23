@@ -1267,8 +1267,10 @@ checks hold for such a run, and neither asks you:
     Dot's own windows, Dot Pair's among them by its bundle id, stay out of a run's screenshots. **Copy** puts it on this
     Mac's clipboard alone, marked concealed (`org.nspasteboard.ConcealedType`, which a clipboard manager that knows the
     mark does not keep), and takes it off after 60 seconds or as Dot Pair quits. A second mark, Dot's own, keeps
-    `desktop_clipboard_read` from reading it to a run; any other program on this Mac, a run's `pbpaste` among them, can
-    read the clipboard until then, and nothing is taken off if Dot Pair is killed.
+    `desktop_clipboard_read` from reading it to a run, and a run's ⌘V, or a menu entry with that shortcut, from pasting
+    it into something the run can read; a run that pastes a text of its own meanwhile takes the password off for good,
+    so you copy it again. Any other way to the clipboard on this Mac, a run's `pbpaste` or a paste button of an app
+    among them, stays open until then, and nothing is taken off if Dot Pair is killed.
   - **What an item may hold.** A login's website holds no user name or password (it would be kept and listed whole),
     and an address Python cannot read is no site; the nickname of a card and the label of a contact hold no run of
     twelve digits or more, since a run is told them and a card's number is twelve to nineteen (digits with letters

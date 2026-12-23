@@ -283,9 +283,13 @@ def presses(event: CGEvent) -> int:
 
 
 def _snapshot_pasteboard(pasteboard: PasteboardLike) -> PasteboardSnapshot:
+    """What is on the clipboard, to put back after a paste, without a saved password Dot Pair put there: Dot Pair takes
+    its own copy off, and one put back would be another's, which stays and may go to the owner's other devices."""
     items: Sequence[PasteboardItemLike] = pasteboard.pasteboardItems() or ()
     snapshot: list[tuple[tuple[str, bytes], ...]] = []
     for item in items:
+        if SAVED_PASSWORD_TYPE in item.types():
+            continue
         pairs: list[tuple[str, bytes]] = []
         for data_type in item.types():
             data: object | None = item.dataForType_(data_type)
@@ -307,6 +311,20 @@ def _restore_pasteboard(pasteboard: PasteboardLike, snapshot: PasteboardSnapshot
         pasteboard.writeObjects_(items)
 
 
+def _refuse_saved_password(pasteboard: PasteboardLike) -> None:
+    if pasteboard.stringForType_(SAVED_PASSWORD_TYPE) is not None:
+        raise DesktopError(
+            "the clipboard holds a saved password the user copied in Dot Pair, which no task reads or pastes; it "
+            "leaves the clipboard within a minute",
+            {},
+        )
+
+
+def check_pasteable() -> None:
+    """Raises while the clipboard holds a saved password: pasted into a document, its text would be read from there."""
+    _refuse_saved_password(NSPasteboard.generalPasteboard())
+
+
 def read_clipboard() -> str | None:
     """The plain text on the clipboard, or ``None`` when it holds something else."""
     return clipboard_text(NSPasteboard.generalPasteboard())
@@ -315,12 +333,7 @@ def read_clipboard() -> str | None:
 def clipboard_text(pasteboard: PasteboardLike) -> str | None:
     """The plain text ``pasteboard`` holds, or ``None``; a password of the vault copied in Dot Pair is refused, as no
     tool gives a run the vault's values (item 3881)."""
-    if pasteboard.stringForType_(SAVED_PASSWORD_TYPE) is not None:
-        raise DesktopError(
-            "the clipboard holds a saved password the user copied in Dot Pair, which is not read to a task; it leaves "
-            "the clipboard within a minute",
-            {},
-        )
+    _refuse_saved_password(pasteboard)
     text: str | None = pasteboard.stringForType_(_PLAIN_TEXT_TYPE)
     return None if text is None else str(text)
 
