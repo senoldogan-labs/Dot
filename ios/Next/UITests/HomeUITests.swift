@@ -309,7 +309,7 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(answer.isHittable && answer.frame.minY > 0 && answer.frame.maxY < fileWindow.maxY, "its message is on screen: \(answer.frame) in \(fileWindow)")
     }
 
-    /// A tap on Home's write button opens New chat (items 3573 and 3951): New
+    /// A tap on Home's write button, level with the bar and as high (item 3948), opens New chat (items 3573 and 3951): New
     /// group chat and New bot, then Dot, Scout and Writer, each with its unread and working counts; the second bot's New
     /// chat opens its empty new chat.
     func testATapOnWriteOpensNewChatWithNewBotAtItsTop() {
@@ -317,6 +317,9 @@ final class HomeUITests: XCTestCase {
         let write: XCUIElement = app.buttons["home.write"]
         XCTAssertTrue(write.waitForExistence(timeout: 15), "Home's write button")
         XCTAssertEqual(write.label, "New chat")
+        let tab: XCUIElement = app.buttons["home.tab.chats"]
+        XCTAssertEqual(write.frame.midY, tab.frame.midY, accuracy: 1, "level with the bar's roots")
+        XCTAssertEqual(write.frame.height, tab.frame.height + 7, accuracy: 1, "as high as the bar, its 3.5 pt inset included")
         write.tap()
         let scout: XCUIElement = app.descendants(matching: .any)["writePicker.bot.ag_scout"].firstMatch
         XCTAssertTrue(scout.waitForExistence(timeout: 5), "the picker lists the second bot once the agents are read")

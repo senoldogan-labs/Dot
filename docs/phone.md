@@ -353,7 +353,7 @@ check from the simulator with no Google key. The same by hand:
    At the end of a root list, and of a page pushed from Settings (item 3893), the last row clears the visible floating
    bar; a hidden bar reserves no gap. The bar and the write button hide over any chat pushed from a root, a chat opened from Settings' own pages (Agents, a group profile, a schedule's history) included, and come back when the last chat goes (item 3669). On pages pushed from Settings and on a bot's profile, the back button keeps its glass without shading the full width of the page (item 3630).
    Connect apps is a row of Settings (Connections), not a button at the foot of Chats (item 3804). Beside the bar the
-   round write button opens **New chat** (item 3951): **New group chat** and **New bot**,
+   round write button, as high as the bar (item 3948), opens **New chat** (item 3951): **New group chat** and **New bot**,
    then the bots — Dot first, then the others, each with how many of its
    chats are unread and how many are working — to open a bot's **Main chat** (or its empty chat when it has none) or a
    **New chat**, the empty chat above it that makes nothing until a message is sent there. A long press on the button
