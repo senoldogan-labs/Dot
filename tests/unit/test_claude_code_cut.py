@@ -37,11 +37,11 @@ from dotagent.claude_code.run import (
     _noting_outward,
     _Program,
     _Quiet,
-    _read_tail,
     _Silent,
     _Stopped,
     _what_was_done,
 )
+from dotagent.claude_code.session import read_error_tail
 from dotagent.cli_ui import TerminalUi, UiOptions
 from dotagent.config import load_default_config
 from dotagent.llm.types import ToolSpec
@@ -506,7 +506,7 @@ async def _program(*, sleeps: int = 30) -> _Program:
     return _Program(
         process=process,
         stdin=process.stdin,
-        tail=asyncio.create_task(_read_tail(process.stderr)),
+        tail=asyncio.create_task(read_error_tail(process.stderr)),
         pumps=(asyncio.create_task(asyncio.sleep(30)),),
         continuing=True,
     )
