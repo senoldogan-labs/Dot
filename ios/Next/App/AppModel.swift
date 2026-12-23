@@ -551,7 +551,12 @@ final class AppModel {
         cache.totalCostLimit = 48 * 1024 * 1024
         return cache
     }()
-    @ObservationIgnored private let videoPreviews: NSCache<NSString, VideoPreviewBox> = NSCache()
+    /// The first frames of messages' videos, kept up to about 16 MB by their bytes.
+    @ObservationIgnored let videoPreviews: NSCache<NSString, VideoPreviewBox> = {
+        let cache: NSCache<NSString, VideoPreviewBox> = NSCache()
+        cache.totalCostLimit = 16 * 1024 * 1024
+        return cache
+    }()
     /// The app's own performance record, sent to the paired Mac (item 1926).
     @ObservationIgnored let perf: PerfReporter = PerfReporter()
     /// Debug builds only: the time each probe message was sent, by its client key (`LatencyProbe`).
@@ -874,7 +879,6 @@ final class AppModel {
         deletedTold = nil
         chatLimit = ChatListWindow.first
         shownChats = []
-        videoPreviews.removeAllObjects()
         agents = []
         agentsReadForStart = .waiting
         teamsReadForStart = .waiting
@@ -1547,7 +1551,7 @@ extension AppModel {
         do {
             let data: Data = try await engine.api.image(named: name)
             guard let image: UIImage = ImageSizing.decoded(data, longest: ImageSizing.preview) else { return nil }
-            images.setObject(image, forKey: key)
+            images.setObject(image, forKey: key, cost: imageCost(image))
             return image
         } catch {
             logger.warning("an avatar could not be read name=\(name, privacy: .public) error=\(String(describing: error), privacy: .public)")
@@ -1623,6 +1627,7 @@ extension AppModel {
         galleryCache = GalleryCache()
         galleryEpoch = UUID()
         images.removeAllObjects()
+        videoPreviews.removeAllObjects()
     }
 
     /// The bytes a decoded picture holds in memory.
@@ -1659,7 +1664,7 @@ extension AppModel {
             generator.maximumSize = CGSize(width: 480, height: 480)
             let frame: CGImage = try await generator.image(at: .zero).image
             let preview: VideoPreview = VideoPreview(frame: UIImage(cgImage: frame), duration: duration.isFinite ? duration : nil)
-            videoPreviews.setObject(VideoPreviewBox(preview), forKey: id as NSString)
+            videoPreviews.setObject(VideoPreviewBox(preview), forKey: id as NSString, cost: imageCost(preview.frame))
             return preview
         } catch {
             logger.warning("an attached video could not be read id=\(id, privacy: .public) error=\(String(describing: error), privacy: .public)")
