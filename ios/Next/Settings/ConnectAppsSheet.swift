@@ -679,7 +679,9 @@ private let signInReads: Int = 20
 private let phoneAppsSection: String = "phone-apps"
 
 /// Adding a connected app by its address from the phone (item 3511): a name and an https address, a challenge from
-/// the daemon for that add, and Face ID signing it; the daemon's refusal is shown with its reason.
+/// the daemon for that add, and Face ID signing it; the daemon's refusal is shown with its reason. An address no
+/// phone can add is said before Face ID, and the sheet stands still until the Mac answered: closing it would not take the
+/// add back (item 3695).
 private struct AddByAddressSheet: View {
     let added: (McpServerView) async -> Void
     @Environment(AppModel.self) private var model: AppModel
@@ -688,29 +690,55 @@ private struct AddByAddressSheet: View {
     @State private var busy: Bool = false; @State private var problem: SettingsFailure?
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: Space.m) {
-                TextField(String(localized: "Name, like my-app", comment: "Connect apps: the name of a custom connection"), text: $name)
-                    .autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("connect.addByAddress.name")
-                TextField(String(localized: "Address, like https://example.com/mcp", comment: "Connect apps: the address of a custom connection"), text: $address)
-                    .keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("connect.addByAddress.address")
-                if let problem { FailureBanner(failure: problem, macPlace: "Settings › Connect apps", retry: nil) }
-                Button(String(localized: "Add with Face ID", comment: "Connect apps: adds the custom connection after Face ID")) { Task { await add() } }
+            // It scrolls, so the button stays in reach over the keyboard at the largest text.
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.groupedGutter) {
+                    GroupedSection(header: String(localized: "Name", comment: "Schedule edit: the name"), footer: nil) {
+                        TextField(String(localized: "Name, like my-app", comment: "Connect apps: the name of a custom connection"), text: $name)
+                            .autocorrectionDisabled().textInputAutocapitalization(.never).textRole(.body).padding(Space.groupedGutter)
+                            .disabled(busy).accessibilityIdentifier("connect.addByAddress.name")
+                    }
+                    GroupedSection(header: String(localized: "Address", comment: "Sign-in: where to go"), footer: nil) {
+                        TextField(String(localized: "Address, like https://example.com/mcp", comment: "Connect apps: the address of a custom connection"), text: $address)
+                            .keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never).textRole(.body).padding(Space.groupedGutter)
+                            .disabled(busy).accessibilityIdentifier("connect.addByAddress.address")
+                    }
+                    if appAddress(address) == .wrong {
+                        Notice(
+                            tone: .info,
+                            message: String(
+                                localized: "The address has to start with https:// and name a server, like https://example.com/mcp.",
+                                comment: "Connect apps: why the typed address of a custom connection cannot be added"),
+                            dismiss: nil)
+                    }
+                    if let problem { FailureBanner(failure: problem, macPlace: "Settings › Connect apps", retry: nil) }
+                    Button { Task { await add() } } label: {
+                        WorkingLabel(
+                            title: String(localized: "Add with Face ID", comment: "Connect apps: adds the custom connection after Face ID"),
+                            working: busy ? String(localized: "Adding…", comment: "Connect apps: a custom connection is being added") : nil)
+                    }
                     .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("connect.addByAddress.add")
-                    .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty || address.trimmingCharacters(in: .whitespaces).isEmpty)
-                Spacer()
+                    .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty || appAddress(address) != .good)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Space.gutter)
             }
-            .padding(Space.gutter).navigationTitle(String(localized: "Add an app by address", comment: "Connect apps: opens the form for adding a custom connection by its address"))
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle(String(localized: "Add an app by address", comment: "Connect apps: opens the form for adding a custom connection by its address"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) { dismiss() } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
+                        .disabled(busy)
                 }
             }
         }
         .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(busy)
     }
     private func add() async {
         busy = true; defer { busy = false }; problem = nil
+        AccessibilityNotification.Announcement(String(localized: "Adding…", comment: "Connect apps: a custom connection is being added")).post()
         let wantedName: String = name.trimmingCharacters(in: .whitespaces)
         let wantedAddress: String = address.trimmingCharacters(in: .whitespaces)
         let challenge: McpAddChallenge
@@ -734,6 +762,21 @@ private struct AddByAddressSheet: View {
         case .failure(let box): problem = box.failure
         }
     }
+}
+
+/// Whether a typed address can be a connected app's: `unfinished` while it may still become one, so nobody is told off
+/// for the first letters.
+enum AppAddress: Equatable {
+    case unfinished, wrong, good
+}
+
+/// Reads `typed` as the Mac does before it issues a challenge: an https address with a server in it (pure).
+func appAddress(_ typed: String) -> AppAddress {
+    let address: String = typed.trimmingCharacters(in: .whitespaces)
+    let scheme: String = "https://"
+    if scheme.hasPrefix(address) { return .unfinished }
+    guard address.hasPrefix(scheme), let host: String = URLComponents(string: address, encodingInvalidCharacters: false)?.host, !host.isEmpty else { return .wrong }
+    return .good
 }
 
 /// What a Disconnect came to: the refusal that stopped it, and the providers' notices of a grant they kept.

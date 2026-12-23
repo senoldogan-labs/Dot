@@ -74,7 +74,7 @@ private struct WaitingPluginServerSheet: View {
             .padding(.horizontal, Space.gutter)
             .padding(.vertical, Space.groupedGutter)
         }
-        .fullSheet(title: String(localized: "Plugin server", comment: "Title of the sheet of a waiting plugin server")) { dismiss() }
+        .fullSheet(title: String(localized: "Plugin server", comment: "Title of the sheet of a waiting plugin server"), busy: false) { dismiss() }
     }
 
     private var warning: String {

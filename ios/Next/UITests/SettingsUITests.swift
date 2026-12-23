@@ -192,7 +192,9 @@ final class SettingsUITests: XCTestCase {
         let confirm: XCUIElement = app.buttons["connect.addByAddress.add"]
         XCTAssertTrue(confirm.exists && !confirm.isEnabled)
         name.tap(); name.typeText("mine")
-        address.tap(); address.typeText("https://mcp.example.com/mcp")
+        address.tap(); address.typeText("https:/")
+        XCTAssertFalse(confirm.isEnabled, "no server is named yet (item 3695)")
+        address.typeText("/mcp.example.com/mcp")
         XCTAssertTrue(confirm.isEnabled)
     }
 

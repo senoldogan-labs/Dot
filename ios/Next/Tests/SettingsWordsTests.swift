@@ -88,6 +88,13 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(scheduleEditFailure(.other("no room")), .other("no room"))
     }
 
+    /// Item 3695: Add waits for an https address with a server in it, and no first letter is called wrong.
+    func testAnAppIsAddedOnlyAtAnHttpsAddressWithAServer() {
+        for typed in ["", " ", "h", "https:", "https://"] { XCTAssertEqual(appAddress(typed), .unfinished, typed) }
+        for typed in ["http://x", "example.com", "https:///mcp", "https://my app.com", "ftp://example.com"] { XCTAssertEqual(appAddress(typed), .wrong, typed) }
+        for typed in ["https://example.com", " https://mcp.example.com:8443/mcp?a=1 "] { XCTAssertEqual(appAddress(typed), .good, typed) }
+    }
+
     /// Item 3720: a time that started no task and a task cut off read as failures on the row and in the History.
     func testAScheduleThatDidNotDoItsWorkReadsAsFailed() {
         let now: Date = Date(timeIntervalSince1970: 1_800_000_000)
