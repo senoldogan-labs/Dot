@@ -50,7 +50,7 @@ struct BackupsPage: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private func date(_ seconds: TimeInterval) -> String {

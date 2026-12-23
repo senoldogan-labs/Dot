@@ -84,7 +84,7 @@ struct RulesPage: View {
             SavedRulesSection()
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
         .confirmationDialog(
             String(localized: "Switch the extra checker off?", comment: "Rules: asks before the extra checker goes off"),
             isPresented: $confirmingJudgeOff, titleVisibility: .visible

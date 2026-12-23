@@ -37,7 +37,7 @@ struct HandoffsPage: View {
             if case .loaded = state { guard await ActivityWake.settled() else { return } }
             await load()
         }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private func load() async {

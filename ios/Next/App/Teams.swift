@@ -57,7 +57,7 @@ struct GroupProfile: View {
                 more: { EmptyView() })
         }
         .task { await loadSchedules() }
-        .refreshable {
+        .pullsToRefresh {
             await reload()
             await loadSchedules()
         }

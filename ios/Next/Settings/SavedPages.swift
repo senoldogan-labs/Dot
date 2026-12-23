@@ -136,7 +136,7 @@ struct SavedPage: View {
             if !savedQuery(search).isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
             if !Task.isCancelled { await load() }
         }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
         .confirmationDialog(
             removing.map { String(localized: "Remove “\($0.title)” from Saved?", comment: "Saved: confirms removing a saved page; the argument is its title") } ?? "",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing

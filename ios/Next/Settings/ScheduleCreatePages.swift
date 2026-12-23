@@ -327,7 +327,7 @@ struct ScheduleHistoryPage: View {
         }
         .navigationDestination(item: $chat) { route in PushedBotChat(route: route) { chat = nil } }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private func when(_ seconds: Double) -> String {

@@ -35,7 +35,7 @@ struct ChannelsPage: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     @ViewBuilder private func imessage(_ channel: ImessageSummary) -> some View {

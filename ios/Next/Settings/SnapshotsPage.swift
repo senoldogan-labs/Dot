@@ -45,7 +45,7 @@ struct SnapshotsPage: View {
         }
         .disabled(busy)
         .task { await load() }
-        .refreshable { if !busy { await load() } }
+        .pullsToRefresh { if !busy { await load() } }
     }
 
     private func switchRow(_ key: SnapshotSwitch, _ title: String, on: Bool) -> some View {

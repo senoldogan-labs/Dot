@@ -97,7 +97,7 @@ struct InstalledPluginsPage: View {
         // Read on every appearance, the first and each return from a plugin's page, whose own store may have
         // installed, reverted or removed it (item 3614): the rows never show the state from before.
         .onAppear { Task { await store.load(model) } }
-        .refreshable { await store.load(model) }
+        .pullsToRefresh { await store.load(model) }
         .pluginActionDialogs(store)
     }
 

@@ -41,7 +41,7 @@ struct SpeedPage: View {
             }
         }
         .task(id: window) { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     @ViewBuilder private var stages: some View {
@@ -242,7 +242,7 @@ struct LicencesPage: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     @ViewBuilder private func row(_ title: String, detail: String, description: String?, url: String) -> some View {

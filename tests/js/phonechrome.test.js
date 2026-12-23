@@ -1,6 +1,6 @@
 // Source-boundary checks complement the iPhone's run-time DesignSystemTests and UI tests.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const source = (path) => readFileSync(new URL("../../ios/Next/" + path + ".swift", import.meta.url), "utf8");
@@ -101,4 +101,11 @@ test("the chat's notices and events stand centred and plain, in the chat's own i
   assert.match(ends, /titleIdentifier: "end\.line", titleTraits: \.isHeader/, "every end keeps its end.line id and is a heading");
   assert.doesNotMatch(ends, /Tone\.(warn|failure)|exclamationmark\.triangle", context/, "no end wears a warning colour");
   assert.match(source("Components/WorkLog"), /anchorStandsAsNotice\(status: anchor\.status, severity: anchor\.severity\)/);
+});
+
+test("every page pulled down reads to its end (item 3953)", () => {
+  const root = new URL("../../ios/Next/", import.meta.url);
+  const bare = readdirSync(root, { recursive: true })
+    .filter((path) => path.endsWith(".swift") && /\.refreshable\b/.test(readFileSync(new URL(path, root), "utf8")));
+  assert.deepEqual(bare, [], "SwiftUI cancels a bare pull when its read redraws the page: use pullsToRefresh");
 });

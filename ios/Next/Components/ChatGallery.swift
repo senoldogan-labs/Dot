@@ -89,7 +89,7 @@ struct ChatGallery: View {
                 }
             }
             .padding(.horizontal, Space.gutter)
-            .refreshable { await load(refresh: true) }
+            .pullsToRefresh { await load(refresh: true) }
         }
         .task {
             // The cached listing shows at once; the first page is read again on every open, as the web reads it.

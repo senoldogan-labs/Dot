@@ -143,7 +143,7 @@ struct VaultPage: View {
             Text(vaultDeleteWords(item))
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private func row(_ item: VaultItem) -> some View {

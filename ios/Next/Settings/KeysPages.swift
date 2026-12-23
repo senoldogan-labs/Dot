@@ -163,7 +163,7 @@ struct KeysPage: View {
         }
         .sheet(item: $picking) { pick in ModelPickerSheet(pick: pick, defaultRef: pick.current) }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     /// The model a task takes when it names none, chosen with the chats' picker.
@@ -246,7 +246,7 @@ struct KeyPage: View {
             LoadedPage(state: state, retry: { Task { await load() } }) { key in content(key) }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
         .sheet(isPresented: $entering) {
             if let key = state.value { KeyEntrySheet(key: key) { value in await save(value) } }
         }

@@ -162,7 +162,7 @@ struct MemoryPage: View {
             MemoryNewNoteSheet { write in await add(write) }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     /// Nothing stands here while no note waits (or on a Mac too old to hold any).
@@ -598,7 +598,7 @@ struct MemoryTrashPage: View {
             TrashedNoteSheet(item: item) { await restore(item) }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullsToRefresh { await load() }
     }
 
     private func row(_ item: TrashedNote) -> some View {
