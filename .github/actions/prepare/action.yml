@@ -34,7 +34,13 @@ runs:
         save-cache: ${{ github.event_name != 'pull_request' }}
     - name: Install
       shell: bash
-      run: uv sync --frozen
+      # cryptography has no ready build for an Intel Mac (item 3939) and compiles against the image's OpenSSL.
+      run: |
+        if [[ "${RUNNER_OS}-${RUNNER_ARCH}" == macOS-X64 ]]; then
+          OPENSSL_DIR="$(brew --prefix openssl@3)"
+          export OPENSSL_DIR
+        fi
+        uv sync --frozen
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       if: inputs.node == 'true'
       with:

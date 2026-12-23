@@ -96,9 +96,12 @@ jobs:
     # holds no credentials, then resets and reboots, so the account's five GitHub macOS runners are left to ios.yml. The
     # runner exists only while a job from this repository waits and no fork's job asks for it (roadmap/3214.md); the
     # `if` above only keeps this workflow from asking for it for a fork.
-    # The job asks for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise.
+    # The job asks for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise: a
+    # pull request's for an Intel one, which is free when no Apple silicon one is (item 3939), the night's for one of
+    # the owner's kind.
     runs-on: >-
-      ${{ vars.DOT_MACS == 'true' && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
+      ${{ vars.DOT_MACS == 'true' && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]')
+      || github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 60
     env:
       # The files a pull request runs the macOS-only tests of, separated by spaces; empty for every smoke test.
