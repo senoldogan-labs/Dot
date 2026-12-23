@@ -1025,8 +1025,11 @@ struct FloatingWorkingControl: View {
                 TimelineView(.periodic(from: summary.since ?? .distantPast, by: 1)) { context in
                     let clock: String? = summary.since.map { elapsedWords(from: $0, to: context.date) }
                     segment(action: openStatus, label: [status.word, clock].compactMap { $0 }.joined(separator: ", "), inset: inset) {
-                        // A status that is not work (asks, failed) keeps its mark.
-                        HStack(spacing: Space.xxs + 1) {
+                        // A status that is not work (asks, failed) keeps its mark. The clock stands under it at the
+                        // accessibility sizes, where both do not fit beside each other.
+                        let line: AnyLayout =
+                            compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.xxs + 1))
+                        line {
                             StatusWord(status: status)
                             if let clock {
                                 Text(clock).textRole(.label).foregroundStyle(Tone.tertiary).tabularNumbers().lineLimit(1).fixedSize()
