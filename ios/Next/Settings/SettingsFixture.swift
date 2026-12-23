@@ -209,6 +209,7 @@
         nonisolated(unsafe) static var behaviour: FixtureBehaviour = .normal
         static let ownerLines = Mutex((lines: ["I answer mail in the morning."], writes: 0))
         static let firstDoctorRead = Mutex(true)
+        private static let slowScheduleReplySent = Mutex(false)
         static let readActivityParts = Mutex<Set<String>>([])
         static let galleryNotesInstalled = Mutex(false)
         static let beforeNextGalleryReply = Mutex<(@Sendable () -> Void)?>(nil)
@@ -290,7 +291,18 @@
             if path == "/api/schedules", method == "GET", UserDefaults.standard.bool(forKey: "slowSchedules") {
                 let timer: DispatchSourceTimer = DispatchSource.makeTimerSource(queue: .global())
                 timer.schedule(deadline: .now() + 0.7)
-                timer.setEventHandler { [weak self] in self?.send(code: code, body: body) }
+                timer.setEventHandler { [weak self] in
+                    guard let self else { return }
+                    // In the return-to-Tasks test a later read never answers: only the saved list can appear.
+                    if UserDefaults.standard.bool(forKey: "holdScheduleRefresh") {
+                        let sent: Bool = Self.slowScheduleReplySent.withLock { sent in
+                            defer { sent = true }
+                            return sent
+                        }
+                        if sent { return }
+                    }
+                    self.send(code: code, body: body)
+                }
                 timer.resume()
                 trickle = timer
                 return

@@ -94,6 +94,11 @@ def test_the_parts_are_the_night_s_in_the_night_s_order() -> None:
         assert f"walks={split}" in result.splitlines()
 
 
+def test_home_runs_in_the_rows_part_of_the_night() -> None:
+    assert [part for part, names in _workflow_parts().items() if "HomeUITests" in names] == ["rows"]
+    assert ui_ci.ios_parts(["ios/Next/UITests/HomeUITests.swift"]) == ["rows"]
+
+
 def test_an_iphone_change_runs_the_parts_that_hold_what_it_changes() -> None:
     # #2244 moved Devices in Settings and broke SettingsControlsUITests, which only the night ran.
     settings = ui_ci.ios_parts(["ios/Next/Settings/SettingsRoot.swift", "ios/Next/UITests/SettingsUITests.swift"])

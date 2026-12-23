@@ -4,7 +4,7 @@ import Foundation
 public struct DaemonHost: Equatable, Sendable {
     /// The host name, e.g. `mac.tailnet.ts.net`.
     public let name: String
-    /// `https://<name>`, the one origin the web view loads.
+    /// `https://<name>`, the one origin the app asks.
     public let origin: URL
 
     public init(name: String, origin: URL) {

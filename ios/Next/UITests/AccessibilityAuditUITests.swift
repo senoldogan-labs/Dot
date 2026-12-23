@@ -1,17 +1,18 @@
 import XCTest
 
 /// The system's own accessibility audit of the app's main screens (item 3916), on the debug build's fixtures: touch areas,
-/// labels, traits, contrast and text that does not grow with the chosen size. Every issue of a screen is named in one
-/// failure, so that a run says all there is to do.
-///
-/// Three kinds of finding are left out, because they are true of a screen that is right: a small "touch area" of words
-/// nobody taps, a weak contrast in the bands of the floating bars, where rows scroll under the glass, and text that the
-/// system calls partly growing, as it does at each limit of ours. So the bars' own words are not checked for contrast
-/// here, nor is a limit set by mistake. Clipped text is not asked at all: a row's title is one line on purpose.
+/// labels, traits, contrast, clipped text and text that does not grow with the chosen size. Every issue of a screen
+/// is named in one failure. Small hit areas of words nobody taps and contrast under the floating bars are excluded.
+/// For text, an exception names the text itself: a whole row, an unknown element or another kind of finding still
+/// fails. The first night may identify more deliberate limits; a lack of a name is not evidence for one.
 final class AccessibilityAuditUITests: XCTestCase {
     /// One kind at a time: the audit of all kinds at once does not end within the system's own limit on a full chat.
-    private static let kinds: [XCUIAccessibilityAuditType] = [.hitRegion, .sufficientElementDescription, .trait, .contrast, .dynamicType]
+    private static let kinds: [XCUIAccessibilityAuditType] = [.hitRegion, .sufficientElementDescription, .trait, .contrast, .textClipped, .dynamicType]
     private static let tapped: Set<XCUIElement.ElementType> = [.button, .link, .switch, .textField, .secureTextField, .textView, .cell]
+    /// Only these title leaves are one line by design; the chat's wrapped accessibility-size title is not one.
+    private static let oneLineTitles: Set<String> = ["home.botRowTitle", "home.teamRowTitle", "chats.oneLineTitle"]
+    /// Appearance's small look preview caps its title at AX1 and offers the full name on long press.
+    private static let cappedTitles: Set<String> = ["appearance.previewTitle"]
     /// The heights that the header with its fade, and the floating bar with the capsule over it, may cover.
     private static let coveredTop: CGFloat = 140
     private static let coveredBottom: CGFloat = 130
@@ -19,13 +20,39 @@ final class AccessibilityAuditUITests: XCTestCase {
     @MainActor
     private func counts(_ issue: XCUIAccessibilityAuditIssue, in screen: CGRect) -> Bool {
         // The system does not always name the element: what is told by its kind or its place cannot be told then.
-        if issue.auditType == .dynamicType { return !issue.compactDescription.contains("partially") }
         guard let element = issue.element else { return issue.auditType != .contrast && issue.auditType != .hitRegion }
         switch issue.auditType {
+        case .textClipped, .dynamicType:
+            return Self.countsText(issue.auditType, description: issue.compactDescription,
+                                   elementType: element.elementType, identifier: element.identifier)
         case .hitRegion: return Self.tapped.contains(element.elementType)
         case .contrast: return element.frame.minY >= Self.coveredTop && element.frame.maxY <= screen.maxY - Self.coveredBottom
         default: return true
         }
+    }
+
+    private static func countsText(_ kind: XCUIAccessibilityAuditType, description: String,
+                                   elementType: XCUIElement.ElementType, identifier: String) -> Bool {
+        guard elementType == .staticText else { return true }
+        if kind == .textClipped { return !oneLineTitles.contains(identifier) }
+        return !(kind == .dynamicType && cappedTitles.contains(identifier)
+            && description.localizedCaseInsensitiveContains("partially"))
+    }
+
+    func testTextAuditExceptionsAreLimitedToTheirLeafAndFinding() {
+        XCTAssertTrue(Self.kinds.contains(.textClipped))
+        XCTAssertTrue(Self.kinds.contains(.dynamicType))
+        for title in Self.oneLineTitles {
+            XCTAssertFalse(Self.countsText(.textClipped, description: "", elementType: .staticText, identifier: title))
+            XCTAssertTrue(Self.countsText(.dynamicType, description: "Partially scales", elementType: .staticText, identifier: title))
+        }
+        let cap = "appearance.previewTitle"
+        XCTAssertFalse(Self.countsText(.dynamicType, description: "Partially scales", elementType: .staticText, identifier: cap))
+        XCTAssertTrue(Self.countsText(.dynamicType, description: "Does not scale", elementType: .staticText, identifier: cap))
+        XCTAssertTrue(Self.countsText(.textClipped, description: "", elementType: .staticText, identifier: cap))
+        XCTAssertTrue(Self.countsText(.dynamicType, description: "Partially scales", elementType: .staticText, identifier: ""))
+        XCTAssertTrue(Self.countsText(.dynamicType, description: "Partially scales", elementType: .button, identifier: cap))
+        XCTAssertTrue(Self.countsText(.textClipped, description: "", elementType: .staticText, identifier: "chats.wrappedTitle"))
     }
 
     @MainActor

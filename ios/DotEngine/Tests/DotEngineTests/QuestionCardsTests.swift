@@ -3,10 +3,9 @@ import XCTest
 
 @testable import DotEngine
 
-/// A question card's ends on the phone (item 2689), as the daemon keeps them (`agent/question_cards.py`) and the page
-/// mirrors them (`static/js/cardstate.js`): one pure read of the state from a record's status and who decided, the
-/// engine's reading of that from an approval record and an `approval_decided` event, and the dock's letting the card go
-/// at once whatever ended it.
+/// A question card's ends on the phone (item 2689), as the daemon keeps them (`agent/question_cards.py`): one pure read
+/// of the state from a record's status and who decided, the engine's reading of that from an approval record and an
+/// `approval_decided` event, and the dock's letting the card go at once whatever ended it.
 final class QuestionCardsTests: XCTestCase {
     private func record(_ id: String, status: String = "left", decidedBy: String? = nil, severity: String = "question") -> ApprovalRecord {
         ApprovalRecord(

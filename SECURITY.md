@@ -14,7 +14,8 @@ the details are made public.
 
 Dot runs with your rights on your Mac, so the boundaries it keeps matter most:
 
-- the daemon's API and the web UI: the token, the checks of where a request comes from, what a page can reach;
+- the daemon's API, which the iPhone and Dot Pair use: the token, the checks of where a request comes from, what a
+  page can reach;
 - what a run may do without asking: the approval modes, the shell guard, the policy for content that third parties can
   author, the sandbox of a run's processes;
 - secrets: what reaches a model, the logs, the events or the API, and the masking of what does;

@@ -41,7 +41,7 @@ logs), `DOT_CHROME_DIR` (where your own Chrome keeps its profiles, which Dot rea
 | `connected-servers.json`                         | the MCP servers you added in Settings › Connect apps, by address or command |
 | `mcp-sign-ins/`                                  | what signing in to those servers gave: tokens and client (mode 0600) |
 | `opencode/`                                      | the OpenCode server Dot starts, the chats' sessions, the free models |
-| `themes/`                                        | left by the removed web interface (item 3853): nothing reads it; delete it by hand |
+| `looks/`, `themes/`                               | appearance files left by the removed web interface (item 3853); fresh-start keeps them, but the iPhone does not use them |
 | `browser-profile/`                               | the Default profile of Dot's Chrome, the browser tools' own          |
 | `browser-incognito/`                             | the Incognito profile of Dot's Chrome, emptied as Chrome starts and closes |
 | `browser-profiles/`                              | the profiles of Dot's Chrome added in Settings › Browser, one folder each |

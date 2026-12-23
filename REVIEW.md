@@ -55,7 +55,7 @@ commit message alone:
 - Cite file and line for every finding; read the code instead of guessing from names
 - Tag each finding **Important** (introduced by this change, must fix), **Nit** (optional) or **Pre-existing** (was
   already there; don't block on it, but for a security finding, which holds `dot/review` whatever its tag)
-- At most 3 nits; skip what `ruff format`, `ruff check`, `mypy`, Biome, `tsc`, `cargo fmt` and `clippy` already enforce
+- At most 3 nits; skip what `ruff format`, `ruff check` and `mypy` already enforce
 - When a bug has siblings, name the bug class and list every instance
 - A pull request that carries several items (a commit `Item N: ...` each): name the item of every finding, and check
   each item's entry in `roadmap/` (and `changes/`, when what Dot does changes) against its own commit

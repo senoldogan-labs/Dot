@@ -107,6 +107,7 @@ IOS_CLASS_PARTS: dict[str, tuple[str, ...]] = {
     "ThemeUITests": ("settings-detail",),
     "ToolsSettingsUITests": ("settings-detail",),
     "SettingsControlsUITests": ("controls", "rows"),
+    "HomeUITests": ("rows",),
 }
 # The files that declare an extension of ChatUITests.
 _CHAT_EXTENSIONS: frozenset[str] = frozenset({"ChatUITests+Open", "ChatOwnerReportUITests", "FilePreviewUITests"})
