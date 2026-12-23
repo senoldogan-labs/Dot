@@ -699,7 +699,7 @@ extension ComposerView {
                             ForEach(section.items) { item in
                                 Button { pickSuggestion(item) } label: {
                                     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                                        pickerMark(item).frame(width: Metric.iconSlot)
+                                        pickerMark(item).iconSlot()
                                         Text(item.kind == .command || item.kind == .skill ? item.token : item.name).textRole(.body).foregroundStyle(Tone.text)
                                             .lineLimit(1).layoutPriority(1)
                                         Text(item.detail).textRole(.footnote).foregroundStyle(Tone.tertiary).lineLimit(1)

@@ -130,7 +130,7 @@ struct ToolGroupRow: View {
             } label: {
                 HStack(spacing: Space.xs) {
                     Symbol(name: groupSymbol(entries), context: .tool)
-                        .foregroundStyle(Tone.secondary).frame(width: Metric.iconSlot)
+                        .foregroundStyle(Tone.secondary).iconSlot()
                     Text(words).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1)
                     Spacer(minLength: Space.xs)
                     Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph).rotationEffect(.degrees(open ? 180 : 0))
@@ -225,7 +225,7 @@ struct WorkToolRow: View {
                         Text(helperSaid).textRole(.label).foregroundStyle(Tone.secondary)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                             .multilineTextAlignment(.leading)
-                            .padding(.leading, Metric.iconSlot + Space.xs)
+                            .iconSlotIndent()
                             // Up to a title of one line; a title that wraps at the large sizes fills the row and needs the room.
                             .padding(.top, dynamicTypeSize.isAccessibilitySize ? 0 : -Space.s).padding(.bottom, Space.s)
                     }
@@ -250,7 +250,7 @@ struct WorkToolRow: View {
             // The files the call wrote or says it made, read once per drawing of the row.
             let files: [String] = stepFiles(entry)
             if !files.isEmpty {
-                fileChips(files).padding(.leading, Metric.iconSlot + Space.xs).padding(.bottom, Space.xxs)
+                fileChips(files).iconSlotIndent().padding(.bottom, Space.xxs)
             }
             if open, !detail.isEmpty {
                 StepCard(entry: entry, points: terminalSize)
@@ -294,7 +294,7 @@ struct WorkToolRow: View {
             Group {
                 if isDotTool(entry) { DotMark() } else { Symbol(name: toolSymbol(entry.kind), context: .tool) }
             }
-            .frame(width: Metric.iconSlot)
+            .iconSlot()
             Text(toolLine(entry)).textRole(.footnote).lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 1)
                 // A path keeps its file name at the end; words keep their start.
                 .truncationMode(entry.kind == .read || entry.kind == .edit || entry.kind == .web ? .middle : .tail)
@@ -324,7 +324,7 @@ private struct HelperCallLine: View {
     var body: some View {
         HStack(spacing: Space.xs) {
             Symbol(name: "person.2", context: .tool).foregroundStyle(entry.state == .running ? Tone.live : Tone.secondary)
-                .frame(width: Metric.iconSlot)
+                .iconSlot()
             Text(entry.target.isEmpty ? toolLine(entry) : shortTitle(entry.target))
                 .textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 1)
@@ -816,7 +816,7 @@ struct ThoughtRow: View {
                 open.toggle()
             } label: {
                 HStack(spacing: Space.xs) {
-                    Symbol(name: "brain", context: .tool).foregroundStyle(Tone.tertiary).frame(width: Metric.iconSlot)
+                    Symbol(name: "brain", context: .tool).foregroundStyle(Tone.tertiary).iconSlot()
                     // Folded it shows a line of what was thought (item 3999, the owner's word of 2026-12-23), opened its name.
                     let words: String = (open ? nil : thoughtPreview(text, live: live)) ?? name
                     if live {
@@ -845,7 +845,7 @@ struct ThoughtRow: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .padding(.leading, Metric.iconSlot + Space.xs)
+                .iconSlotIndent()
                 .padding(.bottom, Space.s)
                 .transition(.opacity)
             }

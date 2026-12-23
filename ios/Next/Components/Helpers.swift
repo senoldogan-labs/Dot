@@ -283,7 +283,7 @@ struct BackgroundWorkRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: Space.s) {
-                Symbol(name: work.kind.symbol, context: .row).foregroundStyle(Tone.secondary).frame(width: Metric.iconSlot)
+                Symbol(name: work.kind.symbol, context: .row).foregroundStyle(Tone.secondary).iconSlot()
                 VStack(alignment: .leading, spacing: 2) {
                     Text(work.title).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
                     Text(work.kind.word).textRole(.label).foregroundStyle(Tone.tertiary)

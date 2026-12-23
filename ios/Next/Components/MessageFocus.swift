@@ -242,7 +242,7 @@ struct MessageFocusView<Preview: View>: View {
     private func menuRow<Icon: View>(icon: Icon, title: String, enabled: Bool, note: String?, selected: Bool, act: @escaping () -> Void) -> some View {
         Button(action: act) {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                icon.frame(width: Metric.iconSlot)
+                icon.iconSlot()
                 VStack(alignment: .leading, spacing: Space.hair) {
                     Text(title).textRole(.body).foregroundStyle(enabled ? Tone.text : Tone.tertiary).multilineTextAlignment(.leading)
                     if let note { Text(note).textRole(.label).foregroundStyle(Tone.tertiary) }

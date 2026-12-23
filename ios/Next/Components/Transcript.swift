@@ -445,7 +445,7 @@ struct ToolCallRow: View {
                 .frame(maxHeight: Metric.toolDetailMax)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(Tone.nested, in: rounded(Radius.inner))
-                .padding(.leading, Metric.iconSlot + Space.xs)
+                .iconSlotIndent()
                 .padding(.bottom, Space.xs)
                 .transition(.opacity)
             }
@@ -455,7 +455,7 @@ struct ToolCallRow: View {
 
     @ViewBuilder private var line: some View {
         let content: some View = HStack(spacing: Space.xs) {
-            Symbol(name: call.symbol, context: .tool).frame(width: Metric.iconSlot)
+            Symbol(name: call.symbol, context: .tool).iconSlot()
             Text(call.label).textRole(.footnote).lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 1).truncationMode(.tail)
         }
         switch call.state {
@@ -556,7 +556,7 @@ struct HelperGroup: View {
             } label: {
                 HStack(spacing: Space.xs) {
                     Symbol(name: "person.2", context: .tool).foregroundStyle(Tone.secondary)
-                        .frame(width: Metric.iconSlot)
+                        .iconSlot()
                     Text(String(localized: "\(helpers.count) helpers", comment: "Helper group header, first part; the argument is how many helpers the run started") + " · " + String(localized: "\(working) working", comment: "Helper group header, second part; the argument is how many still work")).textRole(.footnote)
                         .foregroundStyle(Tone.secondary).tabularNumbers()
                     Symbol(name: "chevron.right", context: .status).foregroundStyle(Tone.glyph)
@@ -575,7 +575,7 @@ struct HelperGroup: View {
                         open(helper)
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                            AgentAvatar(size: 18).frame(width: Metric.iconSlot)
+                            AgentAvatar(size: 18).iconSlot()
                                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(helper.agent).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
