@@ -19,6 +19,9 @@ first message on its input, and answers as the message says:
   (item 3503: the phone showed the step's answer and the finish's answer, one after the other);
 - ``finish dropping a line``: the plain answer holds a warning line after it, and the finish Dot's note asks for
   rewords the answer and drops that line (item 3557: the phone showed the answer twice);
+- ``bir not yaz``: as anything else below, but the plain answer is English and the finish Dot's note asks for says it
+  in Turkish; with ``hemen bitir`` too, the English words and the finish are in one step (item 3950: the chat showed
+  the answer in both languages);
 - ``talk with me``: an init line, a second's pause, an answer and a ``result``; then the same for each message that
   comes on its input, taken in first (item 1076: a run the owner holds waits for their next message);
 - ``make a short plan``: a call of ``finish`` that succeeded with a numbered plan as text and showed no page, then the
@@ -110,6 +113,10 @@ REWORD: bool = False
 # Whether the plain answer holds a warning line the finish then drops (``finish dropping a line``, item 3557).
 DROP_LINE: bool = False
 WARNING_LINE: str = "But the backup step failed: the disk is full."
+# Whether the answer is said in English and then finished in Turkish (``bir not yaz``, item 3950).
+TWO_TONGUES: bool = False
+ENGLISH_SAID: str = "I wrote the note in your folder and read it back, so it is there."
+TURKISH_SAID: str = "Notu klasörüne yazdım ve geri okudum, yani orada duruyor."
 # The plan ``make a short plan`` answers with, as text.
 PLAN_TEXT: str = "Plan:\n1. Pack.\n2. Move.\n3. Unpack."
 
@@ -144,6 +151,8 @@ def _answer_notes(server: dict[str, object] | None, door: str) -> None:
             answer: str = LAST_ANSWER.replace("Done.", "All finished:", 1) if REWORD or DROP_LINE else LAST_ANSWER
             if DROP_LINE:
                 answer = answer.partition("\n")[0]
+            if TWO_TONGUES:
+                answer = TURKISH_SAID
             asyncio.run(_finish_as_told(server, door, answer))
         _step([("text", "")], "end_turn")
         _say({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": SESSION})
@@ -509,10 +518,18 @@ async def _work(
         notes: CallToolResult = await client.call_tool("write_file", {"path": "notes.txt", "content": "from claude"})
         # The look at what it wrote, which a run makes before it ends done (item 2096).
         await client.call_tool("read_file", {"path": "notes.txt"})
+        if TWO_TONGUES and "hemen bitir" in said:
+            _step([("text", ENGLISH_SAID), ("tool_use", f"mcp__{door}__finish")], "tool_use")
+            await client.call_tool("finish", {"answer": TURKISH_SAID, "success": True})
+            _step([("text", "")], "end_turn")
+            _say({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": SESSION})
+            return
     answer: str = (
         f"Done. .claude: {'refused' if sealed.is_error else 'written'}: {_text(sealed)} | "
         f"notes: {'refused' if notes.is_error else 'written'}: {_text(notes)}"
     )
+    if TWO_TONGUES:
+        answer = ENGLISH_SAID
     if DROP_LINE:
         answer = f"{answer}\n{WARNING_LINE}"
     _step([("text", answer)], "end_turn")
@@ -609,7 +626,8 @@ def main() -> None:
     # the run was started, whose words, "once" among them, would read as a mode).
     said: str = re.sub(r"\[system note\] How this run was started.*?(?:\\n\\n|$)", "", json.dumps(message["content"]))
     resumed: str | None = _flag(args, "--resume") if "--resume" in args else None
-    global SIZE, REWORD, DROP_LINE
+    global SIZE, REWORD, DROP_LINE, TWO_TONGUES
+    TWO_TONGUES = "bir not yaz" in said
     REWORD = "finish in other words" in said
     DROP_LINE = "finish dropping a line" in said
     sized: re.Match[str] | None = re.search(r"a session of (\d+) tokens", said)
