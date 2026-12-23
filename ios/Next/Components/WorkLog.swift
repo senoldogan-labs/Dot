@@ -810,7 +810,10 @@ struct ThoughtRow: View {
     @Environment(\.transcriptPinned) private var transcriptPinned
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // The preview the folded row shows, and VoiceOver says with its name (item 4009); nothing once opened,
+        // where the whole thought stands under its name. Read once for both.
+        let folded: String? = open ? nil : thoughtPreview(text, live: live)
+        return VStack(alignment: .leading, spacing: 0) {
             Button {
                 transcriptPinned?.wrappedValue = false
                 open.toggle()
@@ -818,7 +821,7 @@ struct ThoughtRow: View {
                 HStack(spacing: Space.xs) {
                     Symbol(name: "brain", context: .tool).foregroundStyle(Tone.tertiary).iconSlot()
                     // Folded it shows a line of what was thought (item 3999, the owner's word of 2026-12-23), opened its name.
-                    let words: String = (open ? nil : thoughtPreview(text, live: live)) ?? name
+                    let words: String = folded ?? name
                     if live {
                         Text(words).textRole(.footnote).lineLimit(1).modifier(Shimmer())
                     } else {
@@ -832,7 +835,11 @@ struct ThoughtRow: View {
             }
             .buttonStyle(.plain)
             .haptic(.selection, trigger: open)
-            .accessibilityLabel(name)
+            .accessibilityLabel(
+                folded.map {
+                    String(localized: "\(name): \($0)", comment: "VoiceOver: a folded thought; its name, then its first line")
+                } ?? name
+            )
             .accessibilityIdentifier("thought.row")
             .accessibilityValue(open ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure") : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
             .accessibilityHint(String(localized: "Shows the whole thinking", comment: "VoiceOver hint of a thinking row"))

@@ -46,6 +46,16 @@ def test_the_other_reasons_carry_no_stored_text_either() -> None:
         TypeAdapter(tuple[OwnerWord, ...]).validate_json(f'[{{"kind": "typed", "text": "x", "{_MARKER}": 1}}]')
     reason = unreadable_reason(raised.value)
     assert reason is not None and _MARKER not in reason
+    # Item 4009: an object validated directly puts its unknown key first; it is masked the same way, while a
+    # known field name is still named.
+    with pytest.raises(ValidationError) as direct:
+        TypeAdapter(OwnerWord).validate_json(f'{{"kind": "typed", "text": "x", "{_MARKER}": 1}}')
+    reason = unreadable_reason(direct.value)
+    assert reason is not None and _MARKER not in reason and "…" in reason
+    with pytest.raises(ValidationError) as missing:
+        TypeAdapter(OwnerWord).validate_json('{"kind": "typed"}')
+    reason = unreadable_reason(missing.value)
+    assert reason is not None and reason.startswith("text:")
 
 
 class _DamagedStore:
