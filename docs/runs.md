@@ -1680,7 +1680,8 @@ the chat is told its report when it really ends. The parent's run
 stores a `helper_resumed` event (`run_id`, `from_run_id`, `step`), which no page draws, and the report the chat reads
 says a restart cut the helper off and Dot resumed it. A helper is not resumed when `[agent] resume` is `off`, when it was
 cut longer ago than `resume_within_s`, when another run went on in its chat, when it was itself resumed after a restart (no loop of
-restarts), or when a call that pays, sends or posts for you was cut while it ran (a second try could send twice): its
+restarts). As for the parent, a call interrupted while it ran holds the helper back if its kind is unknown or it may
+have acted outside Dot (for example a payment, message, upload or release). In these cases its
 chat is then told that a restart cut it off, that it did not fail and why it was not resumed, so the run delegates the
 work again rather than taking it as a failed part. A helper the run still waited for when the daemon stopped ends with
 that run, whose own resume note names the cut `delegate` call. The bar over the

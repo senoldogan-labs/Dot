@@ -12,7 +12,6 @@ from dotagent.agent.continuity import continuity_note, named_ids, new_ledger, wi
 from dotagent.agent.plan import EMPTY_PLAN, PlanItem, PlanPayload
 from dotagent.agent.prompt import turn_note
 from dotagent.agent.resume import (
-    OUTWARD_FLAGS,
     REPEATABLE_META_TOOLS,
     RESUME_SOURCE,
     SENT_OUT_FLAGS,
@@ -152,10 +151,16 @@ def test_the_daemon_resumes_on_its_own_a_run_of_the_web_ui_unless_a_cut_call_may
     unstarted_shell: InterruptedCall = _call("shell", "shell", "not_started", "")
     assert resumes_on_start(RESTARTED, "run_1", [finished_write, read, unstarted_shell])
     # A write, a command, a delegation or an agent made, cut while it ran: the run goes on and checks the state.
-    for tool, kind in (("write_file", "write"), ("shell", "shell"), ("delegate", "delegate"), ("create_agent", "meta")):
+    local_calls: tuple[tuple[str, ActionKind], ...] = (
+        ("write_file", "write"),
+        ("shell", "shell"),
+        ("delegate", "delegate"),
+        ("create_agent", "meta"),
+    )
+    for tool, kind in local_calls:
         assert resumes_on_start(RESTARTED, "run_1", [_call(tool, kind, "cut_off", "")]), tool
     # A call that pays, sends or posts was cut: done or not, a second try could do it twice.
-    for flag in OUTWARD_FLAGS:
+    for flag in types.OUTWARD_FLAGS:
         sent: InterruptedCall = InterruptedCall(
             tool="shell", arguments="{}", kind="shell", end="cut_off", result="", flags=(flag,)
         )
@@ -337,11 +342,25 @@ def test_a_helper_the_daemons_end_cut_is_resumed_unless_a_rule_says_why_not() ->
     assert helper_not_resumed(HELPER_CUT, "run_1", [finished], False, "safe", 10.0, 1800.0) is None
 
 
+@pytest.mark.parametrize("end", ["not_started", "cut_off", "succeeded", "failed"])
+@pytest.mark.parametrize(
+    ("kind", "flags", "outward_or_unknown"),
+    [("read", (), False), (None, (), True), *(("meta", (flag,), True) for flag in sorted(SENT_OUT_FLAGS))],
+)
+def test_a_helper_and_its_parent_hold_the_same_interrupted_actions(
+    kind: ActionKind | None, flags: tuple[types.Flag, ...], outward_or_unknown: bool, end: CallEnd
+) -> None:
+    call = InterruptedCall(tool="fixture", arguments="{}", kind=kind, end=end, result="", flags=flags)
+    hold: bool = end == "cut_off" and outward_or_unknown
+    assert resumes_on_start(RESTARTED, "run_1", [call]) == (not hold)
+    reason = helper_not_resumed(HELPER_CUT, "run_1", [call], False, "safe", 10.0, 1800.0)
+    assert (reason is not None) == hold
+
+
 def test_the_outward_flags_are_the_policys_own() -> None:
-    """The class a resumed helper refuses is the policy's class of what reaches other people in the owner's name, which
-    the Claude Code program's cut reads too, and it holds what yolo still asks (item 2069)."""
-    assert OUTWARD_FLAGS == types.OUTWARD_FLAGS == frozenset({"financial", "message_send", "public_post"})
-    assert engine._PAYMENT_FLAGS <= OUTWARD_FLAGS
+    """The policy's outward flags include every payment flag, and recovery covers them all."""
+    assert frozenset({"financial", "message_send", "public_post"}) == types.OUTWARD_FLAGS
+    assert engine._PAYMENT_FLAGS <= types.OUTWARD_FLAGS <= SENT_OUT_FLAGS
 
 
 def test_the_note_names_the_work_in_the_background_the_start_stopped() -> None:
@@ -368,7 +387,7 @@ def test_the_note_names_the_work_in_the_background_the_start_stopped() -> None:
 
 def test_a_cut_call_that_sent_something_out_holds_the_run_as_the_schedulers_set_does() -> None:
     """Item 1854: an upload, a release or data sent out holds a run back as a payment does: the scheduler's set."""
-    assert recovery.OUTWARD_FLAGS == SENT_OUT_FLAGS >= OUTWARD_FLAGS
+    assert recovery.OUTWARD_FLAGS == SENT_OUT_FLAGS >= types.OUTWARD_FLAGS
     for flag in ("upload", "release", "external_send", "exfiltration", "social"):
         sent: InterruptedCall = InterruptedCall(
             tool="shell", arguments="{}", kind="shell", end="cut_off", result="", flags=(flag,)
