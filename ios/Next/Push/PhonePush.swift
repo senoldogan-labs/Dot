@@ -133,20 +133,16 @@ final class PhonePush {
     }
 
     func shouldPresent(run: String) -> Bool {
-        let visibleRun: String? = model.flatMap { model in
-            model.visiblePushThread.flatMap { thread in
-                model.list.rows.first { $0.summary.id == thread }?.summary.latestRunId
-            }
-        }
+        let visibleRuns: Set<String> = model.flatMap { model in model.visiblePushThread.map(model.runs(of:)) } ?? []
         return Self.shouldPresent(
-            run: run, visibleRun: visibleRun,
+            run: run, visibleRuns: visibleRuns,
             tellEvenInOpenChat: UserDefaults.standard.bool(forKey: PrefKey.tellEvenInOpenChat))
     }
 
-    /// Whether the alert for `run` shows: always, unless it is the run of the chat on screen (`visibleRun`) and
+    /// Whether the alert for `run` shows: always, unless it is one of the chat on screen (`visibleRuns`) and
     /// this phone has not switched Tell me even in the open chat on (item 3540).
-    nonisolated static func shouldPresent(run: String, visibleRun: String?, tellEvenInOpenChat: Bool) -> Bool {
-        tellEvenInOpenChat || visibleRun != run
+    nonisolated static func shouldPresent(run: String, visibleRuns: Set<String>, tellEvenInOpenChat: Bool) -> Bool {
+        tellEvenInOpenChat || !visibleRuns.contains(run)
     }
 
     // MARK: Which Mac a push is from (item 3657)
@@ -427,15 +423,16 @@ final class PhonePush {
     func foreground() {
         guard !Self.isSimulator else { return }
         // Only while paired: after forgetting the Mac the widget keeps drawing generic (`disconnect`).
-        guard api != nil else { return }
+        guard let api else { return }
         applyCardPrivacy()
+        Task { await DeliveredNotices.removeSettled(api: api) }
         Task {
             do {
                 _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
             } catch {
                 Self.log.error("Notification permission request failed error=\(error.localizedDescription, privacy: .public)")
             }
-            if api != nil { UIApplication.shared.registerForRemoteNotifications() }
+            if self.api != nil { UIApplication.shared.registerForRemoteNotifications() }
         }
         registration.postAgain()
         retryLiveTokens()
@@ -451,6 +448,7 @@ final class PhonePush {
     /// on its way when it was cancelled may still reach the Mac, with the old key.
     func disconnect() {
         PreviewKeyStore.forgetMac(defaults: .standard, revoke: PreviewKeyStore.revoke)
+        DeliveredNotices.forgetMac()
         let paired: DaemonAPI? = api
         api = nil
         offeredRuns = []

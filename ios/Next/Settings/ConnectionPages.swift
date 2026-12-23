@@ -428,6 +428,33 @@ func appVersionWords() -> String {
     return "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"
 }
 
+/// What iOS keeps from the owner of Dot's notifications (item 3744).
+enum NoticeFlaw: Equatable {
+    case off, noBanners, noPreviews
+}
+
+/// The first of them in iOS's own settings: with no permission nothing comes, with the banners off a notice only stands
+/// in Notification Centre, and with previews never shown the private ones are not seen.
+func noticeFlaw(
+    permission: UNAuthorizationStatus, banners: UNNotificationSetting, previews: UNShowPreviewsSetting, privatePreviews: Bool
+) -> NoticeFlaw? {
+    if permission == .denied { return .off }
+    guard permission == .authorized else { return nil }
+    if banners == .disabled { return .noBanners }
+    return privatePreviews && previews == .never ? .noPreviews : nil
+}
+
+func noticeFlawWords(_ flaw: NoticeFlaw) -> String {
+    switch flaw {
+    case .off:
+        String(localized: "Notifications are off for Dot Next in iOS Settings.", comment: "Notifications: the OS permission is denied")
+    case .noBanners:
+        String(localized: "Banners are off for Dot Next in iOS Settings, so you can miss a notification.", comment: "Notifications: iOS shows no banners of the app")
+    case .noPreviews:
+        String(localized: "Previews are off for Dot Next in iOS Settings, so you do not see the private ones.", comment: "Notifications: Private task previews are on, but iOS hides every preview")
+    }
+}
+
 /// Settings › Notifications: the kinds of push this phone gets (`/api/phone/push-settings`, a phone's key only); a
 /// switch is flipped at once and put back when the Mac refuses it.
 struct NotificationsPage: View {
@@ -446,13 +473,14 @@ struct NotificationsPage: View {
     }
     @State private var state: Loadable<PushSettings> = .loading
     @State private var problem: SettingsFailure?
-    @State private var permission: UNAuthorizationStatus?
+    @Environment(\.scenePhase) private var scenePhase: ScenePhase
+    @State private var flaw: NoticeFlaw?
 
     var body: some View {
         SettingsScroll(title: String(localized: "Notifications", comment: "Settings row")) {
-            if permission == .denied {
+            if let flaw {
                 VStack(alignment: .leading, spacing: Space.s) {
-                    Notice(tone: .warn, message: String(localized: "Notifications are off for Dot Next in iOS Settings.", comment: "Notifications: the OS permission is denied"), dismiss: nil)
+                    Notice(tone: .warn, message: noticeFlawWords(flaw), dismiss: nil)
                     Button(String(localized: "Open iOS Settings", comment: "Opens the app's page in iOS Settings")) {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
@@ -503,9 +531,14 @@ struct NotificationsPage: View {
                 }
             }
         }
-        .task {
-            await load()
-            permission = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        .task { await load() }
+        // Again when the owner comes back from iOS Settings, or turns the previews on here.
+        .task(id: [scenePhase == .active, privatePreviews]) {
+            guard scenePhase == .active else { return }
+            let settings: UNNotificationSettings = await UNUserNotificationCenter.current().notificationSettings()
+            flaw = noticeFlaw(
+                permission: settings.authorizationStatus, banners: settings.alertSetting,
+                previews: settings.showPreviewsSetting, privatePreviews: privatePreviews)
         }
     }
 

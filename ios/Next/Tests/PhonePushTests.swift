@@ -8,17 +8,44 @@ import XCTest
 /// while the switch is off (the default); with it on, the alert shows like any other run's.
 final class PhonePushTests: XCTestCase {
     func testTheOpenChatsRunIsHiddenWhileTheSwitchIsOff() {
-        XCTAssertFalse(PhonePush.shouldPresent(run: "run-1", visibleRun: "run-1", tellEvenInOpenChat: false))
+        XCTAssertFalse(PhonePush.shouldPresent(run: "run-1", visibleRuns: ["run-1"], tellEvenInOpenChat: false))
     }
 
     func testTheOpenChatsRunShowsWhileTheSwitchIsOn() {
-        XCTAssertTrue(PhonePush.shouldPresent(run: "run-1", visibleRun: "run-1", tellEvenInOpenChat: true))
+        XCTAssertTrue(PhonePush.shouldPresent(run: "run-1", visibleRuns: ["run-1"], tellEvenInOpenChat: true))
     }
 
     func testAnotherRunsAlertShowsEitherWay() {
-        XCTAssertTrue(PhonePush.shouldPresent(run: "run-2", visibleRun: "run-1", tellEvenInOpenChat: false))
-        XCTAssertTrue(PhonePush.shouldPresent(run: "run-2", visibleRun: "run-1", tellEvenInOpenChat: true))
-        XCTAssertTrue(PhonePush.shouldPresent(run: "run-1", visibleRun: nil, tellEvenInOpenChat: false))
+        XCTAssertTrue(PhonePush.shouldPresent(run: "run-2", visibleRuns: ["run-1"], tellEvenInOpenChat: false))
+        XCTAssertTrue(PhonePush.shouldPresent(run: "run-2", visibleRuns: ["run-1"], tellEvenInOpenChat: true))
+        XCTAssertTrue(PhonePush.shouldPresent(run: "run-1", visibleRuns: [], tellEvenInOpenChat: false))
+    }
+
+    /// Item 3744: an earlier run of the open chat that ends is on screen as the newest one is.
+    func testAnEarlierRunOfTheOpenChatIsHiddenToo() {
+        XCTAssertFalse(PhonePush.shouldPresent(run: "run-1", visibleRuns: ["run-1", "run-2"], tellEvenInOpenChat: false))
+    }
+
+    /// Item 3744: what iOS's own settings keep from the owner is said, the gravest first.
+    func testThePageSaysWhatIosKeepsFromTheOwner() {
+        XCTAssertEqual(noticeFlaw(permission: .denied, banners: .disabled, previews: .never, privatePreviews: true), .off)
+        XCTAssertEqual(noticeFlaw(permission: .authorized, banners: .disabled, previews: .never, privatePreviews: true), .noBanners)
+        XCTAssertEqual(noticeFlaw(permission: .authorized, banners: .enabled, previews: .never, privatePreviews: true), .noPreviews)
+        XCTAssertNil(noticeFlaw(permission: .authorized, banners: .enabled, previews: .never, privatePreviews: false))
+        XCTAssertNil(noticeFlaw(permission: .notDetermined, banners: .disabled, previews: .never, privatePreviews: true))
+    }
+
+    /// Item 3744: a notice goes with its chat, and with its step wherever that was answered.
+    func testANoticeGoesOnceItsChatIsReadOrItsStepAnswered() async {
+        let notices: [DeliveredNotices.Notice] = [
+            .init(id: "done", run: "run-1", approval: nil),
+            .init(id: "asks", run: "run-2", approval: "apr_1_a"),
+            .init(id: "waits", run: "run-3", approval: "apr_2_b"),
+            .init(id: "own", run: nil, approval: nil),
+        ]
+        XCTAssertEqual(DeliveredNotices.read(notices, runs: ["run-1", "run-9"]), ["done"])
+        let settled: [String] = await DeliveredNotices.settled(notices) { $0 == "apr_2_b" }
+        XCTAssertEqual(settled, ["asks"])
     }
 
     /// Item 3603: only the category's two actions answer; a tap or a dismissal is neither.
