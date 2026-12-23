@@ -11,11 +11,14 @@ from typing import Any, cast
 
 import pytest
 
+from dotagent.agent import first_words
+from dotagent.agent.first_text import record_first_text
 from dotagent.config import load_default_config
 from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.events import EventBus
 from dotagent.policy.sandbox import NO_SEAL, SwitchedSandbox
 from dotagent.store.db import Store
+from dotagent.store.models import RunRecord
 from dotagent.tools import live_output
 from dotagent.tools.base import ToolResult
 from dotagent.tools.context import ToolContext
@@ -211,6 +214,27 @@ async def test_a_watched_command_is_told_while_it_runs_and_not_after(tmp_path: P
     assert all(event.kind == TOOL_OUTPUT_EVENT and event.id == 0 for event in told)
     # The result is the command's own, unmasked here: the executor masks it as before.
     assert result.text.split("\n")[1:] == ["first", "API_TOKEN=abcd1234efgh", "second"]
+
+
+async def test_waiting_for_the_first_words_is_not_watching(bus: EventBus, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def no_line(*_: object) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(first_words, "_spoken_line", no_line)
+    run: RunRecord = RunRecord.model_construct(id="run_live", created_at=0.0, model="scripted")
+    runtime: Any = SimpleNamespace(bus=bus, main_model=SimpleNamespace(current=lambda: "scripted"))
+    waiting = [
+        asyncio.create_task(record_first_text(bus, run)),
+        asyncio.create_task(first_words.tell_first_words(runtime, run)),
+    ]
+    try:
+        await asyncio.sleep(0.2)
+        assert not any(task.done() for task in waiting) and bus.watched("run_live", "delta")
+        assert not bus.watched("run_live", TOOL_OUTPUT_EVENT)
+    finally:
+        for task in waiting:
+            task.cancel()
+        await asyncio.wait(waiting)
 
 
 async def test_text_that_is_held_back_again_is_taken_off_the_screen(
