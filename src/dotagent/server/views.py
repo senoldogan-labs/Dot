@@ -1903,7 +1903,6 @@ class PaletteView(FrozenModel):
     servers: tuple[PaletteServer, ...]
     accounts: tuple[PaletteAccount, ...]
     prompts: tuple[PalettePrompt, ...] = ()
-    chat_starters: dict[str, tuple[str, ...]] = Field(default_factory=dict)
 
 
 class PermissionsView(FrozenModel):

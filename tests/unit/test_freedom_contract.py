@@ -643,7 +643,7 @@ ROWS: tuple[Row, ...] = (
     _row(
         "meta: show cards",
         "show_cards",
-        {"cards": [{"kind": "choice", "prompt": "Which color?", "options": ["Blue", "Green"]}]},
+        {"cards": [{"kind": "post", "platform": "x", "state": "draft", "text": "Draft text."}]},
     ),
     _row("meta: show a page", "show_page", {"title": "A chart", "html": "<p>hi</p>"}),
     _row("meta: draw a picture", "generate_image", {"path": "logo.png", "svg": "<svg viewBox='0 0 1 1'/>"}),

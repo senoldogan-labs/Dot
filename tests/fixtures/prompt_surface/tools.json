@@ -2667,7 +2667,7 @@
     }
   },
   {
-    "description": "Show cards inline: charts, tables, choices, galleries, products, social posts (not show_page; a mastodon handle is user@instance), and kind action when only the owner can connect an app or open a setting (one button; the card updates when done). Posts: one call per swipeable row; in_reply_to for replies; url only once posted; cards never publish; draft_message for email or iMessage. Products: https links. Images: raster files in the workspace. Limits: labels 120, post 5,000, note 80, cell 240. Web shows all, phone charts, posts and products, channels none: put key facts in text.",
+    "description": "Show cards inline: charts, products, social posts (not show_page; a mastodon handle is user@instance), and kind action when only the owner can connect an app or open a setting (one button; the card updates when done). Posts: one call per swipeable row; in_reply_to for replies; url only once posted; cards never publish; draft_message for email or iMessage. Products: https links. Images: raster files in the workspace. Limits: labels 120, post 5,000, note 80. A table is markdown in your answer. Channels show no card: put key facts in text.",
     "name": "show_cards",
     "parameters": {
       "additionalProperties": false,
@@ -2884,112 +2884,6 @@
                   "chart_type",
                   "x",
                   "series"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "columns": {
-                    "items": {
-                      "type": "string"
-                    },
-                    "maxItems": 8,
-                    "minItems": 1,
-                    "type": "array"
-                  },
-                  "kind": {
-                    "const": "table",
-                    "type": "string"
-                  },
-                  "rows": {
-                    "items": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "maxItems": 8,
-                      "minItems": 1,
-                      "type": "array"
-                    },
-                    "maxItems": 40,
-                    "minItems": 1,
-                    "type": "array"
-                  },
-                  "title": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "title",
-                  "columns",
-                  "rows"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "choice",
-                    "type": "string"
-                  },
-                  "options": {
-                    "description": "A tap writes one into the owner's message box for them to send.",
-                    "items": {
-                      "type": "string"
-                    },
-                    "maxItems": 6,
-                    "minItems": 2,
-                    "type": "array"
-                  },
-                  "prompt": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "prompt",
-                  "options"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "images": {
-                    "items": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "alt": {
-                          "type": "string"
-                        },
-                        "path": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "path",
-                        "alt"
-                      ],
-                      "type": "object"
-                    },
-                    "maxItems": 4,
-                    "minItems": 1,
-                    "type": "array"
-                  },
-                  "kind": {
-                    "const": "image_gallery",
-                    "type": "string"
-                  },
-                  "title": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "title",
-                  "images"
                 ],
                 "type": "object"
               },

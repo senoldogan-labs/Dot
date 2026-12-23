@@ -133,7 +133,6 @@ from dotagent.restart_flag import RestartFlag
 from dotagent.restart_notice import pending_restart
 from dotagent.runtime import Runtime
 from dotagent.secrets import secret_state
-from dotagent.server.chat_starters import starter_decks
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import PHONE_STATE, daemon_proof, refuse_from_a_phone
 from dotagent.server.ollama_pulls import OllamaPulls
@@ -676,10 +675,7 @@ async def _palette(ctx: ServerContext, config: AppConfig) -> PaletteView:
         for server in sorted(ctx.runtime.mcp.connected())
         for prompt in ctx.runtime.mcp.catalogue(server).prompts
     )
-    starters = starter_decks(
-        ctx.runtime.registry.tools.keys(), bool(view.accounts), await ctx.runtime.store.list_agents()
-    )
-    return view.model_copy(update={"prompts": prompts, "chat_starters": starters})
+    return view.model_copy(update={"prompts": prompts})
 
 
 async def _switch_free_locked(
