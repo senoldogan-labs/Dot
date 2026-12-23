@@ -4,7 +4,7 @@ import asyncio
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -280,7 +280,7 @@ from dotagent.browser.devtools import devtools_address
 from dotagent.browser.session import BrowserSession
 from dotagent.channels.types import TITLES
 from dotagent.config import CONTEXT_TOKENS, AgentConfig, AppConfig, ReconConfig
-from dotagent.core.cancel import uncancelled
+from dotagent.core.cancel import check_stop, uncancelled, until_stopped
 from dotagent.core.errors import (
     ConfigError,
     DotError,
@@ -296,7 +296,6 @@ from dotagent.core.errors import (
     ProviderRefusalError,
     ProviderTransportError,
     ProviderWindowError,
-    RunCancelled,
     RunHoldLapsed,
     StoreError,
     ToolInputError,
@@ -735,8 +734,7 @@ def _raise_if_stopped(agent: AgentRun) -> None:
     proof checks, and before every end the loop returns, so a stop that landed mid-step is not read as done. The
     manager also cancels the run's task, but a cancellation a step's own timeout or shield consumed leaves the event
     as the record that the owner stopped it."""
-    if agent.cancel.is_set():
-        raise RunCancelled("the run was stopped", {"run_id": agent.run.id})
+    check_stop(agent.cancel, agent.run.id)
 
 
 def _settled[T](agent: AgentRun, outcome: T) -> T:
@@ -749,25 +747,7 @@ async def _unless_stopped[T](agent: AgentRun, work: Awaitable[T]) -> T:
     """``work`` raced against the run's stop (item 3784), as the owner's hold races it (:func:`_held_by_the_owner`):
     a stop asked for while ``work`` waits cancels it and ends the run stopped, and one already asked for, or asked
     for as ``work`` ends, wins over what ``work`` came to. Nothing of ``work`` runs when the stop came first."""
-    if agent.cancel.is_set():
-        if isinstance(work, Coroutine):
-            work.close()
-        _raise_if_stopped(agent)
-    task: asyncio.Future[T] = asyncio.ensure_future(work)
-    stopped: asyncio.Task[bool] = asyncio.ensure_future(agent.cancel.wait())
-    racing: set[asyncio.Future[T] | asyncio.Task[bool]] = {task, stopped}
-    try:
-        await asyncio.wait(racing, return_when=asyncio.FIRST_COMPLETED)
-    finally:
-        stopped.cancel()
-        if not task.done():
-            task.cancel()
-        await asyncio.wait(racing)
-    if agent.cancel.is_set():
-        if not task.cancelled():
-            task.exception()  # observed: the stop, not the work's end, ends the run
-        _raise_if_stopped(agent)
-    return task.result()
+    return await until_stopped(agent.cancel, agent.run.id, work)
 
 
 async def _discard(delta: StreamDelta) -> None:

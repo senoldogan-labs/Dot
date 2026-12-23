@@ -446,6 +446,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   proof check or the wait for your answer, and after a reply before its tools run, the run ends stopped and nothing
   more of the step runs. A second stop while the run is still closing up (another Stop, the emergency stop, a restart)
   cuts nothing short: the open card is closed and the results of the calls that had ended stay in the chat (item 3659).
+  When another engine is handling the run, Stop also interrupts a waiting Dot tool without waiting for the engine
+  to disconnect. It leaves other runs alone and cannot undo actions already sent (item 3980).
   In goal mode the goal
   check can also end it (see [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)).
   The check judges this run's request and your words to it, not an earlier unfinished request in the same chat. A
