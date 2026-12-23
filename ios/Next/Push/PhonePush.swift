@@ -714,8 +714,10 @@ final class PhonePush {
         guard UIApplication.shared.applicationState == .active, !ids.subtracting(offeredRuns).isEmpty,
             ActivityAuthorizationInfo().areActivitiesEnabled
         else { return }
-        offeredRuns.formUnion(ids)
-        guard !Activity<DotFleetAttributes>.activities.contains(where: { $0.activityState == .active || $0.activityState == .stale }) else { return }
+        guard !Activity<DotFleetAttributes>.activities.contains(where: { $0.activityState == .active || $0.activityState == .stale }) else {
+            offeredRuns.formUnion(ids)
+            return
+        }
         do {
             let rows: [DotFleetAttributes.Row] = running.prefix(4).map { row in
                 let summary: ThreadSummary = row.summary
@@ -731,6 +733,8 @@ final class PhonePush {
                 attributes: DotFleetAttributes(fleetId: fleetActivityId),
                 content: ActivityContent(state: state, staleDate: Date(timeIntervalSinceNow: DotFleetAttributes.ContentState.staleSeconds)),
                 pushType: .token)
+            // Only a card that stands counts: one iOS refused is asked for again at the list's next change.
+            offeredRuns.formUnion(ids)
             observe(activity)
         } catch {
             Self.log.error("Live Activity request failed error=\(error.localizedDescription, privacy: .public)")

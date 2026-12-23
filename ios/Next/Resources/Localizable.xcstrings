@@ -18495,6 +18495,17 @@
         }
       }
     },
+    "Ran once": {
+      "comment": "Schedule: a one-time task that ran at its time and has no run left",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir kez çalıştı"
+          }
+        }
+      }
+    },
     "Rate limit reached": {
       "comment": "Model wait: requests are rate limited",
       "localizations": {
