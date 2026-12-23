@@ -214,9 +214,14 @@ struct RootView: View {
                     }
                     .onAppear {
                         // The group chat's Chats sheet lists the team's chats from the team the scene carries.
-                        model.showFixture(
-                            fixture.snapshot(now: Date().timeIntervalSince1970), mac: "MacBook Air",
-                            teams: fixture == .group ? [ChatFixture.groupTeam] : nil)
+                        // `n2-steps-fold`'s run ends and a second starts in time (item 4019).
+                        if fixture == .stepsFold {
+                            model.showStepsFoldFixture()
+                        } else {
+                            model.showFixture(
+                                fixture.snapshot(now: Date().timeIntervalSince1970), mac: "MacBook Air",
+                                teams: fixture == .group ? [ChatFixture.groupTeam] : nil)
+                        }
                         // A fixture scene opens on its filter, or on every chat (item 3562).
                         model.homeFilter = fixture.homeFilter ?? .all
                         if fixture == .liveWork { model.holdPictures(ChatFixture.liveWorkPictures) }

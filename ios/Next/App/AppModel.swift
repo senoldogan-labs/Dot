@@ -268,6 +268,19 @@ final class AppModel {
                 }
             }
         }
+
+        /// Draws `n2-steps-fold` (item 4019): the run at work, ended after a while, then a second run at work, so
+        /// the UI test can open the steps from the live line and see them fold back as each run changes. The waits
+        /// leave the test room to tap before the run ends, however slow the simulator.
+        func showStepsFoldFixture() {
+            showFixture(ChatFixture.stepsFold.snapshot(now: Date().timeIntervalSince1970), mac: "MacBook Air", teams: nil)
+            Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(14)) } catch { return }
+                self?.show(ChatFixture.stepsFold.snapshot(now: Date().timeIntervalSince1970, stepsFold: .finished))
+                do { try await Task.sleep(for: .seconds(9)) } catch { return }
+                self?.show(ChatFixture.stepsFold.snapshot(now: Date().timeIntervalSince1970, stepsFold: .secondRun))
+            }
+        }
     #endif
 
     /// A model that draws `chat` alone, with no engine, and keeps nothing on the phone: the chat screen's warm-up after
