@@ -121,7 +121,7 @@ struct ShownActionCard: View {
 
     private func read() async {
         guard action.kind != .openSetting else { return }
-        if case .loaded(let sources) = await model.read({ api throws(DaemonRequestError) in try await api.connectSources() }) { apps = connectApps(sources) }
+        if case .loaded(let sources) = await model.read({ api throws(DaemonRequestError) in try await api.connectSources() }) { apps = connectApps(sources, words: macWords) }
     }
 
     /// Asks again every five seconds while Dot connects the app; the task ends with the card or with the state.

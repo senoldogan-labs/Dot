@@ -47,8 +47,17 @@ final class ConnectCatalogTests: XCTestCase {
 
     private func app(_ apps: [ConnectApp], _ id: String) throws -> ConnectApp { try XCTUnwrap(apps.first { $0.id == id }, id) }
 
+    /// Item 3935: the Mac's sentences are said in the phone's language, on the row and for each way.
+    func testTheCataloguesSentencesGoThroughThePhonesWords() throws {
+        let apps: [ConnectApp] = connectApps(try sources(servers: noServers, vault: noVault, accounts: noAccounts), words: { "tr:" + $0 })
+        let notion: ConnectApp = try app(apps, "notion")
+        XCTAssertTrue(notion.does.hasPrefix("tr:"))
+        XCTAssertTrue(!notion.ways.isEmpty && notion.ways.allSatisfy { $0.does.hasPrefix("tr:") && $0.how.hasPrefix("tr:") })
+        XCTAssertFalse(notion.name.hasPrefix("tr:") || notion.ways.contains { $0.ref.hasPrefix("tr:") })
+    }
+
     func testWhatAPhoneMayStartAndWhatFinishesOnTheMac() throws {
-        let apps: [ConnectApp] = connectApps(try sources(servers: noServers, vault: noVault, accounts: noAccounts))
+        let apps: [ConnectApp] = connectApps(try sources(servers: noServers, vault: noVault, accounts: noAccounts), words: { $0 })
         XCTAssertEqual(apps.map(\.id), ["google", "notion", "github", "mail", "microsoft-365", "1password", "sentry", "things", "linear", "microsoft-learn"], "the daemon's order")
         XCTAssertEqual(try app(apps, "mail").action, .stepOnMac(app: "mail"), "macOS asks on the Mac; the phone starts the question")
         XCTAssertEqual(try app(apps, "google").action, .stepOnMac(app: "google"), "the sign-in page opens in Dot's browser on the Mac")
@@ -71,12 +80,12 @@ final class ConnectCatalogTests: XCTestCase {
             #"{"name":"\#(name)","origin":"connected","service":"\#(name)","state":"\#(state)","error":null,"read_only":null,"signs_in":\#(signsIn),"link":null}"#
         }
         let servers: String = #"{"servers":["# + [server("linear", "left_out", true), server("microsoft-learn", "left_out", false)].joined(separator: ",") + "]," + services + "}"
-        let apps: [ConnectApp] = connectApps(try sources(servers: servers, vault: noVault, accounts: noAccounts))
+        let apps: [ConnectApp] = connectApps(try sources(servers: servers, vault: noVault, accounts: noAccounts), words: { $0 })
         XCTAssertEqual(try app(apps, "sentry").action, .signInHere(service: "sentry"))
         XCTAssertEqual(try app(apps, "notion").action, .onMacOnly, "not marked: a key, a client or a sign-in that comes back to the Mac alone")
         XCTAssertEqual(try app(apps, "linear").action, .authorizeHere(server: "linear"), "its sign-in ran out: Authorize")
         XCTAssertEqual(try app(apps, "microsoft-learn").action, .onMacOnly, "left out, but it neither signs in nor is marked")
-        let older: [ConnectApp] = connectApps(try sources(servers: noServers, vault: noVault, accounts: noAccounts))
+        let older: [ConnectApp] = connectApps(try sources(servers: noServers, vault: noVault, accounts: noAccounts), words: { $0 })
         XCTAssertEqual(try app(older, "sentry").action, .onMacOnly, "a daemon before item 2459 marks nothing")
     }
 
@@ -97,11 +106,11 @@ final class ConnectCatalogTests: XCTestCase {
             #"{"servers":[{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":false},"#
             + #"{"name":"notion","origin":"connected","address":"https://mcp.notion.com/mcp","service":"notion","state":"ready","tools":["search"],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":true,"plugin":null}],"#
             + #""services":[]}"#
-        let apps: [ConnectApp] = connectApps(try sources(servers: servers, vault: noVault, accounts: noAccounts))
+        let apps: [ConnectApp] = connectApps(try sources(servers: servers, vault: noVault, accounts: noAccounts), words: { $0 })
         XCTAssertEqual(try app(apps, "github").readOnly, ReadOnlySwitch(server: "github", on: false))
         XCTAssertNil(try app(apps, "notion").readOnly, "a daemon says nothing of read-only for another server")
         let leftOut: String = servers.replacingOccurrences(of: #""state":"ready","tools":["get_me"]"#, with: #""state":"left_out","tools":[]"#)
-        XCTAssertNil(try app(connectApps(try sources(servers: leftOut, vault: noVault, accounts: noAccounts)), "github").readOnly, "a server that does not run has no switch")
+        XCTAssertNil(try app(connectApps(try sources(servers: leftOut, vault: noVault, accounts: noAccounts), words: { $0 }), "github").readOnly, "a server that does not run has no switch")
     }
 
     func testConnectedWaysAccountsAndWhatDisconnectTakes() throws {
@@ -112,7 +121,7 @@ final class ConnectCatalogTests: XCTestCase {
         let vault: String = #"{"cli":"/opt/homebrew/bin/op","app":true,"connected":true,"vaults":[{"id":"v1","name":"Shared with Dot","logins":12}],"error":null}"#
         let accounts: String =
             #"[{"id":"google","name":"Google","configured":true,"client_names":[],"accounts":[{"address":"owner@example.com","connected_at":1.0}]},{"id":"microsoft","name":"Microsoft","configured":false,"client_names":[],"accounts":[]}]"#
-        let apps: [ConnectApp] = connectApps(try sources(servers: servers, vault: vault, accounts: accounts))
+        let apps: [ConnectApp] = connectApps(try sources(servers: servers, vault: vault, accounts: accounts), words: { $0 })
         let notion: ConnectApp = try app(apps, "notion")
         XCTAssertEqual(notion.action, .connected)
         XCTAssertEqual(notion.removals, [.server("notion")])
@@ -131,7 +140,7 @@ final class ConnectCatalogTests: XCTestCase {
     func testAnAccountBelongsToTheServiceOfItsBrowserWayAlone() throws {
         let accounts: String =
             #"[{"id":"microsoft","name":"Microsoft","configured":true,"client_names":[],"accounts":[{"address":"owner@example.com","connected_at":1.0}]}]"#
-        let apps: [ConnectApp] = connectApps(try sources(servers: noServers, vault: noVault, accounts: accounts))
+        let apps: [ConnectApp] = connectApps(try sources(servers: noServers, vault: noVault, accounts: accounts), words: { $0 })
         XCTAssertEqual(try app(apps, "microsoft-365").accounts, ["owner@example.com"])
         let learn: ConnectApp = try app(apps, "microsoft-learn")
         XCTAssertEqual(learn.action, .onMacOnly, "Microsoft Learn is a docs server: the Microsoft sign-in is not its")
@@ -140,7 +149,7 @@ final class ConnectCatalogTests: XCTestCase {
     }
 
     func testSectionsFilterAndSearch() throws {
-        let apps: [ConnectApp] = connectApps(try sources(servers: noServers, vault: noVault, accounts: noAccounts))
+        let apps: [ConnectApp] = connectApps(try sources(servers: noServers, vault: noVault, accounts: noAccounts), words: { $0 })
         XCTAssertEqual(connectSections(apps), ["popular", "passwords", "code", "mac"], "in the order they first stand")
         XCTAssertEqual(filterConnectApps(apps, section: "code", onlyConnected: false, query: "").map(\.id), ["sentry", "microsoft-learn"])
         XCTAssertEqual(filterConnectApps(apps, section: nil, onlyConnected: true, query: "").map(\.id), ["github"])

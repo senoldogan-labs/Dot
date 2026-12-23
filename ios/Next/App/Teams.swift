@@ -441,7 +441,9 @@ struct BotTemplatesPage: View {
 
     private func load() async {
         templates = await model.read { api throws(DaemonRequestError) in
-            TemplateShelf(own: try await api.botTemplates(), catalogue: try await api.templateCatalogue())
+            TemplateShelf(
+                own: try await api.botTemplates().map { $0.said(in: macWords) },
+                catalogue: try await api.templateCatalogue().map { $0.said(in: macWords) })
         }
     }
 }
