@@ -1,8 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The faces the phone can draw a text in (item 2779): the system's own and its three designs. The web's Settings ›
-/// Appearance offers System, Serif and the code's mono for the same areas; the rounded design is the phone's alone.
+/// The faces the phone can draw a text in (item 2779): the system's own and its three designs.
 enum TextFace: String, CaseIterable, Sendable {
     case system
     case rounded
@@ -44,8 +43,8 @@ enum TextFace: String, CaseIterable, Sendable {
     }
 }
 
-/// The three places the phone lets the owner choose a font and a size for, as the web's Settings › Appearance does for its
-/// answers and message box (the chat), its sidebar (the chat list) and its details panel (the inspector).
+/// The three places the phone lets the owner choose a font and a size for: the chat, the
+/// chat list and the inspector.
 enum TextArea: String, CaseIterable, Sendable {
     case chat
     case list

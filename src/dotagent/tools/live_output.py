@@ -172,7 +172,7 @@ async def telling(ctx: ToolContext, output: LiveOutput) -> AsyncIterator[None]:
 
 
 async def _tell(ctx: ToolContext, call_id: str, output: LiveOutput) -> None:
-    told_blocks, told_at = 0, time.monotonic()
+    told_blocks, told_at, shown = 0, time.monotonic(), ""
     try:
         while True:
             await asyncio.sleep(_EVERY_S)
@@ -182,7 +182,9 @@ async def _tell(ctx: ToolContext, call_id: str, output: LiveOutput) -> None:
                 continue
             told_blocks, told_at = output.blocks, now
             text: str = await asyncio.to_thread(_judged, output.printed())
-            if text:
+            # Text that is held back again since is taken off the screen: an empty one says so, once.
+            if text or shown:
+                shown = text
                 await ctx.runtime.bus.emit(ctx.run_id, TOOL_OUTPUT_EVENT, {"call_id": call_id, "text": text}, False)
     except Exception:  # noqa: BLE001 - logged with its traceback; what is told beside a command may not end it
         _log.exception("live_output_crashed", run_id=ctx.run_id)

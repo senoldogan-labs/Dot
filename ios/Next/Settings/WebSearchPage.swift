@@ -1,7 +1,7 @@
 import DotEngine
 import SwiftUI
 
-/// Settings › Web search (item 2210), the phone's side of the web's Settings › Web search: the engines web_search asks,
+/// Settings › Web search (item 2210): the engines web_search asks,
 /// in turn, and the ones that are off; an engine is moved, turned on or off and tried from its menu, and a search API's
 /// key is saved or removed. A key goes one way, as AI services' keys do: the phone sends it, and reads back only its
 /// last characters. What an engine lacks and what it is are the daemon's words. Read once when the page opens and on

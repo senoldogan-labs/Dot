@@ -213,6 +213,20 @@ async def test_a_watched_command_is_told_while_it_runs_and_not_after(tmp_path: P
     assert result.text.split("\n")[1:] == ["first", "API_TOKEN=abcd1234efgh", "second"]
 
 
+async def test_text_that_is_held_back_again_is_taken_off_the_screen(
+    tmp_path: Path, bus: EventBus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    judged = iter(["", "one", "", ""])
+    monkeypatch.setattr(live_output, "_judged", lambda _: next(judged, ""))
+    output: LiveOutput = LiveOutput()
+    async with bus.subscribe("run_live") as feed, telling(_context(tmp_path, bus), output):
+        for _ in range(5):
+            output.feed(b"more\n")
+            await asyncio.sleep(0.12)
+        told = feed.waiting()
+    assert [event.data["text"] for event in told] == ["one", ""]
+
+
 async def test_a_stop_that_comes_as_the_command_ends_is_not_lost(tmp_path: Path, bus: EventBus) -> None:
     async def command() -> None:
         async with telling(_context(tmp_path, bus), LiveOutput()):

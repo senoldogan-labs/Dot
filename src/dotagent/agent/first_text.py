@@ -51,7 +51,7 @@ async def record_first_text(bus: EventBus, run: RunRecord) -> None:
     run that streamed no words). Nothing awaits this task but its cancel, so a fault it did not expect is logged here
     with its traceback, where else it would be lost; the run goes on either way."""
     try:
-        async with bus.subscribe(run.id) as listening:
+        async with bus.subscribe_run_kinds(run.id, frozenset({"delta"})) as listening:
             while True:
                 data: JsonObject | None = first_text_of(await listening.queue.get(), run)
                 if data is not None:

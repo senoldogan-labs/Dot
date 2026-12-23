@@ -541,8 +541,11 @@ final class WorkLogTests: XCTestCase {
         XCTAssertEqual(rows(ended).map(\.printed), ["still", ""])
         XCTAssertEqual(rows(ended).map(\.output), ["", "all of it"])
         XCTAssertEqual(ended.printing, ["run_a": ["c1": "still"]])
+        XCTAssertEqual(after([told("c2", "one"), told("c2", "")]).printing["run_a"], [:], "an empty text takes back the one before")
+        XCTAssertEqual(after([result, told("c2", "late")]).printing, [:], "a text that comes after the result says nothing")
 
         XCTAssertEqual(after([told("c1", "one"), .event(event(4, "run_finished", ["status": .string("stopped")]))]).printing, [:])
+        XCTAssertEqual(after([.event(event(4, "run_finished", ["status": .string("stopped")])), told("c1", "late")]).printing, [:])
         XCTAssertEqual(after([told("c1", "one"), .resync]).printing, [:])
         let live: ChatProjection = after([told("c1", "one")])
         XCTAssertEqual(ChatReducer.broke(live, connection: live.marks.connection).printing, [:])
