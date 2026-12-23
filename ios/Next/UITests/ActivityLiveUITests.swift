@@ -194,6 +194,17 @@ final class ActivityLiveUITests: XCTestCase {
         XCTAssertTrue(watcherName.waitForExistence(timeout: 10))
         watcherName.tap()
         watcherName.typeText("Bank")
+        // A mail watcher needs an account this daemon lacks: the way to one lies over the form, which keeps what was
+        // typed (item 3696).
+        let connect: XCUIElement = app.buttons["watcherForm.connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 10), "the form offers Connect apps")
+        reveal(app, connect)
+        connect.tap()
+        let apps: XCUIElement = app.navigationBars["Connect apps"]
+        XCTAssertTrue(apps.waitForExistence(timeout: 10))
+        apps.buttons["Close"].tap()
+        XCTAssertTrue(apps.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(watcherName.value as? String, "Bank", "the name typed before is kept")
         let kind: XCUIElement = app.descendants(matching: .any).matching(identifier: "watcherForm.kind").firstMatch
         reveal(app, kind)
         kind.tap()

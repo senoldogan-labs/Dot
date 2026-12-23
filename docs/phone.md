@@ -1968,7 +1968,8 @@ Pull down to refresh all sections. Activity also refreshes on lifecycle events a
   /api/checkin` with their time and days as they are), the brief's Write one now (`POST /api/schedules/{id}/run`) and
   the last one's chat; **On its own** (`/api/initiative`: the switch, the list with Remove and Again, a thing added);
   **Watchers** (`GET /api/watchers`, each with how its looks go and its switch, sent whole with `PATCH
-  /api/watchers/{id}`).
+  /api/watchers/{id}`). The form of a watcher names under it what Add or Save still waits for. Without a signed-in
+  account, or without GitHub, it offers **Connect apps**, which opens over it and leaves what was typed (item 3696).
 
 ### A chat kept in sync: views, revisions and streams (item 1686)
 

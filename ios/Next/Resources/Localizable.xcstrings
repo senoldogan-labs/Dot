@@ -5663,6 +5663,28 @@
         }
       }
     },
+    "Connect GitHub first.": {
+      "comment": "Watcher form: why Add does not work yet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce GitHub'ı bağla."
+          }
+        }
+      }
+    },
+    "Connect an account first.": {
+      "comment": "Watcher form: why Add does not work yet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce bir hesap bağla."
+          }
+        }
+      }
+    },
     "Connect an app and Dot can use it in its tasks.": {
       "comment": "Connect apps: the empty state of the connected list",
       "localizations": {
@@ -10341,6 +10363,17 @@
         }
       }
     },
+    "Give it a name first.": {
+      "comment": "Watcher form: why Add does not work yet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce bir ad ver."
+          }
+        }
+      }
+    },
     "Give it every action": {
       "comment": "New bot: lifts an imported bot's bounds",
       "localizations": {
@@ -13748,6 +13781,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Karttaki ad (isteğe bağlı)"
+          }
+        }
+      }
+    },
+    "Name your check file first.": {
+      "comment": "Watcher form: why Add does not work yet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce denetim dosyanı yaz."
           }
         }
       }
@@ -20273,6 +20317,28 @@
         }
       }
     },
+    "Say what the task should do first.": {
+      "comment": "Watcher form: why Add does not work yet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce görevin ne yapacağını yaz."
+          }
+        }
+      }
+    },
+    "Say what you want to hear of first.": {
+      "comment": "Watcher form: why Add does not work yet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce neyi duymak istediğini yaz."
+          }
+        }
+      }
+    },
     "Scan a document": {
       "comment": "Composer + menu: scans paper pages",
       "localizations": {
@@ -24260,6 +24326,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hesabın bakiyesi ya da planı bu modele yetmiyor. Hizmetin sitesinden bakiye yükle ya da başka bir model seç, sonra devam etmek için buraya bir mesaj gönder."
+          }
+        }
+      }
+    },
+    "The accounts on your Mac could not be read yet.": {
+      "comment": "Watcher form: why Add does not work yet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'indeki hesaplar henüz okunamadı."
           }
         }
       }
