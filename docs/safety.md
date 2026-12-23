@@ -755,8 +755,9 @@ Mac set up count the same way, unfenced, and so does reading back the files Dot 
 long for one result, under `<workspace>/crawl/` and `<workspace>/mcp-results/` (item 494), and the files its browser
 downloaded (item 3896): `read_file` of one, a `search_files` match in one or a search of one, a `list_dir` or
 `find_files` that names one, a shell line that names one or runs in one, in any letter case (item 599); a failed
-`edit_file` of one names none of its lines. A shell line counts too when it names a file where macOS keeps your mail,
-messages or notes. The line is followed to the folders it goes to (`cd`, `-C`) and through links, but its words are all
+`edit_file` of one names none of its lines. A file where macOS keeps your mail, messages or notes counts too, for the
+shell and the file tools alike; a shell line that names one is told by its words, and this check asks macOS nothing
+about it (item 3987). The line is followed to the folders it goes to (`cd`, `-C`) and through links, but its words are all
 that is read, as an ordinary line writes them: a path it puts together itself (a variable, `$IFS`, a glob of the
 folder's name) or looks up elsewhere (`CDPATH`, a link the line makes, `find -execdir`), a search of the whole
 workspace, a copy made before, and what a program of the run's own (`python3 fetch.py`) brings in are not seen. The bare

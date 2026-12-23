@@ -1474,6 +1474,11 @@ def _closing_backtick(text: str, start: int) -> int:
     return len(text)
 
 
+def ansi_c_text(body: str) -> str:
+    """What the shell makes of the inside of a ``$'...'`` string."""
+    return _ANSI_C.sub(_ansi_escape, body)
+
+
 def _ansi_escape(match: re.Match[str]) -> str:
     """One backslash escape of a ``$'...'`` string, resolved as the shell resolves it."""
     code: str = match.group(1)
@@ -1624,7 +1629,7 @@ def _ansi_piece(command: str, index: int) -> _ReadPiece:
     end: int = index + 2
     while end < len(command) and command[end] != "'":
         end += 2 if command[end] == "\\" else 1
-    text: str = shlex.quote(_ANSI_C.sub(_ansi_escape, command[index + 2 : end]))
+    text: str = shlex.quote(ansi_c_text(command[index + 2 : end]))
     return _ReadPiece(end + 1, text.translate(_HIDE_OPERATORS))
 
 

@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 from dotagent.core.paths import downloads_dir
 from dotagent.policy.paths import expand_path, folded, kernel_path, within
+from dotagent.policy.shell import ansi_c_text
 
 CRAWL_FOLDER: str = "crawl"
 MCP_FOLDER: str = "mcp-results"
@@ -27,17 +28,21 @@ def _as_written(workspace: Path) -> tuple[Path, ...]:
 
 
 def _mail_stores() -> tuple[Path, ...]:
-    """Where macOS keeps the owner's mail, messages and notes. Only a shell line is read for them. They are named under
-    the resolved Library and never opened here: opening one may show the owner a question of macOS."""
-    library: Path = expand_path("~/Library", Path.home())
-    return tuple(library / folder for folder in ("Mail", "Messages", "Group Containers/group.com.apple.notes"))
+    """Where macOS keeps the owner's mail, messages and notes, which others wrote or share: under the Library as the
+    kernel names it and as the home folder spells it. Nothing in them is asked for here, since that may show the owner
+    a question of macOS: a path into one is told by its words (item 3987)."""
+    return tuple(
+        library / folder
+        for library in (expand_path("~/Library", Path.home()), Path.home() / "Library")
+        for folder in ("Mail", "Messages", "Group Containers/group.com.apple.notes")
+    )
 
 
 def holds_third_party(path: Path, workspace: Path) -> bool:
     """Whether the resolved ``path`` is one of the folders of third-party files or lies in one, letter case aside
     (item 599): a Mac's volume ignores it, so ``CRAWL/page.md`` is the crawl's file, which resolving does not spell as
-    the folder is spelled."""
-    return any(within(path, root) for root in third_party_roots(workspace))
+    the folder is spelled. A file of the owner's mail, messages or notes is one too (item 3987)."""
+    return any(within(path, root) for root in (*third_party_roots(workspace), *_mail_stores()))
 
 
 def lists_third_party(target: Path, depth: int, workspace: Path) -> bool:
@@ -45,9 +50,12 @@ def lists_third_party(target: Path, depth: int, workspace: Path) -> bool:
     others chose the name of a page or a download too."""
     if holds_third_party(target, workspace):
         return True
-    return any(
-        within(root, target) and len(root.parts) - len(target.parts) < depth and root.is_dir() and any(root.iterdir())
-        for root in third_party_roots(workspace)
+
+    def reaches(root: Path) -> bool:
+        return within(root, target) and len(root.parts) - len(target.parts) < depth
+
+    return any(reaches(store) for store in _mail_stores()) or any(
+        reaches(root) and root.is_dir() and any(root.iterdir()) for root in third_party_roots(workspace)
     )
 
 
@@ -66,7 +74,7 @@ def matches_third_party(lines: list[str], target: Path, workspace: Path) -> bool
     begins as ``target`` was written, resolved or the workspace as given, so both spellings of the folders are tried."""
     if holds_third_party(target, workspace):
         return True
-    starts: tuple[str, ...] = _starts((*third_party_roots(workspace), *_as_written(workspace)))
+    starts: tuple[str, ...] = _starts((*third_party_roots(workspace), *_as_written(workspace), *_mail_stores()))
     return any(folded(line.removeprefix(_BINARY_MATCH)).startswith(starts) for line in lines)
 
 
@@ -84,10 +92,13 @@ def _names(line: str, folder: Path) -> bool:
 # others side by side) or the sign a command ends or begins at, and what a word's quotes and escapes come to.
 _PLAIN_WORD: re.Pattern[str] = re.compile(r"""(?:\\.|[^\s\\'"`=;|&<>(),])++""")
 _SHELL_WORD: re.Pattern[str] = re.compile(
-    r"""(?:\\.|"(?:[^"\\]|\\.)*+"|'[^']*+'|[^\s\\'"`=;|&<>(),])++|[;|&()`\n]""", re.DOTALL
+    r"""(?:\\.|\$'(?:[^'\\]|\\.)*+'|"(?:[^"\\]|\\.)*+"|'[^']*+'|[^\s\\'"`=;|&<>(),])++|[;|&()`\n]""", re.DOTALL
 )
 _BREAKS: frozenset[str] = frozenset(";|&()`\n")
-_QUOTING: re.Pattern[str] = re.compile(r"""\\(.)|"((?:[^"\\]|\\.)*+)"|'([^']*+)'""", re.DOTALL)
+_QUOTING: re.Pattern[str] = re.compile(r"""\\(.)|"((?:[^"\\]|\\.)*+)"|'([^']*+)'|\$'((?:[^'\\]|\\.)*+)'""", re.DOTALL)
+_ANSI_QUOTED: re.Pattern[str] = re.compile(r"\$'((?:[^'\\]|\\.)*+)'", re.DOTALL)
+# A line's end the shell takes away, so that a word goes on in the next line: behind a backslash that no other escapes.
+_JOINED_END: re.Pattern[str] = re.compile(r"(?<!\\)((?:\\\\)*+)\\\n")
 _ESCAPED: re.Pattern[str] = re.compile(r"\\(.)", re.DOTALL)
 # How deep a command in the quotes of another is read (``zsh -c 'cat "…"'``).
 _MOST_QUOTES: int = 4
@@ -116,7 +127,12 @@ _PATH_CHARS: int = 1024
 
 
 def _unquoted(word: str) -> str:
-    return _QUOTING.sub(lambda part: part[3] or part[1] or _ESCAPED.sub(r"\1", part[2] or ""), word)
+    def plain(part: re.Match[str]) -> str:
+        if part[4] is not None:
+            return ansi_c_text(part[4])
+        return part[3] or part[1] or _ESCAPED.sub(r"\1", part[2] or "")
+
+    return _QUOTING.sub(plain, word)
 
 
 class _Word(NamedTuple):
@@ -181,9 +197,19 @@ class _Places:
         self._last: frozenset[str] = frozenset(self.reached)
         self._going: str = ""
         self._named: dict[str, str] = {}
+        self._stores: tuple[str, ...] = _starts(_mail_stores())
+
+    def _in_a_store(self, path: str) -> str | None:
+        """``path`` by its words when they lead into the owner's mail, messages or notes, else ``None``."""
+        worded: str = os.path.normpath("/" + path.lstrip("/"))
+        return worded if f"{folded(worded)}/".startswith(self._stores) else None
+
+    def is_there(self, folder: str) -> bool:
+        """Whether ``folder`` is there; one of the stores is taken to be, unasked."""
+        return self._in_a_store(folder) is not None or os.path.isdir(folder)
 
     def _resolved(self, folder: str) -> str:
-        known: str | None = self._named.get(folder)
+        known: str | None = self._named.get(folder) or self._in_a_store(folder)
         if known is None:
             above, _, name = folder.rpartition("/")
             if name in ("", ".", "..") or os.path.lexists(folder) or folder.count("/") > _MOST_PARTS:
@@ -199,7 +225,7 @@ class _Places:
         if name in ("", ".", ".."):
             return self._resolved(path)
         led: str = f"{self._resolved(folder).rstrip('/')}/{name}"
-        return self._resolved(led) if os.path.islink(led) else led
+        return self._in_a_store(led) or (self._resolved(led) if os.path.islink(led) else led)
 
     def leads(self, path: str) -> list[str]:
         """Where ``path`` leads from each of the folders."""
@@ -213,7 +239,7 @@ class _Places:
         for at in tuple(self.reached):
             whole: str = os.path.join(at, path)
             for place in (os.path.normpath(whole), self._lead(whole)):
-                if at not in self._last and not os.path.isdir(place):
+                if at not in self._last and not self.is_there(place):
                     continue
                 if at in self._last:
                     led.append(place)
@@ -255,7 +281,7 @@ def _leads_into(command: str, here: Path, folders: tuple[Path, ...]) -> bool:
         seen.add(asked)
         for led in places.leads(path):
             ended: str = f"{folded(led)}/"
-            if ended.startswith(starts) and (ended not in starts or whole or (not said and os.path.isdir(led))):
+            if ended.startswith(starts) and (ended not in starts or whole or (not said and places.is_there(led))):
                 return True
         return False
 
@@ -279,6 +305,7 @@ def mentions_third_party(command: str, cwd: Path, workspace: Path) -> bool:
     or not. The words of the line are read, not what it does: a path it puts together (a variable of its own, a glob or
     braces in the folder's name), a search of a parent folder and a copy made before are not seen, and a line that only
     writes there or says the path counts too. Blocking: it asks the kernel for the folders the line names."""
+    command = _JOINED_END.sub(r"\1", command)
     here: Path = expand_path(str(cwd), workspace)
     roots: tuple[Path, ...] = third_party_roots(workspace)
     if any(within(here, root) for root in roots):
@@ -286,5 +313,5 @@ def mentions_third_party(command: str, cwd: Path, workspace: Path) -> bool:
     folders: tuple[Path, ...] = (*roots, *_as_written(workspace), *_mail_stores())
     if _leads_into(command, here, folders):
         return True
-    line: str = folded(command.replace("\\ ", " "))
+    line: str = folded(_ANSI_QUOTED.sub(lambda part: ansi_c_text(part[1]), command).replace("\\ ", " "))
     return any(_names(line, folder) for folder in folders)
