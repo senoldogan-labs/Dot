@@ -108,21 +108,24 @@ def test_a_native_pull_request_has_no_privileged_steps() -> None:
 def test_a_pull_request_builds_on_dots_mac_and_the_long_parts_on_githubs_runner() -> None:
     """Item 3845: GitHub gave the build of a pull request no runner for long stretches, so it builds on Dot's own Macs
     again, for this repository's branches alone; a fork's, main's and the night's keep GitHub's. The steps item 3445
-    made fit for Dot's Mac: the Xcode step only on GitHub's runner, XcodeGen from brew only where none is."""
+    made fit for Dot's Mac: the Xcode step only on GitHub's runner, XcodeGen fetched only where none is."""
     jobs = _workflow()["jobs"]
     assert " ".join(jobs["build"]["runs-on"].split()) == (
         "${{ vars.DOT_MACS == 'true' && github.event_name == 'pull_request' "
         "&& github.event.pull_request.head.repo.full_name == github.repository "
         """&& fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26-intel' }}"""
     )
-    # Nothing that runs the app: the build is for arm64, which an Intel Mac's simulator cannot run (item 3936).
     assert jobs["engine"]["runs-on"] == "macos-26-intel"
+    # What runs the app stays on Apple silicon: an Intel Mac's simulator cannot run an arm64 build (item 3936).
     assert jobs["e2e"]["runs-on"] == "macos-26"
     for name in ("build", "tests"):
         xcode = next(step for step in jobs[name]["steps"] if step.get("name") == "Xcode")
         assert xcode["if"] == "runner.environment == 'github-hosted'", name
     xcodegen = next(step for step in jobs["build"]["steps"] if step.get("name") == "XcodeGen")
-    assert xcodegen["run"].startswith("(command -v xcodegen >/dev/null || brew install xcodegen)")
+    # Homebrew compiled it for 13 minutes on an Intel Mac (item 3937): the release's own file, checked by its hash.
+    assert xcodegen["run"].startswith("if ! command -v xcodegen > /dev/null; then")
+    assert "brew" not in xcodegen["run"] and "shasum -a 256 -c" in xcodegen["run"]
+    assert re.fullmatch(r"[0-9a-f]{64}", xcodegen["env"]["SHA256"])
 
 
 def test_pull_requests_compile_dotnextci_without_running_ui_shards() -> None:

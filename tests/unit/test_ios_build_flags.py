@@ -31,7 +31,7 @@ def _xcodebuild_arguments(script: str) -> list[str]:
 
 def test_the_test_build_compiles_arm64_only_without_an_index() -> None:
     arguments = _xcodebuild_arguments(_build_script())
-    # Every runner of these tests is Apple silicon: GitHub's macos-26 and Dot's own Macs.
+    # Whatever Mac compiles it, every Mac that runs these tests is Apple silicon.
     assert "ARCHS=arm64" in arguments
     assert "COMPILER_INDEX_STORE_ENABLE=NO" in arguments
 
