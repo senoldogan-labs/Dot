@@ -78,3 +78,54 @@ enum PaymentFace {
         return signature.base64EncodedString()
     }
 }
+
+/// Whether the paired Mac took this phone's Face ID key. A key it did not hear of, or that the phone could not make, is
+/// told again at the next return to the app (item 3741); one it answered is not sent again.
+@MainActor
+final class PaymentFaceRegistration {
+    /// The key the Mac answered: registered, or kept until a registered phone's Face ID confirms it (item 2342).
+    private var told: String?
+    private var telling: Bool = false
+    private var askedMeanwhile: Bool = false
+
+    func tell(
+        key: @Sendable () async throws(PaymentFaceError) -> String,
+        send: @Sendable (String) async throws(DaemonRequestError) -> PaymentKeysView
+    ) async {
+        guard !telling else {
+            // The request under way may be one of before the app was away: it is made again when that one fails.
+            askedMeanwhile = true
+            return
+        }
+        telling = true
+        defer { telling = false }
+        repeat {
+            askedMeanwhile = false
+            if await tellOnce(key: key, send: send) { return }
+        } while askedMeanwhile
+    }
+
+    /// Whether the Mac has the key, now or from before.
+    private func tellOnce(
+        key: @Sendable () async throws(PaymentFaceError) -> String,
+        send: @Sendable (String) async throws(DaemonRequestError) -> PaymentKeysView
+    ) async -> Bool {
+        let mine: String
+        do throws(PaymentFaceError) {
+            mine = try await key()
+        } catch {
+            PaymentFace.log.warning("no Face ID key error=\(String(describing: error), privacy: .public)")
+            return false
+        }
+        guard mine != told else { return true }
+        do throws(DaemonRequestError) {
+            let answer: PaymentKeysView = try await send(mine)
+            told = mine
+            if answer.sent == "pending" { PaymentFace.log.info("Face ID key waits for a registered phone's approval") }
+            return true
+        } catch {
+            PaymentFace.log.warning("Face ID key not registered error=\(String(describing: error), privacy: .public)")
+            return false
+        }
+    }
+}

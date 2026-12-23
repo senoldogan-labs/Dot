@@ -1,4 +1,5 @@
 import XCTest
+import os
 
 @testable import DotEngine
 @testable import DotNext
@@ -183,6 +184,49 @@ final class PairedStateTests: XCTestCase {
         XCTAssertEqual(model.models.map(\.provider), ["second"])
         XCTAssertEqual(model.chatDefaults?.model, "second:one")
         await model.forget()
+    }
+
+    /// Item 3741: Control Center over the app is no return to it.
+    func testAChatFilterStaysOverAnInactiveMomentAndGoesOnAReturn() async throws {
+        let model: AppModel = AppModel()
+        await model.load(read: paired())?.value
+        model.scene(.active)
+        model.homeFilter = .working
+
+        model.scene(.inactive)
+        model.scene(.active)
+        XCTAssertEqual(model.homeFilter, .working)
+
+        model.scene(.inactive)
+        model.scene(.background)
+        model.scene(.inactive)
+        model.scene(.active)
+        XCTAssertEqual(model.homeFilter, .all)
+        await model.forget()
+    }
+
+    /// Item 3741: one failed request does not leave the Mac without the phone's Face ID key until the next start.
+    func testAFaceIDKeyTheMacDidNotHearOfIsToldAgainAndThenNoMore() async {
+        let sent: OSAllocatedUnfairLock<[String]> = OSAllocatedUnfairLock(initialState: [])
+        let registration: PaymentFaceRegistration = PaymentFaceRegistration()
+        func tell(_ key: String) async {
+            await registration.tell(
+                key: { () async throws(PaymentFaceError) in key },
+                send: { key async throws(DaemonRequestError) in
+                    let tries: Int = sent.withLock { $0.append(key); return $0.count }
+                    guard tries > 1 else { throw .status(path: "/api/phone/payment-key", code: 503, body: "") }
+                    return PaymentKeysView(phones: [], pending: [], passkeys: [], sent: "registered")
+                })
+        }
+
+        await tell("one")
+        await tell("one")
+        await tell("one")
+        XCTAssertEqual(sent.withLock { $0 }, ["one", "one"])
+
+        // Another face or finger on the phone makes another key.
+        await tell("two")
+        XCTAssertEqual(sent.withLock { $0 }, ["one", "one", "two"])
     }
 
     func testADeletedChatsStepsChoiceIsPruned() {
