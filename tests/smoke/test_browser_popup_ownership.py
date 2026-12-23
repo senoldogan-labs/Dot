@@ -16,7 +16,7 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, BrowserContext, CDPSession, Page, async_playwright
+from playwright.async_api import Browser, BrowserContext, CDPSession, Download, Page, async_playwright
 from pydantic import BaseModel, TypeAdapter
 from tests.smoke.test_browser_attach import ScratchChrome, open_tabs, start_chrome, stop_chrome, wait_for_tabs
 
@@ -35,6 +35,7 @@ _POLL_S: float = 0.05
 # Longer than a popup takes to be told of and taken in, for what must not happen to it.
 _QUIET_S: float = 1.5
 _SLOW_S: float = 1.5
+_LISTED_WITHIN_S: float = 15.0
 _HELD_BACK_S: float = 1.0
 _FILE: bytes = b"held until the tab was known"
 _PAGES: dict[str, str] = {
@@ -44,6 +45,10 @@ _PAGES: dict[str, str] = {
     "/slow": "<!doctype html><title>Slow</title><h1>Slow popup</h1>",
     "/alert": "<!doctype html><title>Alerts</title><script>alert('early')</script>",
     "/download": "<!doctype html><title>Down</title><script>location.href = '/file'</script>",
+    "/download-and-close": (
+        "<!doctype html><title>Down</title><script>location.href = '/file';"
+        "setTimeout(() => window.close(), 100)</script>"
+    ),
     # The title says whether anyone answered the question: it is changed by the answer alone.
     "/asks": "<!doctype html><title>asks</title><script>document.title = 'answered:' + confirm('yours?')</script>",
 }
@@ -233,10 +238,12 @@ async def test_a_popup_of_a_tab_of_the_owners_is_left_alone(
         await mine.evaluate(f"() => {{ window.open('{site}/asks', '_blank', 'noopener'); }}")
         await mine.evaluate("() => setTimeout(() => { document.title = 'answered:' + confirm('mine?') }, 100)")
         await asyncio.sleep(_SLOW_S + _QUIET_S)
-        titles: dict[str, str] = await _titles(chrome.port)
+        # The slow page's address shows once it answered, which a busy Mac takes longer for than the site does.
+        async with asyncio.timeout(_LISTED_WITHIN_S):
+            while f"{site}/slow" not in (titles := await _titles(chrome.port)):  # noqa: ASYNC110 - Chrome's own list
+                await asyncio.sleep(0.1)
         assert titles[f"{site}/asks"] == "answered:false", titles
         assert titles[f"{site}/mine"] == "answered:false", titles
-        assert f"{site}/slow" in titles, titles
         assert _urls(attached, "working") == [f"{site}/"]
 
 
@@ -262,13 +269,56 @@ async def test_a_download_a_popup_starts_before_it_is_a_tab_is_saved_for_the_cha
     assert [path.read_bytes() for path in (home / "downloads").iterdir()] == [_FILE]
 
 
-def _register_late(session: BrowserSession, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Hold back the binding of a tab's handlers, as a slow Chrome does, so that what the page raises comes first."""
-    register: Callable[[Tab], Awaitable[None]] = session._register
+async def test_a_download_a_popup_starts_and_then_closes_itself_is_saved_for_the_chat(
+    own: BrowserSession, home: Path, site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4012: a tab opened only to start a download closes itself before it is a tab; the file is the chat's all
+    the same, and the note of it is on the tab that is still open."""
+    await own.open_url("closes", f"{site}/", True)
+    _register_late(own, monkeypatch)
+    await _tab(own, "closes", 0).evaluate("() => { window.open('/download-and-close') }")
+    await _until(lambda: any(note.startswith("download saved to") for note in _notes(own, "closes")))
+    assert [path.read_bytes() for path in (home / "downloads").iterdir()] == [_FILE]
+    assert _urls(own, "closes") == [f"{site}/"]
 
-    async def late(tab: Tab) -> None:
-        await asyncio.sleep(_HELD_BACK_S)
-        await register(tab)
+
+async def test_a_download_of_a_popup_its_chat_let_go_of_while_it_was_registered_is_cancelled(
+    own: BrowserSession, home: Path, site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4012: the chat ends while its popup is being registered; what the popup began before it was a tab is
+    cancelled, as it is before registration, not saved for a chat that is gone."""
+    await own.open_url("letgo", f"{site}/", True)
+    registering: asyncio.Event = asyncio.Event()
+    let_go: asyncio.Event = asyncio.Event()
+    _register_late(own, monkeypatch, registering, let_go)
+    await _tab(own, "letgo", 0).evaluate("() => { window.open('/download') }")
+    await asyncio.wait_for(registering.wait(), _WAIT_S)
+    await own.release_thread("letgo")
+    let_go.set()
+    await asyncio.sleep(_QUIET_S)
+    assert list((home / "downloads").iterdir()) == []
+    context: BrowserContext = await own._ensure_context()
+    assert f"{site}/download" not in [page.url for page in context.pages]
+
+
+def _register_late(
+    session: BrowserSession,
+    monkeypatch: pytest.MonkeyPatch,
+    entered: asyncio.Event | None = None,
+    until: asyncio.Event | None = None,
+) -> None:
+    """Hold back the binding of a tab's handlers, as a slow Chrome does, so that what the page raises comes first:
+    ``until`` says when it goes on, else a while."""
+    register: Callable[[Tab], Awaitable[list[Download]]] = session._register
+
+    async def late(tab: Tab) -> list[Download]:
+        if entered is not None:
+            entered.set()
+        if until is None:
+            await asyncio.sleep(_HELD_BACK_S)
+        else:
+            await until.wait()
+        return await register(tab)
 
     monkeypatch.setattr(session, "_register", late)
 

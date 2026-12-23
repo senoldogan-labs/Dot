@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Page
+from playwright.async_api import Download, Page
 
 from dotagent.browser.pages import Tab
 from dotagent.browser.safety import refuse_secret_field
@@ -245,16 +245,16 @@ async def test_a_popup_on_its_way_while_the_tabs_are_made_new_for_a_login_does_n
     done: asyncio.Event = asyncio.Event()
     popups: list[Page] = []
 
-    async def slowly(tab: Tab) -> None:
+    async def slowly(tab: Tab) -> list[Download]:
         if not popups:
             # The chat's tabs are made new while the popup is still being registered.
             popups.append(tab.page)
             await asyncio.sleep(1.2)
             reset.append(await browser.fresh_for_login("racy", lambda address: True, ["username"]))
-            await registering(tab)
+            downloads: list[Download] = await registering(tab)
             done.set()
-            return
-        await registering(tab)
+            return downloads
+        return await registering(tab)
 
     monkeypatch.setattr(browser, "_register", slowly)
     button: str = re.search(r'button "Open" \[ref=([^\]]+)\]', view.body).group(1)  # type: ignore[union-attr]

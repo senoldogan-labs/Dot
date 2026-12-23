@@ -85,6 +85,7 @@ class _Download:
 
     def __init__(self, tab: Tab, url: str, guid: str, stream: list[int]) -> None:
         self.tab = tab
+        self.page = tab.page
         self.url = url
         self.guid = guid
         self.stream = stream
@@ -128,3 +129,21 @@ async def test_a_download_turned_away_at_the_quota_leaves_no_id_for_the_next_one
 
     assert second.cancelled.is_set(), "the stream was not cancelled while it came in"
     assert tab.download_begun == {} and tab.download_ids == set()
+
+
+async def test_a_download_of_another_tab_leaves_the_wait_for_this_ones_navigation(tmp_path: Path) -> None:
+    """A tab that closed itself has its download noted on the tab still open (item 4012), whose own page may be on its
+    way somewhere: only a download of the tab's own page says that nothing is left to wait for."""
+    tab: Tab = Tab(page=cast(Any, MagicMock()))
+    closed: Tab = Tab(page=cast(Any, MagicMock()))
+    url: str = "https://files.example/talk.bin"
+    (tmp_path / "old.bin").write_bytes(b"1" * 2 * _MB)
+    full: DownloadLimits = DownloadLimits(quota_bytes=_MB)
+    tab.nav_inflight = 1
+    tab.nav_idle.clear()
+
+    await _on_download(tab, tmp_path, full, cast(Any, _Download(closed, url, "first", [])))
+    assert tab.nav_inflight == 1 and not tab.nav_idle.is_set()
+
+    await _on_download(tab, tmp_path, full, cast(Any, _Download(tab, url, "second", [])))
+    assert tab.nav_inflight == 0 and tab.nav_idle.is_set()

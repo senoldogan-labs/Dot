@@ -41,6 +41,7 @@ from playwright.async_api import (
     CDPSession,
     Cookie,
     Dialog,
+    Download,
     Page,
     Playwright,
     Request,
@@ -117,6 +118,7 @@ from dotagent.browser.pages import (
     answer_held,
     answer_unowned_dialog,
     attach_handlers,
+    cancel_held,
     chrome_lists,
     missing_tab,
     note_closed,
@@ -2352,7 +2354,12 @@ class BrowserSession:
         return early
 
     def _forget_early(self, page: Page) -> None:
-        self._early.pop(page, None)
+        # A page that closes itself before Dot knows whose it is keeps what it raised until that is decided: a tab
+        # opened only to start a download, then closed, still has the download saved for its chat (item 4012). Once
+        # decided no tab of a chat, or a tab now, nothing is held for a decision any more and it is forgotten here.
+        early: EarlyEvents | None = self._early.get(page)
+        if early is None or early.taken or early.decided:
+            self._early.pop(page, None)
 
     async def _on_context_dialog(self, dialog: Dialog) -> None:
         """A dialog of any page of the context. Listening here keeps Playwright from answering a dialog by itself
@@ -2368,12 +2375,17 @@ class BrowserSession:
         (:meth:`_hold_orphan`). Playwright names no opener for a popup whose opener closed itself; Chrome still names
         the tab before it in the chain (:func:`page_family`), and that tab's thread takes the popup in (item 3971).
         Where the opener is gone and Chrome names none, the popup is known by what was noted when Chrome made it (item
-        3993). One whose thread let go of it meanwhile is closed (:meth:`_close_let_go`)."""
+        3993). One whose thread let go of it meanwhile is closed (:meth:`_close_let_go`). Chrome says nothing of a
+        popup that has closed itself already: its opener alone then says whose it is, so that what it began (a
+        download, item 4012) reaches its chat, and one that names none is let go of here."""
+        opener: Page | None = None
+        lost: Exception | None = None
         try:
-            opener: Page | None = await page.opener()
-        except Exception as error:  # noqa: BLE001 - _popup_lost raises it unless the page or the browser is gone
-            self._popup_lost(error, page, None)
-            return
+            opener = await page.opener()
+        except Exception as error:
+            if popup_fate(error, page.is_closed()) is None:
+                raise
+            lost = error
         by_opener: tuple[ThreadTabs, Tab] | None = self._owner_of(opener) if opener is not None else None
         target: str | None = None
         opener_id: str | None = None
@@ -2386,6 +2398,12 @@ class BrowserSession:
             by_opener = self._owner_by_target(opener_id)
         lineage: Lineage | None = self._lineage_of(target, opener_id, by_opener)
         if lineage is None:
+            if lost is not None:
+                # No chat's, and its opener could not be asked: nothing is held for a decision any more.
+                self._early.pop(page, None)
+                await early.answer()
+                self._popup_lost(lost, page, None)
+                return
             await self._hold_orphan(page, early)
             return
         self._return_front(front)
@@ -2416,9 +2434,10 @@ class BrowserSession:
 
     async def _take_in(self, page: Page, lineage: Lineage, opener_tab: Tab | None) -> None:
         """A popup of a tab of ours joins that tab's thread. A popup that closes itself while this runs (a sign-in
-        callback) is a note, not an error; one taken in on a URL the rules forbid is reset at once
-        (:meth:`_leave_refused_popup`). ``opener_tab`` is None once the tab that opened it is gone (item 3993): what
-        would be noted on it is noted on the thread's current tab."""
+        callback, or a tab opened only to start a download) is a note, not an error, and what it began before it was
+        a tab is still saved for the chat, noted on the tab that is still open (item 4012); one taken in on a URL
+        the rules forbid is reset at once (:meth:`_leave_refused_popup`). ``opener_tab`` is None once the tab that
+        opened it is gone (item 3993): what would be noted on it is noted on the thread's current tab."""
         thread: ThreadTabs = lineage.thread
         tab: Tab = Tab(page=page, lineage=lineage)
         current: Tab | None = thread.tabs[thread.active] if thread.tabs else None
@@ -2427,19 +2446,31 @@ class BrowserSession:
         # (the review's S1), also when registering it failed once Chrome had told its id.
         try:
             try:
-                await self._register(tab)
+                downloads: list[Download] = await self._register(tab)
             except Exception as error:  # noqa: BLE001 - _popup_lost raises it unless the page or the browser is gone
                 self._popup_lost(error, page, told)
                 return
-            if page.is_closed():
-                if told is not None:
-                    add_note(told, closed_popup_note(page.url))
-                return
             if not self._lives(lineage):
                 # The chat let go of it while it was registered (item 697): its tabs were made new for a login, given
-                # back clean to the owner or released.
+                # back clean to the owner or released. What it began is cancelled, as before it was registered
+                # (item 4012), not saved for a chat that is clean or gone now.
+                await cancel_held(downloads)
                 await self._close_let_go(page)
                 return
+            if page.is_closed():
+                still_open: Tab | None = next(
+                    (
+                        held
+                        for held in (told, thread.tabs[thread.active] if thread.tabs else None)
+                        if held is not None and not held.page.is_closed()
+                    ),
+                    None,
+                )
+                self._save_held(still_open or tab, downloads)
+                if still_open is not None:
+                    add_note(still_open, closed_popup_note(page.url))
+                return
+            self._save_held(tab, downloads)
             if opener_tab is None:
                 # Its opener is gone: a script may have run in it, which a thread left with no tab has forgotten.
                 thread.scripted = thread.scripted or thread.ran_script
@@ -2581,10 +2612,15 @@ class BrowserSession:
         (:meth:`_on_orphan_navigated`): a hop that commits only after this first check, slow or on a timer, is
         reset then, and a later navigation of the owner's to a page where it may be, the way back of a sign-in
         among them, is left."""
-        if self._config.mode != "own":
+        if page in self._orphans:
+            return
+        if page.is_closed():
+            # No chat's, and gone: what it raised is let go of, not held for a decision that has been made.
+            self._early.pop(page, None)
             await early.answer()
             return
-        if page in self._orphans or page.is_closed():
+        if self._config.mode != "own":
+            await early.answer()
             return
         # Chrome was asked who opened it in between: a tab Dot was making then is its thread's by now.
         if self._owner_of(page) is not None:
@@ -2597,10 +2633,11 @@ class BrowserSession:
         self._orphans[page] = tab
         page.on("framenavigated", partial(self._on_orphan_navigated, page))
         try:
-            await self._register(tab)
+            downloads: list[Download] = await self._register(tab)
         except Exception as error:  # noqa: BLE001 - _popup_lost raises it unless the page or the browser is gone
             self._popup_lost(error, page, None)
             return
+        self._save_held(tab, downloads)
         await self._check_orphan(page)
 
     def _on_orphan_navigated(self, page: Page, frame: PlaywrightFrame) -> None:
@@ -2670,37 +2707,59 @@ class BrowserSession:
         except (BrowserError, PlaywrightError) as error:
             _log.warning("browser_unowned_page_not_closed", error=truncate_middle(str(error), _LAUNCH_ERROR_CHARS))
 
-    async def _register(self, tab: Tab) -> None:
-        page: Page = tab.page
-        limits: DownloadLimits = DownloadLimits(
+    def _download_limits(self) -> DownloadLimits:
+        return DownloadLimits(
             max_bytes=self._config.download_max_mb * 1024 * 1024,
             quota_bytes=self._config.download_quota_mb * 1024 * 1024,
         )
+
+    def _save_held(self, tab: Tab, downloads: Sequence[Download]) -> None:
+        """Save downloads a page began before it was a tab, noted on ``tab``: the tab itself, or the tab of its chat
+        that is still open when it closed itself (item 4012)."""
+        for download in downloads:
+            # A task, as Playwright's own handler of a download is: the tab does not wait for the file.
+            saving: asyncio.Task[None] = asyncio.create_task(
+                save_held(tab, self._downloads, self._download_limits(), download)
+            )
+            self._answering.add(saving)
+            saving.add_done_callback(self._answering.discard)
+
+    async def _register(self, tab: Tab) -> list[Download]:
+        """Bind ``tab``'s handlers and set the page up as a tab; return the downloads it began before it was one,
+        for the caller to save or cancel once it knows whether the chat still has the tab (item 4012). A page that
+        closes itself while this runs has no setup left to do: its downloads are returned all the same, not lost
+        with the error the closed page answers."""
+        page: Page = tab.page
         # The holding listeners go as the tab's are bound, with no wait between: nothing is heard twice (item 3993).
         early: EarlyEvents | None = self._early.pop(page, None)
         dialogs, downloads = early.take() if early is not None else ([], [])
-        attach_handlers(tab, self._downloads, limits)
+        attach_handlers(tab, self._downloads, self._download_limits())
         page.on("close", partial(self._on_page_closed, tab))
-        # A page with a dialog up answers nothing of what is asked of it below, so what it raised is answered first.
-        await answer_held(tab, dialogs)
-        if self._config.mode == "own" and (self._config.download_max_mb > 0 or self._config.download_quota_mb > 0):
-            await watch_downloads(tab)
-        await watch_births(tab, self._note_birth)
-        if tab.lineage is not None:
-            self._lineages.note(tab.target_id, tab.lineage)
-        for download in downloads:
-            # A task, as Playwright's own handler of a download is: the tab does not wait for the file.
-            saving: asyncio.Task[None] = asyncio.create_task(save_held(tab, self._downloads, limits, download))
-            self._answering.add(saving)
-            saving.add_done_callback(self._answering.discard)
-        if self._config.mode == "attach":
-            self._dot_targets.add(tab.target_id)
-            await self._write_ledger()
-            await keep_focused(page)
-        else:
-            await self._guard_hops(page)
-        if self._config.decline_cookie_banners:
-            await install_consent_handler(page)
+        try:
+            # A page with a dialog up answers nothing of what is asked of it below, so what it raised is answered first.
+            await answer_held(tab, dialogs)
+            if self._config.mode == "own" and (self._config.download_max_mb > 0 or self._config.download_quota_mb > 0):
+                await watch_downloads(tab)
+            await watch_births(tab, self._note_birth)
+            if tab.lineage is not None:
+                self._lineages.note(tab.target_id, tab.lineage)
+            if self._config.mode == "attach":
+                self._dot_targets.add(tab.target_id)
+                await self._write_ledger()
+                await keep_focused(page)
+            else:
+                await self._guard_hops(page)
+            if self._config.decline_cookie_banners:
+                await install_consent_handler(page)
+        except (BrowserError, PlaywrightError) as error:
+            if not page.is_closed():
+                raise
+            _log.info(
+                "browser_tab_closed_during_setup",
+                url=truncate_middle(page.url, _LAUNCH_ERROR_CHARS),
+                error=truncate_middle(str(error), _LAUNCH_ERROR_CHARS),
+            )
+        return downloads
 
     def _note_birth(self, tab: Tab, target: str, opener: str) -> None:
         """Remember the tab Chrome just made for one of ours as of that one's thread (item 3993): once the opener
@@ -2764,12 +2823,16 @@ class BrowserSession:
                     ) from error
             tab: Tab = Tab(page=page, lineage=Lineage(thread, thread.cleaned))
             try:
-                await self._register(tab)
+                downloads: list[Download] = await self._register(tab)
             except BaseException:
                 # No thread holds the tab yet: closed here, it is not left open in Chrome (the review of every module).
                 with contextlib.suppress(Exception):
                     await page.close()
                 raise
+            self._save_held(tab, downloads)
+            if page.is_closed():
+                # Closed while it was registered, as registering it would have failed before item 4012.
+                raise BrowserError("opening a tab failed", {"error": "the tab closed itself while it was opened"})
             if thread.tabs_lost:
                 thread.tabs_lost = False
                 add_note(tab, TABS_LOST)
