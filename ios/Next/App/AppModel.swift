@@ -1482,10 +1482,14 @@ extension AppModel {
     func loadPalette() async {
         guard engine != nil else { return }
         if case .loaded(let read) = await readPaired(.palette, { api throws(DaemonRequestError) in try await api.palette() }) { palette = read }
+        // Kept as the start's own reads are (item 3921): one of those that answers after this one is dropped, and the start
+        // would wait for it for good.
         if agents.isEmpty, case .loaded(let read) = await readPaired(.agents, { api throws(DaemonRequestError) in try await api.agents() }) {
-            agents = read
+            keepAgentsRead(.loaded(read))
         }
-        if case .loaded(let read) = await readPaired(.teams, { api throws(DaemonRequestError) in try await api.teams() }) { teams = read }
+        if case .loaded(let read) = await readPaired(.teams, { api throws(DaemonRequestError) in try await api.teams() }) {
+            keepTeamsRead(.loaded(read))
+        }
         if case .loaded(let read) = await readPaired(.mentionChats, { api throws(DaemonRequestError) in
             try await api.mentionChats(limit: AppModel.mentionChatsRead)
         }) {

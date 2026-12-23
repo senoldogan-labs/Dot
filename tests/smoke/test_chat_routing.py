@@ -351,6 +351,44 @@ async def test_a_message_the_stop_overtook_waits_in_a_held_queue(login_env: dict
         assert (await _newest(runtime, chat.thread_id)).id == chat.id
 
 
+async def test_a_message_a_stop_named_is_held_after_a_failed_try_and_after_a_run_that_was_over(
+    login_env: dict[str, str],
+) -> None:
+    """Item 3921: the first try of the message used the Stop's mark up, and a Stop of a run that had just ended left
+    none, so the message started a run after the owner pressed Stop."""
+    model: _Model = _Model({"REPORT": asyncio.Event()}, {})
+    async with _served(login_env, model, 5) as (runtime, manager, client):
+        chat: RunRecord = await manager.start(
+            "Write the REPORT.",
+            "task",
+            SCRIPTED_MODEL,
+            None,
+            UI_SOURCE,
+            None,
+            None,
+            "standard",
+            None,
+            "yolo",
+            False,
+            (),
+        )
+        model.gates["REPORT"].set()
+        await _ended(runtime, chat.id)
+        await manager.finish_ended()
+        key: str = "overtaken-message-02"
+        over: httpx.Response = await client.post(f"/api/runs/{chat.id}/cancel", json={"on_the_way": [key]})
+        assert over.status_code == 409, over.text
+        with pytest.raises(ConnectionError), manager.sending(key):
+            raise ConnectionError("the first try failed before the message was placed")
+        sent: httpx.Response = await client.post(
+            f"/api/threads/{chat.thread_id}/queue",
+            json={"text": X_GOAL, "mode": "task", "model": SCRIPTED_MODEL, "key": key, "steer": False},
+        )
+        assert sent.status_code == 201 and sent.json()["held"] is True, sent.text
+        assert [message.text for message in await runtime.store.list_queued(chat.thread_id)] == [X_GOAL]
+        assert (await _newest(runtime, chat.thread_id)).id == chat.id
+
+
 async def test_words_route_without_the_model_a_stop_a_quote_and_new(login_env: dict[str, str]) -> None:
     gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event(), "XCOM": asyncio.Event(), "DENTIST": asyncio.Event()}
     model: _Model = _Model(gates, {})
