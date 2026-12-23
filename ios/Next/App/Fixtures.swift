@@ -206,6 +206,17 @@
         /// A run in the middle of its work (item 3999): thoughts, words on the way, named commands with their output,
         /// pictures and a helper that came back. A tap on the live line opens it. Checked in Turkish, light and dark.
         case liveWork = "n2-live-work"
+        /// A run at work that ends, then a second run at work (item 4019): the steps opened from the live line fold
+        /// back as each run changes. The moments come in time (`AppModel.showStepsFoldFixture`); the UI test's
+        /// scene alone, no screenshot (`UITests/ChatUITests.swift`).
+        case stepsFold = "n2-steps-fold"
+
+        /// The moments `n2-steps-fold` draws in turn (item 4019).
+        enum StepsFoldPhase {
+            case working
+            case finished
+            case secondRun
+        }
 
         /// What `n2-new-chat-kept` was handed as kept (item 3582), over the fixture daemon's Opus.
         static let keptChoices: ChatSettingsDraft = ChatSettingsDraft(
@@ -238,7 +249,10 @@
         }
 
         /// The snapshot the scene draws.
-        func snapshot(now: Double) -> EngineSnapshot {
+        func snapshot(now: Double) -> EngineSnapshot { snapshot(now: now, stepsFold: .working) }
+
+        /// The snapshot the scene draws; `stepsFold` is the moment `n2-steps-fold` has reached (item 4019).
+        func snapshot(now: Double, stepsFold phase: StepsFoldPhase) -> EngineSnapshot {
             var snapshot: EngineSnapshot = .empty
             let linked: Bool = self != .offline && self != .offlineSaved && self != .offlineList && self != .queueOffline && self != .homeOffline
             snapshot.transport = linked ? .up : .offline
@@ -262,8 +276,8 @@
                 return snapshot
             }
             if self != .offline && self != .loadingChat {
-                let view: ThreadView = decode(viewJSON(now: now))
-                var chat: ChatProjection = ChatProjection.drawn(view: view, events: decode(eventsJSON(now: now)), freshness: freshness)
+                let view: ThreadView = decode(viewJSON(now: now, stepsFold: phase))
+                var chat: ChatProjection = ChatProjection.drawn(view: view, events: decode(eventsJSON(now: now, stepsFold: phase)), freshness: freshness)
                 if self == .work { chat = chat.writing("Checking the second **calendar** now", run: "run_b") }
                 if self == .thinking { chat = chat.thinking("Which of the two free afternoons suits the dentist's slots better?", step: 5, run: "run_b") }
                 if self == .preparing { chat = chat.preparing(step: 5, run: "run_b") }
@@ -473,7 +487,58 @@
                 ].joined(separator: ",") + "]"
         }
 
-        private func viewJSON(now: Double) -> String {
+        /// `n2-steps-fold` (item 4019): one run at work, the same run done, then a second run at work.
+        private func stepsFoldViewJSON(now: Double, phase: StepsFoldPhase) -> String {
+            let first: String = phase == .working
+                ? """
+                {"id":"run_b","thread_id":"thr_fixture","goal":"Tidy the harbour notes for Friday.","mode":"task","model":"claude_code:opus","status":"running","created_at":\(now - 180),"finished_at":null,"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":1200,"output_tokens":240,"approvals":"auto"}
+                """
+                : """
+                {"id":"run_b","thread_id":"thr_fixture","goal":"Tidy the harbour notes for Friday.","mode":"task","model":"claude_code:opus","status":"done","created_at":\(now - 240),"finished_at":\(now - 60),"result":"The harbour notes are tidy: forty-two lines, tides sorted.","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":1200,"output_tokens":240,"approvals":"auto"}
+                """
+            let second: String = phase == .secondRun
+                ? """
+                ,{"id":"run_c","thread_id":"thr_fixture","goal":"Check the ferry times for Saturday.","mode":"task","model":"claude_code:opus","status":"running","created_at":\(now - 30),"finished_at":null,"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":900,"output_tokens":120,"approvals":"auto"}
+                """
+                : ""
+            return """
+            {"revision":1,"thread":{"id":"thr_fixture","title":"Harbour notes","source":"phone","created_at":\(now - 900),"updated_at":\(now),"agent_id":null},"summary":null,"runs":[\(first)\(second)],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,"queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},"asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[]}
+            """
+        }
+
+        /// The events of `n2-steps-fold`: words and commands, two done and one at work, so the opened steps hold a
+        /// group and a row; the run's end, then the second run's words and commands the same way.
+        private func stepsFoldEventsJSON(now: Double, phase: StepsFoldPhase) -> String {
+            let at: Double = now - 180
+            var events: [String] = [
+                #"{"id":1,"run_id":"run_b","ts":\#(at + 10),"kind":"assistant","data":{"text":"Reading the harbour notes first.","step":1}}"#,
+                #"{"id":2,"run_id":"run_b","ts":\#(at + 20),"kind":"tool_call","data":{"call_id":"s1","tool":"shell","args":{"command":"ls ~/harbour"}}}"#,
+                #"{"id":3,"run_id":"run_b","ts":\#(at + 25),"kind":"tool_result","data":{"call_id":"s1","ok":true,"text":"notes.md tides.txt"}}"#,
+                #"{"id":4,"run_id":"run_b","ts":\#(at + 30),"kind":"tool_call","data":{"call_id":"s2","tool":"shell","args":{"command":"wc -l ~/harbour/notes.md"}}}"#,
+                #"{"id":5,"run_id":"run_b","ts":\#(at + 35),"kind":"tool_result","data":{"call_id":"s2","ok":true,"text":"42"}}"#,
+                #"{"id":6,"run_id":"run_b","ts":\#(at + 160),"kind":"tool_call","data":{"call_id":"s3","tool":"shell","args":{"command":"sort ~/harbour/tides.txt"}}}"#,
+            ]
+            if phase != .working {
+                events.append(contentsOf: [
+                    #"{"id":7,"run_id":"run_b","ts":\#(at + 170),"kind":"tool_result","data":{"call_id":"s3","ok":true,"text":"06:10 high water"}}"#,
+                    #"{"id":8,"run_id":"run_b","ts":\#(at + 175),"kind":"run_finished","data":{"status":"done","result":"The harbour notes are tidy: forty-two lines, tides sorted."}}"#,
+                ])
+            }
+            if phase == .secondRun {
+                events.append(contentsOf: [
+                    #"{"id":9,"run_id":"run_c","ts":\#(now - 25),"kind":"assistant","data":{"text":"Checking the ferry times now.","step":1}}"#,
+                    #"{"id":10,"run_id":"run_c","ts":\#(now - 20),"kind":"tool_call","data":{"call_id":"s4","tool":"shell","args":{"command":"ls ~/ferries"}}}"#,
+                    #"{"id":11,"run_id":"run_c","ts":\#(now - 18),"kind":"tool_result","data":{"call_id":"s4","ok":true,"text":"saturday.txt"}}"#,
+                    #"{"id":12,"run_id":"run_c","ts":\#(now - 15),"kind":"tool_call","data":{"call_id":"s5","tool":"shell","args":{"command":"wc -l ~/ferries/saturday.txt"}}}"#,
+                    #"{"id":13,"run_id":"run_c","ts":\#(now - 13),"kind":"tool_result","data":{"call_id":"s5","ok":true,"text":"18"}}"#,
+                    #"{"id":14,"run_id":"run_c","ts":\#(now - 5),"kind":"tool_call","data":{"call_id":"s6","tool":"shell","args":{"command":"sort ~/ferries/saturday.txt"}}}"#,
+                ])
+            }
+            return "[" + events.joined(separator: ",") + "]"
+        }
+
+        private func viewJSON(now: Double, stepsFold phase: StepsFoldPhase) -> String {
+            if self == .stepsFold { return stepsFoldViewJSON(now: now, phase: phase) }
             if self == .emptyChat { return emptyChatViewJSON(now: now) }
             if self == .ticks { return ticksViewJSON(now: now) }
             if self == .failedEnds { return failedEndsViewJSON(now: now) }
@@ -528,7 +593,8 @@
             return json
         }
 
-        private func eventsJSON(now: Double) -> String {
+        private func eventsJSON(now: Double, stepsFold phase: StepsFoldPhase) -> String {
+            if self == .stepsFold { return stepsFoldEventsJSON(now: now, phase: phase) }
             if self == .emptyChat { return "[]" }
             if self == .modelWait {
                 return #"[{"id":19,"run_id":"run_b","ts":\#(now - 3),"kind":"first_words","data":{"text":"Looking into it…"}},{"id":20,"run_id":"run_b","ts":\#(now),"kind":"model_waiting","data":{"spent":"rate limited","retry_in_s":600,"offline":null}}]"#
