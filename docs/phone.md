@@ -547,7 +547,9 @@ the bot's header.
    the first two lines of its words and a round cross that drops it; the box keeps its size. In the sent message it
    stands inside the bubble, over your words, with no name when the phone no longer holds the message it was taken from. Live Activity taps and task
    notifications open the linked run's chat. The latest link or notification tap wins, including during launch
-   and when both name the same run. If a notification's chat cannot open, the current chat stays on screen. A tap is
+   and when both name the same run. If a notification's chat cannot open, the current chat stays on screen. The chat
+   opens under who has it now (a deleted bot's chats are Dot's), a sheet of the home closes for it, and an answer of the
+   Mac that comes after you opened another chat takes you nowhere (item 3743). A tap is
    never carried to another pairing (item 3739): one made while not paired is not opened, and the pairing screen says so;
    one that waited more than ten minutes for the key to be read is let go.
    Type `/` to see the commands and skills you can use. Type `@` to find bots, groups and signed-in accounts; in an existing chat,

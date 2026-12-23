@@ -1,3 +1,4 @@
+import DotEngine
 import XCTest
 
 @testable import DotNext
@@ -46,5 +47,25 @@ final class RunRequestTests: XCTestCase {
         model.open(url: web)
         model.bind(push: PhonePush())
         XCTAssertEqual(model.runNavigation, .awaitingHost(web), "an older notification must not replay over a later link")
+    }
+
+    /// Item 3743: the bot a run names may be deleted by the time its notification is tapped.
+    func testARunsChatOpensUnderWhoHasItNow() {
+        let model = AppModel()
+        let dot = AgentSummary(record: AppModel.fallbackDot, home: nil, load: nil)
+        XCTAssertEqual(model.route(forRunOf: "ag_gone", in: "thr_a").cachedRestoreThread, "thr_a", "the bots are not read yet")
+        model.keepAgentsRead(.loaded([dot]))
+        model.keepTeamsRead(.loaded([]))
+        XCTAssertEqual(model.route(forRunOf: "ag_gone", in: "thr_a"), BotRoute(bot: "dot", thread: "thr_a", find: nil))
+        XCTAssertEqual(model.route(forRunOf: nil, in: "thr_a"), BotRoute(bot: "dot", thread: "thr_a", find: nil))
+    }
+
+    func testALateAnswerDoesNotTakeTheOwnerAwayFromWhereTheyWent() {
+        let other = BotRoute(bot: "dot", thread: "thr_other", find: nil)
+        let before = HomePlace(tab: .chats, chat: current)
+        XCTAssertFalse(before.ownerMoved(from: before))
+        XCTAssertFalse(HomePlace(tab: .chats, chat: nil).ownerMoved(from: before), "back on the list, waiting")
+        XCTAssertTrue(HomePlace(tab: .chats, chat: other).ownerMoved(from: before))
+        XCTAssertTrue(HomePlace(tab: .settings, chat: nil).ownerMoved(from: HomePlace(tab: .chats, chat: nil)))
     }
 }

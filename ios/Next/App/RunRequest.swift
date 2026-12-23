@@ -20,3 +20,15 @@ struct RunRequest: Equatable {
         return current
     }
 }
+
+/// Where the owner stands on the home while a tapped run is looked up on the Mac.
+struct HomePlace: Equatable {
+    let tab: HomeTab
+    let chat: BotRoute?
+
+    /// Whether the owner went somewhere else meanwhile: another root, or another chat. A late answer must not take them
+    /// away from it (item 3743). Going back to the list is no such choice: they wait there for what they tapped.
+    func ownerMoved(from before: HomePlace) -> Bool {
+        tab != before.tab || (chat != nil && chat != before.chat)
+    }
+}
