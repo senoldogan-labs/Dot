@@ -249,7 +249,6 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * phonePaceShare(pace()))
         speaking.insert(ObjectIdentifier(utterance))
         movedAt = now
-        tell(.said(words))
         synthesizer.speak(utterance)
         show()
     }
@@ -268,6 +267,15 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         movedAt = now
         listen()
         show()
+    }
+
+    /// The caption is what is being spoken: a second line waits its turn behind the first (item 3961).
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        let (id, words): (ObjectIdentifier, String) = (ObjectIdentifier(utterance), utterance.speechString)
+        Task { @MainActor in
+            guard !self.closed, self.speaking.contains(id) else { return }
+            self.tell(.said(words))
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
