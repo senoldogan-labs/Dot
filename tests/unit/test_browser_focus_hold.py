@@ -106,7 +106,7 @@ async def test_both_pool_modes_share_arbiter_and_old_popup_is_not_replayed(
         await continue_opener.wait()
         return opener_page
 
-    page = cast(Any, SimpleNamespace(opener=opener, is_closed=lambda: True, url="about:blank"))
+    page = cast(Any, Mock(opener=opener, is_closed=Mock(return_value=True), url="about:blank"))
     await own._note_front()
     own._on_page(page)
     async with asyncio.timeout(2):

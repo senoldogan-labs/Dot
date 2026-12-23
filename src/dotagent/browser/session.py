@@ -40,6 +40,7 @@ from playwright.async_api import (
     BrowserContext,
     CDPSession,
     Cookie,
+    Dialog,
     Page,
     Playwright,
     Request,
@@ -107,15 +108,21 @@ from dotagent.browser.look import PageLook, color_scheme
 from dotagent.browser.network import Fetched, answer_text, call_lines, hidden_address
 from dotagent.browser.pages import (
     DownloadLimits,
+    EarlyEvents,
+    Lineage,
+    Lineages,
     Tab,
     ThreadTabs,
     add_note,
+    answer_held,
+    answer_unowned_dialog,
     attach_handlers,
     chrome_lists,
     missing_tab,
     note_closed,
-    page_opener_id,
+    page_family,
     page_target_id,
+    save_held,
     taken_in,
     target_id_of,
     unhanded_tab,
@@ -322,6 +329,8 @@ _TAB_OPENING: str = (
     "a new tab is opening and its page has not answered yet; look again with browser_snapshot, then use "
     "browser_switch_tab to work in it"
 )
+# How often an unowned page on a URL the rules forbid is reset before it is closed (item 3993).
+_ORPHAN_RESET_TRIES: int = 2
 _BLANK_URLS: frozenset[str] = frozenset({"about:blank", "chrome://newtab/", "chrome://new-tab-page/"})
 
 
@@ -1424,6 +1433,10 @@ class BrowserSession:
         self._orphans: dict[Page, Tab] = {}
         # Orphans whose landing is being checked now, so one landing is not reset twice at once.
         self._orphan_checking: set[Page] = set()
+        # What each new page raised before Dot knew whose it is, and the thread of every tab of Dot's by Chrome's id
+        # of it, also once the tab is closed (item 3993).
+        self._early: dict[Page, EarlyEvents] = {}
+        self._lineages: Lineages = Lineages()
         # The front of the Mac around Dot's own Chrome (item 118): Chrome's process, the application that had the front
         # when a thread last began to act, and the checks under way that give the front back after a page's own tab.
         self._chrome_pid: int | None = None
@@ -1733,7 +1746,11 @@ class BrowserSession:
         context: BrowserContext = opened.context
         context.set_default_timeout(_ms(config.action_timeout_s))
         context.set_default_navigation_timeout(_ms(config.navigation_timeout_s))
+        for page in context.pages:
+            # Open before the connection: no tab of a chat unless one is made of it (:meth:`_register`).
+            self._listen_early(page).no_tab()
         context.on("page", self._on_page)
+        context.on("dialog", self._on_context_dialog)
         context.on("close", self._on_context_closed)
         self._initial_pages = list(opened.spare_pages)
         self._context = context
@@ -1772,6 +1789,8 @@ class BrowserSession:
         self._kept_out.clear()
         self._orphans.clear()
         self._orphan_checking.clear()
+        self._early.clear()
+        self._lineages.clear()
         now: float = time.monotonic()
         for thread in self._threads.values():
             # Its tabs are still listed, or the pages of the last of them closed a moment ago: Chrome's crash closes the
@@ -1986,6 +2005,8 @@ class BrowserSession:
             self._kept_out.clear()
             self._orphans.clear()
             self._orphan_checking.clear()
+            self._early.clear()
+            self._lineages.clear()
             self._initial_pages = []
 
     async def _clear_session_files(self) -> None:
@@ -2312,69 +2333,139 @@ class BrowserSession:
     # ------------------------------------------------------------------ tabs
 
     def _on_page(self, page: Page) -> None:
+        # Bound as Playwright reports the page: what it raises before Dot knows whose it is is held (item 3993).
+        early: EarlyEvents = self._listen_early(page)
         if self._config.mode == "own":
             # Every page of Dot's own Chrome has its requests judged, whoever opened it: a popup whose opener
             # closed itself, or that nobody opened, is a page of Dot's Chrome all the same (item 3971).
             guarding: asyncio.Task[None] = asyncio.create_task(self._guard_quietly(page))
             self._answering.add(guarding)
             guarding.add_done_callback(self._answering.discard)
-        task: asyncio.Task[None] = asyncio.create_task(self._adopt_popup(page, self._front_before))
+        task: asyncio.Task[None] = asyncio.create_task(self._adopt_popup(page, early, self._front_before))
         self._adopting.add(task)
         task.add_done_callback(self._adopting.discard)
 
-    async def _adopt_popup(self, page: Page, front: _FrontBefore | None) -> None:
+    def _listen_early(self, page: Page) -> EarlyEvents:
+        early: EarlyEvents = EarlyEvents(page)
+        self._early[page] = early
+        page.on("close", self._forget_early)
+        return early
+
+    def _forget_early(self, page: Page) -> None:
+        self._early.pop(page, None)
+
+    async def _on_context_dialog(self, dialog: Dialog) -> None:
+        """A dialog of any page of the context. Listening here keeps Playwright from answering a dialog by itself
+        before a page's own listeners are bound (a popup's, as it loads, item 3993): each is then for the page's own
+        listeners (:meth:`_listen_early`, :func:`attach_handlers`). One Playwright names no page for has none, and is
+        answered here, since a page with a dialog up holds up every script put into the whole browser."""
+        if dialog.page is None:
+            await answer_unowned_dialog(dialog)
+
+    async def _adopt_popup(self, page: Page, early: EarlyEvents, front: _FrontBefore | None) -> None:
         """A page that a tab of ours opened belongs to the same thread; any other new page is not ours to touch, but
         for a page of Dot's own Chrome with no opener of ours, which is held to the page rules where it landed
         (:meth:`_hold_orphan`). Playwright names no opener for a popup whose opener closed itself; Chrome still names
-        the tab the chain began in (:func:`page_opener_id`), and that tab's thread takes the popup in (item 3971). A
-        popup that closes itself while this runs (a sign-in callback) is a note on its opener, not an error. One
-        taken in on a URL the rules forbid is reset at once (:meth:`_leave_refused_popup`)."""
+        the tab before it in the chain (:func:`page_family`), and that tab's thread takes the popup in (item 3971).
+        Where the opener is gone and Chrome names none, the popup is known by what was noted when Chrome made it (item
+        3993). One whose thread let go of it meanwhile is closed (:meth:`_close_let_go`)."""
         try:
             opener: Page | None = await page.opener()
         except Exception as error:  # noqa: BLE001 - _popup_lost raises it unless the page or the browser is gone
             self._popup_lost(error, page, None)
             return
-        owner: tuple[ThreadTabs, Tab] | None = self._owner_of(opener) if opener is not None else None
-        if owner is None:
-            owner = await self._owner_by_opener_id(page)
-        if owner is None:
-            await self._hold_orphan(page)
+        by_opener: tuple[ThreadTabs, Tab] | None = self._owner_of(opener) if opener is not None else None
+        target: str | None = None
+        opener_id: str | None = None
+        # Nothing is remembered before a first tab of ours: there is nothing to ask Chrome about then.
+        if self._lineages:
+            target, opener_id = await page_family(page)
+        if early.taken:
+            return  # a tab by now: Dot made it, and has it
+        if by_opener is None:
+            by_opener = self._owner_by_target(opener_id)
+        lineage: Lineage | None = self._lineage_of(target, opener_id, by_opener)
+        if lineage is None:
+            await self._hold_orphan(page, early)
             return
         self._return_front(front)
-        thread, opener_tab = owner
-        tab: Tab = Tab(page=page)
+        if not self._lives(lineage):
+            await self._close_let_go(page)
+            return
+        opener_tab: Tab | None = None if by_opener is None or by_opener[0] is not lineage.thread else by_opener[1]
+        await self._take_in(page, lineage, opener_tab)
+
+    def _lineage_of(
+        self, target: str | None, opener_id: str | None, by_opener: tuple[ThreadTabs, Tab] | None
+    ) -> Lineage | None:
+        """Whose a new tab is, ``None`` when it is not of a tab of ours. What was noted of the tab itself as Chrome
+        made it comes first: Chrome names another tab as its opener once the first one closed. Then the open tab that
+        opened it, then the remembered one."""
+        born: Lineage | None = self._lineages.of(target)
+        if born is not None:
+            return born
+        if by_opener is not None:
+            return Lineage(by_opener[0], by_opener[0].cleaned)
+        return self._lineages.of(opener_id)
+
+    def _lives(self, lineage: Lineage) -> bool:
+        """Whether the thread of ``lineage`` still is the chat's, with no tabs made clean since."""
+        return lineage.cleaned == lineage.thread.cleaned and any(
+            held is lineage.thread for held in self._threads.values()
+        )
+
+    async def _take_in(self, page: Page, lineage: Lineage, opener_tab: Tab | None) -> None:
+        """A popup of a tab of ours joins that tab's thread. A popup that closes itself while this runs (a sign-in
+        callback) is a note, not an error; one taken in on a URL the rules forbid is reset at once
+        (:meth:`_leave_refused_popup`). ``opener_tab`` is None once the tab that opened it is gone (item 3993): what
+        would be noted on it is noted on the thread's current tab."""
+        thread: ThreadTabs = lineage.thread
+        tab: Tab = Tab(page=page, lineage=lineage)
+        current: Tab | None = thread.tabs[thread.active] if thread.tabs else None
+        told: Tab | None = opener_tab if opener_tab is not None else current
         # Whatever becomes of it, the tab is no longer on its way to the opener's thread: a step that waits for it ends
         # (the review's S1), also when registering it failed once Chrome had told its id.
         try:
             try:
                 await self._register(tab)
             except Exception as error:  # noqa: BLE001 - _popup_lost raises it unless the page or the browser is gone
-                self._popup_lost(error, page, opener_tab)
+                self._popup_lost(error, page, told)
                 return
             if page.is_closed():
-                add_note(opener_tab, closed_popup_note(page.url))
+                if told is not None:
+                    add_note(told, closed_popup_note(page.url))
                 return
-            if not any(held is opener_tab for held in thread.tabs) or not any(
-                held is thread for held in self._threads.values()
-            ):
-                # Its opener left the chat while it was registered (item 697): the chat's tabs were made new for a
-                # login, given back clean to the owner or let go of. A page a script of the run may have reached is not
-                # taken into a chat that is clean now; it closes, as its opener did.
-                try:
-                    with self._owner_hold.unless_held(), contextlib.suppress(PlaywrightError):
-                        await page.close()
-                except DesktopInputPaused:
-                    self._stray_scratch.add(page)  # closed by the reaper once the hold is over
+            if not self._lives(lineage):
+                # The chat let go of it while it was registered (item 697): its tabs were made new for a login, given
+                # back clean to the owner or released.
+                await self._close_let_go(page)
                 return
+            if opener_tab is None:
+                # Its opener is gone: a script may have run in it, which a thread left with no tab has forgotten.
+                thread.scripted = thread.scripted or thread.ran_script
             thread.tabs.append(tab)
-            add_note(opener_tab, f"a new tab opened as tab {len(thread.tabs)}")
+            noted: Tab = told if told is not None else tab
+            add_note(noted, f"a new tab opened as tab {len(thread.tabs)}")
             # During a hold the page is the owner's own: the next tab brings the count down again, and the next read or
             # step of the tab asks again whether it may be there (item 3773).
             with contextlib.suppress(DesktopInputPaused), self._owner_hold.unless_held():
                 await self._enforce_cap(thread)
-                await self._leave_refused_popup(opener_tab, tab)
+                await self._leave_refused_popup(noted, tab)
         finally:
-            taken_in(opener_tab, tab)
+            if opener_tab is not None:
+                taken_in(opener_tab, tab)
+
+    async def _close_let_go(self, page: Page) -> None:
+        """Close a popup of a thread that let go of it: released, or its tabs made clean since. A page a script of the
+        run may have reached is not taken into a chat that is clean now; it closes, as its opener did."""
+        early: EarlyEvents | None = self._early.pop(page, None)
+        if early is not None:
+            await early.drop()
+        try:
+            with self._owner_hold.unless_held(), contextlib.suppress(PlaywrightError):
+                await page.close()
+        except DesktopInputPaused:
+            self._stray_scratch.add(page)  # closed by the reaper once the hold is over
 
     async def _leave_refused_popup(self, opener: Tab, tab: Tab) -> None:
         """Reset ``tab``, a popup taken in on a URL the rules forbid, to a blank page, and say so on its opener (item
@@ -2450,26 +2541,21 @@ class BrowserSession:
                     return thread, tab
         return None
 
-    async def _owner_by_opener_id(self, page: Page) -> tuple[ThreadTabs, Tab] | None:
-        """The thread and tab Chrome names as the opener of ``page`` (:func:`page_opener_id`), when that tab is one of
-        ours; ``None`` when Chrome names none, or one no thread holds, as for a tab the owner opened."""
-        if not any(thread.tabs for thread in self._threads.values()):
-            return None
-        opener_id: str | None = await page_opener_id(page)
-        if opener_id is None:
-            return None
+    def _owner_by_target(self, target: str | None) -> tuple[ThreadTabs, Tab] | None:
+        """The thread and tab that have Chrome's id ``target``, when that tab is one of ours; ``None`` when no thread
+        holds it, as for a tab the owner opened."""
         for thread in self._threads.values():
             for tab in thread.tabs:
-                if tab.target_id == opener_id:
+                if tab.target_id == target:
                     return thread, tab
         return None
 
     def _orphan_refusal(self, page: Page, landed: str) -> UrlVerdict | None:
         """Why the page ``page`` landed on may not be there, ``None`` when it may: Chrome's error page for a request
         the rules refused is left as a tab taken in on one is left, and a page where it may be is over any refusal
-        on the way there."""
+        on the way there. A refusal is kept until the page was reset, so that a reset that failed is tried again."""
         if landed.startswith(_ERROR_PAGE):
-            if self._refusals.pop(page, None) is None:
+            if page not in self._refusals:
                 return None
             return UrlVerdict(allowed=False, reason="the request was refused")
         verdict: UrlVerdict = request_verdict(landed, True, (), self._config.blocked_hosts, self._server)
@@ -2478,29 +2564,34 @@ class BrowserSession:
             return None
         return verdict
 
-    async def _hold_orphan(self, page: Page) -> None:
+    async def _hold_orphan(self, page: Page, early: EarlyEvents) -> None:
         """Hold a page of Dot's own Chrome that no thread holds, and Chrome names no opener of ours for, to the page
         rules where it landed (item 3971): registered as a tab is, and reset to a blank page when it landed on a URL
         no page may be on, as a popup taken in is (:meth:`_leave_refused_popup`). Its requests are judged already,
         whoever opened it (:meth:`_on_page`); what was missing is the landing, which the hops of its first redirect
-        can reach before its guard is up. It is not taken into a thread and not closed: the owner may have opened
-        it in that Chrome, or had it handed there, and the way back of a sign-in is let through as it is for a tab
-        no run drives (item 448). ``browser.allowed_hosts`` is not read: that list is for the pages a run opens,
-        and a sign-in the owner is making there is not one. In the Chrome of the user such a page is the owner's
-        own tab, and is not touched. A blank page is left alone: a tab Dot is making for a thread or a quiet read
-        is one, and is registered by whoever made it; one the owner then sends somewhere is no orphan either, so
-        its downloads, dialogs and cookie banners are not held as a tab's are, though its requests are judged as
-        every page of that Chrome's are. Where it landed is asked again on every navigation of its main frame
+        can reach before its guard is up. It is not taken into a thread, and closed only when it cannot be reset
+        (:meth:`_close_unreset`): the owner may have opened it in that Chrome, or had it handed there, and the way
+        back of a sign-in is let through as it is for a tab no run drives (item 448). ``browser.allowed_hosts`` is
+        not read: that list is for the pages a run opens, and a sign-in the owner is making there is not one. In the
+        Chrome of the user such a page is the owner's own tab, and is not touched: its dialogs are answered as
+        where nothing listens. A blank page is left alone: a tab Dot is making for a thread or a quiet read is one,
+        and is registered by whoever made it; one the owner then sends somewhere is no orphan either, so its downloads,
+        dialogs and cookie banners are not held as a tab's are, though its requests are judged as every page of that
+        Chrome's are. Where it landed is asked again on every navigation of its main frame
         (:meth:`_on_orphan_navigated`): a hop that commits only after this first check, slow or on a timer, is
         reset then, and a later navigation of the owner's to a page where it may be, the way back of a sign-in
         among them, is left."""
-        if self._config.mode != "own" or page in self._orphans or page.is_closed():
+        if self._config.mode != "own":
+            await early.answer()
+            return
+        if page in self._orphans or page.is_closed():
             return
         # Chrome was asked who opened it in between: a tab Dot was making then is its thread's by now.
         if self._owner_of(page) is not None:
             return
         landed: str = page.url
         if not landed.startswith(_ERROR_PAGE) and not _judged_in_frame(landed):
+            await early.answer()
             return
         tab: Tab = Tab(page=page)
         self._orphans[page] = tab
@@ -2525,12 +2616,13 @@ class BrowserSession:
         """Reset an orphan that landed on a URL no page may be on to a blank page, and say so in the log; one
         where it may be is left, the way back of a sign-in among them (:meth:`_orphan_refusal`). Asked when the
         orphan is first held and on every later landing of its main frame, so a hop that commits after the
-        first check is caught by the next. One check at a time a page: a landing that commits while a reset
-        runs is read again once the blank page is there, and only a reset that got there asks again, so a
-        reset that fails does not try for ever."""
+        first check is caught by the next. One check at a time a page: where it is is read again after every
+        reset, so a landing that commits while one runs is seen, also when that reset failed. One that cannot be
+        reset in ``_ORPHAN_RESET_TRIES`` is closed (item 3993)."""
         if page in self._orphan_checking:
             return
         self._orphan_checking.add(page)
+        failed: int = 0
         try:
             while page in self._orphans and not page.is_closed():
                 landed: str = page.url
@@ -2544,13 +2636,20 @@ class BrowserSession:
                 except DesktopInputPaused:
                     return  # the owner holds the Mac: the page is theirs meanwhile (item 3773)
                 except (BrowserError, PlaywrightError) as error:
-                    if not page.is_closed():
-                        _log.warning(
-                            "browser_unowned_page_unchecked",
-                            url=truncate_middle(self._shown(page.url), _LAUNCH_ERROR_CHARS),
-                            error=truncate_middle(str(error), _LAUNCH_ERROR_CHARS),
-                        )
-                    return
+                    if page.is_closed():
+                        return
+                    failed += 1
+                    _log.warning(
+                        "browser_unowned_page_unchecked",
+                        url=truncate_middle(self._shown(page.url), _LAUNCH_ERROR_CHARS),
+                        tries=failed,
+                        error=truncate_middle(str(error), _LAUNCH_ERROR_CHARS),
+                    )
+                    if failed == _ORPHAN_RESET_TRIES:
+                        await self._close_unreset(page)
+                        return
+                    continue
+                self._refusals.pop(page, None)
                 _log.info(
                     "browser_unowned_page_reset",
                     url=truncate_middle(self._shown(landed), _LAUNCH_ERROR_CHARS),
@@ -2559,20 +2658,41 @@ class BrowserSession:
         finally:
             self._orphan_checking.discard(page)
 
+    async def _close_unreset(self, page: Page) -> None:
+        """Close an orphan on a URL no page may be on that could not be reset; while the owner holds the Mac it is
+        theirs, and the next landing asks again."""
+        try:
+            with self._owner_hold.unless_held():
+                # Not ``page.close()``, which may never come back for a page on Chrome's error page (item 960).
+                await self._close_scratch(page)
+        except DesktopInputPaused:
+            return
+        except (BrowserError, PlaywrightError) as error:
+            _log.warning("browser_unowned_page_not_closed", error=truncate_middle(str(error), _LAUNCH_ERROR_CHARS))
+
     async def _register(self, tab: Tab) -> None:
         page: Page = tab.page
-        attach_handlers(
-            tab,
-            self._downloads,
-            DownloadLimits(
-                max_bytes=self._config.download_max_mb * 1024 * 1024,
-                quota_bytes=self._config.download_quota_mb * 1024 * 1024,
-            ),
+        limits: DownloadLimits = DownloadLimits(
+            max_bytes=self._config.download_max_mb * 1024 * 1024,
+            quota_bytes=self._config.download_quota_mb * 1024 * 1024,
         )
+        # The holding listeners go as the tab's are bound, with no wait between: nothing is heard twice (item 3993).
+        early: EarlyEvents | None = self._early.pop(page, None)
+        dialogs, downloads = early.take() if early is not None else ([], [])
+        attach_handlers(tab, self._downloads, limits)
         page.on("close", partial(self._on_page_closed, tab))
+        # A page with a dialog up answers nothing of what is asked of it below, so what it raised is answered first.
+        await answer_held(tab, dialogs)
         if self._config.mode == "own" and (self._config.download_max_mb > 0 or self._config.download_quota_mb > 0):
             await watch_downloads(tab)
-        await watch_births(tab)
+        await watch_births(tab, self._note_birth)
+        if tab.lineage is not None:
+            self._lineages.note(tab.target_id, tab.lineage)
+        for download in downloads:
+            # A task, as Playwright's own handler of a download is: the tab does not wait for the file.
+            saving: asyncio.Task[None] = asyncio.create_task(save_held(tab, self._downloads, limits, download))
+            self._answering.add(saving)
+            saving.add_done_callback(self._answering.discard)
         if self._config.mode == "attach":
             self._dot_targets.add(tab.target_id)
             await self._write_ledger()
@@ -2581,6 +2701,23 @@ class BrowserSession:
             await self._guard_hops(page)
         if self._config.decline_cookie_banners:
             await install_consent_handler(page)
+
+    def _note_birth(self, tab: Tab, target: str, opener: str) -> None:
+        """Remember the tab Chrome just made for one of ours as of that one's thread (item 3993): once the opener
+        closed, Chrome names another, or none. ``tab`` is told of every new tab, whoever opened it."""
+        if tab.lineage is not None and opener == tab.target_id:
+            self._lineages.note(tab.target_id, tab.lineage)
+        lineage: Lineage | None = self._lineages.of(opener)
+        if lineage is not None:
+            self._lineages.note(target, lineage)
+
+    def _made_clean(self, thread: ThreadTabs) -> None:
+        """The tabs ``thread`` has now are clean of the scripts that ran in it (items 554 and 697); a tab an earlier
+        one opened does not join them (item 3993)."""
+        thread.made_clean()
+        for tab in thread.tabs:
+            tab.lineage = Lineage(thread, thread.cleaned)
+            self._lineages.renew(tab.target_id, tab.lineage)
 
     def _on_page_closed(self, tab: Tab, _page: Page) -> None:
         # A tab Chrome made for this one is no longer on its way to this tab's thread: the thread of the tab the
@@ -2625,7 +2762,7 @@ class BrowserSession:
                     raise BrowserError(
                         "opening a tab failed", {"error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)}
                     ) from error
-            tab: Tab = Tab(page=page)
+            tab: Tab = Tab(page=page, lineage=Lineage(thread, thread.cleaned))
             try:
                 await self._register(tab)
             except BaseException:
@@ -3801,8 +3938,12 @@ class BrowserSession:
 
     async def _scratch_page(self, context: BrowserContext) -> Page:
         """A new tab for a quiet read, always in the background: the tab the user works in, and the application in
-        front, keep the front."""
-        return await self._dressed(await self._background_tab(context))
+        front, keep the front. It is Dot's and no tab: a dialog of its page is answered (item 3993)."""
+        page: Page = await self._dressed(await self._background_tab(context))
+        early: EarlyEvents | None = self._early.get(page)
+        if early is not None:
+            await early.answer()
+        return page
 
     async def _dressed(self, page: Page) -> Page:
         """``page`` told the colour scheme Settings › Browser chose (item 354): Dot's own Chrome tells each of its pages
@@ -4084,14 +4225,14 @@ class BrowserSession:
             return False
         async with self._locked(thread_id, opens=True) as thread:
             tab: Tab | None = self._tab_of(thread_id)
-            for other in [one for one in thread.tabs if one is not tab]:
-                await self._close_tab_object(thread, other)
+            await self._close_all_but(thread, tab)
             if tab is None or not thread.scripted:
                 return False
             address: str = tab.page.url
             tab.lines, tab.rendered = (), ""
             await self._blank(tab.page)
-            thread.scripted = False
+            self._made_clean(thread)
+            await self._close_all_but(thread, tab)
             add_note(tab, _SCRIPTED_NOTE)
             if address not in _BLANK_URLS and not address.startswith("about:blank"):
                 try:
@@ -4099,6 +4240,12 @@ class BrowserSession:
                 except BrowserError as error:
                     add_note(tab, f"the page could not be opened again: {error.message}")
             return True
+
+    async def _close_all_but(self, thread: ThreadTabs, kept: Tab | None) -> None:
+        """Close every tab of ``thread`` but ``kept``. Asked again once the thread is made clean: a popup of an old
+        tab may have joined while the others closed (item 3993); one that comes later is closed as it comes."""
+        for tab in [one for one in thread.tabs if one is not kept]:
+            await self._close_tab_object(thread, tab)
 
     def has_cast_tab(self, thread_id: str) -> bool:
         """Whether the current tab has a page to cast, without opening a browser or waiting for the chat's lock."""
@@ -4888,11 +5035,10 @@ class BrowserSession:
                 return None
             address: str = thread.tabs[thread.active].page.url
             self._refuse_fill(address, fills_on, kinds)
-            old: list[Tab] = list(thread.tabs)
             fresh: Tab = await self._create_tab(thread)
-            for tab in old:
-                await self._close_tab_object(thread, tab)
-            thread.scripted = False
+            await self._close_all_but(thread, fresh)
+            self._made_clean(thread)
+            await self._close_all_but(thread, fresh)
             add_note(fresh, _FRESH_FOR_LOGIN_NOTE)
             if address not in _BLANK_URLS and not address.startswith("about:blank"):
                 try:
@@ -5133,6 +5279,7 @@ class BrowserSession:
             # one the tab went to meanwhile is given neither them nor the script.
             _require_asked_page(tab.page.url, asked_page)
             thread.scripted = True
+            thread.ran_script = True
             tab.page.on("request", seen)
             try:
                 before: _Watch = self._watch(thread, tab)
