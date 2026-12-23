@@ -5,18 +5,23 @@ import SwiftUI
 /// The run's plan in its sheet (the owner's report of 2026-11-28): a head with how far it came ("2 of 6 done"), where the
 /// run stands (at work on step 3, done, failed or stopped at a step) and a progress bar; then the steps on a vertical
 /// line that joins their marks: a done step quiet with ✓, the step at work in ink with a filled ring (no spinner), later
-/// steps dimmed, a failed one red, a stopped one with its stop mark. `steps` are the plan as its run left it
-/// (`planAtEnd`). The sheet takes the height its content needs (`FittedSheetChrome`).
+/// steps dimmed, a failed one red, a stopped one with its stop mark. The marks are for display only.
+/// The sheet takes the height its content needs (`FittedSheetChrome`).
 struct PlanSheet: View {
     let steps: [PlanStep]
-    let end: PlanEnd
+    let progress: PlanProgress
+
+    init(steps: [PlanStep], runState: PlanRunState) {
+        self.steps = steps
+        progress = PlanProgress(steps: steps, runState: runState)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             head
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                    PlanStepRow(step: step, isLast: index == steps.count - 1)
+                    PlanStepRow(text: step.text, status: progress.mark(for: step, at: index + 1), isLast: index == steps.count - 1)
                 }
             }
         }
@@ -25,33 +30,21 @@ struct PlanSheet: View {
         .accessibilityIdentifier("plan.sheet")
     }
 
-    private var done: Int { steps.filter { $0.status == "done" }.count }
-
     @ViewBuilder private var head: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text(String(localized: "\(done) of \(steps.count) done", comment: "Plan sheet head; the arguments are the steps done and all steps"))
-                .dotRole(.sheetTitle).foregroundStyle(Tone.text).tabularNumbers()
-                .accessibilityIdentifier("plan.count")
-            Text(stateWords).textRole(.footnote).foregroundStyle(end == .failed ? Tone.failure : Tone.secondary)
-                .accessibilityIdentifier("plan.state")
-            PlanBar(done: done, total: steps.count, end: end)
-                .padding(.top, Space.xxs)
-        }
-    }
-
-    private var stateWords: String {
-        let at: Int? = planCurrentStep(steps)
-        switch end {
-        case .done: return String(localized: "The task is done", comment: "Plan sheet: the run ended done")
-        case .failed:
-            guard let at else { return String(localized: "The task failed", comment: "Plan sheet: the run failed") }
-            return String(localized: "Failed at step \(at)", comment: "Plan sheet: the run failed at a step; the argument is its number")
-        case .stopped:
-            guard let at else { return String(localized: "Stopped", comment: "Plan sheet: the run was stopped") }
-            return String(localized: "Stopped at step \(at)", comment: "Plan sheet: the run was stopped at a step; the argument is its number")
-        case .working:
-            guard let at else { return String(localized: "Finishing", comment: "Plan sheet: every step is done and the run is ending") }
-            return String(localized: "Working on step \(at)", comment: "Plan sheet: the step the run works on; the argument is its number")
+            if progress.total > 0 {
+                Text(progress.countWords)
+                    .dotRole(.sheetTitle).foregroundStyle(Tone.text).tabularNumbers()
+                    .accessibilityIdentifier("plan.count")
+            }
+            if let stateWords = progress.stateWords {
+                Text(stateWords).textRole(.footnote).foregroundStyle(progress.runState == .failed ? Tone.failure : Tone.secondary)
+                    .accessibilityIdentifier("plan.state")
+            }
+            if progress.total > 0 {
+                PlanBar(done: progress.done, total: progress.total, state: progress.runState)
+                    .padding(.top, Space.xxs)
+            }
         }
     }
 }
@@ -60,13 +53,13 @@ struct PlanSheet: View {
 private struct PlanBar: View {
     let done: Int
     let total: Int
-    let end: PlanEnd
+    let state: PlanRunState
 
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule().fill(Tone.nested)
-                Capsule().fill(end == .failed ? Tone.failure : Tone.text)
+                Capsule().fill(state == .failed ? Tone.failure : Tone.text)
                     .frame(width: total == 0 ? 0 : proxy.size.width * CGFloat(done) / CGFloat(total))
             }
         }
@@ -77,39 +70,40 @@ private struct PlanBar: View {
 
 /// One step on the line: its mark, the line down to the next step's mark, and its words.
 private struct PlanStepRow: View {
-    let step: PlanStep
+    let text: String
+    let status: String?
     let isLast: Bool
     @ScaledMetric(relativeTo: .body) private var mark: CGFloat = 22
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.s) {
             VStack(spacing: 0) {
-                PlanMark(status: step.status).frame(width: mark, height: mark)
+                PlanMark(status: status).frame(width: mark, height: mark)
                 if !isLast {
-                    Rectangle().fill(step.status == "done" ? Tone.text.opacity(0.35) : Tone.separator)
+                    Rectangle().fill(status == "done" ? Tone.text.opacity(0.35) : Tone.separator)
                         .frame(width: 2).frame(maxHeight: .infinity)
                 }
             }
             .frame(width: mark)
-            Text(step.text)
+            Text(text)
                 .textRole(.body)
                 .fontWeight(isCurrent ? .semibold : .regular)
                 .foregroundStyle(ink)
-                .strikethrough(step.status == "skipped")
+                .strikethrough(status == "skipped")
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 1)
                 .padding(.bottom, isLast ? 0 : Space.m)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(step.text), \(statusWords)"))
+        .accessibilityLabel(Text(verbatim: statusWords.map { "\(text), \($0)" } ?? text))
         .accessibilityIdentifier("plan.step")
     }
 
-    private var isCurrent: Bool { ["in_progress", "failed", "stopped"].contains(step.status) }
+    private var isCurrent: Bool { ["in_progress", "failed", "stopped"].contains(status ?? "") }
 
     private var ink: Color {
-        switch step.status {
+        switch status {
         case "in_progress", "stopped": Tone.text
         case "failed": Tone.failure
         case "done", "skipped": Tone.tertiary
@@ -117,14 +111,15 @@ private struct PlanStepRow: View {
         }
     }
 
-    private var statusWords: String {
-        switch step.status {
+    private var statusWords: String? {
+        switch status {
         case "done": String(localized: "done", comment: "VoiceOver: a plan step's state")
         case "in_progress": String(localized: "in progress", comment: "VoiceOver: a plan step's state")
         case "failed": String(localized: "failed", comment: "VoiceOver: a plan step's state")
         case "stopped": String(localized: "stopped", comment: "VoiceOver: a plan step where the run was stopped")
         case "skipped": String(localized: "skipped", comment: "VoiceOver: a plan step's state")
-        default: String(localized: "to do", comment: "VoiceOver: a plan step's state")
+        case "pending": String(localized: "to do", comment: "VoiceOver: a plan step's state")
+        default: nil
         }
     }
 }
@@ -132,7 +127,7 @@ private struct PlanStepRow: View {
 /// A step's mark: ✓ filled for done, a filled ring for the step at work, a red ✕ for failed, a stop for stopped, a dash
 /// for skipped, an empty ring for later.
 private struct PlanMark: View {
-    let status: String
+    let status: String?
 
     var body: some View {
         switch status {

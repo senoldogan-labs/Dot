@@ -453,19 +453,96 @@ struct WorkFoldView: View {
     }
 }
 
-/// How far a run's plan got, for its line in the chat's ⋯ menu (items 1880 and 3999).
+/// The stage the Plan disclosure can substantiate; it never replaces the run's stored state.
+enum PlanRunState: String, Sendable {
+    case running, done, failed, cancelled, blocked, ending, queued, partial, unverified, waiting, unknown
+
+    init(status: String?, reason: String?, live: Bool, finished: EventRecord?) {
+        if let status, ["done", "cancelled", "failed"].contains(status) {
+            self = Self.outcome(status, reason: reason)
+        } else if let finished {
+            let reason = finished.data["waiting"]?.bool == true ? "owner_wait" : finished.data["end_reason"]?.string
+            self = Self.outcome(finished.data["status"]?.string, reason: reason)
+        } else if live, let status, ["running", "blocked", "ending", "queued"].contains(status) {
+            self = Self(rawValue: status) ?? .unknown
+        } else {
+            self = .unknown
+        }
+    }
+
+    private static func outcome(_ status: String?, reason: String?) -> Self {
+        guard let status, ["done", "cancelled", "failed"].contains(status) else { return .unknown }
+        if reason == "owner_wait", status != "cancelled" { return .waiting }
+        if endedPartial(status: status, endReason: reason) { return .partial }
+        if endedUnverified(status: status, endReason: reason) { return .unverified }
+        return Self(rawValue: shownStatus(status, endReason: reason)) ?? .unknown
+    }
+}
+
+/// Facts shared by the plan sheet and its compact menu line. A pending step is not evidence that it is at work;
+/// a failed step from earlier is not the reason a run ended. Only one explicitly active step locates the run.
 struct PlanProgress: Equatable, Sendable {
     let done: Int
     let total: Int
+    let runState: PlanRunState
+    let activeStep: Int?
 
-    init(steps: [PlanStep]) {
+    init(steps: [PlanStep], runState: PlanRunState) {
         done = steps.filter { $0.status == "done" }.count
         total = steps.count
+        self.runState = steps.isEmpty ? .unknown : runState
+        let indices = steps.indices.filter { steps[$0].status == "in_progress" }
+        activeStep = indices.count == 1 ? indices[0] + 1 : nil
     }
 
+    /// The existing count on the Helpers line, which does not describe a plan stage.
     init(done: Int, total: Int) {
         self.done = done
         self.total = total
+        runState = .unknown
+        activeStep = nil
+    }
+
+    var stateWords: String? {
+        switch runState {
+        case .running:
+            activeStep.map { String(localized: "Working on step \($0)", comment: "Plan sheet: the step the run works on; the argument is its number") }
+        case .failed:
+            activeStep.map { String(localized: "Failed at step \($0)", comment: "Plan sheet: the run failed at a step; the argument is its number") }
+                ?? String(localized: "The task failed", comment: "Plan sheet: the run failed")
+        case .cancelled:
+            activeStep.map { String(localized: "Stopped at step \($0)", comment: "Plan sheet: the run was stopped at a step; the argument is its number") }
+                ?? String(localized: "Stopped", comment: "Plan sheet: the run was stopped")
+        case .done: String(localized: "The task is done", comment: "Plan sheet: the run ended done")
+        case .blocked: String(localized: "Blocked", comment: "Plan: the run is blocked")
+        case .ending: String(localized: "Finishing", comment: "Plan: the run is ending")
+        case .queued: String(localized: "Waiting to start", comment: "Work line: a queued run has not started")
+        case .partial: ChatStatus.partlyDone.word
+        case .unverified: ChatStatus.notVerified.word
+        case .waiting: ChatStatus.waitingOnYou.word
+        case .unknown: nil
+        }
+    }
+
+    /// A mark for display only. Do not mark an unconfirmed step done, failed, or still happening.
+    func mark(for step: PlanStep, at number: Int) -> String? {
+        guard step.status == "in_progress" else { return step.status }
+        guard activeStep == number else { return nil }
+        switch runState {
+        case .running: return "in_progress"
+        case .failed: return "failed"
+        case .cancelled: return "stopped"
+        default: return nil
+        }
+    }
+
+    var countWords: String {
+        String(localized: "\(done) of \(total) done", comment: "Plan sheet head; the arguments are the steps done and all steps")
+    }
+
+    /// The menu's narrow line: the count, and under it the stage, which would otherwise break in its middle.
+    var detail: String {
+        [countWords, stateWords].compactMap { $0 }.joined(separator: "\n")
     }
 }
 

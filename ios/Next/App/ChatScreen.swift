@@ -1824,7 +1824,7 @@ struct ChatScreen: View {
     /// The sheets the ⋯ menu opens, the same in every kind of chat (item 3909).
     private var headerPanels: HeaderPanels {
         HeaderPanels(
-            plan: newestPlan(built.items).map { PlanProgress(steps: $0) },
+            plan: newestPlan.map { PlanProgress(steps: $0.steps, runState: $0.state) },
             helpers: newestRunHelpers.isEmpty
                 ? nil : PlanProgress(done: newestRunHelpers.filter { !helperState($0.status).isLive }.count, total: newestRunHelpers.count),
             openPlan: { panel = .plan }, openHelpers: { panel = .agents }, openGallery: { panel = .gallery }, openFiles: { panel = .inspector })
@@ -1915,11 +1915,14 @@ struct ChatScreen: View {
         }
     }
 
-    /// The plan of the chat's newest run, live as its steps are done; `nil` when that run keeps none. Zen filters the
-    /// plan out of its transcript, and the ⋯ menu is its only place, so it is read from a transcript of every row.
-    private func newestPlan(_ items: [TranscriptItem]) -> [PlanStep]? {
-        guard let run = ownRuns.last else { return nil }
-        return plan(of: run.id, in: mode == .zen ? transcript(in: .showAll) : items)
+    /// The plan of the chat's newest run. Zen hides plan rows in the transcript, not the existing ⋯ disclosure.
+    /// No plan means no count or stage; what was last known to be working need not still be at work.
+    private var newestPlan: (steps: [PlanStep], state: PlanRunState)? {
+        guard let run = ownRuns.last,
+              let steps = plan(of: run.id, in: mode == .zen ? transcript(in: .showAll) : built.items),
+              !steps.isEmpty else { return nil }
+        return (steps, PlanRunState(status: run.status, reason: run.endReason, live: chat?.freshness == .live,
+                                    finished: run.isActive ? chat?.runs[run.id]?.finishedEvent : nil))
     }
 
     /// What the Chats button counts (items 2722 and 3596): how many of the owner's other chats work, wait on the owner
@@ -1946,8 +1949,8 @@ struct ChatScreen: View {
             })
         case .plan:
             // The plan as its run left it: a step in progress when the run failed or was stopped says so.
-            let end: PlanEnd = PlanEnd(runStatus: ownRuns.last?.status)
-            PlanSheet(steps: planAtEnd(newestPlan(built.items) ?? [], end: end), end: end)
+            let seen = newestPlan
+            PlanSheet(steps: seen?.steps ?? [], runState: seen?.state ?? .unknown)
                 .fittedInspectorSheet(title: String(localized: "Plan", comment: "Inspector section: the run's plan"), close: { self.panel = nil })
         case .agents:
             LiveAgentsSheet(thread: thread, members: botChat?.team != nil, close: { self.panel = nil })

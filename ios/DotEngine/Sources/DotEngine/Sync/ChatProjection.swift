@@ -56,6 +56,12 @@ public struct RunTimeline: Codable, Sendable, Equatable {
     /// The newest event id held: the run's cursor for the stream.
     public var cursor: Int { events.last?.id ?? 0 }
 
+    /// The received end, even before the next view arrives. A working run does not search its event history.
+    public var finishedEvent: EventRecord? {
+        guard replyBounds.finished else { return nil }
+        return events.last { $0.kind == "run_finished" }
+    }
+
     /// The timeline with `event` in it; `nil` when it holds that id already.
     public func adding(_ event: EventRecord) -> RunTimeline? {
         guard event.id > 0, !ids.contains(event.id) else { return nil }
