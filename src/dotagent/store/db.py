@@ -6825,7 +6825,10 @@ class Store:
     ) -> tuple[list[GalleryEvent], list[tuple[str, str, float, str, int]]]:
         """Only this chat's visible runs: relevant events and shown-page metadata (not HTML). A helper works in a chat
         of its own, but the pictures it made show under the answer of the run that delegated to it, so those come
-        too, under that run."""
+        too, under that run.
+
+        ``CROSS JOIN`` keeps the order: the chat's runs, then the events of each. Left to itself SQLite read every
+        event of every chat, for each picture of the gallery as well (item 3692)."""
         await self.get_thread(thread_id)
         scope: str = "r.thread_id = ? AND r.rewound_at IS NULL"
         params: tuple[str, ...] = (thread_id,)
@@ -6837,7 +6840,7 @@ class Store:
             f"SELECT r.id, r.id FROM runs AS r WHERE {scope}"
             " UNION SELECT helper.id, family.chat_run FROM runs AS helper JOIN family"
             " ON helper.parent_run_id = family.id WHERE helper.thread_id != ? AND helper.rewound_at IS NULL)"
-            " SELECT e.*, family.chat_run AS chat_run FROM family JOIN events AS e ON e.run_id = family.id"
+            " SELECT e.*, family.chat_run AS chat_run FROM family CROSS JOIN events AS e ON e.run_id = family.id"
             " WHERE (family.id = family.chat_run AND (e.kind IN ('attachments', 'steer', 'page_shown')"
             " OR (e.kind = 'tool_result'"
             " AND json_extract(e.data, '$.tool') IN ('generate_image', 'write_file', 'edit_file')"
@@ -6860,14 +6863,15 @@ class Store:
     async def thread_file_targets(self, thread_id: str) -> list[tuple[str, str]]:
         """The ``(tool, target)`` of this chat's runs' file and shell calls that worked, newest first, a helper's
         too (as ``gallery_records`` scopes them): the paths the chat wrote or read, so a file an answer names by
-        its bare name opens where the run made it (item 3307). An unknown chat has none."""
+        its bare name opens where the run made it (item 3307). An unknown chat has none. The runs are read before
+        their events, as in ``gallery_records``."""
         rows = await self._all(
             "WITH RECURSIVE family(id) AS ("
             "SELECT r.id FROM runs AS r WHERE r.thread_id = ? AND r.rewound_at IS NULL"
             " UNION SELECT helper.id FROM runs AS helper JOIN family"
             " ON helper.parent_run_id = family.id WHERE helper.thread_id != ? AND helper.rewound_at IS NULL)"
             " SELECT json_extract(e.data, '$.tool') AS tool, json_extract(e.data, '$.target') AS target"
-            " FROM family JOIN events AS e ON e.run_id = family.id"
+            " FROM family CROSS JOIN events AS e ON e.run_id = family.id"
             " WHERE e.kind = 'tool_result' AND json_extract(e.data, '$.ok') = 1"
             " AND json_extract(e.data, '$.tool') IN ('read_file', 'write_file', 'edit_file', 'generate_image', 'shell')"
             " AND COALESCE(json_extract(e.data, '$.ran'), 1) = 1"
