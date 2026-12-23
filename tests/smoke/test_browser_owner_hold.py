@@ -64,6 +64,29 @@ async def _opened(session: BrowserSession) -> PageView:
     return await session.snapshot("chat", True)
 
 
+_LONG_SCRIPT: str = "(document.documentElement.dataset.began = 'yes', new Promise(r => setTimeout(r, 1500)))"
+
+
+async def _until_admitted(hold: RemoteHold) -> None:
+    """Wait until a step is at work under the hold's admission, so a hold asked for is refused as finishing rather
+    than given at once. A script is admitted some way before it starts: :func:`_until_script_runs`."""
+    for _ in range(200):
+        if hold._writers or hold._workers:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("nothing began work under the hold")
+
+
+async def _until_script_runs(session: BrowserSession) -> None:
+    """Wait until the page itself says that the run's script (:data:`_LONG_SCRIPT`) began in it."""
+    page = session._threads["chat"].tabs[0].page
+    for _ in range(200):
+        if await page.evaluate("document.documentElement.dataset.began") == "yes":
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("the script never began in the page")
+
+
 async def _script(session: BrowserSession, script: str) -> str:
     return (await session.run_script("chat", script, 10, False)).text
 
@@ -124,7 +147,7 @@ async def test_a_step_that_still_waits_for_its_control_is_waited_for_however_lon
     acting = asyncio.create_task(
         session.act("chat", [Step(action="click", ref=save)], False, refuse_secret_field, True)
     )
-    await asyncio.sleep(0.5)
+    await _until_admitted(hold)
     for _ in range(2):
         with pytest.raises(HoldRefused, match="finishing"):
             take()
@@ -140,8 +163,8 @@ async def test_a_script_not_begun_is_kept_out_and_one_at_work_holds_nobody_up(
     await _opened(session)
     take = _phone(hold)
     monkeypatch.setattr("dotagent.desktop.remote_hold._WORKER_HANDOVER_S", 0.0)
-    running = asyncio.create_task(session.run_script("chat", "new Promise(r => setTimeout(r, 1500))", 10, False))
-    await asyncio.sleep(0.5)
+    running = asyncio.create_task(session.run_script("chat", _LONG_SCRIPT, 10, False))
+    await _until_script_runs(session)
     with pytest.raises(HoldRefused, match="finishing"):
         take()
     take()

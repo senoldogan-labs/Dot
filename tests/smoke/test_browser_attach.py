@@ -261,6 +261,14 @@ async def wait_for_tabs(port: int, expected: list[str]) -> None:
         await asyncio.sleep(_POLL_S)
 
 
+async def _until_lost(session: BrowserSession) -> None:
+    """Wait until the session has learned that its Chrome is gone."""
+    deadline: float = time.monotonic() + _TABS_TIMEOUT_S
+    while not session.lost:
+        assert time.monotonic() < deadline, "the session never learned that Chrome was gone"
+        await asyncio.sleep(_POLL_S)
+
+
 async def open_tab_as_the_user(port: int, url: str) -> None:
     """A tab that nobody in Dot opened: Chrome opens it on request of its own debugging endpoint, without an opener."""
     async with httpx.AsyncClient() as client:
@@ -651,7 +659,7 @@ async def test_a_reconnection_whose_notice_fails_connects_all_the_same(
     try:
         await session.open_url("agent", f"{site}/", True)
         await stop_chrome(first)
-        await asyncio.sleep(_EVENT_GRACE_S)
+        await _until_lost(session)
         assert session.lost
         second: ScratchChrome = await start_chrome(data_dir, f"{site}/mine")
         try:
@@ -675,7 +683,7 @@ async def test_a_chrome_that_restarted_and_refuses_says_so_in_one_line(
     try:
         await session.open_url("agent", f"{site}/", True)
         await stop_chrome(first)
-        await asyncio.sleep(_EVENT_GRACE_S)
+        await _until_lost(session)
         second: ScratchChrome = await start_chrome(data_dir, f"{site}/mine")
         try:
             wrong: str = "00000000-0000-4000-8000-000000000000"

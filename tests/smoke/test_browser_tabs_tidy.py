@@ -260,8 +260,12 @@ async def test_a_popup_on_its_way_while_the_tabs_are_made_new_for_a_login_does_n
     button: str = re.search(r'button "Open" \[ref=([^\]]+)\]', view.body).group(1)  # type: ignore[union-attr]
     await browser.act("racy", [Step(action="click", ref=button)], False, refuse_secret_field, True)
     await asyncio.wait_for(done.wait(), 10)
-    await asyncio.sleep(0.3)
     after: PageView = await browser.snapshot("racy", True)
+    for _ in range(200):
+        if [tab.title for tab in after.tabs] == ["opens"] and popups[0].is_closed():
+            break
+        await asyncio.sleep(0.05)
+        after = await browser.snapshot("racy", True)
     try:
         assert [tab.title for tab in after.tabs] == ["opens"]
         assert reset[0] is not None and popups[0].is_closed()

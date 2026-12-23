@@ -255,7 +255,10 @@ async def test_incognito_is_emptied_when_its_chrome_ended_before_dot_let_go(site
             context = session._context
             assert context is not None
             await context.close()
-            await asyncio.sleep(0.5)
+            for _ in range(200):
+                if not session.connected:
+                    break
+                await asyncio.sleep(0.05)
             assert not session.connected and await asyncio.to_thread(profile_dir(INCOGNITO_PROFILE).exists)
             await session.use_profile(DEFAULT_PROFILE)
             assert not await asyncio.to_thread(profile_dir(INCOGNITO_PROFILE).exists)
