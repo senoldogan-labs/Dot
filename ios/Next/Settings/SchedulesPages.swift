@@ -193,7 +193,7 @@ func resultsWords(_ results: RunResults, locale: Locale) -> String {
     return parts.joined(separator: " · ")
 }
 
-/// What the offer of item 2362 says of a schedule's runs, as the web's Schedules page says it (pure).
+/// What the offer of item 2362 says of a schedule's runs, as the web's Scheduled tasks page says it (pure).
 func idleOfferWords(_ offer: IdleSchedule) -> String {
     String(
         localized: "This routine found nothing new in \(offer.quiet) of its last \(offer.looked) tasks; run it only when something changes?",
@@ -348,7 +348,9 @@ struct SchedulesPage: View {
                     }
                 }
             }
-            if let told = refused ?? problem { FailureBanner(failure: told, retry: nil) }
+            // Both stand at once (item 4009): why the last change was refused, over why the last read failed.
+            if let refused { FailureBanner(failure: refused, retry: nil) }
+            if let problem { FailureBanner(failure: problem, retry: nil) }
             if let said { Notice(tone: .info, message: said, dismiss: { self.said = nil }) }
             LoadedPage(state: state, retry: { Task { await load() } }) { schedules in
                 if schedules.isEmpty {
@@ -628,7 +630,7 @@ func scheduleEditFailure(_ failure: SettingsFailure) -> SettingsFailure {
             comment: "Schedule edit: a save was refused because the schedule changed meanwhile; follows “That did not work: ”"))
 }
 
-/// The approval modes a schedule can start its runs in; nil = the default of Settings › Rules.
+/// The approval modes a schedule can start its runs in; nil = the default of Settings › Access › How Dot asks.
 let scheduleApprovals: [String?] = [nil, "supervised", "ask", "auto", "yolo"]
 
 /// An approval mode in words: the titles the chat's choices and the web's run modes use (`ApprovalChoice`), so Rules,

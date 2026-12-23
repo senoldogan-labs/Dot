@@ -1,7 +1,7 @@
 # Dot on the phone
 
 In the native iPhone app, floating controls such as search and the chat composer use system glass. Turn on
-**Settings › Accessibility › Display & Text Size › Reduce Transparency** on the phone to give those controls a solid
+**Accessibility › Display & Text Size › Reduce Transparency** in the iPhone's own Settings to give those controls a solid
 background. Questions over the chat use the floating treatment; the same question opened in Watch stays on a solid card.
 In the iPhone chat queue, **Add to task** steers the active task; **Run separately** starts a second task.
 
@@ -110,7 +110,7 @@ claims, and that steps the checker would have asked about may go ahead without a
 **Settings › Backups** shows when the Mac last backed up its database, how many copies it keeps, and the names, dates
 and sizes of the newest ten. The page shows the Mac's recovery directions, not a restore button. If the Mac cannot
 read the folder, the page says so rather than showing an empty list.
-**Channels** (item 2208, under Bot) shows the iMessage channel as it stands (on or off, the numbers and addresses
+**Channels** (item 2208, under Connections) shows the iMessage channel as it stands (on or off, the numbers and addresses
 paired, what keeps it from working) with **Check now** (`POST /api/channels/imessage/poll`), switches **Progress
 messages** (`POST /api/channels/progress`); switching iMessage and pairing a number are ways into
 Dot, which the Mac's own token alone opens (item 670), so the phone shows them read only. **This Mac** (Access ›
@@ -146,7 +146,7 @@ A waiting request is not confirmation of a restart. **Mac service** reads the se
 and pending restart on open and pull to refresh. An unknown reading shows the Mac’s reason; older versions without
 the route omit this section. Install or fix the service on the Mac with `dotx service install`.
 In **Health checks**, confirm **Run full check** to include the Mac’s browser launch. Opening the page reads the last full result and its time; it does not start a full check. If the reply is lost, the phone reads back without starting a second check; the Mac forgets this result when Dot restarts.
-With **Developer mode** on, **Settings › System › Problems** shows Dot’s problem book: open problems first, with
+With **Developer mode** on, **Settings › Problems** shows Dot’s problem book: open problems first, with
 counts, dates and notes. Tap a row for its evidence. **Look now** checks the Mac’s record without repairing anything.
 If the check is refused or fails, the page keeps the last book it loaded and explains why. **Access › Plugins** lists the gallery's plugins by popularity, with a search
 button and Featured, All and Installed chips (item 3614). Each row has the plugin's logo or initial,
@@ -445,7 +445,7 @@ chip counts `unreadCount`. The rows read `ask` from the list response already re
 
 Below Dot's row and the waiting rows, **All** shows the **First steps** card while Dot is fresh (item 3595):
 titles only, a check on a done step, the count done, and **Hide** to put it away for good on this phone. A step
-opens its page (General, Access › Vault, Channels, Devices, Connect apps; the last opens Dot's chat). Home reads
+opens its page (Profile, Access › Passwords, Channels, Devices, Connect apps; the last opens Dot's chat). Home reads
 `GET /api/assistant/first-steps` once when it appears and once on the return from Settings; no polling.
 
 A bot has one profile, the same from its chat's header, from Settings › Agents and from a team's Bots (item 3647).
@@ -540,7 +540,7 @@ the bot's header.
    open, and what you write waits here. Check that your Mac is awake and Dot is running.* It waits the same five
    seconds and goes at once when the link is back. While the link is offline or reconnecting and a read failed
    because the Mac could not be reached (or something else answered at its address), the line takes Home's failure
-   banner's place at once, keeping one small **Try again**; Diagnose stays in Settings › Mac. Any other failure
+   banner's place at once, keeping one small **Try again**; Diagnose stays in Settings › Devices. Any other failure
    (a refused key, a server error) keeps the banner and the line stands back, so the two never pile up. Messages and supported queue changes go into a durable outbox and
    send in order when the link returns. A message keeps the same idempotency key across retries. If the Mac says it is
    already sending a message, the phone checks for a receipt instead of posting it again. When a message got no answer,
@@ -663,7 +663,9 @@ the run's Stop is the composer's send while its box is empty, item 2982). What D
 was cut off, are cards of their own directly over the capsule, never folded into it.
 
 The plan and the helpers are lines of the chat's ⋯ menu and stand nowhere over the box (item 3999): **Plan**, once the
-newest task made one, and **Helpers**, each with how many are done of all.
+newest task made one, and **Helpers**, each with how many are done of all. The Plan line adds the task’s known state.
+It names a step only if one step was marked in progress; it does not guess from the next unchecked step.
+A failed task that needs the owner has the same waiting state here as at the end of the chat (item 4022).
 
 In Dot Next, Hide all and Zen hide failed steps while the task works. A tap on the live line opens the work in the chat,
 also with **Show steps** off (item 3999); a second tap, or the end of the task, folds it back. Steps one after another
@@ -1302,7 +1304,7 @@ Dot Next's Settings › Notifications has a switch for each ([its alerts](#dotne
 
 ### POST /api/phone/metrics and GET /api/phone/metrics
 
-The phone's own performance record (item 1926), which Dot Next shows in Settings › System › Maintenance under **This
+The phone's own performance record (item 1926), which Dot Next shows in Settings › Maintenance under **This
 phone's performance**. The app sends what iOS's MetricKit measured of it (about once a day: CPU and GPU time, the time on
 screen and in the background, hang time, the median launch, the memory's peak, disk writes, cellular and Wi-Fi data, the
 scroll hitches; and with a diagnostics delivery the count of its crash, hang, CPU and disk-write reports, never their

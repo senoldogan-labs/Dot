@@ -101,7 +101,7 @@ final class ConnectCatalogTests: XCTestCase {
     }
 
     func testGitHubsServerThatRunsHasItsReadOnlySwitchAndNoOtherDoes() throws {
-        // Item 2113: the daemon says `read_only` of GitHub's server added on the Connectors page alone.
+        // Item 2113: the daemon says `read_only` of GitHub's server added on Connect apps alone.
         let servers: String =
             #"{"servers":[{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":false},"#
             + #"{"name":"notion","origin":"connected","address":"https://mcp.notion.com/mcp","service":"notion","state":"ready","tools":["search"],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":true,"plugin":null}],"#

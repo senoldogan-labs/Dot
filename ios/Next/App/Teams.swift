@@ -37,8 +37,6 @@ struct GroupProfile: View {
     @State private var reads = PageReads()
     @State private var editing: Bool = false
     @State private var problem: SettingsFailure?
-    /// Whether a Start fresh is on its way (item 4007): its offer stays on screen, and a second press does nothing.
-    @State private var startingFresh: Bool = false
 
     private var chatIds: Set<String> { Set(team.chats.map(\.id)) }
 
@@ -69,10 +67,7 @@ struct GroupProfile: View {
 
     /// Start fresh with the team (item 2650): its main chat stays among its chats, and its group chat shows an empty chat.
     private func startFresh() {
-        guard !startingFresh else { return }
-        startingFresh = true
         Task {
-            defer { startingFresh = false }
             problem = await model.startFreshTeam(team.record.id)
             if problem == nil {
                 await reload()

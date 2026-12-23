@@ -3,7 +3,7 @@ import XCTest
 
 @testable import DotEngine
 
-/// Settings › Vault on the phone: the routes it calls with their bodies (a secret is sent only when written, never read
+/// Settings › Access › Passwords on the phone: the routes it calls with their bodies (a secret is sent only when written, never read
 /// back), and the pure checks of its forms, the same as the web's `vaultcard.js` and the daemon's `cards.py`.
 final class VaultTests: XCTestCase {
     private static let host: String = "vault.test"

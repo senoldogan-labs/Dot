@@ -111,7 +111,13 @@ async def _swapped(browser: BrowserSession, thread: str, site: _Site) -> str:
     """The ref of the button as the card named it, "Cancel", read before the page renamed it."""
     view: PageView = await browser.open_url(thread, f"http://127.0.0.1:{site.server_address[1]}/?swap=1", True)
     ref: str = _ref(view, 'button "Cancel"')
-    await asyncio.sleep(_SWAP_MS * 1.5 / 1000)
+    page = browser._threads[thread].tabs[0].page
+    for _ in range(200):
+        if await page.evaluate("document.getElementById('choice').textContent") == "Delete account":
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("the page never renamed its button")
     return ref
 
 

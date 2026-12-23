@@ -130,7 +130,8 @@ def _drop_tool() -> RegisteredTool:
         if kept is None or not (works_on or kept.source_run_id == ctx.run_id):
             return fail(
                 "This run put no such thing on the list and does not work on it: a run takes back only what it put "
-                "on it, or lets go of the thing it works on. The owner takes anything off it on the Schedules page."
+                "on it, or lets go of the thing it works on. The owner takes anything off it on the Scheduled tasks "
+                "page."
             )
         if not works_on and kept.status != "open":
             return fail(f"It is {kept.status} already, not to do: {kept.title}")

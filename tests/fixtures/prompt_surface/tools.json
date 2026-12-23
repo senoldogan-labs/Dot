@@ -641,7 +641,7 @@
     }
   },
   {
-    "description": "List the logins Dot may fill into a page with browser_fill_login, from the owner's 1Password and from their own vault (Settings › Vault): each one's id, title and websites, never a password. A vault login's password is in the Mac's Keychain, never in Dot's database (its fields are empty) or a file you can read: do not look for it there; browser_fill_login says when a login has none.",
+    "description": "List the logins Dot may fill into a page with browser_fill_login, from the owner's 1Password and from their own vault (Settings › Access › Passwords): each one's id, title and websites, never a password. A vault login's password is in the Mac's Keychain, never in Dot's database (its fields are empty) or a file you can read: do not look for it there; browser_fill_login says when a login has none.",
     "name": "browser_logins",
     "parameters": {
       "additionalProperties": false,
@@ -3356,7 +3356,7 @@
     }
   },
   {
-    "description": "List the contact details the owner saved in their vault (Settings › Vault): each contact's label, name, address, phone and email, and the billing address of their cards. Read them to fill a form that asks for them. It never shows a password, a card number, an expiry or a security code.",
+    "description": "List the contact details the owner saved in their vault (Settings › Access › Passwords): each contact's label, name, address, phone and email, and the billing address of their cards. Read them to fill a form that asks for them. It never shows a password, a card number, an expiry or a security code.",
     "name": "vault_contacts",
     "parameters": {
       "additionalProperties": false,

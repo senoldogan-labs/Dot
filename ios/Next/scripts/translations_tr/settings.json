@@ -40,5 +40,7 @@
   "lists density compact comfortable rows spacing tight": "listeler yoğunluk sıkışık rahat satırlar aralık dar",
   "messages send return enter keyboard newline": "mesajlar gönder tuş return enter klavye yeni satır",
   "⌘Return": "⌘Return",
-  "⌘Return sends; Return breaks a line.": "⌘Return gönderir; Return satır atlar."
+  "⌘Return sends; Return breaks a line.": "⌘Return gönderir; Return satır atlar.",
+  "Pair this phone again in Settings › Devices.": "Bu telefonu Ayarlar › Cihazlar'dan yeniden eşleştir.",
+  "No other model can take this task. Add one in Settings › AI services.": "Bu görevi alabilecek başka model yok. Ayarlar › Yapay zekâ hizmetleri'nden bir tane ekle."
 }

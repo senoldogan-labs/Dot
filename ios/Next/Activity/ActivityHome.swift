@@ -38,7 +38,7 @@ struct ActivityScreen: View {
     var body: some View {
         ActivityHome(scope: scope, actions: actions)
             .navigationDestination(item: $openedChat) { route in PushedBotChat(route: route) { openedChat = nil } }
-            // A failure's Diagnose opens This Mac here too (`FailureBanner`).
+            // A failure's Diagnose opens Devices here too (`FailureBanner`).
             .navigationDestination(for: SettingsPage.self) { page in
                 if case .mac = page { MacPage().pushedPageChrome(clearPushes) }
             }

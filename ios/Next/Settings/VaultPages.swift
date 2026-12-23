@@ -67,7 +67,7 @@ enum VaultForm: Identifiable, Hashable {
     }
 }
 
-/// Settings › Vault (the web's Settings › Vault): the logins, cards and contact details Dot keeps on the Mac, grouped by
+/// Settings › Access › Passwords (the web's Settings › Access › Passwords): the logins, cards and contact details Dot keeps on the Mac, grouped by
 /// kind, with a search; + adds a login, a card or a contact; a row opens its form to change or delete it. A secret goes
 /// one way: what is typed here is kept in the Mac's Keychain and never read back to the phone (the daemon shows a
 /// saved one to the Mac's own page alone). Importing a CSV export stays on the Mac.

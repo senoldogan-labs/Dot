@@ -139,6 +139,8 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "server/routes_threads.py:_search_hits": (True,),
     # A record read back by its id (item 924) is masked as a chat read is.
     "tools/recall.py:_recall_tool.run": (True,),
+    # What a command prints while it runs, shown live (item 4021).
+    "tools/live_output.py:_judged": (True,),
     "agent/reactions.py:_holds_a_secret": (False,),
     # An agent is exported only if its words hold none; the file has the values masked.
     "server/routes_agents.py:agents_router.export_agent": (False,),

@@ -130,7 +130,7 @@ def _sign_in_session(signing: dict[asyncio.Task[int], SignInSession], session_id
 
 
 async def _browser_state(session: BrowserSession, signing: dict[asyncio.Task[int], SignInSession]) -> BrowserView:
-    """What Settings › Browser shows: the mode, the connection, the settings and the profiles."""
+    """What Settings › Access › Browser shows: the mode, the connection, the settings and the profiles."""
     chrome: ChromeState = await asyncio.to_thread(inspect_chrome, chrome_data_dir())
     return BrowserView(
         mode=session.mode,
@@ -408,7 +408,8 @@ def browser_router(ctx: ServerContext) -> APIRouter:
     """The browser routes, registered in their original order."""
     router: APIRouter = APIRouter(prefix="/api")
     session: BrowserSession = ctx.runtime.browser
-    # The plain Chrome window on Dot's own profile that Settings › Browser opened for signing in (item 344): the wait
+    # The plain Chrome window on Dot's own profile that Settings › Access › Browser opened for signing in (item 344):
+    # the wait
     # for it to quit, while it is open; one request at a time opens it.
     signing: dict[asyncio.Task[int], SignInSession] = {}
     opening: asyncio.Lock = asyncio.Lock()

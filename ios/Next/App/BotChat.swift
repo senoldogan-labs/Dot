@@ -222,8 +222,6 @@ private struct BotChatContent: View {
     @State private var fresh: Bool = false
     @State private var sharing: SharedFile?
     @State private var problem: SettingsFailure?
-    /// Whether a Start fresh is on its way (item 4007): its offer stays on screen, and a second press does nothing.
-    @State private var startingFresh: Bool = false
     /// A chat chosen in the profile, in place of the route's.
     @State private var chosen: String?
     /// The chat the screen showed first when the route named none (the bot's latest then), held so that a newer chat
@@ -391,10 +389,7 @@ private struct BotChatContent: View {
             composingFocuses = false
             composing = true
         case .startFresh:
-            guard !startingFresh else { return }
-            startingFresh = true
             Task {
-                defer { startingFresh = false }
                 problem = await model.startFresh(bot.id)
                 if problem == nil { startedFresh() }
             }
@@ -676,7 +671,7 @@ private struct PanelMenuLines: View {
             Button(action: panels.openPlan) {
                 AppMenuDetailLabel(
                     String(localized: "Plan", comment: "Inspector section: the run's plan"),
-                    detail: String(localized: "\(plan.done) of \(plan.total) done", comment: "Plan sheet head; the arguments are the steps done and all steps"),
+                    detail: plan.detail,
                     systemImage: "checklist")
             }
             .accessibilityIdentifier("chat.plan")
@@ -685,7 +680,7 @@ private struct PanelMenuLines: View {
             let title: String = String(localized: "Helpers", comment: "Chat header quick panel: the chat's helpers")
             if let helpers = panels.helpers {
                 AppMenuDetailLabel(
-                    title, detail: String(localized: "\(helpers.done) of \(helpers.total) done", comment: "Plan sheet head; the arguments are the steps done and all steps"),
+                    title, detail: helpers.countWords,
                     systemImage: "person.2")
             } else {
                 AppMenuLabel(title, systemImage: "person.2")

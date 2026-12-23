@@ -358,8 +358,9 @@ def classify_openrouter(
         if routed:
             return ProviderAccessError(
                 f"OpenRouter's privacy settings for this account, or the routing set for the model in "
-                f"{_OPENROUTER_ROUTING}, leave no provider of the model{excluded}: choose another model in Settings › "
-                f"Models, loosen its routing (only, ignore, allow_fallbacks, quantizations, max_price), or change the "
+                f"{_OPENROUTER_ROUTING}, leave no provider of the model{excluded}: choose another model in "
+                f"Settings › AI services, loosen its routing (only, ignore, allow_fallbacks, quantizations, "
+                f"max_price), or change the "
                 f"privacy settings at {_OPENROUTER_PRIVACY}",
                 status,
                 detail,

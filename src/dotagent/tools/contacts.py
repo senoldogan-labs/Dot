@@ -72,7 +72,8 @@ def _contacts_tool() -> RegisteredTool:
     return make_tool(
         name=CONTACTS_TOOL,
         description=(
-            "List the contact details the owner saved in their vault (Settings › Vault): each contact's label, name, "
+            "List the contact details the owner saved in their vault (Settings › Access › Passwords): each contact's "
+            "label, name, "
             "address, phone and email, and the billing address of their cards. Read them to fill a form that asks for "
             "them. It never shows a password, a card number, an expiry or a security code."
         ),

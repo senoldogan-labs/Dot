@@ -82,7 +82,7 @@ type ProfileKind = Literal["default", "incognito", "added"]
 
 
 class ProfileView(FrozenModel):
-    """A profile of Dot's own Chrome as Settings › Browser lists it."""
+    """A profile of Dot's own Chrome as Settings › Access › Browser lists it."""
 
     name: str
     kind: ProfileKind

@@ -1254,7 +1254,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
     tools: ToolRegistry = await withheld_out(
         runtime, run, bridged_tools(runtime.registry, run, await agent_tools(runtime, run.agent_id)), ref.label
     )
-    # Settings › Browser may keep every run off the browser (item 354), OpenCode's agent too.
+    # Settings › Access › Browser may keep every run off the browser (item 354), OpenCode's agent too.
     if not runtime.browser.config.enabled:
         tools = ToolRegistry(
             tools={name: tool for name, tool in tools.tools.items() if group_of(name) != BROWSER_GROUP}

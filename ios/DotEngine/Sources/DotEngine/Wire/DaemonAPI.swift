@@ -198,7 +198,7 @@ public struct QueueMessage: Codable, Sendable, Hashable {
     }
 }
 
-/// A follow-up sent with Settings › Follow-up while Dot works = Steer (item 2441, `POST /api/threads/{id}/queue` with
+/// A follow-up sent while Dot works steers it (item 2441, `POST /api/threads/{id}/queue` with
 /// `steer`): routed as a queued message is, and what the router leaves in its chat goes into the run at work there
 /// (`QueueView.steeredRunId`). It names no choices: an unrelated request that starts a task of its own takes the chat's.
 public struct RoutedSteerMessage: Codable, Sendable, Hashable {

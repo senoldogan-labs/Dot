@@ -13,7 +13,8 @@ struct StepCard: View {
 
     var body: some View {
         let asked: String = isCommand ? entry.command : entry.args
-        let said: String = isCommand ? commandSaid(entry.output) : entry.output
+        // A command at work shows the end of what it printed so far (item 4021), until its result brings the whole.
+        let said: String = !isCommand ? entry.output : entry.state == .running ? entry.printed : commandSaid(entry.output)
         VStack(alignment: .leading, spacing: 0) {
             if !asked.isEmpty {
                 StepAsked(text: asked, isCommand: isCommand, points: points)
@@ -172,11 +173,30 @@ func stepPictures(_ entries: [ToolEntry], leavesMade: Bool) -> [String] {
 
 /// The line of a thought its folded row shows (item 3999): the first of a stored one; while it is being written the
 /// newest whole line, so that the row's words change once a line and not at every word; `nil` when there is none. Pure.
+/// It reads from the end it needs and stops at the first line with words (item 4009): a thought still being written is
+/// redrawn at every word, and going through the whole of it each time grows with the thought.
 func thoughtPreview(_ text: String, live: Bool) -> String? {
-    var lines: [Substring] = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-    if live { lines = lines.dropLast() }
-    let said: [String] = lines.map { plainWords(String($0)).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-    return live ? said.last : said.first
+    func said(_ line: Substring) -> String? {
+        let words: String = plainWords(String(line)).trimmingCharacters(in: .whitespaces)
+        return words.isEmpty ? nil : words
+    }
+    if live {
+        // The newest whole line ends at the last newline; the line being written stands after it.
+        guard var end: String.Index = text.lastIndex(where: \.isNewline) else { return nil }
+        while true {
+            let start: String.Index = text[..<end].lastIndex(where: \.isNewline).map { text.index(after: $0) } ?? text.startIndex
+            if let words: String = said(text[start..<end]) { return words }
+            if start == text.startIndex { return nil }
+            end = text.index(before: start)
+        }
+    }
+    var start: String.Index = text.startIndex
+    while true {
+        let end: String.Index = text[start...].firstIndex(where: \.isNewline) ?? text.endIndex
+        if let words: String = said(text[start..<end]) { return words }
+        if end == text.endIndex { return nil }
+        start = text.index(after: end)
+    }
 }
 
 /// A thought's words as they are read once opened: its marks of bold and code drawn, its lines kept. Pure.

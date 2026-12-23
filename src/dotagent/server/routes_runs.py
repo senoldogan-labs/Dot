@@ -376,6 +376,10 @@ async def _taken_before(ctx: ServerContext, sent: StartRunRequest, making_loops:
     settled: SentMessage | None = await settled_receipt(ctx.runtime.store, "run", sent.key)
     if settled is None or settled.target is None:
         return None
+    # Sent again: the cards its words answered close now, as of the first sending (item 4009), whose later
+    # write may have failed after the run was admitted and before they closed, as the steer and queue routes
+    # already do on a retry (item 3996).
+    await close_answered_cards(ctx.manager, sent.thread_id, sent.goal, settled.sent_at, sent.source)
     if sent.loop is not None:
         await _make_loop(ctx, making_loops, settled.target, sent.loop, sent.goal)
     return await ctx.runtime.store.get_run(settled.target)

@@ -23,6 +23,7 @@ from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResu
 from dotagent.tools.context import ToolContext, run_sandbox
 from dotagent.tools.desktop_hold import planned_input
 from dotagent.tools.env_filter import hides_secret, without_secrets
+from dotagent.tools.live_output import LiveOutput, telling
 from dotagent.tools.owned_shell import Ending, managed_command
 from dotagent.tools.third_party import mentions_third_party
 
@@ -221,16 +222,22 @@ def build_shell_tool() -> RegisteredTool:
         timeout_s: int = min(args.timeout_s or shell_config.default_timeout_s, shell_config.max_timeout_s)
         # The secrets the owner gave this chat on a card (item 857) join its commands' environment, by their names.
         held: dict[str, str] = await asyncio.to_thread(held_values, ctx.thread_id)
-        output, started = OutputWindow(), time.monotonic()
-        code, ending = await managed_command(
-            (*run_sandbox(ctx).commands, "/bin/zsh", "-c", args.command),
-            cwd,
-            {**ctx.runtime.shell_env, **held, RUN_ID_MARKER: ctx.run_id},
-            ctx.run_id,
-            timeout_s,
-            output.feed,
-            ctx.runtime.desktop.remote_hold,
-        )
+        output, live, started = OutputWindow(), LiveOutput(), time.monotonic()
+
+        def feed(block: bytes) -> None:
+            output.feed(block)
+            live.feed(block)
+
+        async with telling(ctx, live):
+            code, ending = await managed_command(
+                (*run_sandbox(ctx).commands, "/bin/zsh", "-c", args.command),
+                cwd,
+                {**ctx.runtime.shell_env, **held, RUN_ID_MARKER: ctx.run_id},
+                ctx.run_id,
+                timeout_s,
+                feed,
+                ctx.runtime.desktop.remote_hold,
+            )
         seconds = time.monotonic() - started
         header: str = _ENDINGS[ending].format(timeout_s=timeout_s, code=code, seconds=seconds)
         body: str = output.render().strip()

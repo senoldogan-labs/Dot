@@ -175,8 +175,8 @@ def words_of(callback: Callback) -> Words:
         case "failed":
             return Words(
                 title=f"Not signed in to {name}",
-                lead=f"The sign-in with {name} did not finish, so nothing was saved. Start it again from Settings › "
-                f"Connect apps; if it fails the same way, check the client you registered with {name}.",
+                lead=f"The sign-in with {name} did not finish, so nothing was saved. Start it again from "
+                f"Settings › Connect apps; if it fails the same way, check the client you registered with {name}.",
                 tone="bad",
             )
         case "unknown":

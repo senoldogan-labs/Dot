@@ -46,7 +46,7 @@ class PluginWay(FrozenModel):
 
 
 class PluginListing(FrozenModel):
-    """One service of the Connectors page. ``does`` says what Dot does with it once connected; ``None`` takes its first
+    """One service of Connect apps. ``does`` says what Dot does with it once connected; ``None`` takes its first
     way's. Its mark is ``logo`` (``icons/plugins/<name>``), else ``glyph`` (an icon of the interface), else
     the plug, each drawn in the theme's ink (item 946)."""
 
@@ -61,7 +61,7 @@ class PluginListing(FrozenModel):
 
 class ServiceMark(FrozenModel):
     """A service's mark as its listing's tile wears it: ``logo``, else ``glyph``, else the plug, in the theme's ink
-    (item 946). A server of the service wears it on the Connectors page and in the composer's menus (item 477)."""
+    (item 946). A server of the service wears it on Connect apps and in the composer's menus (item 477)."""
 
     logo: str | None
     glyph: str | None
@@ -1695,7 +1695,7 @@ def plugin_view(listing: PluginListing) -> PluginView:
 
 
 def plugin_views() -> tuple[PluginView, ...]:
-    """Every listing of the Connectors page, in its order."""
+    """Every listing of Connect apps, in its order."""
     return tuple(plugin_view(listing) for listing in PLUGINS)
 
 

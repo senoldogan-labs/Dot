@@ -236,7 +236,7 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
   through 1Password's servers (see [1Password](extending.md#1password)).
 - **To GitHub, when you install a plugin of the gallery: the request for its archive.** It names the plugin's
   repository and the commit the gallery pins, and carries nothing of yours (see
-  [Settings › Plugins](extending.md#settings--plugins)).
+  [Settings › Access › Plugins](extending.md#settings--plugins)).
 - **To GitHub, each night, for the plugins proposed to you: the requests of the look (item 711).** The catalogues of
   Anthropic's marketplaces, what GitHub says of a repository, its topics' search and the archive of a pinned commit,
   with the token of Settings › Connect apps when there is one; nothing of yours is in them. What a plugin's skills say
@@ -1102,7 +1102,7 @@ checks hold for such a run, and neither asks you:
     script builds the address from a field that is in no form: a password for as long as Dot runs, a code for five
     minutes after it went in. The refusal and Dot's log name such a request by its host alone, or by its scheme when the
     value is in the host. A page in another legacy charset (Shift_JIS, KOI8-R and the like) can write a value Dot does
-    not read back. Your own Chrome (Settings › Browser › My Chrome) sends its requests unguarded, so there Dot fills a
+    not read back. Your own Chrome (Settings › Access › Browser › My Chrome) sends its requests unguarded, so there Dot fills a
     username alone; your password manager fills the rest. A page can still write them into its own words, which Dot
     masks where it shows them whole; only the login's own site, which has them anyway, can do that.
   - Each fill asks you first in every mode but `yolo`, whatever your rules say (only a rule that hands it off is

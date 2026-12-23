@@ -4072,8 +4072,9 @@ async def withheld_tools(
     helpers: Sequence[str],
 ) -> frozenset[str]:
     """The tools of ``offered`` that ``run`` is not given now, by what Dot holds as it starts, the same for a run of
-    Dot's own loop and one on the owner's Claude plan (items 1063 and 1068): the browser's while Settings › Browser
-    keeps every run off it (item 354); the mail and calendars (item 424) without an account ``signed_in``; the Dot Next
+    Dot's own loop and one on the owner's Claude plan (items 1063 and 1068): the browser's while Settings › Access ›
+    Browser keeps every run off it (item 354); the mail and calendars (item 424) without an account ``signed_in``; the
+    Dot Next
     app's calendars and location (item 2051) while no phone holds Dot Next open (item 2127); the logins
     of 1Password (item 493) while it is not connected, and those of Dot's own vault (item 621) while it holds none;
     messaging and work orders with no teammate, unless the run may make one (item 99: then they stay, so a teammate

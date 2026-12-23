@@ -375,7 +375,8 @@ def _needs_front(steps: Sequence[Step], known: Mapping[int, Node]) -> bool:
 def _look_from_now(app: AppInfo) -> _Look:
     """The start of a look at ``app``, or of a step in it, on the worker thread. Refused while a secret of the owner's
     vault may be on the screen (items 621 and 3772, :mod:`dotagent.vault.shown`) and ``app`` has a window of Dot's: the
-    eye of Settings › Vault, or a form that takes a secret, shows it in the window's text, which the accessibility tree
+    eye of Settings › Access › Passwords, or a form that takes a secret, shows it in the window's text, which the
+    accessibility tree
     gives whole. As a password manager's content is never read (:func:`_refuse_secrets`), the window of Dot is not."""
     look: _Look = _Look(app=app, began=time.monotonic(), own=_has_own_window(app))
     if look.own and shown.on_screen():

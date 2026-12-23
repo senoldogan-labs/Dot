@@ -63,8 +63,6 @@ struct BotProfile: View {
     @State private var review: TeamReviewView?
     @State private var reviewReads = PageReads()
     @State private var problem: SettingsFailure?
-    /// Whether a Start fresh is on its way (item 4007): its offer stays on screen, and a second press does nothing.
-    @State private var startingFresh: Bool = false
     /// An agent's saved record, for its settings' rows; `nil` until read, for Dot, and when the read failed.
     @State private var record: AgentRecordView?
     @State private var recordReads = PageReads()
@@ -158,10 +156,7 @@ struct BotProfile: View {
 
     /// Start fresh with the bot (item 2609): its main chat stays among its chats, and its screen shows an empty chat.
     private func startFresh(_ bot: Bot) {
-        guard !startingFresh else { return }
-        startingFresh = true
         Task {
-            defer { startingFresh = false }
             problem = await model.startFresh(bot.id)
             if problem == nil { startedFresh() }
         }

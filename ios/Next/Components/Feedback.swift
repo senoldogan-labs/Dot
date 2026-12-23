@@ -264,9 +264,11 @@ struct PageReads {
 
 extension Binding where Value == PageReads {
     /// One read of a page, kept only while it is the newest (item 3995): begins a read, awaits it and hands back
-    /// its answer, or nothing when a newer read was asked for meanwhile or the asking task was cancelled. A page
-    /// whose load writes in several segments begins one read itself and re-checks `accepts` before each write, so
-    /// every segment belongs to the same ask.
+    /// its answer, or nothing when a newer read was asked for meanwhile or the asking task was cancelled. A load
+    /// whose segments belong to one ask begins one read itself and re-checks `accepts` before each write, so every
+    /// segment belongs to that ask. Parts of a page that are read on their own — each asked for by itself, as
+    /// Memory's and AI services' are — each keep their own `PageReads` (item 4009): one count shared by them would
+    /// let a read of one part refuse the answer of another.
     @MainActor
     func newest<Answer>(_ read: () async -> Answer) async -> Answer? {
         var gate: PageReads = wrappedValue

@@ -593,14 +593,19 @@ def _git(args: list[str]) -> str:
 def _at_head(diff: FileDiff, head: str) -> FileDiff:
     """``diff`` with each hunk's live lines read from the file at ``head`` (item 4004), when it is a Python test
     file with added lines and the file there parses; otherwise ``diff`` as it stands, read hunk by hunk. A file
-    that cannot be read at ``head`` (deleted, not text) is the second case, not an error: the diff already read."""
+    whose text is not UTF-8 is the second case, not an error: the diff already read. Added lines mean the file
+    stands at ``head``, so git failing to read it there is an error, as in :func:`_git` (item 4009), never a
+    silent fallback to the per-hunk reading."""
     if not is_test(diff.path) or not diff.path.endswith(".py") or not any(hunk.added for hunk in diff.hunks):
         return diff
     done: subprocess.CompletedProcess[bytes] = subprocess.run(
         ["git", "cat-file", "-p", f"{head}:{diff.path}"], capture_output=True, check=False
     )
     if done.returncode != 0:
-        return diff
+        raise RuntimeError(
+            f"git cat-file -p {head}:{diff.path} failed ({done.returncode}): "
+            f"{done.stderr.decode('utf-8', 'replace').strip()[:600]}"
+        )
     try:
         text: str = done.stdout.decode("utf-8-sig")
     except UnicodeDecodeError:

@@ -27,6 +27,14 @@ stored, never replayed and never read by a model. A `false` can be lost on a slo
 sign at anything the run does next, at a disconnect and at a gap; it is not ended by time, since a long file takes
 minutes. A provider whose stream does not mark a call says nothing.
 
+While a command of the `shell` tool runs, a chat that is open sees the end of what it has printed under its opened step
+(item 4021): the live event `tool_output`, `{"call_id": "…", "text": "…"}`, at most once a second and at most 20 lines,
+each in place of the one before. It is live only like the sign above, nothing is made for a run nobody watches, and
+the result the model reads is the same with and without it. The text passes the masks of a finished result, over far
+more of the output than is shown. What cannot be judged yet stays back: a line that has not ended, a private key and a
+list given to a secret's name until they close, a known secret of several lines until it is whole, and a line too
+long to keep.
+
 Every run's prompt, on Dot's own models and on your Claude plan, tells the model to analyse thoroughly and recommend
 boldly (item 1023, your word of 2026-11-07): an analysis weighs every side that matters, its evidence, risks and costs,
 and a recommendation names the option it would take and why, even a big change, rather than a cautious list. What a
@@ -1030,7 +1038,7 @@ put on it there, make it your message, drawn as any. The model reads the goal as
 
 **The pin.** A 📌 keeps the message as a note, which you chose: its words on one line, the marks of its Markdown
 left out, cut at a word to the size of a note (`[memory] max_chars`, 600) when it is longer, tagged `from-chat`,
-one of yours (it never rests, as a note you wrote yourself in Settings › Memory does not). It is marked as read
+one of yours (it never rests, as a note you wrote yourself in Settings › Access › Memory does not). It is marked as read
 from outside content when the run it came from read some at any point, as a note a run saves while it reads such
 content is: such a note is never handed to a run on its own, and a search that finds it marks the run that read it
 (see [Safety](safety.md#safety)). A message that holds something that looks like an API key or a private key, or a key
@@ -1073,7 +1081,7 @@ answer to a question a run left and a message that reaches the run too late to b
 | Waits           | `wait_until` (item 887, in the core since item 2262): a wait in code for a check, an address or a file             |
 | Web             | `web_search`, `web_fetch` (item 2773: one tool with a `mode`: `text`, `crawl` or `fields`, which were `web_fetch`, `web_crawl` and `web_extract`); `judge_items` (tool group `judge`, offered once the Google key is saved): a list ranked by one question asked of every item |
 | Browser         | `browser_open`, `browser_snapshot`, `browser_find`, `browser_links`, `browser_read_text`, `browser_requests`, `browser_extract` (item 714), `browser_captcha` (the human check in front of the page, [Captchas](captcha.md)), `browser_action_save` and `browser_action_run` (a chat's browser steps kept as a site action and replayed, item 2638), `browser_console` and `browser_viewport` (item 746), `browser_wait_text`, `browser_act`, `browser_eval`, `browser_scroll`, `browser_screenshot`, `browser_upload`, `browser_back`, `browser_new_tab`, `browser_switch_tab`, `browser_close_tab`, `browser_create_login` (item 740), and, while 1Password is connected or the vault holds a login, `browser_logins` and `browser_fill_login` (items 493 and 621) |
-| Vault           | `vault_contacts` (item 621): the contact details you saved in Settings › Vault and the billing address of each card, for a run to type where a form asks; it never shows a password, a card number, an expiry or a security code (a card is kept, and no tool of a run fills it) |
+| Vault           | `vault_contacts` (item 621): the contact details you saved in Settings › Access › Passwords and the billing address of each card, for a run to type where a form asks; it never shows a password, a card number, an expiry or a security code (a card is kept, and no tool of a run fills it) |
 | Video           | `watch_video` (item 1212, tool group `video`): a video file or a link, as frames with their moments and a transcript by the minute ([Watching videos](video.md)) |
 | Pictures        | `generate_image` (item 1969, tool group `images`; a plugin, off by default until `[image_generation] enabled = true`, item 3259): a PNG saved in the workspace and shown in the chat, drawn by Dot's browser from an SVG or HTML the run writes, a photo from Google's picture model on the owner's `GOOGLE_API_KEY`, or an edit of a picture the owner attached (`image`, item 2911) by the same model ([Making pictures](image-generation.md)) |
 | Scopes          | `scope_add`, `scope_list` (item 2215): a bug bounty program's scope registered by the run, and the owner's hosts and the scopes listed ([Recon](recon.md)) |

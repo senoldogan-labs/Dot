@@ -104,6 +104,8 @@ public struct ToolEntry: Sendable, Equatable, Hashable {
     public private(set) var command: String = ""
     /// What the call does in the few words its model gave it ("Run the policy tests"); empty when it gave none.
     public private(set) var title: String = ""
+    /// The end of what a command at work printed so far (item 4021); empty once it ended, when `output` has it all.
+    public private(set) var printed: String = ""
 
     public init(
         id: String, tool: String, kind: ToolKind, target: String, args: String, output: String, state: ToolState, images: [String],
@@ -127,7 +129,7 @@ public struct ToolEntry: Sendable, Equatable, Hashable {
         ToolEntry(
             id: id, tool: tool, kind: kind, target: target, args: args, output: output, state: state, images: images, startedAt: startedAt,
             endedAt: endedAt, waitsAwayUpTo: seconds
-        ).saying(command: command, title: title)
+        ).saying(command: command, title: title).printing(printed)
     }
 
     /// The same call with the command it runs and the words its model gave it.
@@ -136,6 +138,13 @@ public struct ToolEntry: Sendable, Equatable, Hashable {
         said.command = command
         said.title = title
         return said
+    }
+
+    /// The same call, at work, having printed `text` so far.
+    public func printing(_ text: String) -> ToolEntry {
+        var told: ToolEntry = self
+        told.printed = text
+        return told
     }
 }
 
@@ -197,44 +206,6 @@ public struct PlanStep: Sendable, Equatable, Hashable {
         self.text = text
         self.status = status
     }
-}
-
-/// How a plan's run stands, for the plan's sheet: at work, done, failed or stopped (the owner's report of 2026-11-28: a
-/// failed run's plan still showed its step in progress).
-public enum PlanEnd: Sendable, Equatable {
-    case working
-    case done
-    case failed
-    case stopped
-
-    /// From the run's status (`RunRecord.status`); a run not known yet works.
-    public init(runStatus: String?) {
-        switch runStatus {
-        case "done": self = .done
-        case "failed": self = .failed
-        case "cancelled": self = .stopped
-        default: self = .working
-        }
-    }
-}
-
-/// The plan as it stands once its run ended: a step still in progress when the run failed is `failed`, when it was
-/// stopped `stopped`; at work or done, the plan as the run left it. Pure.
-public func planAtEnd(_ steps: [PlanStep], end: PlanEnd) -> [PlanStep] {
-    let settled: String
-    switch end {
-    case .working, .done: return steps
-    case .failed: settled = "failed"
-    case .stopped: settled = "stopped"
-    }
-    return steps.map { $0.status == "in_progress" ? PlanStep(text: $0.text, status: settled) : $0 }
-}
-
-/// The step a plan stands at (1-based): the one in progress, failed or stopped, else the first not done; `nil` when every
-/// step is done or skipped. Pure.
-public func planCurrentStep(_ steps: [PlanStep]) -> Int? {
-    if let index = steps.firstIndex(where: { ["in_progress", "failed", "stopped"].contains($0.status) }) { return index + 1 }
-    return steps.firstIndex(where: { $0.status == "pending" }).map { $0 + 1 }
 }
 
 /// Who settled an ask, as far as the phone can tell: this phone, another screen, an automatic decider or nobody. It is
@@ -469,6 +440,8 @@ struct RunInputs: Equatable {
     let timeline: TimelineMark
     let writing: String?
     let thinking: LiveThought?
+    /// What its commands at work printed so far, by call.
+    let printing: [String: String]
     /// The owner's spoken line of a Talk call while the run is open (item 2886), in place of its goal.
     let heard: HeardLine?
     let helpers: [HelperView]
@@ -563,11 +536,11 @@ private func builtRuns(
         let delegated: [String] = delegatedRuns(of: run.id, helpers: helpers)
         let inputs: RunInputs = RunInputs(
             run: run, timeline: TimelineMark(chat.runs[run.id]), writing: streaming ? chat.writing[run.id] : nil,
-            thinking: streaming ? chat.thinking[run.id] : nil, heard: chat.heard[run.id], helpers: own, schedules: schedules, shown: shown[run.id] ?? [], context: context, autoLines: autoLines,
+            thinking: streaming ? chat.thinking[run.id] : nil, printing: chat.printing[run.id] ?? [:], heard: chat.heard[run.id], helpers: own, schedules: schedules, shown: shown[run.id] ?? [], context: context, autoLines: autoLines,
             delegated: delegated.map { TimelineMark(chat.runs[$0]) }, reported: own.map(\.runId).filter(reported.contains))
         if let kept: MemoRun = memo.runs[run.id], kept.inputs == inputs { return kept }
         let rows: [Built] = runItems(
-            run, timeline: chat.runs[run.id], writing: inputs.writing, thinking: inputs.thinking, heard: inputs.heard, schedules: schedules,
+            run, timeline: chat.runs[run.id], writing: inputs.writing, thinking: inputs.thinking, printing: inputs.printing, heard: inputs.heard, schedules: schedules,
             shownEvents: inputs.shown, context: context, autoLines: autoLines)
         // The pictures of the run and of the runs it delegated to, as far as the chat holds their events.
         let events: [EventRecord] = ([run.id] + delegated).flatMap { chat.runs[$0]?.events ?? [] }
@@ -863,7 +836,7 @@ private func runEvents(timeline: RunTimeline?, shownEvents: [EventRecord]) -> [E
 
 /// The rows of one run before mode filtering and folding, built from its record, events and live stream state. Pure.
 private func runItems(
-    _ run: RunRecord, timeline: RunTimeline?, writing: String?, thinking: LiveThought?, heard: HeardLine? = nil,
+    _ run: RunRecord, timeline: RunTimeline?, writing: String?, thinking: LiveThought?, printing: [String: String], heard: HeardLine? = nil,
     schedules: [ChatSchedule], shownEvents: [EventRecord], context: TranscriptContext, autoLines: Bool
 ) -> [Built] {
     var items: [Built] = openingItems(of: run, heard: heard, schedules: schedules)
@@ -903,7 +876,7 @@ private func runItems(
             let entry: ToolEntry = ToolEntry(
                 id: "t:\(call)", tool: step.tool, kind: ToolKind.of(step.tool), target: step.target, args: argumentLines(event.data["args"]),
                 output: "", state: .running, images: [], startedAt: event.ts, endedAt: nil, waitsAwayUpTo: nil
-            ).saying(command: commandLine(step.tool, event.data["args"]), title: callTitle(event.data["args"]))
+            ).saying(command: commandLine(step.tool, event.data["args"]), title: callTitle(event.data["args"])).printing(printing[call] ?? "")
             items.append(Built(item: .tool(entry), category: .tool(.running), start: event.ts, end: event.ts))
         case "tool_result":
             guard let call: String = event.data["call_id"]?.string, let at: Int = calls[call], case .tool(let entry) = items[at].item else { continue }
@@ -1129,8 +1102,8 @@ private func finishedRunItems(
     }
     let message: String = error?["message"]?.string ?? ""
     let needs: String = (event.data["needs"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    let waits: Bool =
-        run.parentRunId == nil && (event.data["waiting"]?.bool == true || (stored == "failed" && !needs.isEmpty))
+    let waits: Bool = endedWaitingOnOwner(
+        status: run.status, endReason: run.endReason, parentRunId: run.parentRunId, finished: event)
     let resultIsTheError: Bool = !waits && status != "done" && (!message.isEmpty || harnessWords(result))
     let said: String = saidByRun(run, result: result, done: status == "done")
     if !said.isEmpty, !resultIsTheError {
@@ -1157,7 +1130,7 @@ private func storedEndRows(of run: RunRecord) -> [Built] {
         let answer: TranscriptItem = .answer(id: "r:\(run.id)", text: said, writing: false, endedAt: nil)
         items.append(Built(item: answer, category: .answer(final: true), start: run.createdAt, end: run.createdAt))
     }
-    if run.endReason == ownerWait {
+    if endedWaitingOnOwner(status: run.status, endReason: run.endReason, parentRunId: run.parentRunId, finished: nil) {
         let waiting: TranscriptItem = .ended(id: "e:\(run.id)", status: waitingEnd, detail: "")
         items.append(Built(item: waiting, category: .runEnd, start: run.createdAt, end: run.createdAt))
     } else if shown != "done" || endedSilently(run, result: result) {

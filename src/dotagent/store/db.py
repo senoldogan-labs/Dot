@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Concatenate, Literal, cast, get_args
 from zoneinfo import ZoneInfo
 
 import aiosqlite
-from pydantic import TypeAdapter, ValidationError
+from pydantic import AliasChoices, BaseModel, TypeAdapter, ValidationError
 
 from dotagent.core.errors import (
     InvalidValueError,
@@ -947,13 +947,41 @@ def _run(row: aiosqlite.Row) -> RunRecord:
         ) from error
 
 
+def _known_field_names() -> frozenset[str]:
+    """Every field name of Dot's own models loaded so far: the names a validation error may name (item 4009).
+    Another library's model fields are not Dot's vocabulary, and naming them would widen what a stored key can
+    be told as."""
+    names: set[str] = set()
+    seen: set[type[BaseModel]] = set()
+    stack: list[type[BaseModel]] = list(BaseModel.__subclasses__())
+    while stack:
+        model: type[BaseModel] = stack.pop()
+        if model in seen:
+            continue
+        seen.add(model)
+        stack.extend(model.__subclasses__())
+        if not model.__module__.startswith("dotagent."):
+            continue
+        for name, info in model.model_fields.items():
+            names.add(name)
+            if isinstance(info.alias, str):
+                names.add(info.alias)
+            if isinstance(info.validation_alias, str):
+                names.add(info.validation_alias)
+            elif isinstance(info.validation_alias, AliasChoices):
+                names.update(choice for choice in info.validation_alias.choices if isinstance(choice, str))
+    return frozenset(names)
+
+
 def _validation_words(error: ValidationError) -> str:
     """What did not validate and why, without the stored value, which may be the owner's words (item 4002). Only
-    the first place named is kept as it is, with the numbers after it: a later name can be a key of the stored
-    JSON itself, so it is shown as ``…``. The message is the validator's own and names no input."""
+    numbers and known field names are named (item 4009): any other name in a place can be a key of the stored
+    JSON itself — an unknown key of an object validated directly stands first — so it is shown as ``…``. The
+    message is the validator's own and names no input."""
+    known: frozenset[str] = _known_field_names()
 
     def place(loc: tuple[object, ...]) -> str:
-        return ".".join(str(at) if index == 0 or isinstance(at, int) else "…" for index, at in enumerate(loc))
+        return ".".join(str(at) if isinstance(at, int) or at in known else "…" for at in loc)
 
     return "; ".join(
         ": ".join(part for part in (place(found["loc"]), found["msg"]) if part)

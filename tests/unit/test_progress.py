@@ -351,8 +351,9 @@ def test_off_track_checkpoints_far_apart_still_reach_the_stop() -> None:
 
 
 def test_a_command_under_another_title_is_the_same_call() -> None:
-    """Item 4000: the title says a command to the owner; a run that renames a refused or repeated command has not tried
-    anything else. Another tool's ``title`` is part of what it asks for."""
+    """Items 4000 and 4019: the title says a command to the owner; a run that renames a refused or repeated command, in
+    ``shell`` or ``terminal_open``, has not tried anything else. Another tool's ``title`` is part of what it asks
+    for."""
     first: ToolCall = ToolCall(id="a", name="shell", arguments={"command": "ls /x", "title": "List the folder"})
     again: ToolCall = ToolCall(id="b", name="shell", arguments={"title": "Look once more", "command": "ls /x"})
     other: ToolCall = ToolCall(id="c", name="shell", arguments={"command": "ls /y", "title": "List the folder"})
@@ -362,5 +363,23 @@ def test_a_command_under_another_title_is_the_same_call() -> None:
     outcomes: list[ToolOutcome] = [ToolOutcome(call, said, 0.1, None) for call in (first, again, other)]
     seen, once_more, elsewhere = _calls_seen(outcomes)
     assert seen == once_more != elsewhere
-    page: ToolCall = ToolCall(id="d", name="show_page", arguments={"title": "A"})
+    opened: ToolCall = ToolCall(
+        id="d", name="terminal_open", arguments={"command": "npm run build", "background": True, "title": "Build it"}
+    )
+    reopened: ToolCall = ToolCall(
+        id="e",
+        name="terminal_open",
+        arguments={"command": "npm run build", "title": "Build once more", "background": True},
+    )
+    foreground: ToolCall = ToolCall(
+        id="f", name="terminal_open", arguments={"command": "npm run build", "background": False, "title": "Build it"}
+    )
+    assert compared_arguments(opened) == {"command": "npm run build", "background": True}
+    assert refused_signature(opened) == refused_signature(reopened) != refused_signature(foreground)
+    terminal_outcomes: list[ToolOutcome] = [
+        ToolOutcome(call, said, 0.1, None) for call in (opened, reopened, foreground)
+    ]
+    terminal_seen, terminal_once_more, terminal_elsewhere = _calls_seen(terminal_outcomes)
+    assert terminal_seen == terminal_once_more != terminal_elsewhere
+    page: ToolCall = ToolCall(id="g", name="show_page", arguments={"title": "A"})
     assert compared_arguments(page) == {"title": "A"}

@@ -50,6 +50,7 @@ _HELD_REDIRECT: threading.Event = threading.Event()
 _LEAVE: threading.Event = threading.Event()
 # /busy-when-told answers once the test lets it (``_BUSY``), and /busy then holds its main thread (item 1134).
 _BUSY: threading.Event = threading.Event()
+_BUSY_STARTED: threading.Event = threading.Event()
 _HELD_WAIT_S: float = 5.0
 _HELD_REDIRECT_S: float = _HELD_WAIT_S + 2.0
 # The most a page held for the test (/later-tab, /held-redirect) waits for it, and the test for what it then does.
@@ -167,7 +168,8 @@ setTimeout(tick, 1500)</script>""",
     # A page whose script holds its main thread for 3.5 s, as X's or Google Cloud's do while they build a view, and then
     # shows its text (item 1134): nothing of it answers meanwhile.
     "/busy": """<!doctype html><title>Busy</title>
-<button onclick="fetch('/busy-when-told').then(() => { const end = Date.now() + 3500; while (Date.now() < end) {}
+<button onclick="fetch('/busy-when-told').then(() => { fetch('/busy-started');
+  const end = Date.now() + 3500; while (Date.now() < end) {}
   document.getElementById('s').textContent = 'Synced' })">Sync</button>
 <p id="s">Syncing</p>""",
     "/pending": """<!doctype html><title>Pending</title>
@@ -443,6 +445,10 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/busy-when-told":
             _BUSY.wait(_HELD_FOR_TEST_MOST_S)
             self._plain(b"go")
+            return
+        if path == "/busy-started":
+            _BUSY_STARTED.set()
+            self._plain(b"ok")
             return
         if path == "/leave-when-told":
             _LEAVE.wait(_HELD_FOR_TEST_MOST_S)
@@ -1072,10 +1078,12 @@ async def test_a_wait_for_text_waits_out_a_page_that_holds_its_main_thread(brows
     for within the wait's time; the wait failed after 2 s with "the page did not say in time what it shows"."""
     view: PageView = await browser.open_url("wait-busy", f"{site}/busy", True)
     _BUSY.clear()
+    _BUSY_STARTED.clear()
     await act(browser, "wait-busy", [Step(action="click", ref=ref_of(view.body, 'button "Sync"'))], False)
     _BUSY.set()
-    # The answer reaches the page and its script takes the main thread before the wait begins.
-    await asyncio.sleep(0.5)
+    # The answer reaches the page and its script takes the main thread before the wait begins: the page says so
+    # itself, just before it stops answering.
+    assert await asyncio.to_thread(_BUSY_STARTED.wait, _HELD_FOR_TEST_MOST_S), "the page never took its main thread"
     wait: TextWait = await browser.wait_text("wait-busy", "Synced", 15.0, True)
     assert wait.appeared, wait
     assert wait.waited_s < 6.0, wait.waited_s
@@ -1520,7 +1528,10 @@ async def test_dots_own_chrome_closes_once_unused_and_starts_again_for_the_next_
             assert profile_holder_pid(tmp_path / "profile") is not None
         await session._close_unused()
         assert profile_holder_pid(tmp_path / "profile") is not None
-        await asyncio.sleep(0.3)
+        for _ in range(100):
+            if session._unused():
+                break
+            await asyncio.sleep(0.05)
         await session._close_unused()
         assert await _profile_free(tmp_path / "profile")
         view: PageView = await session.open_url("next", f"{site}/", True)

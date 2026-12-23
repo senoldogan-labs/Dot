@@ -2,7 +2,7 @@ import XCTest
 
 @testable import DotEngine
 
-/// The daily numbers of Settings › Speed (item 2305), read as the web's `dailyrules.js` reads them.
+/// The daily numbers of Settings › Maintenance › Speed (item 2305), read as the web's `dailyrules.js` reads them.
 final class DailyNumbersTests: XCTestCase {
     private let view: DailyView = DailyView(
         days: ["2026-11-29", "2026-11-30", "2026-12-01"], today: "2026-12-01",

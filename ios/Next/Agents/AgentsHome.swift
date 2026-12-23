@@ -72,11 +72,16 @@ struct AgentsHome: View {
                         header: String(localized: "Waiting for you", comment: "Agents: work orders that wait for the owner"),
                         footer: nil
                     ) {
-                        if let told = orderRefused ?? orderProblem {
-                            FailureBanner(failure: told, retry: nil)
-                                .padding([.top, .horizontal], Space.xs)
-                                .accessibilityElement(children: .contain)
-                                .accessibilityIdentifier("agents.workOrders.failure")
+                        // Both stand at once (item 4009): why the last answer was refused, over why the orders
+                        // could not be read.
+                        if orderRefused != nil || orderProblem != nil {
+                            VStack(alignment: .leading, spacing: Space.xs) {
+                                if let orderRefused { FailureBanner(failure: orderRefused, retry: nil) }
+                                if let orderProblem { FailureBanner(failure: orderProblem, retry: nil) }
+                            }
+                            .padding([.top, .horizontal], Space.xs)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("agents.workOrders.failure")
                         }
                         ForEach(waiting) { view in
                             VStack(alignment: .leading, spacing: Space.xs) {

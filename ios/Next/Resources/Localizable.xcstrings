@@ -832,6 +832,23 @@
         }
       }
     },
+    "%@: %@": {
+      "comment": "VoiceOver: a folded thought; its name, then its first line",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %@"
+          }
+        }
+      }
+    },
     "%@: %lld of its %lld attempts this week failed": {
       "comment": "Manager review: a bot whose runs fail",
       "localizations": {
@@ -15225,13 +15242,13 @@
         }
       }
     },
-    "No other model can take this task. Add one in Settings.": {
+    "No other model can take this task. Add one in Settings › AI services.": {
       "comment": "Run end card: the owner asked for another model and the Mac has only the one that declined",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu görevi alabilecek başka model yok. Ayarlar'dan bir tane ekle."
+            "value": "Bu görevi alabilecek başka model yok. Ayarlar › Yapay zekâ hizmetleri'nden bir tane ekle."
           }
         }
       }
@@ -17626,13 +17643,13 @@
         }
       }
     },
-    "Pair this phone again in Settings.": {
+    "Pair this phone again in Settings › Devices.": {
       "comment": "Empty chat when the key was refused",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu telefonu Ayarlar'dan yeniden eşleştir."
+            "value": "Bu telefonu Ayarlar › Cihazlar'dan yeniden eşleştir."
           }
         }
       }
@@ -23717,13 +23734,13 @@
         }
       }
     },
-    "Talk could not start: the voice service's credit is used up. Add credit in Google AI Studio, then try again. Writing to Dot goes on as before.": {
+    "Talk could not start: the voice service's credit is used up. Choose “This iPhone, free” in Settings › Voice › Calls with Dot to call without a voice service, or add credit in Google AI Studio and try again. Writing to Dot goes on as before.": {
       "comment": "Debug fixture: the Mac's words when the voice service has no credit left",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Konuşma başlayamadı: ses servisinin kredisi bitti. Google AI Studio'dan kredi ekleyip yeniden dene. Dot'a yazmak eskisi gibi çalışır."
+            "value": "Konuşma başlayamadı: ses servisinin kredisi bitti. Ses servisi olmadan aramak için Ayarlar › Ses › Dot ile aramalar bölümünde “Bu iPhone, ücretsiz” seçeneğini seç veya Google AI Studio'dan kredi ekleyip yeniden dene. Dot'a yazmak eskisi gibi çalışır."
           }
         }
       }

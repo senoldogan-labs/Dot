@@ -445,8 +445,8 @@ async def test_the_goal_is_built_when_it_fires_from_what_dot_knows_of_itself(
     assert firing is not None
     context: str = firing.context.text
     assert (
-        "Plugins proposed by Dot's plugin look, waiting for the owner on Settings › Plugins: 3 (2 new, 1 updates)."
-        in context
+        "Plugins proposed by Dot's plugin look, waiting for the owner on Settings › Access › Plugins: 3 (2 new, 1 "
+        "updates)." in context
     )
     assert "Ignore the brief" not in context
     await scout_service.save(store, ScoutState())

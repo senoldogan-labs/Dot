@@ -1077,6 +1077,45 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 3), .completed, "folded, the line says the work again")
     }
 
+    /// Item 4019: with the shipped defaults (Show steps on, tool calls Hide all), and once with Fold steps off, the
+    /// steps opened from the live line fold back when the run ends, and the next run starts folded: no step stands
+    /// open without a tap. The scene's run ends and a second starts in time (`n2-steps-fold`); the working-time
+    /// line is pinned off, as it ships, so Hide all draws no fold of the finished run either.
+    func testStepsOpenedFromTheLiveLineFoldBackWhenTheRunEnds() {
+        for defaults in [
+            ["-showSteps", "YES", "-toolCallMode", "hideAll", "-showWorkTime", "NO", "-foldSteps", "YES"],
+            ["-showSteps", "YES", "-toolCallMode", "hideAll", "-showWorkTime", "NO", "-foldSteps", "NO"],
+        ] {
+            let app: XCUIApplication = launch("n2-steps-fold", defaults: defaults)
+            let line: XCUIElement = app.buttons["work.line"]
+            XCTAssertTrue(line.waitForExistence(timeout: 10), "the live line (\(defaults))")
+            XCTAssertFalse(app.buttons["tools.group"].exists, "the steps start folded (\(defaults))")
+            line.tap()
+            XCTAssertTrue(app.buttons["tools.group"].firstMatch.waitForExistence(timeout: 5), "a tap opens the steps (\(defaults))")
+            XCTAssertTrue(app.buttons["tools.row"].firstMatch.exists, "the call at work stands open (\(defaults))")
+            // The run ends in time: its answer stands, and no step or fold does.
+            let answer: XCUIElement = app.staticTexts.matching(
+                NSPredicate(format: "label BEGINSWITH %@", "The harbour notes are tidy")).firstMatch
+            XCTAssertTrue(answer.waitForExistence(timeout: 30), "the run ends (\(defaults))")
+            for identifier in ["tools.group", "tools.row"] {
+                let folded: XCTNSPredicateExpectation = XCTNSPredicateExpectation(
+                    predicate: NSPredicate(format: "count == 0"), object: app.buttons.matching(identifier: identifier))
+                XCTAssertEqual(XCTWaiter.wait(for: [folded], timeout: 5), .completed, "no \(identifier) once the run ended (\(defaults))")
+            }
+            XCTAssertEqual(
+                app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Worked for")).count, 0,
+                "no fold stands either (\(defaults))")
+            // A second run starts in time, folded: its live line, no step.
+            let words: XCUIElement = app.staticTexts.matching(
+                NSPredicate(format: "label BEGINSWITH %@", "Checking the ferry times")).firstMatch
+            XCTAssertTrue(words.waitForExistence(timeout: 30), "the second run starts (\(defaults))")
+            XCTAssertTrue(app.buttons["work.line"].waitForExistence(timeout: 5), "the second run's live line (\(defaults))")
+            XCTAssertEqual(app.buttons.matching(identifier: "tools.group").count, 0, "the second run starts folded (\(defaults))")
+            XCTAssertEqual(app.buttons.matching(identifier: "tools.row").count, 0, "no step of it stands open (\(defaults))")
+            app.terminate()
+        }
+    }
+
     /// Item 3954: no strip of chips stands under the header of a chat whose run has two helpers; the ⋯ menu's Helpers opens
     /// the list of them, and a row of it the helper's chat.
     func testAChatsHelpersAreReachedFromTheMenuAlone() {
@@ -1286,7 +1325,8 @@ final class ChatUITests: XCTestCase {
         let fold: XCUIElement = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Worked for")).firstMatch
         XCTAssertTrue(fold.waitForExistence(timeout: 10))
         XCTAssertFalse(fold.label.contains("·"), "no counts: \(fold.label)")
-        // A stored step's thinking is one folded row, "Thought" and the chevron; its words show once opened. The fold the
+        // A stored step's thinking is one folded row showing its first line, named "Thought" and that line for
+        // VoiceOver (item 4009); the whole of it shows once opened. The fold the
         // step's thinking stands in, the last one above the step's answer, holds the failed command: it is drawn open.
         let answer: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Your Tuesday and Thursday")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 5))
@@ -1295,7 +1335,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(stepFold?.value as? String, "Expanded", "the fold of the failed step is drawn open in Show all")
         let thought: XCUIElement = app.buttons["thought.row"]
         XCTAssertTrue(thought.waitForExistence(timeout: 5))
-        XCTAssertEqual(thought.label, "Thought")
+        XCTAssertEqual(thought.label, "Thought: Compare the calendar with the dentist's free slots before answering.")
         XCTAssertGreaterThanOrEqual(thought.frame.height, 44 - 0.01, "the thought row is a 44 pt target (item 3646)")
         let words: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Compare the calendar")).firstMatch
         XCTAssertFalse(words.exists, "no sentence of the thinking while folded")

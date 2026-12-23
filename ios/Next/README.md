@@ -57,7 +57,7 @@ alone (`POST /api/phone/metrics`, sent when the app opens) and Settings › Main
 one folded line, its first words, that a tap opens. An opened call is one card (`Components/StepCard.swift`, item 3999): a
 command in colour, four lines until Show more, over its output. The pictures of steps stand in the chat, their steps
 drawn or not (`PictureStrip`, `keepingPictures`). The plan's sheet (`Components/PlanSheet.swift`: "2 of 6 done", where the
-run stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `planAtEnd`) and the
+run stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `PlanProgress`) and the
 Helpers sheet open from the ⋯ menu; the stream keeps
 no plan card (item 1880) and no row of a run's helpers nor a bot's "Message from" (item 2677: the Helpers sheet
 holds them), but one note, "Scout failed" or "Scout was stopped", for a bot's run that ended so (item
@@ -86,25 +86,24 @@ pauses) or on the Mac (`/api/voice/streams`), as Settings › Voice says (`Setti
 order of the microphones, `Data/VoiceRules.swift`). A call, Siri, the app leaving the screen or a microphone going away
 end a recording with what was heard.
 
-Wave N3 made Settings whole (`Settings/`): the reference's structure with Dot's pages. This Mac (status, address, the
+Wave N3 made Settings whole (`Settings/`): the reference's structure with Dot's pages. Devices (status, address, the
 daemon's proof that it holds this phone's key, `GET /api/proof`, which since item 2957 every request with the key waits
 for; the diagnosis hop by hop,
 iPhone network → Tailscale → the Mac → Dot → the key, with Copy diagnostics and a trace id; Tailscale on the Mac;
-Forget this phone's key), Notifications (the three kinds of `/api/phone/push-settings`), General (Dot's and the owner's
-names, the language, the clock, Queue or Steer, the confirmation of deleting a chat, dictation's language), Appearance
+Forget this phone's key), Notifications (the three kinds of `/api/phone/push-settings`), Profile (Dot's and the owner's names), General (the language, the clock, the confirmation of deleting a chat, dictation's language), Appearance
 (light, dark or system, the text size with a live preview, a font (System, Rounded, Serif or Monospaced) and a size in
 steps over the text size for the chat, the chat list and the details, as the web's Appearance has them for its answers and
 message box, its sidebar and its details panel, items 2778 and 2779; Terminal and Code and diffs with a preview, a size of their
 own and word break, the tool calls in chat, response streaming, the reading width), Chat (haptics, reactions'
 follow-ups), Unscheduled (read-only: Dot's list and the objectives, each saying whether you or Dot wrote it, item 2851), Saved (the pages you saved from a chat, pinned first, searched by title; a row opens the page with a picker of its revisions and Restore, which publishes an earlier one as the new current one and says so when the page changed meanwhile, its context menu pins or removes it, item 2871; a page shown in a chat has a Save bookmark beside its full-screen mark, item 2870), Scheduled tasks (next or last run, paused, failed; a
 switch on each row; edit when a task or research schedule runs, its agent, mode, model, reasoning level and time zone (item 3446); run now, delete; + makes a new one (item 1911), and History lists its runs,
-each opening its chat), Rules (saved rules and their recent use, draft and preview a rule that asks or leaves the step
+each opening its chat), Access › How Dot asks (the Rules page: saved rules and their recent use, draft and preview a rule that asks or leaves the step
 to you, the starting approval mode and the switch to turn free mode off), Memory (the runs' proposed rewrites with Use and Drop, search, a new note, every note to read, edit, pin or
-forget, and the Trash to restore from), Agents (`Agents/`: the list, whose rows open each bot's one profile, `App/BotProfile.swift`, and the rows its Advanced section adds for an agent),
+forget, and the Trash to restore from; under Access), Agents (`Agents/`: the list, whose rows open each bot's one profile, `App/BotProfile.swift`, and the rows its Advanced section adds for an agent),
 Health and version (health checks and restart), Usage,
-From other apps and Installed plugins (Revert and Remove ask first),
-Maintenance (Dot's and the provider programs' versions, Continue after restart, Diagnostics and Browser). Diagnostics
-reads masked logs and the Mac's process, storage and pause information. Browser manages Dot's window, browser and
+Skills and Access › Plugins (Revert and Remove ask first),
+Maintenance (Dot's and the provider programs' versions, Continue after restart, Diagnostics). Diagnostics
+reads masked logs and the Mac's process, storage and pause information. Access › Browser manages Dot's window, browser and
 profiles. Signing in to sites in those profiles and installing Dot updates are done on the Mac. Settings uses native
 pages; Connect apps is described below. Stop everything on Tasks, or the Mac, engages the emergency stop,
 and while it holds Tasks and Settings say so with Release the stop. A search with synonyms finds any page in English or

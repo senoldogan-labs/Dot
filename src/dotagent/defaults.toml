@@ -21,14 +21,14 @@
 #   headers = { Authorization = "Bearer ${DOCS_TOKEN}" }   # ${NAME} as above; headers are never logged
 #   oauth = false                       # true: sign in with your account (Settings › Connect apps › Authorize)
 # Plugins add their own servers (see [plugins]); their names become <plugin>-<server>. Servers added on
-# Customize › Connectors are kept in connected-servers.json in Dot's home, not here.
+# Settings › Connect apps are kept in connected-servers.json in Dot's home, not here.
 mcp = []
 
 [builtin_mcp]
 # The MCP servers that come with Dot (item 583), each started with the servers above unless its switch here is false;
-# Customize › Connectors has the same switches and writes them here. The table is not [mcp], which TOML cannot have
+# Settings › Connect apps has the same switches and writes them here. The table is not [mcp], which TOML cannot have
 # beside the [[mcp]] tables. A server of the same name from any other place (a [[mcp]] table, a plugin, another agent,
-# Customize › Connectors) replaces the built-in.
+# Settings › Connect apps) replaces the built-in.
 # web_research: the server web-research (the package dotagent-web-research), whose search is a rung of web_search
 # (DuckDuckGo, Yahoo, and Google when those refuse; [web] search_order, item 655) and whose tools mcp__web-research__
 # web_scrape, web_map, web_extract and web_crawl_* read the pages a run asks for and crawl in the background; while no list of sites is set ([browser]
@@ -743,7 +743,7 @@ robots = "report"
 page_max_chars = 20000
 
 [browser]
-# Whether runs are offered the browser tools at all (item 354); Settings › Browser switches it. An agent's own tools
+# Whether runs are offered the browser tools at all (item 354); Settings › Access › Browser switches it. An agent's own tools
 # can only narrow what is offered.
 enabled = true
 # "own": Dot starts a Chrome of its own on its own profile (sign in once with `dotx browser login`, or copy your sign-ins
@@ -761,30 +761,30 @@ channel = "chrome"
 headless = false
 # Whether Dot's Chrome comes to the front while a run works: false keeps the window where it is (the app that had the
 # focus gets it back when Chrome starts, and switching tabs does not raise the window); the run's page shows the page
-# under "Dot's computer" either way, and Take over always brings the tab to the front. Settings › Browser switches it.
+# under "Dot's computer" either way, and Take over always brings the tab to the front. Settings › Access › Browser switches it.
 raise_window = false
 # Whether you may use the page of a run you hold from the screen that shows it, a phone's too: your taps, scrolls and
 # keys go to the page while the run waits, and nothing of what you type is kept. It needs the daemon's token, like every
-# page of Dot, and works only for a run you took over. Settings › Browser switches it.
+# page of Dot, and works only for a run you took over. Settings › Access › Browser switches it.
 remote_input = true
 # A port of this Mac (127.0.0.1), from 1024 up, on which Dot's own Chrome also takes DevTools connections, so that a
 # run's scripts can drive it with the Chrome DevTools Protocol (Playwright's connect_over_cdp, Puppeteer); 0 for none.
 # Dot's Chrome does not start while another program holds the port. The port asks for no token: any program on this
-# Mac can drive Dot's Chrome through it while it runs. Settings › Browser sets it.
+# Mac can drive Dot's Chrome through it while it runs. Settings › Access › Browser sets it.
 debug_port = 0
 # The profile Dot's own Chrome works on (item 355): "default", "incognito" (it keeps nothing: emptied before Chrome starts
-# on it and after it closes) or the name of one added in Settings › Browser, whose folder is in browser-profiles.
+# on it and after it closes) or the name of one added in Settings › Access › Browser, whose folder is in browser-profiles.
 profile = "default"
-# The size of a page of Dot's own Chrome: the window's (fit_window = true) or the one below. Settings › Browser sets them
+# The size of a page of Dot's own Chrome: the window's (fit_window = true) or the one below. Settings › Access › Browser sets them
 # (item 354); Chrome starts again with the next call that needs it.
 fit_window = false
 viewport_width = 1280
 viewport_height = 860
 # The colour scheme pages are told to prefer: "system" (the Mac's), "light" or "dark", in Dot's own Chrome and in the tabs
-# Dot opens in your Chrome. Settings › Browser sets it (item 354).
+# Dot opens in your Chrome. Settings › Access › Browser sets it (item 354).
 appearance = "system"
 # How large Dot's own Chrome draws pages, in percent of their size: Chrome's default zoom, which ⌘+ and ⌘− still change
-# for one site. Settings › Browser sets it (item 358); Chrome starts again with the next call that needs it. Your Chrome
+# for one site. Settings › Access › Browser sets it (item 358); Chrome starts again with the next call that needs it. Your Chrome
 # keeps its own.
 zoom = 100
 navigation_timeout_s = 30.0
@@ -988,7 +988,7 @@ embed_enabled = true
 # serves at the same time held a start for 304 s.
 start_recall_s = 15.0
 # Every run starts with the standing notes (a note tagged "core" you wrote or pinned, newest first; a run's "core" note
-# stands once you pin it), the notes you wrote yourself in Settings › Memory or with `dotx memory` (the ones that fit
+# stands once you pin it), the notes you wrote yourself in Settings › Access › Memory or with `dotx memory` (the ones that fit
 # the goal first) and the agent's notes that fit the goal (by fit and score), in that order, as many as fit a budget of
 # tokens: inject_tokens. A note that does not fit is left to memory_search.
 inject_tokens = 1500
@@ -1133,7 +1133,7 @@ review_every_days = 7.0
 # folder of every plugin; list more directories here (each holds skill folders; ~ expands), such as "~/.claude/skills".
 dirs = []
 # find_help also lists the skills and MCP servers that the Mac's other agents (Claude Code, Claude Desktop, Cursor,
-# VS Code, Codex) set up, for a run to ask you to add one in Customize > Skills; false leaves them out.
+# VS Code, Codex) set up, for a run to ask you to add one in Settings › Skills; false leaves them out.
 elsewhere = true
 # The most skills a run's instructions list by name and description. When a run is offered more, they list those that
 # share the most words with its goal and say how many more there are, which find_help searches.

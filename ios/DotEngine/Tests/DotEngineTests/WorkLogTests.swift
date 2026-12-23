@@ -291,6 +291,31 @@ final class WorkLogTests: XCTestCase {
             transcript(of: done, pending: [], mode: .showAll, streaming: true, context: .none).contains { if case .ended = $0 { true } else { false } })
     }
 
+    func testEndRowsDistinguishOwnerWaitFailureAndStopBeforeAndAfterTheViewRefresh() {
+        let cases: [(String, String, String)] = [
+            ("failed", "Choose a date.", waitingEnd),
+            ("failed", "", "failed"),
+            ("cancelled", "Choose a date.", "cancelled"),
+        ]
+        for (terminal, needs, expected) in cases {
+            let finished = event(10, "run_finished", ["status": .string(terminal), "result": .string("The report."),
+                                                     "needs": .string(needs)])
+            for snapshot in ["running", terminal] {
+                let projection = chat([run("run_a", status: snapshot)], [finished])
+                for items in [
+                    transcript(of: projection, pending: [], mode: .showAll, streaming: true, context: .none),
+                    conversation(of: projection, pending: [], streaming: true, context: .none),
+                ] {
+                    let endStatuses: [String] = items.compactMap { item in
+                        if case .ended("e:run_a", let status, _) = item { return status }
+                        return nil
+                    }
+                    XCTAssertEqual(endStatuses, [expected], "snapshot \(snapshot), terminal \(terminal), needs \(needs)")
+                }
+            }
+        }
+    }
+
     func testAUsageLimitIsItsOwnCardAndAFailureSaysItsCauseInOneLine() {
         let limited: ChatProjection = chat(
             [run("run_a", status: "failed")],
@@ -485,6 +510,43 @@ final class WorkLogTests: XCTestCase {
         XCTAssertEqual(after([told(1, true), .event(event(5, "work_words", ["text": .string("Testler")]))]), .preparing)
         XCTAssertEqual(after([told(1, true), .resync]), .typing, "its end may be in the gap")
         XCTAssertEqual(after([told(1, true), .defect(id: 5, kind: nil)]), .typing, "it may have been its end")
+    }
+
+    /// What a command at work printed so far (item 4021) stands on its own row, the newest in place of the one before,
+    /// until its result brings the whole; it is not kept over a lost connection, a gap or the run's end.
+    func testWhatACommandPrintsStandsOnItsRowUntilItsResult() throws {
+        func told(_ call: String, _ text: String) -> StreamFrame {
+            .live(event(0, "tool_output", ["call_id": .string(call), "text": .string(text)]))
+        }
+        func began(_ id: Int, _ call: String) -> EventRecord {
+            event(id, "tool_call", ["call_id": .string(call), "tool": .string("shell"), "args": .object(["command": .string("make")])])
+        }
+        func after(_ frames: [StreamFrame]) -> ChatProjection {
+            var held: ChatProjection = chat([run("run_a", status: "running")], [event(1, "run_started", [:]), began(2, "c1"), began(3, "c2")])
+            for frame in frames { held = ChatReducer.frame(held, frame, connection: held.marks.connection).0 }
+            return held
+        }
+        func rows(_ held: ChatProjection, memo: TranscriptMemo = TranscriptMemo()) -> [ToolEntry] {
+            transcript(of: held, pending: [], mode: .showAll, streaming: false, context: .none, memo: memo)
+                .compactMap { if case .tool(let entry) = $0 { entry } else { nil } }
+        }
+        let memo: TranscriptMemo = TranscriptMemo()
+        XCTAssertEqual(rows(after([]), memo: memo).map(\.printed), ["", ""])
+        XCTAssertEqual(rows(after([told("c2", "one")]), memo: memo).map(\.printed), ["", "one"], "its row is built again")
+        XCTAssertEqual(rows(after([told("c2", "one"), told("c2", "one\ntwo")]), memo: memo).map(\.printed), ["", "one\ntwo"])
+        XCTAssertEqual(rows(after([told("c9", "of no row")])).map(\.printed), ["", ""])
+
+        let result: StreamFrame = .event(event(4, "tool_result", ["call_id": .string("c2"), "ok": .bool(true), "text": .string("all of it")]))
+        let ended: ChatProjection = after([told("c1", "still"), told("c2", "one"), result])
+        XCTAssertEqual(rows(ended).map(\.printed), ["still", ""])
+        XCTAssertEqual(rows(ended).map(\.output), ["", "all of it"])
+        XCTAssertEqual(ended.printing, ["run_a": ["c1": "still"]])
+
+        XCTAssertEqual(after([told("c1", "one"), .event(event(4, "run_finished", ["status": .string("stopped")]))]).printing, [:])
+        XCTAssertEqual(after([told("c1", "one"), .resync]).printing, [:])
+        let live: ChatProjection = after([told("c1", "one")])
+        XCTAssertEqual(ChatReducer.broke(live, connection: live.marks.connection).printing, [:])
+        XCTAssertEqual(try JSONDecoder().decode(ChatProjection.self, from: JSONEncoder().encode(live)).printing, [:], "never cached")
     }
 
     func testModelWaitComesFromTheLastEventOfThisRunAndSurvivesReopening() throws {
@@ -901,25 +963,6 @@ final class WorkLogTests: XCTestCase {
         XCTAssertEqual(named?.title, "List the folder")
         XCTAssertEqual(entry(asked(["command": .string("ls"), "description": .string("List files")]))?.title, "List files", "a coding agent's word for it")
         XCTAssertEqual(callTitle(.object(["title": .string("A page"), "path": .string("/a")])), "", "only a command has one")
-    }
-
-    // MARK: The plan once its run ended (the owner's report of 2026-11-28)
-
-    func testAFailedOrStoppedRunsPlanShowsItsStepFailedOrStopped() {
-        let steps: [PlanStep] = [
-            PlanStep(text: "Read the CV", status: "done"), PlanStep(text: "Search LinkedIn", status: "in_progress"),
-            PlanStep(text: "Write the letters", status: "pending"),
-        ]
-        XCTAssertEqual(PlanEnd(runStatus: "failed"), .failed)
-        XCTAssertEqual(PlanEnd(runStatus: "cancelled"), .stopped)
-        XCTAssertEqual(PlanEnd(runStatus: "running"), .working)
-        XCTAssertEqual(PlanEnd(runStatus: nil), .working)
-        XCTAssertEqual(planAtEnd(steps, end: .failed).map(\.status), ["done", "failed", "pending"])
-        XCTAssertEqual(planAtEnd(steps, end: .stopped).map(\.status), ["done", "stopped", "pending"])
-        XCTAssertEqual(planAtEnd(steps, end: .working), steps, "at work the step stays in progress")
-        XCTAssertEqual(planCurrentStep(planAtEnd(steps, end: .failed)), 2)
-        XCTAssertEqual(planCurrentStep([PlanStep(text: "a", status: "done"), PlanStep(text: "b", status: "pending")]), 2)
-        XCTAssertNil(planCurrentStep([PlanStep(text: "a", status: "done"), PlanStep(text: "b", status: "skipped")]))
     }
 
     // MARK: What the wait at work was asked, for the waiting line (item 3559)

@@ -1,4 +1,5 @@
-"""What Settings › System › Open source licences shows (item 371), read from what is really there: the Python packages
+"""What Settings › Maintenance › Open source licences shows (item 371), read from what is really there: the Python
+packages
 installed beside the daemon with the licence their metadata names, the notices that come with Dot's own files
 (fonts, icons, and the code taken from other projects, whose copyright the MIT licence asks Dot to keep), and the tools
 Dot uses when they are on this Mac, found or not."""

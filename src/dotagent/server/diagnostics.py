@@ -1,4 +1,5 @@
-"""What Settings › System › Diagnostics shows (item 370), read when the page asks: the daemon's process and those it
+"""What Settings › Maintenance › Diagnostics shows (item 370), read when the page asks: the daemon's process and those
+it
 started, with what each takes of the CPU and of memory; the room Dot's own folders take on disk; and the logs, the last
 lines of one. A process is named by its executable alone, as its arguments may carry a key, and a log's lines go out
 with every secret Dot holds masked, word for word, and the forms of the others: a log may be the raw output of an MCP

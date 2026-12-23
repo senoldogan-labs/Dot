@@ -26,7 +26,8 @@ log = get_logger(__name__)
 CHAT_KEY: str = "health.chat"
 REPORT_AT_KEY: str = "health.report_at"
 CHAT_TITLE: str = "Dot'un sağlığı"
-# Where a tell goes when its line could not be kept (a run is at work in the chat): Settings › Diagnostics.
+# Where a tell goes when its line could not be kept (a run is at work in the chat): Settings › Maintenance ›
+# Diagnostics.
 DIAGNOSTICS_ROUTE: str = "#/settings/diagnostics"
 WINDOW_S: float = 86_400.0
 
@@ -76,7 +77,8 @@ async def chat_of_health(runtime: Runtime) -> str:
 
 async def keep_and_tell(runtime: Runtime, manager: RunManager, title: str, text: str, headline: str) -> None:
     """Keep ``text`` as a line of the health chat and tell the owner ``headline``, which opens it. A line that cannot
-    be kept now (a run is at work in that chat) is logged, and the tell opens Settings › Diagnostics instead."""
+    be kept now (a run is at work in that chat) is logged, and the tell opens Settings › Maintenance › Diagnostics
+    instead."""
     route: str = DIAGNOSTICS_ROUTE
     try:
         line = await manager.keep_notice(await chat_of_health(runtime), title, text)

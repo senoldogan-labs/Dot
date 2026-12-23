@@ -63,7 +63,7 @@ def assistant_router(ctx: ServerContext) -> APIRouter:
     async def first_steps() -> FirstStepsView:
         """Which of the first steps of a Dot that started with an empty store are done (item 811): the owner gave their
         name, the vault holds an item, iMessage has a number or address paired, a phone is paired, an app is connected
-        (a server of the Connectors page) and there is a chat."""
+        (a server of Connect apps) and there is a chat."""
         first: float | None = await ctx.runtime.store.first_run_at()
         counts: dict[str, int] = await ctx.runtime.store.vault_counts()
         chats: list[ThreadSummary] = await ctx.runtime.store.list_thread_summaries(1)
@@ -82,7 +82,7 @@ def assistant_router(ctx: ServerContext) -> APIRouter:
 
 
 def _apps_connected() -> bool:
-    """Whether the Connectors page has a server of its own connected; a record that cannot be read is none. Blocking."""
+    """Whether Connect apps has a server of its own connected; a record that cannot be read is none. Blocking."""
     try:
         return bool(read_connected(connected_servers_path()).servers)
     except DotError as error:

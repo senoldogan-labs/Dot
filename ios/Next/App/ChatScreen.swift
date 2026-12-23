@@ -109,6 +109,29 @@ func keepsEndOverGrownInset(before: HeightFacts, now: HeightFacts, pinned: Bool,
     pinned && !ownerScrolls && before.inset > 0 && now.inset > before.inset
 }
 
+/// The row that stays in sight when "Show steps" goes off in This chat while the owner reads a long chat (item 4009):
+/// the step rows leave in one frame and the scroll keeps its offset, so without an anchor the reader lands rows later
+/// than the ones they were reading. The anchor is the topmost row in sight that the conversation still draws; a screen
+/// of steps alone keeps the next such row below them, or the last above them at the chat's end. `visible` is what the
+/// scroll last said was in sight, `drawn` the blocks drawn then in their order, `surviving` the blocks the conversation
+/// draws. Pure.
+func anchorWhenStepsGo(visible: [String], drawn: [String], surviving: Set<String>) -> String? {
+    let seen: Set<String> = Set(visible)
+    if let anchor = drawn.first(where: { seen.contains($0) && surviving.contains($0) }) { return anchor }
+    guard let last = drawn.lastIndex(where: { seen.contains($0) }) else { return nil }
+    return drawn[last...].first(where: { surviving.contains($0) }) ?? drawn[..<last].last(where: { surviving.contains($0) })
+}
+
+/// Where the owner reads while the steps show (item 4009): the chat, the blocks drawn and the ones in sight, kept by
+/// reference so that a scroll writing them draws nothing again (item 1932). Only written while the steps show, so the
+/// frame that takes the step rows away still reads the place as it was with them.
+@MainActor
+final class ReadingPlace {
+    var thread: String?
+    var drawn: [String] = []
+    var visible: [String] = []
+}
+
 /// What stands at a chat's end: its last row, and the line under it that says a run starts or works. The chat follows
 /// a change of it, never a change of its height (item 1932).
 struct ChatEnd: Equatable {
@@ -219,6 +242,8 @@ struct ChatScreen: View {
     /// The cards that stood open before the owner, each once it was the one shown: a typed yes may answer them (item 3620).
     @State private var seenAsks: Set<String> = []
     @State private var position: ScrollPosition = ScrollPosition()
+    /// Where the owner reads while the steps show, for "Show steps" going off under them (item 4009).
+    @State private var readingPlace: ReadingPlace = ReadingPlace()
     /// The transcript follows new words (the owner is at its end, or went back to it).
     @State private var pinned: Bool = true
     /// Whether a sheet or the call screen stands over the chat.
@@ -567,6 +592,11 @@ struct ChatScreen: View {
             .onChange(of: talk.isOn) { _, on in
                 mascot.apply(mascotFeed, now: Date(), covered: on || !showsMascot)
             }
+            // Show Dot in chats switched off or on changes no feed field either, so the cover itself is fed
+            // too: a reaction playing when it goes off expires under it, not again when it returns.
+            .onChange(of: showsMascot) { _, shows in
+                mascot.apply(mascotFeed, now: Date(), covered: talk.isOn || !shows)
+            }
             // Set before a question comes, since an open dock takes the box and its keyboard away as it appears.
             .onChange(of: composer.isWriting) { _, writing in if dock.isEmpty { dockFolded = writing } }
             .onChange(of: dock.isEmpty) { _, answered in if answered { dockFolded = composer.isWriting } }
@@ -670,7 +700,9 @@ struct ChatScreen: View {
             .onChange(of: quoted) { _, _ in keepExtras() }
             .onChange(of: attachments) { _, _ in keepExtras() }
             .onChange(of: dock) { _, entries in shownAsks = entries }
-            .modifier(StepsFold(run: activeRun?.id, showsSteps: showsSteps, stepsShown: $stepsShown, stopping: $stopping))
+            .modifier(StepsFold(
+                run: activeRun?.id, showsSteps: showsSteps, stepsShown: $stepsShown, stopping: $stopping,
+                stepsTurnedOff: { keepReadingPlace() }))
             .onChange(of: items.count) { _, _ in LatencyProbe.saw(items: items, model: model) }
             .modifier(ComposerLists(thread: thread, lastRun: ownRuns.last?.id, changedFiles: $changedFiles, aside: $aside))
             .task { await LatencyProbe.run(thread: thread, model: model) }
@@ -707,7 +739,7 @@ struct ChatScreen: View {
                     : String(localized: "Can't reach your Mac", comment: "Empty chat when offline with nothing saved"),
                 systemImage: "wifi.slash",
                 detail: model.transport == .keyRefused
-                    ? String(localized: "Pair this phone again in Settings.", comment: "Empty chat when the key was refused")
+                    ? String(localized: "Pair this phone again in Settings › Devices.", comment: "Empty chat when the key was refused")
                     : String(localized: "No saved copy. This chat will load when your Mac reconnects.", comment: "Empty chat when offline with nothing saved"),
                 actionTitle: nil, action: {})
         }
@@ -722,6 +754,12 @@ struct ChatScreen: View {
         let items: [TranscriptItem] = drawn.items
         // The transcript is drawn only when no placeholder stands in for it, so `placeholder` is false here.
         let clearance: CGFloat = headerClearance(work, hero: mascotHero(items: items, placeholder: false))
+        // The place as it stands with the steps shown (item 4009); the conversation's own drawing leaves it alone, so
+        // `keepReadingPlace` reads the blocks as they were when the switch went off.
+        if showsSteps {
+            readingPlace.thread = thread
+            readingPlace.drawn = (finding == nil ? window : .all).drawn(drawn.blocks).map(\.id)
+        }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.m) {
                 if chat?.freshness == .deleted {
@@ -833,6 +871,8 @@ struct ChatScreen: View {
                 }
                 ChatDrafts(thread: thread)
             }
+            // The blocks are the scroll's targets, so which of them are in sight can be read (item 4009).
+            .scrollTargetLayout()
             .frame(maxWidth: proseWidth)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, Space.gutter)
@@ -880,6 +920,12 @@ struct ChatScreen: View {
         .defaultScrollAnchor(.top, for: .alignment)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($position)
+        // Which blocks are in sight, for "Show steps" going off under the reader (item 4009): written to the place by
+        // reference, never to state, so a scroll draws the screen no more than it did (item 1932). A sliver counts:
+        // the topmost row in sight is often cut by the header.
+        .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
+            if showsSteps { readingPlace.visible = ids }
+        }
         // A row opened or closed by the owner stays where it is: the follow stops (see `transcriptPinned`).
         .environment(\.transcriptPinned, $pinned)
         .environment(\.waitingRun, activeRun?.id)
@@ -1009,6 +1055,30 @@ struct ChatScreen: View {
             do { try await Task.sleep(for: .milliseconds(2400)) } catch { return }
             guard findGlow == id else { return }
             withAnimation(motionAnimation(.exit, reduceMotion: reduceMotion)) { findGlow = nil }
+        }
+    }
+
+    /// "Show steps" went off in This chat (item 4009): the conversation's blocks stand where the steps' did, and the
+    /// scroll kept its offset over content that shrank above the reader, so the row they were reading is put back at
+    /// the top of the transcript (`anchorWhenStepsGo`). A chat following its end is left to the follow, which keeps
+    /// the end; a find in progress keeps its own place. The window follows too: its first block may be a stretch of
+    /// steps the conversation does not draw, and a window from a block no longer drawn falls back to the newest blocks
+    /// (`TranscriptWindow.drawn`), away from the reader altogether, so it starts again at the first block drawn before
+    /// that the conversation keeps.
+    private func keepReadingPlace() {
+        guard !pinned, finding == nil, readingPlace.thread == thread else { return }
+        let blocks: [TranscriptBlock] = built.blocks
+        let surviving: Set<String> = Set(blocks.map(\.id))
+        guard let anchor = anchorWhenStepsGo(visible: readingPlace.visible, drawn: readingPlace.drawn, surviving: surviving) else { return }
+        if case .from(let start) = window, !surviving.contains(start) {
+            window = .from(readingPlace.drawn.first(where: { surviving.contains($0) }) ?? anchor)
+        } else if !window.drawn(blocks).contains(where: { $0.id == anchor }) {
+            window = .from(anchor)
+        }
+        Task {
+            // Once the conversation's rows are in the stack, as `showEarlier` waits for the older ones.
+            try? await Task.sleep(for: .milliseconds(16))
+            position.scrollTo(id: anchor, anchor: .top)
         }
     }
 
@@ -1754,7 +1824,7 @@ struct ChatScreen: View {
     /// The sheets the ⋯ menu opens, the same in every kind of chat (item 3909).
     private var headerPanels: HeaderPanels {
         HeaderPanels(
-            plan: newestPlan(built.items).map { PlanProgress(steps: $0) },
+            plan: newestPlan.map { PlanProgress(steps: $0.steps, runState: $0.state) },
             helpers: newestRunHelpers.isEmpty
                 ? nil : PlanProgress(done: newestRunHelpers.filter { !helperState($0.status).isLive }.count, total: newestRunHelpers.count),
             openPlan: { panel = .plan }, openHelpers: { panel = .agents }, openGallery: { panel = .gallery }, openFiles: { panel = .inspector })
@@ -1845,11 +1915,14 @@ struct ChatScreen: View {
         }
     }
 
-    /// The plan of the chat's newest run, live as its steps are done; `nil` when that run keeps none. Zen filters the
-    /// plan out of its transcript, and the ⋯ menu is its only place, so it is read from a transcript of every row.
-    private func newestPlan(_ items: [TranscriptItem]) -> [PlanStep]? {
-        guard let run = ownRuns.last else { return nil }
-        return plan(of: run.id, in: mode == .zen ? transcript(in: .showAll) : items)
+    /// The plan of the chat's newest run. Zen hides plan rows in the transcript, not the existing ⋯ disclosure.
+    /// No plan means no count or stage; what was last known to be working need not still be at work.
+    private var newestPlan: (steps: [PlanStep], state: PlanRunState)? {
+        guard let run = ownRuns.last,
+              let steps = plan(of: run.id, in: mode == .zen ? transcript(in: .showAll) : built.items),
+              !steps.isEmpty else { return nil }
+        return (steps, PlanRunState(status: run.status, reason: run.endReason, live: chat?.freshness == .live,
+                                    finished: chat?.runs[run.id]?.finishedEvent, parentRunId: run.parentRunId))
     }
 
     /// What the Chats button counts (items 2722 and 3596): how many of the owner's other chats work, wait on the owner
@@ -1876,8 +1949,8 @@ struct ChatScreen: View {
             })
         case .plan:
             // The plan as its run left it: a step in progress when the run failed or was stopped says so.
-            let end: PlanEnd = PlanEnd(runStatus: ownRuns.last?.status)
-            PlanSheet(steps: planAtEnd(newestPlan(built.items) ?? [], end: end), end: end)
+            let seen = newestPlan
+            PlanSheet(steps: seen?.steps ?? [], runState: seen?.state ?? .unknown)
                 .fittedInspectorSheet(title: String(localized: "Plan", comment: "Inspector section: the run's plan"), close: { self.panel = nil })
         case .agents:
             LiveAgentsSheet(thread: thread, members: botChat?.team != nil, close: { self.panel = nil })
@@ -2090,13 +2163,15 @@ private struct EndHoldFollow: ViewModifier {
 }
 
 /// When the steps opened from the live line fold back by themselves (item 3999): as another run begins or none works, and
-/// as "Show steps" is switched off in This chat, which says it at once over a tap on the line made before. A modifier of
-/// its own, since one more step in the chat's chain takes the compiler longer than it allows itself.
+/// as "Show steps" is switched off in This chat, which says it at once over a tap on the line made before, and keeps the
+/// reader's row in sight as the step rows go (item 4009, `keepReadingPlace`). A modifier of its own, since one more step
+/// in the chat's chain takes the compiler longer than it allows itself.
 private struct StepsFold: ViewModifier {
     let run: String?
     let showsSteps: Bool
     @Binding var stepsShown: Bool
     @Binding var stopping: Bool
+    let stepsTurnedOff: () -> Void
 
     func body(content: Content) -> some View {
         content
@@ -2104,7 +2179,12 @@ private struct StepsFold: ViewModifier {
                 stopping = false
                 stepsShown = false
             }
-            .onChange(of: showsSteps) { _, shows in if !shows { stepsShown = false } }
+            .onChange(of: showsSteps) { _, shows in
+                if !shows {
+                    stepsShown = false
+                    stepsTurnedOff()
+                }
+            }
     }
 }
 

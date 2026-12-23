@@ -1,7 +1,7 @@
 import DotEngine
 import SwiftUI
 
-// Settings › System › Maintenance (item 1790, the owner's T3 reference).
+// Settings › Maintenance (item 1790, the owner's T3 reference).
 
 func programSupportWords(_ support: String) -> String {
     switch support {
@@ -145,7 +145,7 @@ func maintenanceVisibleRows(_ rows: [MaintenanceUpdateRow], developerMode: Bool)
     }
 }
 
-/// Settings › System › Maintenance: versions, updater check, pinned packages, Mac-only install note, and `[agent] resume`.
+/// Settings › Maintenance: versions, updater check, pinned packages, Mac-only install note, and `[agent] resume`.
 struct MaintenancePage: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale

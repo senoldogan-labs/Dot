@@ -47,7 +47,7 @@ def _unchecked(port: int, error: OSError) -> BrowserError:
     """The error of a DevTools port this Mac did not let Dot check, with the system's reason."""
     return BrowserError(
         f"port {port} of this Mac could not be checked for DevTools connections: {error.strerror or error}; "
-        "choose another port in Settings › Browser, or 0 for none",
+        "choose another port in Settings › Access › Browser, or 0 for none",
         {"debug_port": port, "errno": error.errno, "error": str(error)},
     )
 
@@ -56,7 +56,7 @@ def port_taken(port: int) -> BrowserError:
     """The error of a DevTools port another program holds."""
     return BrowserError(
         f"port {port} of this Mac is taken by another program, so Dot's Chrome cannot take DevTools connections there; "
-        "choose another port in Settings › Browser, or 0 for none",
+        "choose another port in Settings › Access › Browser, or 0 for none",
         {"debug_port": port},
     )
 

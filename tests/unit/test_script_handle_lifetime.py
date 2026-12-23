@@ -107,3 +107,16 @@ async def test_a_value_read_is_kept_when_only_the_release_is_late() -> None:
     handle.dispose.side_effect = release
     assert await run_script(cast(Page, page), "", 0, (), lambda: None) == ("value", "42", False)
     assert released == [True]
+
+
+async def test_a_value_read_is_kept_when_the_release_never_ends() -> None:
+    """Item 4009: the release's own bound ends it, and the value already read stands."""
+    page, handle = _page_and_handle()
+
+    async def wait(*args: object) -> None:
+        await asyncio.Future[None]()
+
+    handle.dispose.side_effect = wait
+    async with asyncio.timeout(2):
+        assert await run_script(cast(Page, page), "", 1, (), lambda: None) == ("value", "42", False)
+    handle.dispose.assert_awaited_once_with()

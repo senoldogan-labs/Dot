@@ -22,6 +22,34 @@ final class OwnerWaitEndTests: XCTestCase {
         XCTAssertEqual(endOffer(offer, status: "failed"), offer)
     }
 
+    func testTheOwnerWaitRuleKeepsTerminalAndHelperBoundaries() {
+        func finish(_ data: [String: JSONValue]) -> EventRecord {
+            EventRecord(id: 2, runId: "run_a", ts: 2, kind: "run_finished", data: data)
+        }
+        let needs = finish(["status": .string("failed"), "needs": .string("Choose a date.")])
+        XCTAssertTrue(endedWaitingOnOwner(status: "running", endReason: nil, parentRunId: nil, finished: needs))
+        XCTAssertTrue(endedWaitingOnOwner(status: "failed", endReason: nil, parentRunId: nil, finished: needs))
+        XCTAssertFalse(endedWaitingOnOwner(status: "cancelled", endReason: nil, parentRunId: nil, finished: needs))
+        let stopped = finish(["status": .string("cancelled"), "needs": .string("Choose a date.")])
+        XCTAssertFalse(endedWaitingOnOwner(status: "running", endReason: nil, parentRunId: nil, finished: stopped))
+        XCTAssertFalse(endedWaitingOnOwner(status: "cancelled", endReason: nil, parentRunId: nil, finished: stopped))
+        let failure = finish(["status": .string("failed")])
+        XCTAssertFalse(endedWaitingOnOwner(status: "running", endReason: nil, parentRunId: nil, finished: failure))
+        XCTAssertFalse(endedWaitingOnOwner(status: "failed", endReason: nil, parentRunId: "parent", finished: needs))
+        let blank = finish(["status": .string("failed"), "needs": .string("  \n")])
+        XCTAssertFalse(endedWaitingOnOwner(status: "failed", endReason: nil, parentRunId: nil, finished: blank))
+        let limit = finish(["status": .string("failed"), "needs": .string("Choose a date."),
+                            "error": .object(["kind": .string("plan_limit")])])
+        XCTAssertFalse(endedWaitingOnOwner(status: "failed", endReason: nil, parentRunId: nil, finished: limit))
+        let trouble = finish(["status": .string("failed"), "end_reason": .string("goal_check_unavailable"), "needs": .string("Choose a date.")])
+        XCTAssertTrue(endedWaitingOnOwner(status: "failed", endReason: nil, parentRunId: nil, finished: trouble))
+        let explicit = finish(["status": .string("done"), "end_reason": .string("owner_wait")])
+        XCTAssertTrue(endedWaitingOnOwner(status: "running", endReason: nil, parentRunId: nil, finished: explicit))
+        XCTAssertTrue(endedWaitingOnOwner(status: "done", endReason: "owner_wait", parentRunId: nil, finished: nil))
+        XCTAssertFalse(endedWaitingOnOwner(status: "done", endReason: "owner_wait", parentRunId: "parent", finished: nil))
+        XCTAssertFalse(endedWaitingOnOwner(status: "cancelled", endReason: "owner_wait", parentRunId: nil, finished: nil))
+    }
+
     func testTheTranscriptShowsTheAnswerWithoutTheNoteAndEndsWaiting() {
         var chat: ChatProjection = ChatProjection(threadId: "thr_1")
         let run: RunRecord = RunRecord(

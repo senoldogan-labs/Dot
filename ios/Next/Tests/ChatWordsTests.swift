@@ -8,6 +8,89 @@ final class ChatWordsTests: XCTestCase {
     private let turkish: Locale = Locale(identifier: "tr")
     private let english: Locale = Locale(identifier: "en")
 
+    func testPlanSummaryOnlyLocatesOneExplicitlyWorkingStep() {
+        func summary(_ state: PlanRunState, _ marks: [String]) -> PlanProgress {
+            PlanProgress(steps: marks.map { PlanStep(text: "Fixture", status: $0) }, runState: state)
+        }
+        let live = summary(.running, ["failed", "in_progress", "pending", "done"])
+        XCTAssertEqual(live.done, 1)
+        XCTAssertEqual(live.total, 4)
+        XCTAssertEqual(live.activeStep, 2)
+        XCTAssertEqual(live.stateWords, String(localized: "Working on step \(2)"))
+        XCTAssertEqual(live.detail, "\(live.countWords)\n\(live.stateWords ?? "")")
+        for marks in [["pending"], ["failed"], ["failed", "pending"], ["in_progress", "in_progress"], ["done", "skipped"]] {
+            let undecided = summary(.running, marks)
+            XCTAssertNil(undecided.stateWords)
+            XCTAssertEqual(undecided.detail, undecided.countWords)
+        }
+        XCTAssertEqual(summary(.failed, ["done", "pending"]).stateWords, String(localized: "The task failed"))
+        XCTAssertEqual(summary(.failed, ["done", "in_progress"]).stateWords, String(localized: "Failed at step \(2)"))
+        XCTAssertEqual(summary(.cancelled, ["in_progress"]).stateWords, String(localized: "Stopped at step \(1)"))
+        XCTAssertEqual(summary(.cancelled, ["failed", "pending"]).stateWords, String(localized: "Stopped"))
+        XCTAssertNil(summary(.queued, []).stateWords)
+        XCTAssertNil(summary(.failed, []).stateWords)
+    }
+
+    func testPlanRowsDoNotAnnounceAStaleWorkingStepOrPromoteItToDone() {
+        let step = PlanStep(text: "A", status: "in_progress")
+        let done = PlanStep(text: "B", status: "done")
+        for state: PlanRunState in [.done, .queued, .blocked, .ending, .partial, .unverified, .waiting, .unknown] {
+            let progress = PlanProgress(steps: [done, step], runState: state)
+            XCTAssertEqual(progress.done, 1)
+            XCTAssertEqual(progress.total, 2)
+            XCTAssertEqual(progress.mark(for: done, at: 1), "done")
+            XCTAssertNil(progress.mark(for: step, at: 2), "Stale live mark for \(state)")
+            if state == .unknown { XCTAssertNil(progress.stateWords) }
+        }
+        let settled: [(PlanRunState, String)] = [(.failed, "failed"), (.cancelled, "stopped"), (.running, "in_progress")]
+        for (state, mark) in settled {
+            XCTAssertEqual(PlanProgress(steps: [step], runState: state).mark(for: step, at: 1), mark)
+            XCTAssertNil(PlanProgress(steps: [step, step], runState: state).mark(for: step, at: 1))
+        }
+    }
+
+    func testPlanEndWinsOverAStaleRunOrStepWithoutExposingAnUnconfirmedOutcome() {
+        let empty = RunTimeline()
+        let event = EventRecord(id: 1, runId: "r", ts: 1, kind: "run_finished",
+                                data: ["status": .string("failed"), "end_reason": .string("partial")])
+        let stray = EventRecord(id: 2, runId: "r", ts: 2, kind: "fixture", data: [:])
+        let ended = empty.adding(stray)?.adding(event)
+        XCTAssertNil(empty.finishedEvent)
+        XCTAssertEqual(ended?.finishedEvent, event)
+        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: true, finished: ended?.finishedEvent, parentRunId: nil), .partial)
+        XCTAssertEqual(PlanRunState(status: "cancelled", reason: nil, live: false, finished: event, parentRunId: nil), .cancelled)
+        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: false, finished: nil, parentRunId: nil), .unknown)
+        XCTAssertEqual(PlanRunState(status: "future", reason: nil, live: true, finished: nil, parentRunId: nil), .unknown)
+        let reasons: [(String, PlanRunState)] = [("unverified", .unverified), ("partial", .partial), ("goal_check_unavailable", .done), ("other", .failed), ("owner_wait", .waiting)]
+        for (reason, state) in reasons {
+            XCTAssertEqual(PlanRunState(status: "failed", reason: reason, live: false, finished: nil, parentRunId: nil), state)
+        }
+        let waiting = EventRecord(id: 3, runId: "r", ts: 3, kind: "run_finished", data: ["status": .string("done"), "waiting": .bool(true)])
+        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: true, finished: waiting, parentRunId: nil), .waiting)
+        let blank = EventRecord(id: 4, runId: "r", ts: 4, kind: "run_finished", data: ["waiting": .bool(true)])
+        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: true, finished: blank, parentRunId: nil), .unknown)
+    }
+
+    func testPlanAndEndAgreeWhenTheFailureNeedsTheOwner() {
+        let needed = EventRecord(id: 1, runId: "r", ts: 1, kind: "run_finished",
+                                 data: ["status": .string("failed"), "needs": .string("Choose a date.")])
+        for state: String in ["running", "failed"] {
+            XCTAssertEqual(PlanRunState(status: state, reason: nil, live: true, finished: needed, parentRunId: nil), .waiting)
+        }
+        XCTAssertEqual(PlanRunState(status: "failed", reason: nil, live: false, finished: needed, parentRunId: nil), .waiting)
+        XCTAssertEqual(PlanRunState(status: "cancelled", reason: nil, live: true, finished: needed, parentRunId: nil), .cancelled)
+        let stopped = EventRecord(id: 3, runId: "r", ts: 3, kind: "run_finished",
+                                  data: ["status": .string("cancelled"), "needs": .string("Choose a date.")])
+        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: true, finished: stopped, parentRunId: nil), .cancelled)
+        let ordinary = EventRecord(id: 4, runId: "r", ts: 4, kind: "run_finished", data: ["status": .string("failed")])
+        XCTAssertEqual(PlanRunState(status: "running", reason: nil, live: true, finished: ordinary, parentRunId: nil), .failed)
+        XCTAssertEqual(PlanRunState(status: "failed", reason: nil, live: true, finished: needed, parentRunId: "parent"), .failed)
+        let limit = EventRecord(id: 2, runId: "r", ts: 2, kind: "run_finished",
+                                data: ["status": .string("failed"), "needs": .string("Choose a date."),
+                                       "error": .object(["kind": .string("plan_limit")])])
+        XCTAssertEqual(PlanRunState(status: "failed", reason: nil, live: true, finished: limit, parentRunId: nil), .failed)
+    }
+
     /// The folded line of a helper's report (item 2899): the bot's name when a bot's reply is the report, else "A helper";
     /// never the note's words to the model.
     func testAHelperReportsLineNamesTheBotThatWroteIt() {
@@ -244,6 +327,12 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(thoughtPreview("\n**The price** is pale.\nI'll darken it.", live: false), "The price is pale.")
         XCTAssertEqual(thoughtPreview("First line.\nSecond line.\nThe thi", live: true), "Second line.", "the newest whole line")
         XCTAssertNil(thoughtPreview("Half a li", live: true))
+        // Item 4009: read from the end it needs; the answers are the ones the whole-text read gave.
+        XCTAssertEqual(thoughtPreview("First line.\n\n\n", live: true), "First line.", "empty whole lines at the end")
+        XCTAssertEqual(thoughtPreview("First line.\nSecond line.\n", live: true), "Second line.")
+        XCTAssertNil(thoughtPreview("\n\nHalf a li", live: true))
+        XCTAssertNil(thoughtPreview("  \n\n", live: false))
+        XCTAssertEqual(thoughtPreview("  \n**Only** this.\nMore.", live: false), "Only this.")
 
         XCTAssertEqual(stripTileWidth(CGSize(width: 3000, height: 1000)), ThumbSize.stripWidth.upperBound)
         XCTAssertEqual(stripTileWidth(CGSize(width: 100, height: 1000)), ThumbSize.stripWidth.lowerBound)

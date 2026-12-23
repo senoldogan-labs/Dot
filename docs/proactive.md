@@ -59,7 +59,7 @@ in what its chat shows, are Dot's instructions for the brief and Dot's record of
 dated answers of a schedule's earlier runs are:
 
 - what waits for you: the questions and approvals that runs left, and the drafts waiting for you to send them;
-- how many plugins the scout proposed wait on Settings › Plugins (only the numbers, item 711);
+- how many plugins the scout proposed wait on Settings › Access › Plugins (only the numbers, item 711);
 - the runs that failed since the last brief, with the first line of what each said;
 - the goals of the last week started again in other chats whose runs keep failing, with a run since the last brief,
   however few tokens they spent (a schedule's firings, each in a chat of its own, are not a goal started again):

@@ -1,6 +1,6 @@
 import Foundation
 
-// What Settings › Vault checks while the owner types, and how its list is found and grouped: the same rules as the web's
+// What Settings › Access › Passwords checks while the owner types, and how its list is found and grouped: the same rules as the web's
 // `vaultcard.js` and `vaultitems.js`, which follow the daemon's `vault/cards.py` (the authority, which checks again when
 // an item is kept). Pure.
 
