@@ -80,7 +80,7 @@ test("the composer's @ rows wear each agent's own coloured face (item 3508)", ()
   assert.match(mark, /case \.bot\(let id\) where id == dotAgentId:\s*\n\s*DotFace\(size: Metric\.iconSlot\)/);
   assert.match(mark, /BotFace\(id: id, look: app\.agents\.first \{ \$0\.record\.id == id \}\?\.record\.look, size: Metric\.iconSlot\)/);
   assert.match(mark, /TeamFaces\(members: app\.teams\.first \{ \$0\.record\.id == id \}\?\.members \?\? \[\]/);
-  assert.match(composer, /pickerMark\(item\)\.frame\(width: Metric\.iconSlot\)/, "the face keeps the row's mark slot");
+  assert.match(composer, /pickerMark\(item\)\.iconSlot\(\)/, "the face keeps the row's mark slot");
   const list = composer.split("var suggestionList")[1].split("extension ComposerView")[0];
   assert.match(list, /\.frame\(minHeight: Metric\.hit\)/, "the row height is unchanged");
   assert.match(composer, /\.accessibilityIdentifier\("picker\.row"\)/, "the row identifier is unchanged");
