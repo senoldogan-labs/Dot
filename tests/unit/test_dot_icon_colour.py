@@ -26,6 +26,6 @@ def test_dots_face_on_the_iphone_wears_dots_look_not_a_themes_accent() -> None:
 def test_even_the_small_work_log_mark_uses_dots_own_static_face() -> None:
     log: str = (ROOT / "ios/Next/Components/WorkLog.swift").read_text()
     mark: str = _swift_struct(log, "DotMark")
-    assert "DotFace(size: size)" in mark, "a saved shape and colour must reach the 13 pt tool mark"
+    assert "DotFace(size: size, mark: true)" in mark, "a saved shape and colour must reach the 13 pt tool mark"
     assert "@ScaledMetric" in mark and ".footnote" in mark
     assert "Circle()" not in mark and "Capsule()" not in mark, "do not paint another face over the saved one"

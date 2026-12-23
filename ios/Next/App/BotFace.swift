@@ -237,16 +237,36 @@ struct BotFaceDrawing: View {
     let look: AgentLook?
     let size: CGFloat
     let pose: FacePose
+    /// A mark beside symbols and words (item 3970): the small treatment below, at every size. Without it the
+    /// treatment is the size's alone, as a face drawn as a picture of its own has always had it.
+    var mark: Bool = false
     /// Under this size a face stands beside symbols and words, not as a picture of its own.
     static let markSize: CGFloat = 20
     @Environment(\.colorScheme) private var scheme: ColorScheme
 
+    /// Whether the face takes the small treatment: each shape at the circle's weight (`BotShape.markScale`) and
+    /// the body colour told from every surface at 3:1 (`Palette.smallBody`). A mark keeps it past `markSize`
+    /// (item 3970): its size grows with the text, and crossing the threshold on the way up dropped both, so the
+    /// shapes jumped and a pale body lost the small colour's guarantee at the larger text sizes.
+    static func isSmall(size: CGFloat, mark: Bool) -> Bool { mark || size < markSize }
+
+    /// The radii the face draws with: the small treatment's, or the shape's own.
+    static func radii(of shape: BotShape, size: CGFloat, mark: Bool) -> [Double] {
+        isSmall(size: size, mark: mark) ? shape.radii.map { $0 * shape.markScale } : shape.radii
+    }
+
+    /// The body colour the face draws with: the small treatment's, or the colour's own. The one rule beside
+    /// `radii`, so shape and colour can never part over `isSmall`.
+    static func bodyColour(of colour: BotColour, size: CGFloat, mark: Bool) -> Color {
+        isSmall(size: size, mark: mark) ? colour.smallColor : colour.color
+    }
+
     var body: some View {
         let (shape, colour): (BotShape, BotColour) = botLook(id: id, look: look)
         let eyes = FaceEyes(size: size, shape: shape, pose: pose)
-        let small: Bool = size < Self.markSize
         ZStack {
-            ProfileShape(radii: small ? shape.radii.map { $0 * shape.markScale } : shape.radii).fill(small ? colour.smallColor : colour.color)
+            ProfileShape(radii: Self.radii(of: shape, size: size, mark: mark))
+                .fill(Self.bodyColour(of: colour, size: size, mark: mark))
             HStack(spacing: eyes.spacing) {
                 Capsule().frame(width: eyes.width, height: eyes.height)
                 Capsule().frame(width: eyes.width, height: eyes.height)
