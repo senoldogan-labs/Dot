@@ -17,6 +17,21 @@ public func keyMessage(phone: String, publicKey: String) -> Data {
     return Data("dot-payment-key:\(phone):\(digest)".utf8)
 }
 
+/// The code of the public key whose raw bytes (X9.63) are `point`: the first 16 hex digits of their SHA-256, in fours.
+/// Dot Pair shows the same code of a key that waits for the owner's trust (item 3947, `PairCore/FaceKeys.swift`), and
+/// this phone shows it of its own key, never of what the daemon says is its key.
+public func comparisonCode(point: Data) -> String {
+    let digits: String = SHA256.hash(data: point).prefix(8).map { String(format: "%02X", $0) }.joined()
+    return stride(from: 0, to: digits.count, by: 4)
+        .map { String(digits.dropFirst($0).prefix(4)) }
+        .joined(separator: " ")
+}
+
+/// The code of a key in the base64 form the phone sends and the daemon keeps; `nil` when it is not base64.
+public func comparisonCode(publicKey: String) -> String? {
+    Data(base64Encoded: publicKey).map { comparisonCode(point: $0) }
+}
+
 /// The id of the paired phone a key of the daemon's names (`phone.<id>.<secret>`, `dotagent.server.phones`), `nil` for
 /// another key: the id a phone's proof names its Face ID key by.
 public func phoneId(ofKey key: String) -> String? {

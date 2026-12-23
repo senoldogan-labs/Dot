@@ -17,6 +17,9 @@ struct PairPanel: View {
             if let place: SetupPlace = model.setup.place, model.engine == .up {
                 SetupScreen(setup: model.setup, passwords: model.passwords, place: place)
             } else {
+                if model.engine == .up {
+                    FaceKeyCard(model: model.faceKeys)
+                }
                 center
                 if let failure: StepFailure = model.failure {
                     failureCard(failure)

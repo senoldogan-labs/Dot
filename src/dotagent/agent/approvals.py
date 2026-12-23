@@ -9,11 +9,11 @@ from dotagent.agent.declined import OWNER_DECIDERS
 from dotagent.agent.parking import KEPT_HERE, KEPT_OVERALL, Parking
 from dotagent.agent.question_cards import CardEnd, is_open
 from dotagent.core.cancel import uncancelled
-from dotagent.core.errors import PaymentNotProven, RunConflict
+from dotagent.core.errors import PaymentKeyWaits, PaymentNotProven, RunConflict
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.events import EventBus
-from dotagent.payments.keys import is_payment
+from dotagent.payments.keys import FACE_ID_NOT_TRUSTED, FACE_ID_NOT_TRUSTED_WORDS, is_payment
 from dotagent.payments.proof import PaymentProof
 from dotagent.policy.payment_allow import PaymentAllowance
 from dotagent.store.db import Store
@@ -27,6 +27,8 @@ QUESTION_LEFT_EVENT: str = "question_left"
 TIMEOUT_DECIDER: str = "timeout"
 # Whether a proof answers a payment's card (``dotagent.payments.keys.proves`` over the keys the owner registered).
 type PaymentProven = Callable[[ApprovalRecord, PaymentProof], Awaitable[bool]]
+# Whether Dot does not trust the Face ID key of the phone with this id yet (``dotagent.payments.keys.phone_key_waits``).
+type KeyWaits = Callable[[str], Awaitable[bool]]
 # Who decides what a code review asks (item 2761): nobody is asked, as no review ever reaches the owner.
 REVIEW_DECIDER: str = "review"
 # What a code review is told of each approval or question it asks (item 2761).
@@ -90,6 +92,8 @@ class ApprovalBroker:
         # How a payment's proof is judged (item 2339); ``None`` until the runtime sets it, and then no payment is
         # approved at all.
         self._proven: PaymentProven | None = None
+        # Whose refused yes is told that the phone's key waits (item 3947); ``None`` until the runtime sets it.
+        self._key_waits: KeyWaits | None = None
         # The allowances of the payments the owner said yes to (item 2965), by id, until the click takes them: each is
         # taken once, so one yes makes one click at most.
         self._allowances: dict[str, PaymentAllowance] = {}
@@ -103,6 +107,11 @@ class ApprovalBroker:
     def prove_payments_with(self, proven: PaymentProven) -> None:
         """Judge the proof of a payment's yes with ``proven`` from now on (item 2339)."""
         self._proven = proven
+
+    def name_waiting_keys_with(self, waits: KeyWaits) -> None:
+        """Word the refusal of a phone whose key ``waits`` by where the owner trusts it (item 3947). It only words a
+        refusal: no yes is taken or refused by it."""
+        self._key_waits = waits
 
     def hold_allowance(self, allowance: PaymentAllowance) -> None:
         """Hold ``allowance``, made from the owner's yes to one payment, for the click it lets through (item 2965); the
@@ -419,6 +428,14 @@ class ApprovalBroker:
             log.info("payment_yes_proven", approval_id=record.id, kind=proof.kind)
             return proof.model_dump_json()
         log.warning("payment_yes_unproven", approval_id=record.id, decided_by=decided_by, proof=proof is not None)
+        if (
+            proof is not None
+            and proof.kind == "phone"
+            and self._key_waits is not None
+            and await self._key_waits(proof.key_id)
+        ):
+            context: JsonObject = {"approval_id": record.id, "code": FACE_ID_NOT_TRUSTED}
+            raise PaymentKeyWaits(FACE_ID_NOT_TRUSTED_WORDS, context)
         raise PaymentNotProven(_UNPROVEN, {"approval_id": record.id})
 
     async def still_proven(self, record: ApprovalRecord) -> bool:

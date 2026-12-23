@@ -378,12 +378,28 @@ installation's token pairs a phone, so a phone's key is no proof of you. Only th
 first use (on a Dot where no phone's Face ID key was registered yet, a task with the installation's token can be
 that first one: Dot Next registers its key each time it starts, so open it once after updating, and Settings › Devices
 lists the phones that approve payments, where one you do not know stands out); every later one, from a new device or a phone whose Face ID changed, waits until a phone that already
-approves payments approves it with Face ID in Dot Next › This Mac, and the phones that approve payments are told. The
-trust on first use never opens again, a removed phone's key included; if you lose every phone, remove
-`payment_keys.json` from Dot's home by hand, and the next phone's key is trusted. The proof is kept with the
-yes and judged again where the yes
-is used (the waiting run, a yes decided in another process, a kept step's permit), so a row written as approved without
-it is not used.
+approves payments approves it with Face ID in Dot Next › Settings › Devices, which shows the waiting key's code to compare with the new phone's, and the phones that approve payments are told. The
+trust on first use never opens again, a removed phone's key included. While no phone's key is registered (you paired
+your only phone again, or lost every phone), no phone can approve a waiting one, so you trust it on the Mac (item
+3947): [Dot Pair](phone.md#dot-pair-the-macs-pairing-window-item-3137) shows the phone's name, since when its key
+waits and the key's code, and **Trust its Face ID** asks for Touch ID or the Mac's password first, naming the code.
+
+**Trust only when the code on the Mac is the one your phone shows** under Settings › Devices. A name says nothing: it
+is only iPhone, iPad, Android phone or Phone, taken from what the device says of itself, and whatever holds the
+installation's token can remove your phone and pair another that looks the same. The code is 16 hex digits of the
+SHA-256 of the public key, and your phone computes it from its own key, not from anything the Mac tells it, so the
+same code on both says the key Dot Pair would trust is the one your phone holds. A phone that shows no code, or
+another, means: trust nothing. It proves nothing about who paired the phone in your hand.
+
+Dot Pair then writes `payment_keys.json` itself, moving only that exact key of that phone, and only while still no key
+is registered; it and the daemon take turns on `payment_keys.json.lock`. No route of the daemon does this, because the
+installation's token is all Dot Pair could show it, and the token is no proof of you. While a phone's key is registered
+the window has no button and says to approve on that phone; when the only registered phone is the one whose key waits
+(its Face ID changed), it says to remove it and pair it again; when the registered key is of no paired phone, it says
+that to start over you remove `payment_keys.json` from Dot's home. A Face ID yes refused for a waiting key carries the
+code `face_id_not_trusted`, and the phone says where to compare the codes. The proof is kept with the yes and judged again where the
+yes is used (the waiting run, a yes decided in another process, a kept step's permit), so a row written as approved
+without it is not used.
 
 O4 holds against every route that decides, every click and tap, every phone's key and the installation's token, and
 every run the sandbox holds. **It does not bound a run you started in yolo, nor one you started while free mode is

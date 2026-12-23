@@ -23,6 +23,14 @@ final class PaymentProofTests: XCTestCase {
             Data("dot-payment-key:0123456789ab:\(keyDigestOfQUJD)".utf8))
     }
 
+    /// The vector Dot Pair's tests hold too (`FaceKeyTests`): both must show the owner the same code (item 3947).
+    func testTheCodeOfAFaceIdKeyIsTheOneDotPairShows() {
+        let point: Data = Data([4] + (0..<64).map { UInt8($0) })
+        XCTAssertEqual(comparisonCode(point: point), "6BCD A99D 58E5 962B")
+        XCTAssertEqual(comparisonCode(publicKey: point.base64EncodedString()), "6BCD A99D 58E5 962B")
+        XCTAssertNil(comparisonCode(publicKey: "not base64!"))
+    }
+
     func testThePaymentKeysReadAsTheDaemonWritesThem() throws {
         let view: PaymentKeysView = try JSONDecoder().decode(
             PaymentKeysView.self,

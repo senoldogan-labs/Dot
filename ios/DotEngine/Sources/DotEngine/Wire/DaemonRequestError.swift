@@ -88,6 +88,15 @@ public enum DaemonRequestError: Error, CustomStringConvertible, Equatable {
         return answer.context?.phone == true
     }
 
+    /// Whether a Face ID yes of this phone was refused because the Mac does not trust its key yet (`context.code`
+    /// `face_id_not_trusted`, item 3947): the owner trusts it in Dot Pair, and then the same yes can be given again.
+    public var faceIdNotTrusted: Bool {
+        guard case .status(_, _, let body) = self, let data: Data = body.data(using: .utf8),
+            let answer: ErrorBody = try? JSONDecoder().decode(ErrorBody.self, from: data)
+        else { return false }
+        return answer.context?.code == "face_id_not_trusted"
+    }
+
     /// Tries left on the pairing code from an older daemon (`context.tries_left` of `POST /api/phone/pair`); `nil`
     /// when the answer carries none, as today's uniform refusal does. Zero from an older daemon means the code was
     /// used up, used or out of date.
@@ -110,11 +119,13 @@ private struct ErrorContext: Decodable {
     let triesLeft: Int?
     let reason: String?
     let kept: Int?
+    let code: String?
 
     enum CodingKeys: String, CodingKey {
         case phone
         case triesLeft = "tries_left"
         case reason
         case kept
+        case code
     }
 }

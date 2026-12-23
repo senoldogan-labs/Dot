@@ -77,7 +77,7 @@ What happens to each path in Dot's home:
 | Path | Fate | Why |
 | --- | --- | --- |
 | `.env` and its backups, `config.toml` and its backups | kept | the owner's keys and configuration |
-| `api-token`, `phones.json`, `phone_access.json`, `payment_keys.json`, `vapid-key.pem`, `scopes.toml` | kept | pairings, payment keys, push keys and scopes are the owner's, not learned state |
+| `api-token`, `phones.json`, `phone_access.json`, `payment_keys.json`, `payment_keys.json.lock`, `vapid-key.pem`, `scopes.toml` | kept | pairings, payment keys, push keys and scopes are the owner's, not learned state |
 | `connected-servers.json`, `added-servers.json`, `mcp-sign-ins/` | kept | the servers the owner connected and their sign-ins |
 | `browser-profile/`, `browser-profiles/`, `meetings-profile/` | kept | the owner's signed-in browser profiles, the meetings one signed in to their Google account |
 | `plugins/`, `plugins-data/`, `claude_code/`, `opencode/`, `looks/`, `voice/`, `updates/`, `bin/`, `runtime/`, `Dot.app`, `.dot-app-build`, `prompt/` | kept | installed plugins, Dot's own programs and caches of them, and the owner's prompt words |

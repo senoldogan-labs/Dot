@@ -271,6 +271,11 @@ class PaymentNotProven(DotError):
     UI, which no tap, click, key or token gives."""
 
 
+class PaymentKeyWaits(PaymentNotProven):
+    """A payment's yes was signed by a phone whose Face ID key Dot does not trust yet (item 3947): the context's
+    ``code`` says so, and the words say where the owner trusts it."""
+
+
 class DesktopStepNotSent(DesktopError):
     """A step of a desktop batch was refused before any input went to an application (item 1146): its target was no
     longer what was reviewed, the pointer was not where the step before left it."""

@@ -79,6 +79,13 @@ enum PaymentFace {
     }
 }
 
+/// What a Face ID yes, and the Mac's page, say while the Mac does not trust this phone's key (item 3947).
+func faceNotTrustedWords() -> String {
+    String(
+        localized: "This phone's Face ID is not trusted yet; its code is under Settings, Devices. Approve it on the phone that approves your payments, or in Dot Pair on your Mac if no other phone does, and only where you see the same code.",
+        comment: "A Face ID yes the Mac refused because it does not trust this phone's Face ID key yet; Dot Pair is the Mac's pairing app")
+}
+
 /// Whether the paired Mac took this phone's Face ID key. A key it did not hear of, or that the phone could not make, is
 /// told again at the next return to the app (item 3741); one it answered is not sent again.
 @MainActor

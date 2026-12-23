@@ -25,7 +25,7 @@ func activityConnectionFailure(_ failures: [ActivityPart: SettingsFailure]) -> S
     ActivityPart.allCases.lazy.compactMap { failures[$0] }.first { failure in
         switch failure {
         case .unreachable, .notDotsAnswer, .keyRefused, .notYourDot: true
-        case .notForAPhone, .daemonTooOld, .unreadable, .other: false
+        case .notForAPhone, .daemonTooOld, .unreadable, .faceNotTrusted, .other: false
         }
     }
 }
@@ -40,7 +40,7 @@ struct ActivityReadIssue: View {
 
     private var canRetry: Bool {
         switch failure {
-        case .daemonTooOld, .notForAPhone, .keyRefused, .notYourDot: false
+        case .daemonTooOld, .notForAPhone, .keyRefused, .notYourDot, .faceNotTrusted: false
         case .unreachable, .notDotsAnswer, .unreadable, .other: true
         }
     }

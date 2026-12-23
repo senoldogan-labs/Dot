@@ -4,8 +4,8 @@ is given only with the Mac's own input watched, which ends it (item 3774)."""
 
 import asyncio
 import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Request, Response
@@ -28,7 +28,7 @@ from dotagent.desktop.remote_hold import (
 )
 from dotagent.desktop.safety import system_prompt_shown
 from dotagent.desktop.types import AppInfo, WindowInfo
-from dotagent.payments.keys import KeysFile, PaymentKeys, phone_signed
+from dotagent.payments.keys import KeysFile, PaymentKeys, key_waits, phone_signed, untrusted_face_id
 from dotagent.server.context import ServerContext
 from dotagent.server.routes_phone import asking_phone
 
@@ -154,6 +154,17 @@ class _HoldDeps:  # the hold, its lock and the registered keys as last read; a p
             raise RunConflict("the failsafe is engaged, so no hold starts or takes input", {})
 
 
+@contextmanager
+def _naming_a_waiting_key(deps: _HoldDeps, phone_id: str) -> Iterator[None]:
+    """A signed request refused to a phone whose key Dot does not trust yet says so (item 3947)."""
+    try:
+        yield
+    except HoldRefused as error:
+        if error.status == 403 and key_waits(deps.keys, phone_id):
+            raise untrusted_face_id() from error
+        raise
+
+
 def _enable_routes(router: APIRouter, deps: _HoldDeps) -> None:
     @router.post("/desktop/remote-input")
     async def remote_input(body: RemoteInputBody, http: Request) -> HoldView:
@@ -166,7 +177,8 @@ def _enable_routes(router: APIRouter, deps: _HoldDeps) -> None:
                 nonce, expires_at, _message = deps.hold.enable_challenge(phone, deps.hold.now())
                 return HoldView(enabled=False, nonce=nonce, expires_at=expires_at)
             await deps.refresh()
-            deps.hold.enable(phone, body.nonce, body.expires_at, body.signature, deps.hold.now())
+            with _naming_a_waiting_key(deps, phone):
+                deps.hold.enable(phone, body.nonce, body.expires_at, body.signature, deps.hold.now())
             return HoldView(enabled=True, nonce=None, expires_at=None)
 
 
@@ -193,7 +205,8 @@ def _hold_routes(router: APIRouter, deps: _HoldDeps) -> None:
             await deps.refresh()
             facts = await deps.facts()
             deps.refuse_failsafe()
-            with deps.hold.mutex:  # what the watch sees waits for this lock, so it ends the lease just given
+            # What the watch sees waits for the hold's lock, so it ends the lease just given.
+            with _naming_a_waiting_key(deps, phone), deps.hold.mutex:
                 lease: Lease = deps.hold.start(phone, body.hold_id, scope, body.signature, facts, deps.hold.now())
                 deps.watch_hand(lease)
             return HoldView(hold_id=lease.hold_id, expires_at=told_at(lease.expires_at, deps.hold.now(), time.time()),

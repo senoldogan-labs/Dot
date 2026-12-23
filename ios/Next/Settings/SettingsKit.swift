@@ -164,6 +164,8 @@ func failureWords(_ failure: SettingsFailure) -> String {
         String(
             localized: "Your Mac does not take this from a phone (\(words)).",
             comment: "Settings: the daemon refused a phone's key; the argument is its words")
+    case .faceNotTrusted:
+        faceNotTrustedWords()
     case .daemonTooOld:
         String(localized: "Update Dot on your Mac: this page needs a newer Dot.", comment: "Settings: the Mac's Dot lacks this page's route")
     case .notYourDot:
@@ -222,7 +224,7 @@ struct FailureBanner: View {
                         UIPasteboard.general.string = failureWords(failure)
                     }
                     .buttonStyle(SecondaryButtonStyle())
-                case .daemonTooOld:
+                case .daemonTooOld, .faceNotTrusted:
                     EmptyView()
                 case .unreadable:
                     if let retry { retryButton(retry) }

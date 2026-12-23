@@ -57,6 +57,8 @@ public enum SettingsFailure: Sendable, Equatable {
     case keyRefused
     /// 403 `PhoneRefused`: the daemon's words, said with the Mac's continuation.
     case notForAPhone(String)
+    /// This phone's Face ID yes was refused because the Mac does not trust its key yet (item 3947).
+    case faceNotTrusted
     /// 404 on a route this app needs: the Mac's Dot is older than it.
     case daemonTooOld
     /// The Mac answered with what this app cannot read (a Dot of another version): the route's path.
@@ -81,6 +83,7 @@ public func settingsFailure(_ error: DaemonRequestError) -> SettingsFailure {
     case .status(_, let code, _):
         if code == 401 { return .keyRefused }
         if error.refusedToAPhone { return .notForAPhone(error.detail) }
+        if error.faceIdNotTrusted { return .faceNotTrusted }
         if code == 404 && error.detail == "Not Found" { return .daemonTooOld }
         let words: String = error.detail
         return .other(words.isEmpty ? "HTTP \(code)" : words)

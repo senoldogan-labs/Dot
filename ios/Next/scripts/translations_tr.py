@@ -2360,7 +2360,6 @@ TR.update(
         "Device %@": "Cihaz %@",
         "Let a new device approve payments.": "Yeni bir cihaz ödemeleri onaylasın.",
         "New devices that ask to approve payments": "Ödemeleri onaylamak isteyen yeni cihazlar",
-        "Paired %@. Approve with Face ID.": "%@ eşleşti. Face ID ile onayla.",
         "Approve this payment.": "Bu ödemeyi onayla.",
         "Approves payments": "Ödemeleri onaylar",
         "Face ID is needed to confirm it; the passcode is not taken here.": "Onaylamak için Face ID gerekir; burada parola kabul edilmez.",

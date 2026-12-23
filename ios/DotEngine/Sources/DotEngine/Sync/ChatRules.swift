@@ -149,13 +149,16 @@ public enum AskPhase: Sendable, Equatable {
     case expired
     /// The daemon refused the answer, with its words.
     case refused(String)
+    /// A payment's yes was refused because the Mac does not trust this phone's Face ID yet (item 3947): once the owner
+    /// trusts it in Dot Pair, the same card takes the yes.
+    case faceNotTrusted
     /// The answer could not be sent; it can be tried again.
     case retry(String)
 
     /// Whether the controls take an answer now.
     public var answerable: Bool {
         switch self {
-        case .pending, .retry: true
+        case .pending, .retry, .faceNotTrusted: true
         default: false
         }
     }

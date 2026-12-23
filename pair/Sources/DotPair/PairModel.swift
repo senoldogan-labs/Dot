@@ -26,6 +26,8 @@ final class PairModel {
     let setup: SetupModel
     /// Import and read saved passwords (item 3881).
     let passwords: PasswordsModel
+    /// A phone's Face ID that waits for the owner (item 3947).
+    let faceKeys: FaceKeyModel
 
     private(set) var engine: EngineState = .unknown
     private(set) var phone: PhoneFacts?
@@ -51,6 +53,7 @@ final class PairModel {
             client: client, words: words, gate: .mac,
             pasteboard: SecretPasteboard(board: .general, keptFor: .seconds(60)), shownFor: .seconds(30)
         )
+        faceKeys = FaceKeyModel(file: PaymentKeysFile(home: client.home), words: words, gate: .mac)
     }
 
     var step: Reach { reach(engine: engine, phone: phone) }
@@ -108,6 +111,7 @@ final class PairModel {
                 code = nil
             }
             phones = listed.phones
+            faceKeys.read(phones: phones, now: Date())
             grants = try await client.grants()
             problem = nil
         } catch {

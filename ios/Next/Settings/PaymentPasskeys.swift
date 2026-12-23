@@ -86,9 +86,14 @@ struct PendingPaymentKeysSection: View {
     @State private var keys: PaymentKeysView?
     @State private var problem: SettingsFailure?
     @State private var busy: Bool = false
+    /// The code of this phone's own key, read from the phone while its key waits (item 3947).
+    @State private var ownCode: String?
+
+    private var thisPhone: String? { model.settingsAPI.flatMap { phoneId(ofKey: $0.key) } }
 
     var body: some View {
-        Group {
+        // As in the section above: a Group without rows is never on screen, so its task never asked for the keys.
+        VStack(alignment: .leading, spacing: 0) {
             if let keys, !keys.pending.isEmpty {
                 GroupedSection(
                     header: String(localized: "New devices that ask to approve payments", comment: "This Mac section: payment keys that wait"),
@@ -97,17 +102,25 @@ struct PendingPaymentKeysSection: View {
                         comment: "This Mac: footer under the waiting payment keys")
                 ) {
                     ForEach(keys.pending) { key in
-                        Button { Task { await approve(key) } } label: {
-                            ListRow(
-                                systemImage: "iphone.badge.exclamationmark",
-                                title: String(localized: "Device \(key.phoneId)", comment: "This Mac: a paired device by its id"),
-                                description: String(
-                                    localized: "Paired \(Date(timeIntervalSince1970: key.addedAt).formatted(date: .abbreviated, time: .shortened)). Approve with Face ID.",
-                                    comment: "This Mac: when a device's payment key came, and how to approve it"),
-                                accessory: .none)
+                        if key.phoneId == thisPhone {
+                            // This phone's own key: its Face ID cannot approve itself. The owner compares the code with
+                            // the one shown where the key is approved: another trusted phone, else Dot Pair.
+                            ownRow(key)
+                        } else if let code = comparisonCode(publicKey: key.publicKey) {
+                            Button { Task { await approve(key) } } label: {
+                                ListRow(
+                                    systemImage: "iphone.badge.exclamationmark",
+                                    title: String(localized: "Device \(key.phoneId)", comment: "This Mac: a paired device by its id"),
+                                    description: String(
+                                        localized: "Code \(code). Paired \(Date(timeIntervalSince1970: key.addedAt).formatted(date: .abbreviated, time: .shortened)). Approve with Face ID only if that device shows the same code.",
+                                        comment: "This Mac: the code of a device's payment key, when it came, and how to approve it"),
+                                    accessory: .none)
+                            }
+                            .buttonStyle(RowPressStyle())
+                            .disabled(busy)
+                        } else {
+                            unreadRow(key)
                         }
-                        .buttonStyle(RowPressStyle())
-                        .disabled(busy)
                     }
                 }
                 if let problem { FailureBanner(failure: problem, retry: nil) }
@@ -116,8 +129,40 @@ struct PendingPaymentKeysSection: View {
         .task { await load() }
     }
 
+    private func ownRow(_ key: PendingPaymentKey) -> ListRow {
+        if let ownCode {
+            return ListRow(
+                systemImage: "iphone.badge.exclamationmark", title: ownCode,
+                description: String(
+                    localized: "Compare this phone's code with the one on the phone that approves your payments, or in Dot Pair on your Mac if no other phone does.",
+                    comment: "This Mac: under the code of this phone's Face ID key that the Mac does not trust yet"),
+                accessory: .none)
+        }
+        return unreadRow(key)
+    }
+
+    private func unreadRow(_ key: PendingPaymentKey) -> ListRow {
+        ListRow(
+            systemImage: "iphone.badge.exclamationmark",
+            title: String(localized: "Device \(key.phoneId)", comment: "This Mac: a paired device by its id"),
+            description: String(
+                localized: "This device's code could not be read, so do not trust it yet.",
+                comment: "This Mac: a device's Face ID key waits and its code cannot be shown"),
+            accessory: .none)
+    }
+
     private func load() async {
         if case .loaded(let found) = await model.read({ api throws(DaemonRequestError) in try await api.paymentKeys() }) { keys = found }
+        if keys?.pending.contains(where: { $0.phoneId == thisPhone }) == true { readOwnCode() }
+    }
+
+    /// From this phone's own key, never from the daemon's answer: the code tells the owner which key is this phone's.
+    private func readOwnCode() {
+        do throws(PaymentFaceError) {
+            ownCode = comparisonCode(publicKey: try PaymentFace.publicKey())
+        } catch {
+            PaymentFace.log.warning("no code of the Face ID key error=\(String(describing: error), privacy: .public)")
+        }
     }
 
     private func approve(_ key: PendingPaymentKey) async {
