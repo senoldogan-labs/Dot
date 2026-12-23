@@ -31,8 +31,11 @@ Strings and comments are not read for marks, so a test that holds ``"pytest.mark
 cheap static read of the diff: an assertion spread over several lines is seen by its first line, a skip in
 ``conftest.py`` or a rerun in ``pyproject.toml`` is not seen, and a looser comparison on a line that is not an
 assertion is the review's to see. Dead code is seen only as a constant-false guard (``if False:``, ``while 0:``) or a
-triple-quoted string its hunk opens; ``if not True:``, an uncalled nested ``def``, code after ``return`` and a
-JavaScript template literal are read as live. A ``Test-change:`` line answers for its file over the whole branch.
+triple-quoted string; for a Python file what is live is read from the file's own text at ``--head`` by line number
+(item 4004), so a guard or a string an earlier hunk or an unchanged line opens or closes is read as the file stands,
+and a file that does not parse, and every other file, is read hunk by hunk as before. ``if not True:``, an uncalled
+nested ``def``, code after ``return`` and a JavaScript template literal are read as live. A ``Test-change:`` line
+answers for its file over the whole branch.
 
 Stdlib only. Usage: ``weakened_tests.py check --base <rev> --head <rev>``, ``weakened_tests.py brief --base <rev>
 --since <rev> --head <rev>``: the branch is read from where it leaves ``--base`` (their merge base); the brief lists
@@ -42,11 +45,14 @@ failed.
 """
 
 import argparse
+import ast
+import io
 import re
 import subprocess
 import sys
+import tokenize
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 # What makes a path a test file: the Python and JavaScript tests, and the Swift files of the iPhone app's test targets.
 _TEST_PATH = re.compile(r"^tests/|^ios/.*Tests/.*\.swift$")
@@ -77,7 +83,7 @@ _TIMEOUT_VALUE = re.compile(r"(timeout\w*)\s*[=:(]\s*([0-9][0-9_]*(?:\.[0-9]+)?)
 # A string literal, and a comment to the end of the line: neither is a mark.
 _STRING = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\]|\\.)*`')
 _COMMENT = re.compile(r"(?:^|\s)#(?!expect\b|require\b)(?:\s.*)?$|//.*$")
-_HUNK = re.compile(r"^@@ ")
+_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 # A guard that never runs, whole: the constant ends the guard (``if False:``, ``while (0) {``), so ``if None is
 # config:`` and ``if False or ready:`` are live. Lines under it in its hunk check nothing (item 3973).
 _DEAD_GUARD = re.compile(
@@ -96,10 +102,14 @@ _RECORD_SEPARATOR = "\x1e"
 
 @dataclass(frozen=True)
 class Hunk:
-    """The lines one hunk of a file's diff removes and adds, without their ``-``/``+``."""
+    """The lines one hunk of a file's diff removes and adds, without their ``-``/``+``: ``added_at`` is each added
+    line's number in the new file, and ``live``, when the file at ``--head`` was read (item 4004), which of its added
+    lines run there; ``None`` is read from the hunk alone."""
 
     removed: tuple[str, ...]
     added: tuple[str, ...]
+    added_at: tuple[int, ...] = ()
+    live: tuple[bool, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -139,13 +149,16 @@ def parse_diff(text: str) -> tuple[FileDiff, ...]:
     hunks: list[Hunk] = []
     removed: list[str] = []
     added: list[str] = []
+    added_at: list[int] = []
+    new_line: int = 0
     in_hunk: bool = False
 
     def close_hunk() -> None:
         if in_hunk:
-            hunks.append(Hunk(removed=tuple(removed), added=tuple(added)))
+            hunks.append(Hunk(removed=tuple(removed), added=tuple(added), added_at=tuple(added_at)))
         removed.clear()
         added.clear()
+        added_at.clear()
 
     def close_file() -> None:
         name: str = path or old_path
@@ -163,13 +176,18 @@ def parse_diff(text: str) -> tuple[FileDiff, ...]:
             old_path = line[4:].removeprefix("a/") if line[4:] != "/dev/null" else ""
         elif not in_hunk and line.startswith("+++ "):
             path = line[4:].removeprefix("b/") if line[4:] != "/dev/null" else ""
-        elif _HUNK.match(line):
+        elif (hunk := _HUNK.match(line)) is not None:
             close_hunk()
             in_hunk = True
+            new_line = int(hunk.group(1))
         elif in_hunk and line.startswith("-"):
             removed.append(line[1:])
         elif in_hunk and line.startswith("+"):
             added.append(line[1:])
+            added_at.append(new_line)
+            new_line += 1
+        elif in_hunk and line.startswith(" "):
+            new_line += 1
     close_hunk()
     close_file()
     return tuple(files)
@@ -262,6 +280,58 @@ def _live(hunk: Hunk) -> tuple[bool, ...]:
         if not dead and _DEAD_GUARD.match(line):
             dead.append(_indent(line))
     return tuple(live)
+
+
+def _dead_lines(text: str) -> set[int] | None:
+    """The lines of the Python file ``text`` that check nothing, or ``None`` when it does not parse: the body of a
+    constant-false guard (``if False:``, ``while 0:``, an ``elif False:``; its ``else`` runs, and a decorator of a
+    definition in the body is in the body) and the inside of a string spread over several lines. A string's first
+    and last lines are dead only when nothing but the string stands on them, so a docstring's own first line is
+    words and a skip after a closing string runs; a guard's own line is live as ``_live`` reads a hunk, and a one-line
+    suite (``if False: pytest.skip()``) stands on it and is dead with its body (item 4004)."""
+    try:
+        tree: ast.Module = ast.parse(text.removeprefix("\ufeff"))
+        tokens: list[tokenize.TokenInfo] = list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (SyntaxError, ValueError, tokenize.TokenError):
+        return None
+    dead: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.If, ast.While)) and isinstance(node.test, ast.Constant):
+            value: object = node.test.value
+            if value is False or value is None or (type(value) is int and value == 0):
+                first: int = min(
+                    [node.body[0].lineno, *(mark.lineno for mark in getattr(node.body[0], "decorator_list", ()))]
+                )
+                dead.update(range(first, (node.body[-1].end_lineno or node.body[-1].lineno) + 1))
+    inert: set[int] = {
+        tokenize.STRING,
+        tokenize.COMMENT,
+        tokenize.NL,
+        tokenize.NEWLINE,
+        tokenize.INDENT,
+        tokenize.DEDENT,
+        tokenize.ENCODING,
+        tokenize.ENDMARKER,
+        getattr(tokenize, "FSTRING_START", -1),
+        getattr(tokenize, "FSTRING_MIDDLE", -2),
+        getattr(tokenize, "FSTRING_END", -3),
+    }
+    coded: set[int] = {
+        line for token in tokens if token.type not in inert for line in range(token.start[0], token.end[0] + 1)
+    }
+    for token in tokens:
+        if token.type not in (tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", -2)):
+            continue
+        start, end = token.start[0], token.end[0]
+        if end > start:
+            dead.update(range(start + 1, end))
+            dead.update(boundary for boundary in (start, end) if boundary not in coded)
+    return dead
+
+
+def _runs(hunk: Hunk) -> tuple[bool, ...]:
+    """Which of ``hunk``'s added lines run: as read from the file at ``--head`` when it was, else from the hunk."""
+    return hunk.live if hunk.live is not None else _live(hunk)
 
 
 def _wrapped(line: str, hunk: Hunk, live: tuple[bool, ...]) -> bool:
@@ -368,7 +438,7 @@ def weakenings(files: tuple[FileDiff, ...]) -> tuple[Weakening, ...]:
     for diff in tests:
         read: list[tuple[tuple[bool, ...], bool, bool]] = []
         for hunk in diff.hunks:
-            live: tuple[bool, ...] = _live(hunk)
+            live: tuple[bool, ...] = _runs(hunk)
             running: list[str] = [line for line, runs in zip(hunk.added, live, strict=True) if runs]
             moves_test: bool = any(_test_name(line) in removed_names for line in running)
             moves_rest: bool = any(
@@ -520,10 +590,40 @@ def _git(args: list[str]) -> str:
     return done.stdout
 
 
+def _at_head(diff: FileDiff, head: str) -> FileDiff:
+    """``diff`` with each hunk's live lines read from the file at ``head`` (item 4004), when it is a Python test
+    file with added lines and the file there parses; otherwise ``diff`` as it stands, read hunk by hunk. A file
+    that cannot be read at ``head`` (deleted, not text) is the second case, not an error: the diff already read."""
+    if not is_test(diff.path) or not diff.path.endswith(".py") or not any(hunk.added for hunk in diff.hunks):
+        return diff
+    done: subprocess.CompletedProcess[bytes] = subprocess.run(
+        ["git", "cat-file", "-p", f"{head}:{diff.path}"], capture_output=True, check=False
+    )
+    if done.returncode != 0:
+        return diff
+    try:
+        text: str = done.stdout.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return diff
+    dead: set[int] | None = _dead_lines(text)
+    lines: int = len(text.splitlines())
+    if dead is None or any(
+        len(hunk.added_at) != len(hunk.added) or any(not 1 <= at <= lines for at in hunk.added_at)
+        for hunk in diff.hunks
+    ):
+        return diff
+    return replace(
+        diff, hunks=tuple(replace(hunk, live=tuple(at not in dead for at in hunk.added_at)) for hunk in diff.hunks)
+    )
+
+
 def _diff(base: str, head: str) -> tuple[FileDiff, ...]:
     """The diff from where ``head`` leaves ``base`` to ``head``."""
     fork: str = _git(["merge-base", base, head]).strip()
-    return parse_diff(_git(["diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0", fork, head]))
+    files: tuple[FileDiff, ...] = parse_diff(
+        _git(["diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0", fork, head])
+    )
+    return tuple(_at_head(diff, head) for diff in files)
 
 
 def _reasons(base: str, head: str) -> tuple[str, ...]:

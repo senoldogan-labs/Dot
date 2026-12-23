@@ -306,3 +306,81 @@ def test_a_test_added_to_the_quarantine_is_a_weakening_and_one_moved_or_removed_
     assert _kinds(_diff(listed, [added], [])) == []
     assert _kinds(_diff(listed, [], ['reason = "a new reason"'])) == []
     assert _kinds(_diff("tests/other.toml", [], [added])) == []
+
+
+def test_what_is_live_in_a_python_file_is_read_from_the_file_at_head(tmp_path: Path) -> None:
+    """Item 4004: carrying the state from hunk to hunk counted everything after a docstring whose first line alone
+    changed as dead, so a skip added further down went unseen; reading each hunk afresh missed an assertion moved
+    under a guard an earlier hunk opened. The file at ``--head`` says which added lines run."""
+    holder: str = "def holder() -> None:\n    value = 1\n    other = 2\n    third = 3\n\n\n"
+    guard: str = "if False:\n    value = 1\n    other = 2\n    third = 3\n\n\n"
+    docstring: str = '"""First line.\nMore words.\n"""\n\n\ndef test_count() -> None:\n    assert count == 2\n'
+    cases: list[tuple[str, str, str, int, str]] = [
+        (
+            "docstring",
+            docstring,
+            docstring.replace("First line.", "Changed first line.").replace(
+                "def test_count", '@pytest.mark.skip(reason="flaky")\ndef test_count'
+            ),
+            1,
+            "skip or xfail added",
+        ),
+        (
+            "words",
+            docstring,
+            docstring.replace("More words.", '@pytest.mark.skip(reason="flaky")'),
+            0,
+            "no test weakened",
+        ),
+        (
+            "guard",
+            holder + "def test_count() -> None:\n    assert count == 2\n",
+            guard.replace("third = 3\n", "third = 3\n    assert count == 2\n")
+            + "def test_count() -> None:\n    pass\n",
+            1,
+            "assertion removed or changed",
+        ),
+        (
+            "dedent",
+            holder + "def test_other() -> None:\n    assert count == 2\n\n\ndef test_count() -> None:\n    pass\n",
+            guard + "def test_other() -> None:\n    pass\n\n\ndef test_count() -> None:\n    assert count == 2\n",
+            0,
+            "no test weakened",
+        ),
+        (
+            "else",
+            holder + "def test_count() -> None:\n    assert count == 2\n",
+            guard.replace("\n\n\n", "\nelse:\n    assert count == 2\n\n\n") + "def test_count() -> None:\n    pass\n",
+            0,
+            "no test weakened",
+        ),
+        (
+            "unparseable",
+            "def test_count() -> None:\n    assert count == 2\n",
+            '@pytest.mark.skip(reason="flaky")\ndef test_count() -> None:\n    assert count == 2\n\n\ndef broken(:\n',
+            1,
+            "skip or xfail added",
+        ),
+    ]
+    for name, base, branch, expected, said in cases:
+        repo: Path = tmp_path / name
+        repo.mkdir()
+        _git(repo, "init", "-q", "-b", "main")
+        _git(repo, "config", "user.email", "test@example.com")
+        _git(repo, "config", "user.name", "Test")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_a.py").write_text(base)
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-q", "-m", "main")
+        _git(repo, "checkout", "-q", "-b", "feature")
+        (repo / "tests" / "test_a.py").write_text(branch)
+        _git(repo, "commit", "-q", "-am", "Item 4004: a case")
+        done = subprocess.run(
+            [sys.executable, str(_SCRIPT), "check", "--base", "main", "--head", "feature"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == expected, (name, done.stdout, done.stderr)
+        assert said in done.stdout + done.stderr, (name, done.stdout, done.stderr)
