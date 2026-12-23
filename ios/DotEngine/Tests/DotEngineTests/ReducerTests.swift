@@ -25,7 +25,7 @@ final class ReducerTests: XCTestCase {
 
     /// A chat whose stream is open on connection 1, with no view yet.
     private func opened() -> (ChatProjection, Int) {
-        let (opening, effects): (ChatProjection, [SyncEffect]) = ChatReducer.opening(ChatProjection(threadId: "thr_1"))
+        let (opening, effects): (ChatProjection, [SyncEffect]) = ChatReducer.opening(ChatProjection(threadId: "thr_1"), connection: 1)
         XCTAssertEqual(effects, [.readView(thread: "thr_1")], "the view is read beside the stream, not after it")
         let asked: ChatProjection = ChatReducer.viewAsked(opening, connection: opening.marks.connection)
         return (ChatReducer.opened(asked, connection: asked.marks.connection), asked.marks.connection)
@@ -215,7 +215,7 @@ final class ReducerTests: XCTestCase {
         let (chat, first): (ChatProjection, Int) = live(revision: 3, runs: [])
         let broken: ChatProjection = ChatReducer.broke(chat, connection: first)
         XCTAssertEqual(broken.freshness, .cached, "what is held stays, marked as not live")
-        let (reopened, effects): (ChatProjection, [SyncEffect]) = ChatReducer.opening(broken)
+        let (reopened, effects): (ChatProjection, [SyncEffect]) = ChatReducer.opening(broken, connection: first + 1)
         XCTAssertEqual(effects, [.readView(thread: "thr_1")], "every break reads the view again")
         let open: ChatProjection = ChatReducer.opened(ChatReducer.viewAsked(reopened, connection: reopened.marks.connection), connection: reopened.marks.connection)
         let (synced, _): (ChatProjection, [SyncEffect]) = ChatReducer.frame(
@@ -232,7 +232,8 @@ final class ReducerTests: XCTestCase {
     /// frame came before the read went out or while it was out.
     func testSynchronizedWhileTheReadBesideTheStreamIsOutReadsTheViewOnce() {
         let (chat, first): (ChatProjection, Int) = live(revision: 3, runs: [])
-        let (reopened, effects): (ChatProjection, [SyncEffect]) = ChatReducer.opening(ChatReducer.broke(chat, connection: first))
+        let (reopened, effects): (ChatProjection, [SyncEffect]) = ChatReducer.opening(
+            ChatReducer.broke(chat, connection: first), connection: first + 1)
         XCTAssertEqual(effects, [.readView(thread: "thr_1")])
         let connection: Int = reopened.marks.connection
         let frameFirst: ChatProjection = ChatReducer.opened(reopened, connection: connection)
@@ -278,8 +279,8 @@ final class ReducerTests: XCTestCase {
         XCTAssertEqual(gone.freshness, .deleted)
         XCTAssertEqual(effects, [.closeStream(thread: "thr_1")])
         XCTAssertEqual(ChatReducer.frame(gone, .resync, connection: connection).0, gone)
-        XCTAssertEqual(ChatReducer.opening(gone).1, [], "a deleted chat is not opened again")
-        let (missing, closed): (ChatProjection, [SyncEffect]) = ChatReducer.viewFailed(chat, missing: true)
+        XCTAssertEqual(ChatReducer.opening(gone, connection: connection + 1).1, [], "a deleted chat is not opened again")
+        let (missing, closed): (ChatProjection, [SyncEffect]) = ChatReducer.viewFailed(chat, missing: true, connection: connection)
         XCTAssertEqual(missing.freshness, .deleted, "a 404 on the view says deleted, not unreachable")
         XCTAssertEqual(closed, [.closeStream(thread: "thr_1")])
     }
@@ -305,7 +306,7 @@ final class ReducerTests: XCTestCase {
                     latestStatus: "done", latestCreatedAt: 1, unread: false, actorId: nil, lastMessage: "", lastRole: "user"),
                 revision: revision, asks: 0, helpers: 0, background: [])
         }
-        var (list, _): (ListProjection, [ListEffect]) = ListReducer.opening(ListProjection())
+        var (list, _): (ListProjection, [ListEffect]) = ListReducer.opening(ListProjection(), connection: 1)
         let connection: Int = list.marks.connection
         list = ListReducer.opened(ListReducer.asked(list), connection: connection)
         list = ListReducer.loaded(list, view: ThreadsView(revision: 10, threads: [row("thr_a", 4), row("thr_b", 10)]), connection: connection).0

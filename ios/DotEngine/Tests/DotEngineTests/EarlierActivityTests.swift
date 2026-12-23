@@ -34,11 +34,11 @@ final class EarlierActivityTests: XCTestCase {
         XCTAssertTrue(chat.hasEarlier, "the view says older runs are left")
         XCTAssertEqual(chat.oldestHeld, 5)
         // The page comes newest first, and holds a run the window holds (two reads crossed): it is held once.
-        chat = ChatReducer.earlierLoaded(chat, runs: [record("r5", at: 5), record("r4", at: 4), record("r3", at: 3)], left: true)
+        chat = ChatReducer.earlierLoaded(chat, runs: [record("r5", at: 5), record("r4", at: 4), record("r3", at: 3)], left: true, connection: chat.marks.connection)
         XCTAssertEqual(chat.heldRuns.map(\.id), ["r3", "r4", "r5", "r6"])
         XCTAssertEqual(chat.oldestHeld, 3)
         XCTAssertTrue(chat.hasEarlier)
-        chat = ChatReducer.earlierLoaded(chat, runs: [record("r2", at: 2), record("r1", at: 1)], left: false)
+        chat = ChatReducer.earlierLoaded(chat, runs: [record("r2", at: 2), record("r1", at: 1)], left: false, connection: chat.marks.connection)
         XCTAssertEqual(chat.heldRuns.map(\.id), ["r1", "r2", "r3", "r4", "r5", "r6"])
         XCTAssertFalse(chat.hasEarlier, "a page that was not full leaves none")
         let goals: [String] = transcript(of: chat, pending: [], mode: .showAll, streaming: false, context: .none).compactMap { item in
@@ -51,7 +51,7 @@ final class EarlierActivityTests: XCTestCase {
         var chat: ChatProjection = loaded(
             view(revision: 1, runs: [record("r5", at: 5)], older: true), into: ChatProjection(threadId: "thr_1"))
         // The oldest run of the page is a helper's, whose parent r2 is on the page before, not read yet.
-        chat = ChatReducer.earlierLoaded(chat, runs: [record("r4", at: 4), record("h3", at: 3, parent: "r2")], left: true)
+        chat = ChatReducer.earlierLoaded(chat, runs: [record("r4", at: 4), record("h3", at: 3, parent: "r2")], left: true, connection: chat.marks.connection)
         let goals: [String] = transcript(of: chat, pending: [], mode: .showAll, streaming: false, context: .none).compactMap { item in
             if case .owner(_, let text, _, _) = item { text } else { nil }
         }
@@ -62,7 +62,7 @@ final class EarlierActivityTests: XCTestCase {
     func testARunThatSlidesOutOfTheWindowStaysBetweenThePagesAndTheWindow() {
         var chat: ChatProjection = loaded(
             view(revision: 1, runs: [record("r3", at: 3), record("r4", at: 4)], older: true), into: ChatProjection(threadId: "thr_1"))
-        chat = ChatReducer.earlierLoaded(chat, runs: [record("r2", at: 2), record("r1", at: 1)], left: false)
+        chat = ChatReducer.earlierLoaded(chat, runs: [record("r2", at: 2), record("r1", at: 1)], left: false, connection: chat.marks.connection)
         // A new run came: the window of two now starts at r4, and r3 went out of it.
         chat = loaded(view(revision: 2, runs: [record("r4", at: 4), record("r5", at: 5)], older: true), into: chat)
         XCTAssertEqual(chat.heldRuns.map(\.id), ["r1", "r2", "r3", "r4", "r5"])
@@ -84,7 +84,7 @@ final class EarlierActivityTests: XCTestCase {
         oldest.cursor = "c1.daemons-token"
         var chat: ChatProjection = loaded(
             view(revision: 1, runs: [record("r4", at: 5)], older: true), into: ChatProjection(threadId: "thr_1"))
-        chat = ChatReducer.earlierLoaded(chat, runs: [record("r3", at: 5), record("r2", at: 5), oldest], left: false)
+        chat = ChatReducer.earlierLoaded(chat, runs: [record("r3", at: 5), record("r2", at: 5), oldest], left: false, connection: chat.marks.connection)
         XCTAssertEqual(chat.heldRuns.map(\.id), ["r1", "r2", "r3", "r4"])
         XCTAssertEqual(chat.oldestHeldRun?.id, "r1")
         XCTAssertEqual(chat.oldestHeldRun?.cursor, "c1.daemons-token")
@@ -108,7 +108,7 @@ final class EarlierActivityTests: XCTestCase {
     func testThePagesAreNeverCached() throws {
         var chat: ChatProjection = loaded(
             view(revision: 1, runs: [record("r3", at: 3)], older: true), into: ChatProjection(threadId: "thr_1"))
-        chat = ChatReducer.earlierLoaded(chat, runs: [record("r2", at: 2)], left: false)
+        chat = ChatReducer.earlierLoaded(chat, runs: [record("r2", at: 2)], left: false, connection: chat.marks.connection)
         let copy: ChatProjection = try JSONDecoder().decode(ChatProjection.self, from: try JSONEncoder().encode(chat))
         XCTAssertEqual(copy.heldRuns.map(\.id), ["r3"], "a chat opens again with its newest page")
         XCTAssertTrue(copy.hasEarlier)

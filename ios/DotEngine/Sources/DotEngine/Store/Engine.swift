@@ -52,8 +52,10 @@ public struct Engine: Sendable {
     /// it holds none or has none left. A failure is thrown for the pill to say.
     public func loadEarlier(_ thread: String) async throws(DaemonRequestError) {
         guard let chat: ChatProjection = await store.chat(thread), chat.hasEarlier, let oldest: RunRecord = chat.oldestHeldRun else { return }
+        // The page is read from what this connection holds; a reconnect meanwhile drops it (item 3968).
+        let connection: Int = chat.marks.connection
         let runs: [RunRecord] = try await api.earlierRuns(thread, before: oldest.createdAt, cursor: oldest.cursor, limit: Self.earlierPage)
-        await store.chatEarlierLoaded(thread, runs: runs, left: runs.count == Self.earlierPage)
+        await store.chatEarlierLoaded(thread, runs: runs, left: runs.count == Self.earlierPage, connection: connection)
     }
 
     // MARK: Doings (through the outbox)

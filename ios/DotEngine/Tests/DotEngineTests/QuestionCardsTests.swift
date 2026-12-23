@@ -200,7 +200,8 @@ final class QuestionCardsTests: XCTestCase {
             newestEvents: [left, stopped], newestEventsCut: false,
             queue: QueueView(held: false, messages: [], besideRunId: nil, besideThreadId: nil), asks: [record("apr_1")],
             helpers: [], background: [], reactions: [], drafts: [])
-        let (reloaded, _) = ChatReducer.viewLoaded(ChatProjection(threadId: "thr_1"), view: stale, connection: 3)
+        let (reopened, _): (ChatProjection, [SyncEffect]) = ChatReducer.opening(ChatProjection(threadId: "thr_1"), connection: 1)
+        let (reloaded, _) = ChatReducer.viewLoaded(reopened, view: stale, connection: reopened.marks.connection)
         XCTAssertEqual(reloaded.view?.asks, [])
         XCTAssertEqual(chatPhase(of: reloaded.view), .stopped)
         let reused: [AskAnchor] = transcript(of: reloaded, pending: [], mode: .zen, streaming: true, context: .none)

@@ -169,7 +169,7 @@ final class SyncTests: XCTestCase {
 
     /// Item 3709: a list read that ends behind the stream's first word is read again, once, and is live only then.
     func testAListReadThatEndsBehindTheStreamsFirstWordIsReadAgain() {
-        var (list, _) = ListReducer.opening(ListProjection())
+        var (list, _) = ListReducer.opening(ListProjection(), connection: 1)
         let connection: Int = list.marks.connection
         list = ListReducer.opened(ListReducer.asked(list), connection: connection)
         let word: StreamFrame = .synchronized(Synchronized(revision: 7, runs: [:]))
@@ -226,7 +226,7 @@ final class SyncTests: XCTestCase {
 
     /// Item 3843: a change the stream's first word already covers asks for no second read while the list is being read.
     func testAChangeTheStreamsFirstWordCoversIsReadOnce() {
-        var (list, _) = ListReducer.opening(ListProjection())
+        var (list, _) = ListReducer.opening(ListProjection(), connection: 1)
         let connection: Int = list.marks.connection
         list = ListReducer.opened(ListReducer.asked(list), connection: connection)
         (list, _) = ListReducer.frame(list, .synchronized(Synchronized(revision: 7, runs: [:])), connection: connection)
@@ -238,6 +238,150 @@ final class SyncTests: XCTestCase {
         (list, _) = ListReducer.frame(ListReducer.asked(list), change(at: 8), connection: connection)
         (list, effects) = ListReducer.loaded(list, view: ThreadsView(revision: 7, threads: []), connection: connection)
         XCTAssertEqual(effects, [.readList], "a newer one still asks")
+    }
+
+    // MARK: Answers of an earlier connection (item 3968)
+
+    private func epochRow(_ id: String, revision: Int) -> ThreadRow {
+        ThreadRow(
+            summary: ThreadSummary(
+                id: id, title: id, source: "ui", createdAt: 1, updatedAt: 1, pinnedAt: nil, runCount: 1, latestRunId: "r",
+                latestStatus: "done", latestCreatedAt: 1, unread: false, actorId: nil, lastMessage: "", lastRole: "user"),
+            revision: revision, asks: 0, helpers: 0, background: [])
+    }
+
+    private func epochRun(_ id: String, at: Double) -> RunRecord {
+        RunRecord(
+            id: id, threadId: "thr_1", goal: "goal of \(id)", mode: "task", model: "m", status: "done", createdAt: at, finishedAt: at + 1,
+            result: "", parentRunId: nil, source: "ui", effort: nil, inputTokens: nil, outputTokens: nil, approvals: nil, followsReaction: nil)
+    }
+
+    private func epochView(revision: Int) -> ThreadView {
+        ThreadView(
+            revision: revision, thread: ThreadRecord(id: "thr_1", title: "Chat", source: "ui", createdAt: 1, updatedAt: 1, agentId: nil),
+            summary: nil, runs: [epochRun("r5", at: 5)], older: true, newest: nil, newestEvents: [], newestEventsCut: false,
+            queue: QueueView(held: false, messages: [], besideRunId: nil, besideThreadId: nil), asks: [], helpers: [], background: [],
+            reactions: [], drafts: [])
+    }
+
+    /// Item 3968: the list reconnects while a read is out and another is owed. The new connection reads at once, and
+    /// the old read's answer — newer revision and all — and its failure change nothing of the new connection.
+    func testAListAnswerOfAnEarlierConnectionChangesNothingOfTheNewOne() {
+        var (list, effects): (ListProjection, [ListEffect]) = ListReducer.opening(ListProjection(), connection: 1)
+        let first: Int = list.marks.connection
+        list = ListReducer.asked(list)
+        (list, effects) = ListReducer.frame(list, .resync, connection: first)
+        XCTAssertEqual(effects, [])
+        XCTAssertTrue(list.marks.viewOwed, "a read is owed once the one out ends")
+        (list, effects) = ListReducer.opening(list, connection: first + 1)
+        let second: Int = list.marks.connection
+        XCTAssertEqual(effects, [.readList], "the new connection reads at once, not behind the old read")
+        XCTAssertFalse(list.marks.viewOwed)
+        list = ListReducer.opened(ListReducer.asked(list), connection: second)
+        (list, _) = ListReducer.loaded(list, view: ThreadsView(revision: 7, threads: [epochRow("thr_a", revision: 7)]), connection: second)
+        XCTAssertEqual(list.freshness, .live)
+        list = ListReducer.asked(list)
+        let (stale, none): (ListProjection, [ListEffect]) = ListReducer.loaded(
+            list, view: ThreadsView(revision: 8, threads: [epochRow("thr_b", revision: 8)]), connection: first)
+        XCTAssertEqual(stale, list, "the old answer's rows and revision are not taken")
+        XCTAssertEqual(none, [])
+        XCTAssertEqual(ListReducer.failed(list, connection: first), list, "the old failure ends no read of the new connection")
+        XCTAssertTrue(list.marks.viewInFlight)
+    }
+
+    /// Item 3968: a chat reconnects while its view read is out and another is owed. The new connection reads at
+    /// once, and the old read's answer and its 404 change nothing of the new connection.
+    func testAChatAnswerOfAnEarlierConnectionChangesNothingOfTheNewOne() {
+        var (chat, effects): (ChatProjection, [SyncEffect]) = ChatReducer.opening(ChatProjection(threadId: "thr_1"), connection: 1)
+        let first: Int = chat.marks.connection
+        XCTAssertEqual(effects, [.readView(thread: "thr_1")])
+        chat = ChatReducer.viewAsked(chat, connection: first)
+        (chat, effects) = ChatReducer.frame(chat, .resync, connection: first)
+        XCTAssertEqual(effects, [])
+        XCTAssertTrue(chat.marks.viewOwed, "a read is owed once the one out ends")
+        (chat, effects) = ChatReducer.opening(chat, connection: first + 1)
+        let second: Int = chat.marks.connection
+        XCTAssertEqual(effects, [.readView(thread: "thr_1")], "the new connection reads at once, not behind the old read")
+        XCTAssertFalse(chat.marks.viewOwed)
+        chat = ChatReducer.opened(ChatReducer.viewAsked(chat, connection: second), connection: second)
+        (chat, _) = ChatReducer.viewLoaded(chat, view: epochView(revision: 7), connection: second)
+        (chat, _) = ChatReducer.frame(chat, .synchronized(Synchronized(revision: 7, runs: [:])), connection: second)
+        XCTAssertEqual(chat.freshness, .live)
+        chat = ChatReducer.viewAsked(chat, connection: second)
+        let (stale, none): (ChatProjection, [SyncEffect]) = ChatReducer.viewLoaded(chat, view: epochView(revision: 8), connection: first)
+        XCTAssertEqual(stale, chat, "the old answer's view is not taken")
+        XCTAssertEqual(none, [])
+        let (failed, noClose): (ChatProjection, [SyncEffect]) = ChatReducer.viewFailed(chat, missing: true, connection: first)
+        XCTAssertEqual(failed, chat, "the old read's 404 deletes nothing and closes no stream")
+        XCTAssertEqual(noClose, [])
+        XCTAssertTrue(failed.marks.viewInFlight, "the new connection's read is still out")
+    }
+
+    /// Item 3968: a page of earlier runs asked on a connection the chat has left is dropped; the same page asked on
+    /// the present connection is taken, and a deleted chat takes no page at all.
+    func testAnEarlierPageOfAnEarlierConnectionIsDropped() {
+        var (chat, _): (ChatProjection, [SyncEffect]) = ChatReducer.opening(ChatProjection(threadId: "thr_1"), connection: 1)
+        let first: Int = chat.marks.connection
+        chat = ChatReducer.viewLoaded(chat, view: epochView(revision: 7), connection: first).0
+        (chat, _) = ChatReducer.opening(chat, connection: first + 1)
+        let second: Int = chat.marks.connection
+        let dropped: ChatProjection = ChatReducer.earlierLoaded(chat, runs: [epochRun("r4", at: 4)], left: false, connection: first)
+        XCTAssertEqual(dropped, chat, "the page was read from what the old connection held")
+        XCTAssertTrue(dropped.earlier.isEmpty)
+        XCTAssertNil(dropped.earlierLeft)
+        let applied: ChatProjection = ChatReducer.earlierLoaded(chat, runs: [epochRun("r4", at: 4)], left: false, connection: second)
+        XCTAssertEqual(applied.earlier.map(\.id), ["r4"])
+        XCTAssertEqual(applied.earlierLeft, false)
+        let (gone, _): (ChatProjection, [SyncEffect]) = ChatReducer.frame(
+            applied, .threadChanged(ThreadChanged(threadId: "thr_1", revision: 9, deleted: true)), connection: second)
+        XCTAssertEqual(ChatReducer.earlierLoaded(gone, runs: [epochRun("r3", at: 3)], left: false, connection: second), gone)
+    }
+
+    /// Item 3968: a daemon change replaces the list's and the chats' pictures with fresh ones, but no connection
+    /// number is issued again: a read asked before the change cannot land on the connection after it, nor be cached
+    /// under the daemon heard since, and its 404 closes nothing.
+    func testAConnectionNumberIsNeverIssuedAgainAcrossADaemonChange() async {
+        let store: SyncStore = SyncStore(
+            cache: SyncCache(folder: folder.appending(path: "epoch-daemon-cache"), beforeWrite: nil), clock: rig.clock)
+        await store.daemon(DaemonIdentity(version: "1.0", store: "store_a"))
+        await store.chatOpened("thr_1")
+        let (listFirst, _): (Int, [ListEffect]) = await store.listOpening()
+        let (chatFirst, _, _): (Int, String, [SyncEffect]) = await store.chatOpening("thr_1")
+        await store.daemon(DaemonIdentity(version: "1.0", store: "store_b"))
+        let (listSecond, _): (Int, [ListEffect]) = await store.listOpening()
+        let (chatSecond, _, _): (Int, String, [SyncEffect]) = await store.chatOpening("thr_1")
+        XCTAssertGreaterThan(listSecond, listFirst, "the fresh list does not start its numbers again")
+        XCTAssertGreaterThan(chatSecond, chatFirst, "the fresh chat does not start its numbers again")
+        let staleList: [ListEffect]? = await store.listLoaded(
+            ThreadsView(revision: 8, threads: [epochRow("thr_a", revision: 8)]), connection: listFirst)
+        XCTAssertNil(staleList, "the old daemon's answer is dropped whole")
+        let staleChat: [SyncEffect]? = await store.chatViewLoaded("thr_1", view: epochView(revision: 8), connection: chatFirst)
+        XCTAssertNil(staleChat, "the old daemon's view is dropped whole")
+        let staleMissing: [SyncEffect]? = await store.chatViewFailed("thr_1", missing: true, connection: chatFirst)
+        XCTAssertNil(staleMissing, "the old daemon's 404 deletes nothing and closes no stream")
+    }
+
+    /// Item 3968: a chat closed and reopened from its cached copy gets no connection number it had before, so a view,
+    /// a 404 or a page of earlier runs asked before the closing cannot land on the reopened chat.
+    func testAConnectionNumberIsNeverIssuedAgainAcrossAChatClosingAndReopening() async {
+        let store: SyncStore = SyncStore(
+            cache: SyncCache(folder: folder.appending(path: "epoch-chat-cache"), beforeWrite: nil), clock: rig.clock)
+        await store.daemon(DaemonIdentity(version: "1.0", store: "store_a"))
+        await store.chatOpened("thr_1")
+        let (first, _, _): (Int, String, [SyncEffect]) = await store.chatOpening("thr_1")
+        _ = await store.chatViewLoaded("thr_1", view: epochView(revision: 7), connection: first)
+        await store.chatClosed("thr_1")
+        await store.chatOpened("thr_1")
+        let (second, _, _): (Int, String, [SyncEffect]) = await store.chatOpening("thr_1")
+        XCTAssertGreaterThan(second, first, "the restored chat does not start its numbers again")
+        let staleView: [SyncEffect]? = await store.chatViewLoaded("thr_1", view: epochView(revision: 8), connection: first)
+        XCTAssertNil(staleView, "the view asked before the closing is dropped whole")
+        let staleMissing: [SyncEffect]? = await store.chatViewFailed("thr_1", missing: true, connection: first)
+        XCTAssertNil(staleMissing, "the 404 asked before the closing deletes nothing and closes no stream")
+        await store.chatEarlierLoaded("thr_1", runs: [epochRun("r4", at: 4)], left: false, connection: first)
+        let reopened: ChatProjection? = await store.chat("thr_1")
+        XCTAssertEqual(reopened?.earlier.map(\.id), [], "the page asked before the closing is dropped")
+        XCTAssertEqual(reopened?.freshness, .syncing, "the reopened chat is still catching up, not deleted")
     }
 
     /// Item 3709: a chat left, or the app put away, while the chat is being opened leaves no stream running.
