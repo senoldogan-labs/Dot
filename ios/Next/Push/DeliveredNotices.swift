@@ -51,9 +51,13 @@ enum DeliveredNotices {
     static func forgetMac() {
         let centre: UNUserNotificationCenter = .current()
         centre.removeAllDeliveredNotifications()
-        centre.setBadgeCount(0) { error in
+        setIconCount(0)
+    }
+
+    static func setIconCount(_ count: Int) {
+        UNUserNotificationCenter.current().setBadgeCount(count) { error in
             guard let error else { return }
-            PhonePush.log.error("the badge could not be cleared error=\(error.localizedDescription, privacy: .public)")
+            PhonePush.log.error("the badge could not be set count=\(count, privacy: .public) error=\(error.localizedDescription, privacy: .public)")
         }
     }
 

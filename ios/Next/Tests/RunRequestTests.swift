@@ -35,11 +35,28 @@ final class RunRequestTests: XCTestCase {
         XCTAssertEqual(push.selectionOnFailure(current), current)
     }
 
+    /// Item 3930: a notice about no chat opens the page the Mac names, and a later tap on a run wins over it.
+    func testANoticeAboutNoChatOpensThePageTheMacNames() throws {
+        let model = AppModel()
+        model.openNotification(route: "#/settings/schedules")
+        let asked = try XCTUnwrap(model.requestedPlace)
+        XCTAssertEqual(asked.place, .settings([.schedules]))
+        XCTAssertNil(model.requestedRun)
+        model.openNotification(route: "#/runs/run_a")
+        XCTAssertNil(model.requestedPlace)
+        model.finishPlaceRequest(asked)
+        XCTAssertNotNil(model.requestedRun, "an older page cannot consume the later tap")
+        XCTAssertEqual(PlaceRequest.place(inRoute: "#/"), .chats)
+        XCTAssertEqual(PlaceRequest.place(inRoute: "#/memory"), .settings([.access, .memory]))
+        XCTAssertEqual(PlaceRequest.place(inRoute: "#/settings/plugins"), .settings([.access, .plugins]))
+        XCTAssertNil(PlaceRequest.place(inRoute: "#/no-such-page"))
+    }
+
     func testOnlyValidNewIntentsSupersedeAndRepeatedPushesAreDistinct() throws {
         let model = AppModel()
         model.openNotification(route: "#/runs/run_a")
         let first = try XCTUnwrap(model.requestedRun)
-        model.openNotification(route: "#/settings")
+        model.openNotification(route: "#/no-such-page")
         XCTAssertEqual(model.requestedRun, first)
         model.openNotification(route: "#/runs/run_a")
         XCTAssertNotEqual(model.requestedRun, first)

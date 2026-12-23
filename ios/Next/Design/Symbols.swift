@@ -434,6 +434,7 @@ enum AppSymbol: Equatable, Sendable {
         "timer": .icon(.alarmClock, rotation: 0, badge: false),
         "trash": .keepSF,
         "tray": .keepSF,
+        "tray.full": .keepSF,
         "wand.and.stars": .icon(.zap, rotation: 0, badge: false),
         "waveform": .keepSF,
         "wifi.exclamationmark": .keepSF,

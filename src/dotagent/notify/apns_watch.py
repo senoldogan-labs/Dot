@@ -61,7 +61,6 @@ from dotagent.notify.apns import (
 )
 from dotagent.notify.live_now import PROGRESS_KINDS, THINKING, WAITING, WORKING, LiveNow, live_now
 from dotagent.notify.live_start import forget_live_start_token, live_start_token_of
-from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.notify.private_preview import (
     Outcome,
     PreviewKeys,
@@ -128,8 +127,6 @@ ACTIVITY_LIFE_S: float = 8 * 3600.0
 OPEN_WAIT_S: float = 60.0
 # How often the rows at work are read against their runs, which may have ended where the feed did not tell (item 1108).
 CHECK_EVERY_S: float = 60.0
-# The title of an alert of a message Dot wrote to the owner.
-TOLD_TITLE: str = "Dot has a message for you"
 # When a phone whose app shows no Live Activity is sent one by push (item 1425): at most one start for a phone in this
 # long, for a run nobody watches at once and for any other once it has worked :data:`START_AFTER_S`. The sources that
 # start at once are the runs of Dot's own that are rows of the activity: a command that ended in the background
@@ -222,12 +219,6 @@ def fleet_state(rows: Mapping[str, _Row]) -> FleetState:
     return FleetState(active=len(working), rows=tuple(row.state for row in [*working, *ended][:FLEET_ROWS]))
 
 
-def apns_message(event: EventRecord, message: PushMessage) -> PushMessage:
-    """``message`` as APNs may carry it: a message Dot wrote to the owner has a title of its own words, which Apple
-    would read, so it goes as :data:`TOLD_TITLE`; every other title is one of Dot's fixed ones."""
-    return message.model_copy(update={"title": TOLD_TITLE}) if event.kind == OWNER_TOLD_EVENT else message
-
-
 class ApprovalAlert(FrozenModel):
     """A lock-screen approval alert's APNs payload, push-settings group, the message it was made of (which a private
     preview is described from, as a plain alert's is) and the step that preview may carry (:func:`shown_step`)."""
@@ -246,12 +237,6 @@ class RowChange(FrozenModel):
     ended_at: float | None
 
 
-def system_alert(event: EventRecord) -> PushMessage | None:
-    """The alert a system event (:data:`SYSTEM_RUN_ID`) sends over APNs, or ``None`` when it sends none."""
-    notice: PushMessage | None = notice_message(event)
-    return apns_message(event, notice) if notice is not None else None
-
-
 def run_alert(event: EventRecord, run: RunRecord, topic: str) -> ApprovalAlert | PushMessage | None:
     """What alert ``event`` sends for ``run`` on ``topic``, or ``None`` when ``event`` sends no alert."""
     message: PushMessage | None = push_message(event, run) if event.kind in PUSH_KINDS else None
@@ -262,9 +247,9 @@ def run_alert(event: EventRecord, run: RunRecord, topic: str) -> ApprovalAlert |
         # One approval, one push: the answerable alert replaces the plain task alert for this event on every
         # topic, Dot Next's included (item 3603); nothing else sends an approval alert for the same event.
         payload: JsonObject = (
-            localized_approval_payload(message.title, message.route, answerable)
+            localized_approval_payload(message.phone_title, message.route, answerable)
             if topic == DOT_NEXT_TOPIC
-            else approval_payload(message.title, message.route, answerable)
+            else approval_payload(message.phone_title, message.route, answerable)
         )
         return ApprovalAlert(
             payload=payload, group=message_group(event.kind, message), message=message, step=shown_step(event)
@@ -416,15 +401,15 @@ class ApnsWatch:
             log.info("apns_device_gone", phone=device.phone_id, status=reply.status, reason=reply.reason)
 
     async def alert(self, message: PushMessage, kind: str, *, run: RunRecord | None = None) -> None:
+        """Tell the phones ``message`` by its fixed title: Apple reads an alert, so its own words stay in Dot. Dot Next
+        says the title in the phone's language, the app before it as it is."""
         group: PushGroup | None = message_group(kind, message)
         if self._sender.topic != DOT_NEXT_TOPIC:
-            await self._alert(alert_payload(message.title, message.route), group, None)
-        elif message.title_tr is not None:
-            await self._alert(
-                localized_alert_payload(message.title, message.route), group, await self._preview(run, message)
-            )
-        else:
-            log.info("apns_notice_outside_dotnext_task_alerts", kind=kind)
+            await self._alert(alert_payload(message.phone_title, message.route), group, None)
+            return
+        await self._alert(
+            localized_alert_payload(message.phone_title, message.route), group, await self._preview(run, message)
+        )
 
     async def _preview(self, run: RunRecord | None, message: PushMessage) -> TaskPreview | None:
         try:
@@ -653,7 +638,7 @@ class ApnsWatch:
             await self._tell(_AT_ONCE, now)
 
     async def _on_system_event(self, event: EventRecord) -> None:
-        notice: PushMessage | None = system_alert(event)
+        notice: PushMessage | None = notice_message(event)
         if notice is not None:
             await self.alert(notice, event.kind)
 

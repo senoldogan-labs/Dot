@@ -162,6 +162,16 @@ struct HomeShell: View {
             }
             model.finishRunRequest(request)
         }
+        // A notification about no chat (item 3930): the page the Mac names. It waits for the paired Mac as a run does.
+        .onChange(of: placeAsked, initial: true) { _, request in
+            guard let request else { return }
+            model.finishPlaceRequest(request)
+            open(request.place)
+        }
+        // The app icon's number is how many chats wait, while the list is the Mac's own: an alert sets it, nothing took it back.
+        .onChange(of: iconCount, initial: true) { _, count in
+            if let count { DeliveredNotices.setIconCount(count) }
+        }
         // A chat link or a notification of another Mac (items 3450 and 3657): Home, and words that name the other Mac, not this phone's pairing.
         .onChange(of: model.anotherMacLink, initial: true) { _, link in
             guard let link, model.anotherMacLink == link else { return }
@@ -292,10 +302,28 @@ struct HomeShell: View {
         tab = .settings
     }
 
+    private var placeAsked: PlaceRequest? { model.settingsAPI == nil ? nil : model.requestedPlace }
+
+    private var iconCount: Int? { model.settingsAPI != nil && model.list.freshness == .live ? model.list.needsYou : nil }
+
+    @MainActor private func open(_ place: PlaceRequest.Place) {
+        let going: Bool = sheetOpen
+        closeSheets()
+        switch place {
+        case .chats:
+            tab = .chats
+            selection = nil
+        case .settings(let path):
+            let start: SettingsStart = SettingsStart(path: path, query: "", editsFirstSchedule: false, connectApps: .closed)
+            if going { afterGoing { openSettings(start) } } else { openSettings(start) }
+        }
+    }
+
     private var launchSignal: LastChatStartSignal {
         lastChatStartSignal(
             tab: tab, sheetOpen: sheetOpen,
-            otherDestination: selection != nil || model.requestedRun != nil || model.pairingStartWaiting != nil || model.anotherMacLink != nil,
+            otherDestination: selection != nil || model.requestedRun != nil || model.pairingStartWaiting != nil || model.anotherMacLink != nil
+                || model.requestedPlace != nil,
             listRead: model.list.revision != nil, choice: StartScreenChoice.chosen(startScreenRaw),
             botsRead: model.botsReadyForStart)
     }

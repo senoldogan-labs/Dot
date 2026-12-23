@@ -496,6 +496,9 @@ struct NotificationsPage: View {
                         systemImage: "exclamationmark.bubble", title: String(localized: "Dot needs you", comment: "Push kind: an approval or a question waits"),
                         description: String(localized: "Approvals and questions that wait on you", comment: "Push kind description"), isOn: binding(settings, \.needsYou), footnote: nil)
                     ToggleRow(
+                        systemImage: "tray.full", title: String(localized: "Ready for you", comment: "Push kind: a draft, the brief or a watcher's find"),
+                        description: String(localized: "Drafts, briefs and what Dot tells you on its own", comment: "Push kind description"), isOn: binding(settings, \.ready), footnote: nil)
+                    ToggleRow(
                         systemImage: "checkmark.circle", title: String(localized: "Done, failed or blocked", comment: "Push kind: a task ended"),
                         description: String(localized: "A task you started ended", comment: "Push kind description"), isOn: binding(settings, \.done), footnote: nil)
                 }
