@@ -56,7 +56,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   says when). After a merge, look at main's run of the gate before the next one, and never cancel it: a pull request
   runs Linux jobs (the checks, the portable offline smoke tests of item 2703, and zizmor when its
   files change) and one macOS job, the iPhone engine's `swift test` when it changes what the engine reads (the
-  gate's `engine` job, item 2971), and no browser or iPhone UI test (the browser tests run on the owner's Mac, the iPhone and macOS smoke
+  gate's `engine` job, item 2971; on an Intel Mac of GitHub's, as is the iPhone build, since its Apple silicon ones run
+  out, item 3936), and no browser or iPhone UI test (the browser tests run on the owner's Mac, the iPhone and macOS smoke
   runs are the two UI workflows' own, above, outside the gate). It runs only the unit and smoke test files its
   change can reach (item 2740, `scripts/test_impact.py`): those whose tests ran code of, or read, a changed file in
   main's last full run, which the gate records and keeps as a map in the Actions cache only when that run succeeded

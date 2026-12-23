@@ -113,8 +113,10 @@ def test_a_pull_request_builds_on_dots_mac_and_the_long_parts_on_githubs_runner(
     assert " ".join(jobs["build"]["runs-on"].split()) == (
         "${{ vars.DOT_MACS == 'true' && github.event_name == 'pull_request' "
         "&& github.event.pull_request.head.repo.full_name == github.repository "
-        """&& fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}"""
+        """&& fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26-intel' }}"""
     )
+    # Nothing that runs the app: the build is for arm64, which an Intel Mac's simulator cannot run (item 3936).
+    assert jobs["engine"]["runs-on"] == "macos-26-intel"
     assert jobs["e2e"]["runs-on"] == "macos-26"
     for name in ("build", "tests"):
         xcode = next(step for step in jobs[name]["steps"] if step.get("name") == "Xcode")
