@@ -169,4 +169,6 @@ def test_pull_requests_compile_and_whole_runs_test_every_part() -> None:
     assert "pull_request" not in tests
     assert set(jobs["tests"]["needs"]) == {"select", "build", "engine"}
     assert "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" in jobs["e2e"]["if"]
-    assert jobs["ios"]["if"] == "${{ always() && github.event_name != 'pull_request' }}"
+    assert jobs["ios"]["if"] == (
+        "${{ always() && github.event_name != 'pull_request' && (!inputs.part || github.ref == 'refs/heads/main') }}"
+    )

@@ -213,13 +213,19 @@ def _logged(written: IO[bytes], output: bytes) -> bool:
     return True
 
 
+def _folders(login_path: str) -> tuple[str, ...]:
+    """Where a program is looked for by its name: the folders of the login shell's PATH, then the usual places. A
+    relative or empty one is left out: it would be read against the daemon's own folder."""
+    return tuple(filter(os.path.isabs, (*login_path.split(os.pathsep), *_PLACES)))
+
+
 def find_program(command: str, login_path: str) -> Path | None:
-    """The ``opencode`` program ``command`` names: a path, or a name on the login shell's PATH or in the usual
-    places; ``None`` when OpenCode is not installed."""
+    """The ``opencode`` program ``command`` names: a path, or a name in a folder of :func:`_folders`; ``None`` when
+    OpenCode is not installed."""
     if os.sep in command:
         candidate: Path = Path(command).expanduser()
         return candidate if os.access(candidate, os.X_OK) else None
-    found: str | None = shutil.which(command, path=os.pathsep.join([login_path, *_PLACES]))
+    found: str | None = shutil.which(command, path=os.pathsep.join(_folders(login_path)))
     return None if found is None else Path(found)
 
 
@@ -428,10 +434,8 @@ async def program_version(program: Path, login_env: Mapping[str, str], timeout_s
 
 
 def _other_programs(login_path: str) -> tuple[Path, ...]:
-    """Every ``opencode`` on the login shell's PATH and in the usual places, in that order. A relative folder of the
-    PATH is left out: it would be read against the daemon's own folder."""
-    folders: tuple[str, ...] = tuple(filter(os.path.isabs, (*login_path.split(os.pathsep), *_PLACES)))
-    found: tuple[str | None, ...] = tuple(shutil.which(_PROGRAM, path=folder) for folder in folders)
+    """Every ``opencode`` in the folders of :func:`_folders`, in that order."""
+    found: tuple[str | None, ...] = tuple(shutil.which(_PROGRAM, path=folder) for folder in _folders(login_path))
     return tuple(dict.fromkeys(Path(one) for one in found if one is not None))
 
 

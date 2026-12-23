@@ -1066,14 +1066,15 @@ async def test_the_words_a_refusal_names_an_address_with_tell_a_chat_nothing_of_
     """A page can send a tab to an address its sender chose, and the refusal names it in words that change when it
     carries a password (its host alone). Made from every chat's passwords, those words told a run in a chat that filled
     nothing whether a word of its own was the password of another chat, and a list of words in the address, halved,
-    found a weak one. A chat reads them made from what it filled itself."""
+    found a weak one. A chat reads them made from what it filled itself. The word itself stands masked, as every tool's
+    result has it (docs/safety.md, "What a run can still guess"), since the browser's own pass masks it (item 3850)."""
     runtime, _, _ = parts
     chat, gate, _, _ = await _signed(runtime, sites, "yolo", password=WEAK)
     other, other_gate = await _context(runtime, "yolo")
     right: str = await _named_in_the_refusal(runtime, other, other_gate, sites, WEAK)
     wrong: str = await _named_in_the_refusal(runtime, other, other_gate, sites, "Summer2025!")
-    assert quote(WEAK, safe="") in right and quote("Summer2025!", safe="") in wrong
-    assert right.replace(quote(WEAK, safe=""), "<word>") == wrong.replace(quote("Summer2025!", safe=""), "<word>")
+    assert "/x?c=***" in right and quote(WEAK, safe="") not in right and quote("Summer2025!", safe="") in wrong
+    assert right.replace("/x?c=***", "/x?c=<word>") == wrong.replace(quote("Summer2025!", safe=""), "<word>")
     # The control: the chat that filled it reads its own password named by the host alone.
     mine: str = await _named_in_the_refusal(runtime, chat, gate, sites, WEAK)
     assert "[an address that carries a filled value]" in mine and quote(WEAK, safe="") not in mine

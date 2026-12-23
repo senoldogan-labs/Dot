@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from dotagent.opencode import server
-from dotagent.opencode.server import resolve_program
+from dotagent.opencode.server import find_program, resolve_program
 
 
 def _program(folder: Path, says: str) -> Path:
@@ -52,3 +52,11 @@ async def test_the_program_dot_opencode_names_is_kept_as_it_is(tmp_path: Path, m
     good: Path = _program(tmp_path / "good", "2.6.7")
     monkeypatch.setenv("DOT_OPENCODE", str(old))
     assert await _resolved("opencode", good) == old
+
+
+def test_a_relative_folder_of_the_path_is_not_looked_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3960: the name was still looked for in relative and empty folders of the PATH, against Dot's own folder."""
+    good: Path = _program(tmp_path / "good", "opencode v2.6.7")
+    monkeypatch.chdir(_program(tmp_path / "here", "opencode v2.6.7").parent)
+    for path in ("../here", "", "."):
+        assert find_program("opencode", f"{path}:{good.parent}") == good

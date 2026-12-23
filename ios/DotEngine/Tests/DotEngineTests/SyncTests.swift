@@ -23,11 +23,23 @@ final class SyncTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// Starts the engine and opens `thr_1` until it is live.
+    /// Starts the engine and opens `thr_1` until it is live and both streams can be broken.
     private func openLive() async throws -> EngineSnapshot {
         await rig.supervisor.start()
         await rig.supervisor.openChat("thr_1")
-        return try await snapshot(of: rig.store, "the chat is live") { $0.chats["thr_1"]?.freshness == .live && $0.list.freshness == .live }
+        let live: EngineSnapshot = try await snapshot(of: rig.store, "the chat is live") {
+            $0.chats["thr_1"]?.freshness == .live && $0.list.freshness == .live
+        }
+        try await bothStreamsRegistered()
+        return live
+    }
+
+    /// The fake may deliver HTTP headers before it registers the stream that `dropStreams` and `pushRaw` use, so a chat
+    /// is live a moment before its stream can be broken.
+    private func bothStreamsRegistered() async throws {
+        try await daemonState(daemon, "both streams registered") {
+            $0.openStreams(of: "/api/threads/stream") == 1 && $0.openStreams(of: "/api/threads/thr_1/stream") == 1
+        }
     }
 
     /// Item 1849: the chat a new chat's first message started is kept by its outbox key for the session, and its words
@@ -377,10 +389,7 @@ final class SyncTests: XCTestCase {
             _ = try await snapshot(of: rig.store, "both streams live") {
                 $0.transport == .up && $0.list.freshness == .live && $0.chats["thr_1"]?.freshness == .live
             }
-            // The fake may deliver HTTP headers before it registers the stream that dropStreams and pushRaw use.
-            try await daemonState(daemon, "both streams registered") {
-                $0.openStreams(of: "/api/threads/stream") == 1 && $0.openStreams(of: "/api/threads/thr_1/stream") == 1
-            }
+            try await bothStreamsRegistered()
         }
 
         _ = try await openLive()
