@@ -7,8 +7,8 @@ structured fields and shown to the model as a note.
 import asyncio
 import contextlib
 import time
-from collections import deque
-from collections.abc import Mapping
+from collections import OrderedDict, deque
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -32,6 +32,13 @@ _MAX_NOTES: int = 30
 # How many of the tabs that closed under a thread it remembers, newest last (item 1209).
 _KEPT_CLOSED: int = 6
 _CLOSED_URL_CHARS: int = 200
+# How many of Chrome's ids of tabs of Dot's, open and closed, are remembered (item 3993), oldest let go of first.
+_KEPT_LINEAGES: int = 512
+# The most dialogs, and the most downloads, kept of one page until Dot knows whose it is (item 3993).
+_KEPT_EARLY: int = 8
+# How long the end of a DevTools session asked about a tab is waited for: Chrome does not answer it while the tab has a
+# dialog up (measured 2026-12-23), which Dot answers only once it knows whose the tab is (item 3993).
+_DETACH_S: float = 0.5
 
 
 def _set_event() -> asyncio.Event:
@@ -76,6 +83,8 @@ class Tab:
     # Chrome's id of the page, which a tab the page opens names as its opener, and the ids of the tabs Chrome made for
     # the page that its thread has not taken in yet (item 342; see :func:`watch_births`).
     target_id: str = ""
+    # The thread the tab is of, as it is remembered for the tabs it opens (item 3993); None for a tab of no thread.
+    lineage: "Lineage | None" = None
     born: set[str] = field(default_factory=set)
     born_changed: asyncio.Event = field(default_factory=asyncio.Event)
     # A login of the password manager was filled into a page of the tab (item 493): no script runs in the tabs of its
@@ -115,6 +124,11 @@ class ThreadTabs:
     # open, since the script may have left a listener that copies what is typed, in its page, in a tab it opened, or
     # in a page Chrome brings back from its cache. Once the thread has no tab left, nothing it touched is left either.
     scripted: bool = False
+    # A script ran in a tab of the thread since its tabs were last made clean, also once that tab is gone: a tab it
+    # opened may still be on its way to the thread (item 3993), and marks it scripted again as it comes.
+    ran_script: bool = False
+    # How often the thread's tabs were made clean (:meth:`made_clean`).
+    cleaned: int = 0
     # The tabs that closed without the run closing them, newest last, each as its address and what closed it (item
     # 1209): a run that asks for a tab by a number it saw before is told what became of it.
     closed: deque[str] = field(default_factory=lambda: deque(maxlen=_KEPT_CLOSED))
@@ -139,6 +153,51 @@ class ThreadTabs:
         self.active = max(0, min(self.active, len(self.tabs) - 1))
         if not self.tabs:
             self.scripted = False
+
+    def made_clean(self) -> None:
+        """No script ran in the tabs the thread has now (items 554 and 697): a tab an earlier one opened, which may
+        still be on its way, does not join them (item 3993)."""
+        self.cleaned += 1
+        self.scripted = False
+        self.ran_script = False
+
+
+@dataclass(frozen=True, slots=True)
+class Lineage:
+    """The thread a tab of Dot's was of, and how often its tabs had been made clean by then (item 3993)."""
+
+    thread: ThreadTabs
+    cleaned: int
+
+
+class Lineages:
+    """The thread of every tab of Dot's, by Chrome's id of the tab, kept after the tab and the thread are gone (item
+    3993): a tab one of them opened may be told of only then. The oldest are let go of past ``_KEPT_LINEAGES``."""
+
+    def __init__(self) -> None:
+        self._kept: OrderedDict[str, Lineage] = OrderedDict()
+
+    def __len__(self) -> int:
+        return len(self._kept)
+
+    def of(self, target: str | None) -> Lineage | None:
+        return None if target is None else self._kept.get(target)
+
+    def note(self, target: str, lineage: Lineage) -> None:
+        """Remember ``target`` as ``lineage``; what was noted of it first stands, since Chrome names a later tab as the
+        opener once the first one closed."""
+        if target not in self._kept:
+            self.renew(target, lineage)
+
+    def renew(self, target: str, lineage: Lineage) -> None:
+        """Remember ``target`` as ``lineage`` from now on: a tab its thread's cleaning kept."""
+        self._kept[target] = lineage
+        self._kept.move_to_end(target)
+        while len(self._kept) > _KEPT_LINEAGES:
+            self._kept.popitem(last=False)
+
+    def clear(self) -> None:
+        self._kept.clear()
 
 
 def note_closed(thread: ThreadTabs, url: str, why: str) -> None:
@@ -223,6 +282,88 @@ async def _on_dialog(tab: Tab, dialog: Dialog) -> None:
     elif kind == "prompt":
         hint = " (prompt dialogs cannot be answered; tell the user if the input is needed)"
     add_note(tab, f"{kind} dialog {verdict}: {message}{hint}")
+
+
+async def answer_unowned_dialog(dialog: Dialog) -> None:
+    """Answer a dialog of a page that is no tab as Playwright does where nothing listens: a question before leaving
+    is accepted, anything else dismissed."""
+    try:
+        if dialog.type == "beforeunload":
+            await dialog.accept()
+        else:
+            await dialog.dismiss()
+    except PlaywrightError as error:
+        _log.warning(
+            "browser_dialog_unresolved",
+            kind=dialog.type,
+            message=truncate_middle(dialog.message, _NOTE_LOG_CHARS),
+            error=truncate_middle(str(error), _NOTE_LOG_CHARS),
+        )
+
+
+class EarlyEvents:
+    """The dialogs and downloads of one new page, from the moment Playwright reports it until Dot knows whose it is
+    (item 3993), and what is done with them then. The adapter of the page's two listeners, which stay until the page
+    is a tab: a page with none has its dialogs answered by Playwright."""
+
+    def __init__(self, page: Page) -> None:
+        self._page: Page = page
+        self._dialogs: list[Dialog] = []
+        self._downloads: list[Download] = []
+        # Whether the page is a tab now (:meth:`take`).
+        self.taken: bool = False
+        self._on_dialog: Callable[[Dialog], Awaitable[None]] = self._keep_dialog
+        self._on_download: Callable[[Download], Awaitable[None]] = self._keep_download
+        page.on("dialog", self._hear_dialog)
+        page.on("download", self._hear_download)
+
+    async def _hear_dialog(self, dialog: Dialog) -> None:
+        await self._on_dialog(dialog)
+
+    async def _hear_download(self, download: Download) -> None:
+        await self._on_download(download)
+
+    async def _keep_dialog(self, dialog: Dialog) -> None:
+        if len(self._dialogs) < _KEPT_EARLY:
+            self._dialogs.append(dialog)
+
+    async def _keep_download(self, download: Download) -> None:
+        if len(self._downloads) < _KEPT_EARLY:
+            self._downloads.append(download)
+
+    async def _leave_download(self, download: Download) -> None:
+        """Not saved and not cancelled."""
+
+    def take(self) -> tuple[list[Dialog], list[Download]]:
+        """For a page that is a tab now, whose handlers are bound next: stop listening, and give what was held."""
+        self._page.remove_listener("dialog", self._hear_dialog)
+        self._page.remove_listener("download", self._hear_download)
+        self.taken = True
+        held: tuple[list[Dialog], list[Download]] = (self._dialogs, self._downloads)
+        self._dialogs, self._downloads = [], []
+        return held
+
+    def no_tab(self) -> None:
+        """The page is no tab of a chat (a quiet read's, a blank one, the owner's own): from now on its dialogs are
+        answered as where nothing listens, and its downloads are left alone."""
+        self._on_dialog, self._on_download = answer_unowned_dialog, self._leave_download
+
+    async def answer(self) -> None:
+        """:meth:`no_tab`, and the dialogs held so far are answered so too."""
+        self.no_tab()
+        held: list[Dialog] = self._dialogs
+        self._dialogs = []
+        for dialog in held:
+            await answer_unowned_dialog(dialog)
+
+    async def drop(self) -> None:
+        """The page is closed as a tab of a chat that let go of it: what it began is cancelled."""
+        held: list[Download] = self._downloads
+        self._downloads = []
+        await self.answer()
+        for download in held:
+            with contextlib.suppress(PlaywrightError):
+                await download.cancel()
 
 
 _MEGABYTE: int = 1024 * 1024
@@ -529,8 +670,9 @@ async def _target_info(page: Page) -> Mapping[str, object] | None:
     except PlaywrightError:
         return None
     finally:
-        with contextlib.suppress(PlaywrightError):
-            await session.detach()
+        with contextlib.suppress(PlaywrightError, TimeoutError):
+            async with asyncio.timeout(_DETACH_S):
+                await session.detach()
     info: object = own.get("targetInfo")
     return info if isinstance(info, Mapping) else None
 
@@ -540,17 +682,23 @@ async def page_target_id(page: Page) -> str | None:
     return _text(await _target_info(page), "targetId")
 
 
-async def page_opener_id(page: Page) -> str | None:
-    """The id Chrome gives the tab that opened ``page``, ``None`` when Chrome names none. Chrome names it where
-    Playwright's ``opener()`` cannot: a popup opened with ``noopener`` (``canAccessOpener`` is false, the id is still
-    there), and one whose opener closed itself, where Chrome names the tab the chain began in (item 3971)."""
-    return _text(await _target_info(page), "openerId")
+async def page_family(page: Page) -> tuple[str | None, str | None]:
+    """The id Chrome gives the tab of ``page`` and the id of the tab that opened it, each ``None`` when Chrome names
+    none. Chrome names the opener where Playwright's ``opener()`` cannot: a popup opened with ``noopener``
+    (``canAccessOpener`` is false, the id is still there), and one whose opener closed itself, where Chrome names the
+    tab before it in the chain (item 3971), and none once no tab before it is open."""
+    info: Mapping[str, object] | None = await _target_info(page)
+    return _text(info, "targetId"), _text(info, "openerId")
 
 
-def _on_target_created(tab: Tab, event: object) -> None:
+def _on_target_created(tab: Tab, opened: Callable[[Tab, str, str], None], event: object) -> None:
     info: object = event.get("targetInfo") if isinstance(event, Mapping) else None
     target: str | None = _text(info, "targetId")
-    if target is not None and _text(info, "openerId") == tab.target_id:
+    opener: str | None = _text(info, "openerId")
+    if target is None or opener is None:
+        return
+    opened(tab, target, opener)
+    if opener == tab.target_id:
         tab.born.add(target)
         tab.born_changed.set()
 
@@ -568,12 +716,14 @@ def taken_in(opener: Tab, tab: Tab) -> None:
     opener.born_changed.set()
 
 
-async def watch_births(tab: Tab) -> None:
+async def watch_births(tab: Tab, opened: Callable[[Tab, str, str], None]) -> None:
     """Have ``tab`` told of every tab Chrome makes for its page (a popup, a link or a form that opens a new tab) the
     moment Chrome makes it, through a CDP session of the tab's own (item 342): Playwright reports such a tab only once
     its page has answered (411 ms after the click for a page that answers in 400 ms, measured), while Chrome tells of
     it before the click that made it returns, and of none it refused (a second popup of one click, which the Chrome of
-    the user blocks)."""
+    the user blocks). ``opened`` is told the id of every tab Chrome makes that a tab opened, whoever that was, and the
+    opener's id, as Chrome makes it: the one moment Chrome names the opener of a tab whose opener closes (item
+    3993)."""
     try:
         session: CDPSession = await tab.page.context.new_cdp_session(tab.page)
         own: dict[str, object] = await session.send("Target.getTargetInfo")
@@ -583,7 +733,7 @@ async def watch_births(tab: Tab) -> None:
     if target is None:
         raise BrowserError("Chrome did not tell the id of the tab", {"url": tab.page.url, "answer": repr(own)[:200]})
     tab.target_id = target
-    session.on("Target.targetCreated", partial(_on_target_created, tab))
+    session.on("Target.targetCreated", partial(_on_target_created, tab, opened))
     session.on("Target.targetDestroyed", partial(_on_target_destroyed, tab))
     try:
         await session.send("Target.setDiscoverTargets", {"discover": True, "filter": [{"type": "page"}]})
@@ -596,6 +746,17 @@ def _watch_failure(tab: Tab, error: PlaywrightError) -> BrowserError:
         "watching the tab for the tabs it opens failed",
         {"url": tab.page.url, "error": truncate_middle(str(error), _NOTE_LOG_CHARS)},
     )
+
+
+async def answer_held(tab: Tab, dialogs: Sequence[Dialog]) -> None:
+    """Answer, as the tab's own are, the dialogs its page raised before it was a tab (item 3993)."""
+    for dialog in dialogs:
+        await _on_dialog(tab, dialog)
+
+
+async def save_held(tab: Tab, directory: Path, limits: DownloadLimits, download: Download) -> None:
+    """Save, as the tab's own are, a download its page began before it was a tab (item 3993)."""
+    await _on_download(tab, directory, limits, download)
 
 
 def attach_handlers(tab: Tab, downloads: Path, limits: DownloadLimits) -> None:

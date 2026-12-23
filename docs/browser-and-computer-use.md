@@ -670,9 +670,12 @@ Both modes share what follows.
   What is not held is judged where it lands (item 554): a tab of Dot's on a refused address, and a frame of its page on
   one, is reset before anything is read from it or done in it. Every view, text, picture and search of a tab, every
   step, script, scroll, wait and upload asks first; a tab a page opens (a popup) is asked as the chat takes it in, also
-  when the tab that opened it closed itself, and a page of Dot's own Chrome that no chat holds and no tab of Dot's
-  opened is asked where it landed, and again wherever it goes next, without being taken into a chat or closed; one
-  that starts blank is not asked, as a tab Dot is making starts so, though its requests are still checked. A page
+  when the tab that opened it closed first: Dot remembers the ids of its tabs and of what they opened (item 3993), and
+  closes a popup whose chat let go of its tabs, or made them clean for a login or for you, meanwhile. A page of Dot's
+  own Chrome that no chat holds and no tab of Dot's opened is asked where it landed, and again wherever it goes next,
+  without being taken into a chat; it is closed only when it is on a refused address and two resets of it fail. One
+  that starts blank is not asked, as a tab Dot is making starts so, though its requests are still checked. A dialog or
+  a download that a popup begins before it is a tab of the chat is answered or saved as the chat's own. A page
   of the tab that goes there on a timer, after it was read, is found by the next call, which fails and says so. A
   frame is left for a blank page, with a note, and a frame that goes there while the page is read fails that read.
   Whatever the browser, the daemon itself refuses a navigation to its interface that a page of another site started
