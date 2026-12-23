@@ -15,12 +15,14 @@ is a check the change no longer has to pass, so the weakening has to be said and
 
 A weakening is, in a test file (``tests/``, and the Swift files under an ``ios/`` folder of tests):
 
-- an assertion line removed with no identical line added back anywhere in the tests (whitespace aside, so a moved one
-  is not, nor one its hunk wraps over several lines), which takes in an assertion whose expected value was changed;
+- an assertion line removed with no identical line added back in its file, or in another file's hunk that re-adds
+  its test (the hunk is what is read, not the test's body; whitespace aside, so a moved one is not, nor one its hunk
+  wraps over several lines; one kept only as words, in a comment, a triple-quoted string or under a constant-false
+  guard, or with an operator after it, is), which takes in an assertion whose expected value changed;
 - a test (a function, a ``Test`` class, a Swift ``@Test``) removed the same way;
-- a skip, an xfail, a fixme, a rerun or a ``pytest.mark.timeout`` added to a test that was there: one in a new file, or
-  in a hunk that adds a test of its own, guards a new test (``skipif`` on another platform, a live test's
-  ``XCTSkip``), and one the diff removes elsewhere moved;
+- a skip, an xfail, a fixme, a rerun or a ``pytest.mark.timeout`` added to a test that was there: one that guards a
+  new test by where it stands (its decorator, inside it, or in a new file whose tests are new) does not
+  (``skipif`` on another platform, a live test's ``XCTSkip``), and one in a hunk that re-adds its test does not;
 - a timeout raised within one hunk, the same name's (``timeout_ms`` is not compared with ``timeout``).
 - a test added to the quarantine of flaky tests (an ``id = ...`` line added to ``tests/quarantine.toml`` that the diff
   does not remove elsewhere, scripts/quarantine.py): its failure no longer fails its job.
@@ -28,7 +30,9 @@ A weakening is, in a test file (``tests/``, and the Swift files under an ``ios/`
 Strings and comments are not read for marks, so a test that holds ``"pytest.mark.skip"`` as data adds no skip. It is a
 cheap static read of the diff: an assertion spread over several lines is seen by its first line, a skip in
 ``conftest.py`` or a rerun in ``pyproject.toml`` is not seen, and a looser comparison on a line that is not an
-assertion is the review's to see. A ``Test-change:`` line answers for its file over the whole branch.
+assertion is the review's to see. Dead code is seen only as a constant-false guard (``if False:``, ``while 0:``) or a
+triple-quoted string its hunk opens; ``if not True:``, an uncalled nested ``def``, code after ``return`` and a
+JavaScript template literal are read as live. A ``Test-change:`` line answers for its file over the whole branch.
 
 Stdlib only. Usage: ``weakened_tests.py check --base <rev> --head <rev>``, ``weakened_tests.py brief --base <rev>
 --since <rev> --head <rev>``: the branch is read from where it leaves ``--base`` (their merge base); the brief lists
@@ -74,6 +78,16 @@ _TIMEOUT_VALUE = re.compile(r"(timeout\w*)\s*[=:(]\s*([0-9][0-9_]*(?:\.[0-9]+)?)
 _STRING = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\]|\\.)*`')
 _COMMENT = re.compile(r"(?:^|\s)#(?!expect\b|require\b)(?:\s.*)?$|//.*$")
 _HUNK = re.compile(r"^@@ ")
+# A guard that never runs, whole: the constant ends the guard (``if False:``, ``while (0) {``), so ``if None is
+# config:`` and ``if False or ready:`` are live. Lines under it in its hunk check nothing (item 3973).
+_DEAD_GUARD = re.compile(
+    r"^\s*(?:if|while)\s*(?:\(\s*(?:False|false|0|None)\s*\)|(?:False|false|0|None))\s*(?::|\{)\s*(?:(?:#|//).*)?$"
+)
+# What a line holds as words, in order: a triple quote, a string or a comment, whichever starts first, so a triple
+# quote inside a string or a comment opens nothing (item 3973).
+_WORDS = re.compile(r'"""|\'\'\'|' + _STRING.pattern + r"|" + _COMMENT.pattern)
+# A definition a decorator may stand before, or a mark may stand inside, beyond the tests _TEST_FUNCTION names.
+_DEFINITION = re.compile(r"^(?:async\s+)?def\s+\w+|^class\s+\w+|^func\s+(\w+)\s*\(|^(?:struct|enum)\s+(\w+)")
 _EXPLAINED = re.compile(r"^Test-change:\s*(.*\S)\s*$", re.MULTILINE)
 # The words a Test-change line needs besides the file's name: a reason, not a label.
 _REASON_WORDS = 3
@@ -203,52 +217,208 @@ def _timeouts(lines: tuple[str, ...]) -> dict[str, float]:
     return largest
 
 
-def _wrapped(line: str, hunk: Hunk) -> bool:
-    """Whether the removed assertion ``line`` stands whole in what ``hunk`` adds, spread over its lines (a reflow)."""
-    added: str = _squeezed("".join(hunk.added))
-    return re.search(rf"{re.escape(_squeezed(line))}(?![\w.\[])", added) is not None
+def _indent(line: str) -> int:
+    expanded: str = line.expandtabs()
+    return len(expanded) - len(expanded.lstrip())
+
+
+def _opens(line: str) -> str:
+    """The triple quote ``line`` opens and does not close, or ``""``: one inside a string or a comment opens
+    nothing, and one closed on the line is words, not an opening (item 3973)."""
+    quoted: str = ""
+    at: int = 0
+    while at < len(line):
+        if quoted:
+            end: int = line.find(quoted, at)
+            if end < 0:
+                break
+            quoted, at = "", end + len(quoted)
+            continue
+        found: re.Match[str] | None = _WORDS.search(line, at)
+        if found is None:
+            break
+        if found.group() in ('"""', "'''"):
+            quoted = found.group()
+        at = found.end()
+    return quoted
+
+
+def _live(hunk: Hunk) -> tuple[bool, ...]:
+    """Which of ``hunk``'s added lines run: not the ones inside a triple-quoted string the hunk opens, nor the ones
+    under a constant-false guard (``if False:``) the hunk adds. Words there check nothing (item 3973)."""
+    live: list[bool] = []
+    quoted: str = ""
+    dead: list[int] = []
+    for line in hunk.added:
+        if quoted:
+            live.append(False)
+            if quoted in line:
+                quoted = ""
+            continue
+        while dead and line.strip() and _indent(line) <= dead[-1]:
+            dead.pop()
+        live.append(not dead)
+        quoted = _opens(line)
+        if not dead and _DEAD_GUARD.match(line):
+            dead.append(_indent(line))
+    return tuple(live)
+
+
+def _wrapped(line: str, hunk: Hunk, live: tuple[bool, ...]) -> bool:
+    """Whether the removed assertion ``line`` stands whole in what ``hunk`` adds, spread over its lines (a reflow):
+    it starts an added assertion line, and no operator after it turns it into another assertion (item 3973)."""
+    key: str = _squeezed(line)
+    joined: str = ""
+    starts: list[tuple[int, str, bool]] = []
+    for added, runs in zip(hunk.added, live, strict=True):
+        starts.append((len(joined), added, runs))
+        if runs:
+            joined += _squeezed(added)
+    at: int = joined.find(key)
+    while at >= 0:
+        after: str = joined[at + len(key) : at + len(key) + 1]
+        continued: bool = bool(after) and (after.isalnum() or after in "_.[+-*/%&|^~")
+        compared: bool = bool(after) and after in "=<>!"
+        if (
+            not continued
+            and not compared
+            and any(start == at and runs and _assertion(added) for start, added, runs in starts)
+        ):
+            return True
+        at = joined.find(key, at + 1)
+    return False
+
+
+def _take(pool: dict[str, list[tuple[str, bool]]], key: str, path: str, allow_cross: bool = True) -> bool:
+    """Take one added line ``key`` from ``pool`` for a removal in ``path``: one added back in the same file, or one
+    whose entry allows it to answer from another file (its hunk re-adds its test, item 3973)."""
+    entries: list[tuple[str, bool]] = pool.get(key, [])
+    for index, (where, _) in enumerate(entries):
+        if where == path:
+            del entries[index]
+            return True
+    if allow_cross:
+        for index, (_, cross) in enumerate(entries):
+            if cross:
+                del entries[index]
+                return True
+    return False
+
+
+def _guards_new_test(
+    diff: FileDiff, hunk: Hunk, live: tuple[bool, ...], index: int, removed_names: set[str], file_names: set[str]
+) -> bool:
+    """Whether the mark at ``hunk.added[index]`` guards a test the change adds, by where it stands: in a new file
+    whose tests are new, on the line that defines its test, as the decorator of the test added below it, or inside
+    that test. A dummy test elsewhere in the hunk exempts nothing (item 3973)."""
+    if diff.new:
+        return not file_names & removed_names
+    line: str = hunk.added[index]
+    own: str | None = _test_name(line)
+    if own is not None:
+        return own not in removed_names
+    if line.strip().startswith("@"):
+        for below in range(index + 1, len(hunk.added)):
+            added: str = hunk.added[below]
+            if not live[below] or not added.strip() or added.strip().startswith(("@", "#", "//")):
+                continue
+            if _indent(added) > _indent(line):
+                continue
+            if _indent(added) < _indent(line):
+                return False
+            name: str | None = _test_name(added)
+            if name is None and (defined := _DEFINITION.match(added.strip())) is not None:
+                name = next((group for group in defined.groups() if group), None)
+            return name is not None and name not in removed_names
+        return False
+    seen: int = _indent(line)
+    for above in range(index - 1, -1, -1):
+        added = hunk.added[above]
+        if not live[above] or not added.strip() or _indent(added) >= seen:
+            continue
+        seen = _indent(added)
+        name = _test_name(added)
+        if name is not None:
+            return name not in removed_names
+        if _DEFINITION.match(added.strip()):
+            return False
+    return False
 
 
 def weakenings(files: tuple[FileDiff, ...]) -> tuple[Weakening, ...]:
-    """Every weakening the diff ``files`` makes to its test files, in the order of the diff."""
+    """Every weakening the diff ``files`` makes to its test files, in the order of the diff. A removal is answered
+    only by a line added back in its file, or in another file's hunk that re-adds its test; words under a
+    constant-false guard or in a triple-quoted string, and a dummy test's lines elsewhere, answer nothing."""
     tests: tuple[FileDiff, ...] = tuple(diff for diff in files if is_test(diff.path))
-    added_assertions: Counter[str] = Counter(
-        _squeezed(line) for diff in tests for hunk in diff.hunks for line in hunk.added if _assertion(line)
-    )
-    added_names: Counter[str] = Counter(
+    removed_names: set[str] = {
         found_name
         for diff in tests
         for hunk in diff.hunks
-        for line in hunk.added
+        for line in hunk.removed
         if (found_name := _test_name(line)) is not None
-    )
-    removed_marks: Counter[str] = Counter(
+    }
+    removed_assertions: set[str] = {
+        _squeezed(line) for diff in tests for hunk in diff.hunks for line in hunk.removed if _assertion(line)
+    }
+    removed_mark_codes: set[str] = {
         _code(line) for diff in tests for hunk in diff.hunks for line in hunk.removed if _mark(line) is not None
-    )
-    found: list[Weakening] = []
+    }
+    # Each hunk read once: which added lines run, and whether it moves a test, an assertion or a mark from elsewhere.
+    reads: list[list[tuple[tuple[bool, ...], bool, bool]]] = []
+    for diff in tests:
+        read: list[tuple[tuple[bool, ...], bool, bool]] = []
+        for hunk in diff.hunks:
+            live: tuple[bool, ...] = _live(hunk)
+            running: list[str] = [line for line, runs in zip(hunk.added, live, strict=True) if runs]
+            moves_test: bool = any(_test_name(line) in removed_names for line in running)
+            moves_rest: bool = any(
+                (_assertion(line) and _squeezed(line) in removed_assertions)
+                or (_mark(line) is not None and _code(line) in removed_mark_codes)
+                for line in running
+            )
+            read.append((live, moves_test, moves_rest))
+        reads.append(read)
+    added_assertions: dict[str, list[tuple[str, bool]]] = {}
+    added_names: dict[str, list[tuple[str, bool]]] = {}
+    for diff, read in zip(tests, reads, strict=True):
+        for hunk, (live, moves_test, moves_rest) in zip(diff.hunks, read, strict=True):
+            for line, runs in zip(hunk.added, live, strict=True):
+                if not runs:
+                    continue
+                if _assertion(line):
+                    added_assertions.setdefault(_squeezed(line), []).append((diff.path, moves_test))
+                if (found_name := _test_name(line)) is not None:
+                    added_names.setdefault(found_name, []).append((diff.path, diff.new or moves_rest))
+    removed_marks: dict[str, list[tuple[str, bool]]] = {}
     for diff in tests:
         for hunk in diff.hunks:
             for line in hunk.removed:
-                if _assertion(line):
-                    key: str = _squeezed(line)
-                    if added_assertions[key] > 0:
-                        added_assertions[key] -= 1
-                    elif not _wrapped(line, hunk):
-                        found.append(Weakening(diff.path, "assertion removed or changed", line.strip()))
+                if _mark(line) is not None:
+                    removed_marks.setdefault(_code(line), []).append((diff.path, True))
+    found: list[Weakening] = []
+    for diff, read in zip(tests, reads, strict=True):
+        file_names: set[str] = {
+            found_name
+            for hunk, (live, _, _) in zip(diff.hunks, read, strict=True)
+            for line, runs in zip(hunk.added, live, strict=True)
+            if runs and (found_name := _test_name(line)) is not None
+        }
+        for hunk, (live, moves_test, _) in zip(diff.hunks, read, strict=True):
+            for line in hunk.removed:
+                if (
+                    _assertion(line)
+                    and not _take(added_assertions, _squeezed(line), diff.path)
+                    and not _wrapped(line, hunk, live)
+                ):
+                    found.append(Weakening(diff.path, "assertion removed or changed", line.strip()))
                 name: str | None = _test_name(line)
-                if name is not None:
-                    if added_names[name] > 0:
-                        added_names[name] -= 1
-                    else:
-                        found.append(Weakening(diff.path, "test removed", line.strip()))
-            # A mark in a new file, or in a hunk that adds a test of its own, guards that new test.
-            guards_a_new_test: bool = diff.new or any(_test_name(line) is not None for line in hunk.added)
-            for line in hunk.added:
-                kind: str | None = _mark(line)
-                if kind is None or guards_a_new_test:
+                if name is not None and not _take(added_names, name, diff.path):
+                    found.append(Weakening(diff.path, "test removed", line.strip()))
+            for index, line in enumerate(hunk.added):
+                kind: str | None = _mark(line) if live[index] else None
+                if kind is None or _guards_new_test(diff, hunk, live, index, removed_names, file_names):
                     continue
-                if removed_marks[_code(line)] > 0:
-                    removed_marks[_code(line)] -= 1
+                if _take(removed_marks, _code(line), diff.path, allow_cross=diff.new or moves_test):
                     continue
                 found.append(Weakening(diff.path, kind, line.strip()))
             before: dict[str, float] = _timeouts(hunk.removed)
