@@ -46,7 +46,7 @@ TR: dict[str, str] = {
     "Part of the task is done.": "Görevin bir kısmı tamamlandı.",
     "The result could not be verified.": "Sonuç doğrulanamadı.",
     "Private task previews": "Özel görev önizlemeleri",
-    "Show the bot and a short outcome when iPhone previews are set to When Unlocked. A notification that arrives while the phone is locked stays generic, and the Live Activity shows no names.": "Botu ve kısa sonucu, iPhone önizlemeleri Kilit Açıkken olarak ayarlandığında göster. Telefon kilitliyken gelen bildirim genel kalır ve Canlı Etkinlik ad göstermez.",
+    "Names the bot and the outcome while the phone is unlocked.": "Telefonun kilidi açıkken botu ve sonucu söyler.",
     # Item 2942: a run's action card, its button and the settings it opens.
     "Choose": "Seç",
     "Open page": "Sayfayı aç",
@@ -474,7 +474,7 @@ TR: dict[str, str] = {
     "Safety": "Güvenlik",
     "Switch these on here. Switching one off is done on your Mac, so a lost phone cannot loosen them.": "Bunları buradan açabilirsin. Kapatmak yalnızca Mac'inde yapılır; böylece kaybolan bir telefon onları gevşetemez.",
     "Keep Dot's commands in a safe box": "Dot'un komutlarını güvenli bir kutuda tut",
-    "From the next command on, Dot limits what its commands can access. These limits don't apply in “Ask only to pay” mode.": "Bir sonraki komuttan itibaren Dot'un komutlarına erişim sınırları uygulanır. “Yalnızca ödemede sor” modunda bu sınırlar yine uygulanmaz.",
+    "Limits what Dot's commands can reach.": "Dot'un komutlarının erişebildiklerini sınırlar.",
     "Extra checker": "Ek denetçi",
     "TypeSafe checks the clicks and steps no rule knows.": "TypeSafe, hiçbir kuralın bilmediği tıklamaları ve adımları denetler.",
     "Needs the TypeSafe key first: Settings › AI services.": "Önce TypeSafe anahtarı gerekir: Ayarlar › Yapay zekâ hizmetleri.",
@@ -2269,7 +2269,7 @@ TR.update(
         "Zoom of pages": "Sayfa yakınlaştırması",
         "Choose a port number of 1024 or higher so scripts such as Playwright or Puppeteer can connect to Dot's Chrome. While it runs, any program on this Mac can use that connection without a password or key. Dot's Chrome won't start if another program is already using the port. 0 turns it off.": "Playwright veya Puppeteer gibi araçları kullanan betiklerin Dot'un Chrome tarayıcısına bağlanabilmesi için 1024 veya daha yüksek bir bağlantı noktası numarası seç. Chrome çalışırken bu Mac'teki her program bağlantıyı şifre veya anahtar olmadan kullanabilir. Bağlantı noktasını başka bir program kullanıyorsa Dot'un Chrome'u açılmaz. Kapatmak için 0 gir.",
         "Own Chrome is a profile of Dot's, apart from yours. My Chrome opens tabs in your Chrome, signed in as you.": "Dot'un Chrome'u, seninkinden ayrı bir profildir. Benim Chrome'um seçeneği, senin oturumunla Chrome'unda sekmeler açar.",
-        "On, a task you took over can be used from the screen that shows its page: your taps, scrolls and keys go to the page while the task waits. Nothing you type is kept.": "Açıkken devraldığın görevin sayfasını ekrandan kullanabilirsin. Görev beklerken dokunmaların, kaydırmaların ve tuşların sayfaya iletilir. Yazdıkların saklanmaz.",
+        "Your taps and keys go to the page. Nothing you type is kept.": "Dokunuşların ve yazdıkların sayfaya gider. Yazdıkların saklanmaz.",
     }
 )
 

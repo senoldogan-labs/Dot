@@ -10688,17 +10688,6 @@
         }
       }
     },
-    "From the next command on, Dot limits what its commands can access. These limits don't apply in “Ask only to pay” mode.": {
-      "comment": "Rules: what the command sandbox does",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir sonraki komuttan itibaren Dot'un komutlarına erişim sınırları uygulanır. “Yalnızca ödemede sor” modunda bu sınırlar yine uygulanmaz."
-          }
-        }
-      }
-    },
     "From the plugin %@": {
       "comment": "A waiting plugin server: the plugin that brings it; the argument is the plugin's name",
       "localizations": {
@@ -12836,6 +12825,17 @@
         }
       }
     },
+    "Limits what Dot's commands can reach.": {
+      "comment": "Rules: what the command sandbox does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un komutlarının erişebildiklerini sınırlar."
+          }
+        }
+      }
+    },
     "Line %lld: %@": {
       "comment": "VoiceOver: a line of code; first argument its number, second its text",
       "localizations": {
@@ -14349,6 +14349,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Adlar"
+          }
+        }
+      }
+    },
+    "Names the bot and the outcome while the phone is unlocked.": {
+      "comment": "Notifications: requirement for private previews",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefonun kilidi açıkken botu ve sonucu söyler."
           }
         }
       }
@@ -16694,6 +16705,17 @@
         }
       }
     },
+    "On the lock screen a notification stays generic, and the Live Activity shows no names. In iPhone Settings, previews must be set to When Unlocked.": {
+      "comment": "Notifications: what private previews need and leave out",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kilit ekranında bildirim genel kalır ve Canlı Etkinlik ad göstermez. iPhone Ayarları'nda önizlemeler Kilit Açıkken olmalı."
+          }
+        }
+      }
+    },
     "On weekdays it starts nothing from %@ to %@, the provider's dearer hours, but a thing marked [URGENT].": {
       "comment": "Own initiative: the weekday hours its tasks wait in, in the phone's time",
       "localizations": {
@@ -16789,17 +16811,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Açıkken, bir bug bounty programını test etmesini istediğin görev programın kapsam sayfasını okur ve listelediği alan adlarını ekler; sohbet bunları Kaldır düğmesiyle gösterir. Kapalıyken sana onun yerine, bunları kendin eklemen için Dot'un Python'unun tam yolunu içeren bir Terminal komutu verir."
-          }
-        }
-      }
-    },
-    "On, a task you took over can be used from the screen that shows its page: your taps, scrolls and keys go to the page while the task waits. Nothing you type is kept.": {
-      "comment": "Browser: explains input on a held page",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Açıkken devraldığın görevin sayfasını ekrandan kullanabilirsin. Görev beklerken dokunmaların, kaydırmaların ve tuşların sayfaya iletilir. Yazdıkların saklanmaz."
           }
         }
       }
@@ -22376,17 +22387,6 @@
         }
       }
     },
-    "Show the bot and a short outcome when iPhone previews are set to When Unlocked. A notification that arrives while the phone is locked stays generic, and the Live Activity shows no names.": {
-      "comment": "Notifications: requirement for private previews",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Botu ve kısa sonucu, iPhone önizlemeleri Kilit Açıkken olarak ayarlandığında göster. Telefon kilitliyken gelen bildirim genel kalır ve Canlı Etkinlik ad göstermez."
-          }
-        }
-      }
-    },
     "Show the day in a new chat": {
       "comment": "Settings switch: a new chat with Dot shows the day (item 3553)",
       "localizations": {
@@ -23618,17 +23618,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu sohbetin modelini değiştir"
-          }
-        }
-      }
-    },
-    "Switch the safe box on here; switching it off is done in config.toml ([shell] sandbox) on your Mac, so a lost phone cannot loosen it. The extra checker switches on and off here.": {
-      "comment": "Rules: the safe box goes off only on the Mac, the extra checker both ways here",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Güvenli kutuyu buradan açabilirsin; kapatmak Mac'indeki config.toml dosyasından ([shell] sandbox) yapılır, böylece kaybolan bir telefon onu gevşetemez. Ek denetçi buradan açılıp kapatılır."
           }
         }
       }
@@ -25591,6 +25580,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görev başarısız oldu, nedeni kaydedilmedi."
+          }
+        }
+      }
+    },
+    "The safe box works from the next command on, but not in “Ask only to pay” mode. So that a lost phone cannot loosen it, it is switched off only on your Mac, in config.toml ([shell] sandbox).": {
+      "comment": "Rules: the safe box goes off only on the Mac, the extra checker both ways here",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güvenli kutu bir sonraki komuttan itibaren çalışır, “Yalnızca ödemede sor” modunda çalışmaz. Kaybolan bir telefon onu gevşetemesin diye yalnızca Mac'inde kapatılır: config.toml ([shell] sandbox)."
           }
         }
       }
@@ -29733,6 +29733,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Senin adın"
+          }
+        }
+      }
+    },
+    "Your taps and keys go to the page. Nothing you type is kept.": {
+      "comment": "Browser: explains input on a held page",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dokunuşların ve yazdıkların sayfaya gider. Yazdıkların saklanmaz."
           }
         }
       }

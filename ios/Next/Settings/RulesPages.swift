@@ -112,13 +112,13 @@ struct RulesPage: View {
             GroupedSection(
                 header: String(localized: "Safety", comment: "Rules section: the sandbox of Dot's commands and the extra checker"),
                 footer: String(
-                    localized: "Switch the safe box on here; switching it off is done in config.toml ([shell] sandbox) on your Mac, so a lost phone cannot loosen it. The extra checker switches on and off here.",
+                    localized: "The safe box works from the next command on, but not in “Ask only to pay” mode. So that a lost phone cannot loosen it, it is switched off only on your Mac, in config.toml ([shell] sandbox).",
                     comment: "Rules: the safe box goes off only on the Mac, the extra checker both ways here")
             ) {
                 if let sandbox = picture.sandbox {
                     ToggleRow(
                         systemImage: "shippingbox", title: String(localized: "Keep Dot's commands in a safe box", comment: "Rules: the switch of the macOS sandbox of Dot's commands"),
-                        description: String(localized: "From the next command on, Dot limits what its commands can access. These limits don't apply in “Ask only to pay” mode.", comment: "Rules: what the command sandbox does"),
+                        description: String(localized: "Limits what Dot's commands can reach.", comment: "Rules: what the command sandbox does"),
                         isOn: Binding(get: { sandbox.sandbox }, set: { on in if on { Task { await switchSandboxOn() } } }), footnote: nil
                     )
                     .disabled(busy || sandbox.sandbox)
